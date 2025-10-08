@@ -1,0 +1,33 @@
+import express from 'express';
+import data from '../data.js'
+
+const router = express.Router();
+
+// Ruta base
+router.get('/', (req, res) => {
+  res.send('Hello World!');
+});
+
+// GET para devolver toda la lista
+router.get('/items', (req, res) => {
+  res.json(data);
+});
+
+// GET por ID
+router.get('/items/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const item = data.find(d => d.id === id);
+  if (item) {
+    res.json(item);
+  } else {
+    res.status(404).json({ error: 'Item not found' });
+  }
+});
+
+// POST para recibir y devolver un objeto
+router.post('/demo-object', (req, res) => {
+  const body = req.body;
+  res.json(body);
+});
+
+export default router;

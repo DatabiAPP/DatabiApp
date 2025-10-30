@@ -1,0 +1,40 @@
+export const es = {
+  common: {
+    save: 'Guardar',
+    cancel: 'Cancelar',
+    delete: 'Eliminar',
+  },
+
+  navbar: {
+    main: {
+      reports: {
+        key: 'reports',
+        label: 'Reportes',
+        submenu: [
+          { key: 'sales', label: 'Ventas' },
+          { key: 'purchases', label: 'Compras' },
+          { key: 'inventory', label: 'Inventarios' },
+          { key: 'general', label: 'General' },
+        ],
+      },
+      graphics: {
+        key: 'graphics',
+        label: 'Análisis Gráfico',
+        submenu: [
+          { key: 'sales', label: 'Ventas' },
+          { key: 'purchases', label: 'Compras' },
+          { key: 'inventory', label: 'Inventarios' },
+          { key: 'general', label: 'General' },
+        ],
+      },
+    },
+
+    secondaryMenu: [
+      { key: 'configuration', label: 'Configuraciones' },
+      { key: 'log', label: 'Registro' },
+      { key: 'suggestions', label: 'Sugerencias' },
+    ],
+  },
+};
+
+export default es;

@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { fetchInvoices } from '@/api/invoiceApi';
+import { fetchInvoices } from '@/api/reportServices';
 
 export type Invoice = {
   Id: string;
@@ -12,7 +12,7 @@ export type Invoice = {
 };
 
 export const getInvoices = createAsyncThunk('invoice/getInvoices', async () => {
-  const data = await fetchInvoices();
+  const data = await fetchInvoices('');
   return data || [];
 });
 

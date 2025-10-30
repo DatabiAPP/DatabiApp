@@ -4,8 +4,11 @@ import { AppHeader } from '@/components/appHeader';
 import { ChartBarInteractive } from '@/components/chart';
 import { InsigtCard } from '@/components/insightCard';
 import { TableDemo } from '@/components/table';
+import { getLocaleTexts } from '@/i18n';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
+  const locale = getLocaleTexts();
+
   return (
     <div className="[--header-height:calc(--spacing(14))]">
       <SidebarProvider className="flex flex-col">

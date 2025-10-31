@@ -1,10 +1,15 @@
-import { AppSidebarContent } from '@/components/sideBar/appSidebarContent';
+import { AppNavbarContent } from '@/components/sideBar/appNavbarContent';
 import { AppSidebarContentSecondary } from '@/components/sideBar/appSidebarContentSecondary';
 import { AppSidebarUser } from './appSidebarUser';
 import { Separator } from '@/components/ui/separator';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '@/components/ui/sidebar';
 import { SIDEBAR_DATA } from './sidebarConfig';
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+import { getLocaleTexts } from '@/i18n';
+import { navbarSchema } from '@/config/navbarSchema';
+
+export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const locale = getLocaleTexts();
+
   return (
     <Sidebar
       collapsible="offcanvas"
@@ -13,7 +18,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     >
       <SidebarHeader className="flex items-center">DATABI</SidebarHeader>
       <SidebarContent>
-        <AppSidebarContent items={SIDEBAR_DATA.sideMain} />
+        <AppNavbarContent
+          navbarLocaleItems={locale.navbar.main}
+          navbarConfigItems={navbarSchema.main}
+        />
       </SidebarContent>
       <SidebarFooter>
         <AppSidebarContentSecondary items={SIDEBAR_DATA.sideSecondary} />

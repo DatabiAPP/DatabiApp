@@ -6,8 +6,8 @@ export const es = {
   },
 
   navbar: {
-    main: {
-      reports: {
+    main: [
+      {
         key: 'reports',
         label: 'Reportes',
         submenu: [
@@ -17,7 +17,7 @@ export const es = {
           { key: 'general', label: 'General' },
         ],
       },
-      graphics: {
+      {
         key: 'graphics',
         label: 'Análisis Gráfico',
         submenu: [
@@ -27,7 +27,7 @@ export const es = {
           { key: 'general', label: 'General' },
         ],
       },
-    },
+    ],
 
     secondaryMenu: [
       { key: 'configuration', label: 'Configuraciones' },

@@ -1,20 +1,17 @@
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
-import { AppSidebar } from '@/components/sideBar/appSidebar';
+import { AppNavbar } from '@/components/sideBar/appNavbar';
 import { AppHeader } from '@/components/appHeader';
 import { ChartBarInteractive } from '@/components/chart';
 import { InsigtCard } from '@/components/insightCard';
 import { TableDemo } from '@/components/table';
-import { getLocaleTexts } from '@/i18n';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  const locale = getLocaleTexts();
-
   return (
     <div className="[--header-height:calc(--spacing(14))]">
       <SidebarProvider className="flex flex-col">
         <AppHeader />
         <div className="flex flex-1">
-          <AppSidebar />
+          <AppNavbar />
           <SidebarInset>
             <div className="flex flex-1 flex-col gap-4 p-4">
               <div className="grid auto-rows-min gap-4 lg:grid-cols-3">

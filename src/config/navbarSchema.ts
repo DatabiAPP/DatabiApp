@@ -1,4 +1,34 @@
-import { ChartBar, NotepadText, MessagesSquare, Cog, History } from 'lucide-react';
+import {
+  ChartBar,
+  NotepadText,
+  MessagesSquare,
+  Cog,
+  History,
+  UserPen,
+  Bell,
+  LogOut,
+  type LucideIcon,
+} from 'lucide-react';
+import { use } from 'react';
+
+export type NavbarLocaleItem = {
+  key: string;
+  label: string;
+  submenu?: NavbarLocaleItem[];
+};
+
+export type NavbarConfigItem = {
+  key: string;
+  icon?: LucideIcon;
+  href?: string;
+  submenu?: NavbarConfigItem[];
+};
+
+export type User = {
+  name: string;
+  email: string;
+  avatar: string;
+};
 
 export const navbarSchema = {
   main: [
@@ -28,5 +58,11 @@ export const navbarSchema = {
     { key: 'configuration', href: '/', icon: Cog },
     { key: 'log', href: '/', icon: History },
     { key: 'suggestions', href: '/', icon: MessagesSquare },
+  ],
+
+  userMenu: [
+    { key: 'account', href: '/', icon: UserPen },
+    { key: 'notifications', href: '/', icon: Bell },
+    { key: 'logout', href: '/', icon: LogOut },
   ],
 };

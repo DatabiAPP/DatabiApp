@@ -34,6 +34,12 @@ export const es = {
       { key: 'log', label: 'Registro' },
       { key: 'suggestions', label: 'Sugerencias' },
     ],
+
+    userMenu: [
+      { key: 'account', label: 'Cuenta' },
+      { key: 'notifications', label: 'Notificaciones' },
+      { key: 'logout', label: 'Salir' },
+    ],
   },
 };
 

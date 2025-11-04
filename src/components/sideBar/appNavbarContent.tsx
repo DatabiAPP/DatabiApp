@@ -1,5 +1,6 @@
-import { ChevronRight, type LucideIcon } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { type NavbarLocaleItem, type NavbarConfigItem } from '@/config/navbarSchema';
 import {
   SidebarGroup,
   SidebarMenu,
@@ -10,31 +11,18 @@ import {
   SidebarMenuSubItem,
 } from '@/components/ui/sidebar';
 
-type NavbarLocaleItem = {
-  key: string;
-  label: string;
-  submenu?: NavbarLocaleItem[];
-};
-
-type NavbarConfigItem = {
-  key: string;
-  icon?: LucideIcon;
-  href?: string;
-  submenu?: NavbarConfigItem[];
-};
-
 export function AppNavbarContent({
-  navbarLocaleItems,
-  navbarConfigItems,
+  localeItems,
+  configItems,
 }: {
-  navbarLocaleItems: NavbarLocaleItem[];
-  navbarConfigItems: NavbarConfigItem[];
+  localeItems: NavbarLocaleItem[];
+  configItems: NavbarConfigItem[];
 }) {
   return (
     <SidebarGroup>
       <SidebarMenu>
-        {navbarConfigItems.map((item, i) => {
-          const localeItem = navbarLocaleItems[i];
+        {(configItems ?? []).map((item, i) => {
+          const localeItem = localeItems[i];
           if (!localeItem) return null;
 
           return (

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type {IExternalDB, ITable} from '../interfaces/externalDB.ts';
+import type {IExternalDB, ITable} from '../interfaces/externalDBInterfaces.ts';
 import type {QueryResult} from '../interfaces/queryResult.ts';
 
 

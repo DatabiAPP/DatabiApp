@@ -1,4 +1,5 @@
-const { Schema, model, Types } = require('mongoose');
+import { Schema, model, Types } from 'mongoose';
+import { type ICompany } from '../interfaces/companyInterfaces.ts';
 
 const PermissionSchema = new Schema({
   name: { type: String, required: true } // ej: "read_reports", "write_config"
@@ -8,19 +9,19 @@ const RoleSchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true },
   permissions: { type: [PermissionSchema], default: [] }
-}, { timestamps: true });
+});
 
 const RecipeSchema = new Schema({
-  
   name: { type: String, required: true },
   description: { type: String },
   queryTemplate: { type: Schema.Types.Mixed, required: true }, // plantilla/JSON de la consulta
-}, { timestamps: true });
+});
 
 const BusinessesSchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true, index: true },
-  roles: { type: [RoleSchema], default: [] }, 
+  roles: { type: [RoleSchema], default: [] },
+  accessibleTables: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }], 
   recipes: { type: [RecipeSchema], default: [] }, 
   createdAt: { type: Date, default: Date.now },
 });
@@ -28,8 +29,9 @@ const BusinessesSchema = new Schema({
 const CompanySchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true, index: true },
-  businessesId: { type: [BusinessesSchema], default: [] }, // empresas bajo su cargo
+  businesses: { type: [BusinessesSchema], default: [] }, // empresas bajo su cargo
+  externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }], // bases de datos externas asociadas
   createdAt: { type: Date, default: Date.now },
 });
 
-module.exports = model('Company', CompanySchema);
+export const Company = model<ICompany>('Company', CompanySchema);

@@ -1,6 +1,6 @@
 import pLimit from 'p-limit';
-import ExternalDB from '../models/externalDB.ts';
-import type {IExternalDB} from '../interfaces/externalDB.ts';
+import ExternalDB from '../models/externalDBModel.ts';
+import type {IExternalDB} from '../interfaces/externalDBInterfaces.ts';
 import { getOriginHandler } from './originStrategyHandlers.ts';
 
 const activeUpdates = new Set();

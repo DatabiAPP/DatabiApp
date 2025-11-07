@@ -1,4 +1,4 @@
-import type {IExternalDB, ITable} from '../interfaces/externalDB.ts';
+import type {IExternalDB, ITable} from '../interfaces/externalDBInterfaces.ts';
 import quickBooksDesktopHandler from './quickBooksDesktopHandler.ts';
 
 // Todos los handlers deben exponer esta interfaz

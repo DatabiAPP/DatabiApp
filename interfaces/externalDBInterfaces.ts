@@ -13,14 +13,12 @@ export interface ITable {
   params: IParam[];
   lastSync?: Date;
   syncField?: String;
-  data: any[]; 
 }
 
 export interface IExternalDB extends Document {
   _id: Types.ObjectId;
-  businessId: Types.ObjectId;
   name: string;
-  typeOfOrigin: string; // falta verificar posibles valores
+  typeOfOrigin: string; 
   endpointUrl: string;
   auth?: any;
   tables: ITable[];

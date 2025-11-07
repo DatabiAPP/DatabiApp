@@ -13,14 +13,12 @@ const TableSchema = new Schema({
   name: { type: String, required: true },
   alias: { type: String},   
   params: { type: [ParamSchema], default: [] },
-  lastSync: { type: Date },
-  syncField: { type: String }, // campo de tipo fecha para sincronizaciones incrementales
-  data: { type: Schema.Types.Mixed, default: {} } 
+  lastSync: { type: Date }, // campo de tipo fecha para sincronizaciones incrementales
+  syncField: { type: String }
 }, { _id: false })
 
 //Véase Business como un negocio dentro de una empresa (Company)
 const ExternalDbSchema = new Schema({
-  businessId: { type: Types.ObjectId, ref: 'Business', required: true, index: true },
   name: { type: String, required: true },
   typeOfOrigin: { type: String, default:'quickbooks_desktop' },
   endpointUrl: { type: String, required: true },

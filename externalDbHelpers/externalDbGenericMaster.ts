@@ -1,6 +1,6 @@
 import pLimit from 'p-limit';
-import ExternalDB from '../models/externalDBModel.ts';
-import type {IExternalDB} from '../interfaces/externalDBInterfaces.ts';
+import ExternalDb from '../models/externalDbModel.ts';
+import type {IExternalDB} from '../interfaces/externalDbInterfaces.ts';
 import { getOriginHandler } from './originStrategyHandlers.ts';
 
 const activeUpdates = new Set();
@@ -12,7 +12,7 @@ async function syncSingleDB(db : IExternalDB) {
   try {
     console.log(`${db.name} - Paso [1/3]: iniciando sincronización de tablas...`);
 
-    const handler = getOriginHandler(db.typeOfOrigin);
+  const handler = getOriginHandler(db.typeOfOrigin || '');
     if (!Array.isArray(db.tables) || db.tables.length === 0) {
       console.warn(`${db.name} - Paso [1/3]: no hay tablas que sincronizar`);
       return;
@@ -23,7 +23,7 @@ async function syncSingleDB(db : IExternalDB) {
         try {
           console.log(`${db.name} - Paso [2/3]: sincronizando ${table.name} → tabla (${index + 1} de ${db.tables.length})`);
 
-          activeUpdates.add(db._id.toString()+table.name);
+          activeUpdates.add((db._id as any).toString()+table.name);
 
           const data = await handler.syncTable(db, table);
 
@@ -40,7 +40,7 @@ async function syncSingleDB(db : IExternalDB) {
         } catch (err) {
           console.log(`${db.name} - Paso [2/3]: ERROR durante sicronizado de ${table.name} → tabla (${index + 1} de ${db.tables.length})`);
         } finally {
-          activeUpdates.delete(db._id.toString()+table.name);
+          activeUpdates.delete((db._id as any).toString()+table.name);
         }
       })
     );
@@ -56,7 +56,7 @@ async function syncSingleDB(db : IExternalDB) {
 export async function syncAllDatabases() {
   console.log('DATABI MAIN - sincronización global de BDs:', new Date().toISOString());
 
-  const allDbs : IExternalDB[] = await ExternalDB.find();
+  const allDbs : IExternalDB[] = await ExternalDb.find();
 
   //esto permite actualizar los orígenes de múltiples empresas en paralelo
   const dbTasks = allDbs.map(db  => limit(() => syncSingleDB(db)));

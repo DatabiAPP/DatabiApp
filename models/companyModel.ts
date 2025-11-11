@@ -1,5 +1,6 @@
 import { Schema, model, Types } from 'mongoose';
 import { type ICompany } from '../interfaces/companyInterfaces.ts';
+import { applyIdTransform } from '../utils/modelUtils.ts';
 
 const PermissionSchema = new Schema({
   name: { type: String, required: true } // ej: "read_reports", "write_config"
@@ -33,5 +34,8 @@ const CompanySchema = new Schema({
   externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }], // bases de datos externas asociadas
   createdAt: { type: Date, default: Date.now },
 });
+
+// Apply common toJSON transform
+applyIdTransform(CompanySchema);
 
 export const Company = model<ICompany>('Company', CompanySchema);

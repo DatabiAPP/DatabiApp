@@ -1,15 +1,62 @@
-import  ExternalDB  from '../models/externalDBModel.ts';
-import  {type IExternalDB}  from '../interfaces/externalDBInterfaces.ts';
+import { type Request, type Response } from 'express';
+import * as externalDbService from '../services/externalDbService.ts';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
+import { type IExternalDB, type ITable } from '../interfaces/externalDbInterfaces.ts';
 
+export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  assertOrThrow(id, 400, 'ID de base externa requerido');
 
-export const createExternalDB = async (data: IExternalDB) => {
-  const externalDB = new ExternalDB(data);
-  await externalDB.save();
-  return externalDB;
-};
+  const found = await externalDbService.getExternalDbById(id);
+  res.json(found);
+});
 
-export const getExternalDBsByCompanyId = async (id: string) => {
-  const externalDB = await ExternalDB.findById(id);
-  if (!externalDB) throw new Error('External database not found');
-  return externalDB;
-};
+export const createExternalDb = asyncHandler(async (req: Request, res: Response) => {
+  const payload = req.body as Partial<IExternalDB>;
+  assertOrThrow(payload, 400, 'Datos de base externa requeridos');
+  assertOrThrow(payload.name, 400, 'El nombre de la base externa es requerido');
+
+  const created = await externalDbService.createExternalDb(payload);
+  res.status(201).json(created);
+});
+
+export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const updates = req.body as Partial<IExternalDB>;
+  assertOrThrow(id, 400, 'ID de base externa requerido');
+  assertOrThrow(updates, 400, 'Datos de actualización requeridos');
+
+  const updated = await externalDbService.updateExternalDb(id, updates);
+  res.json(updated);
+});
+
+export const deleteExternalDb = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  assertOrThrow(id, 400, 'ID de base externa requerido');
+
+  const deleted = await externalDbService.deleteExternalDb(id);
+  res.json(deleted);
+});
+
+export const addTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
+  const { externalDbId } = req.params;
+  const table = req.body as ITable;
+  assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
+  assertOrThrow(table, 400, 'Datos de la tabla requeridos');
+  assertOrThrow(table.name, 400, 'El nombre de la tabla es requerido');
+
+  const updated = await externalDbService.addTableToExternalDb(externalDbId, table);
+  res.json(updated);
+});
+
+export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
+  const { externalDbId, tableName } = req.params;
+  assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
+  assertOrThrow(tableName, 400, 'El nombre de la tabla es requerido');
+
+  const updated = await externalDbService.removeTableFromExternalDb(externalDbId, tableName);
+  res.json(updated);
+});
+// Re-export everything from the new controller file to keep compatibility while migrating casing
+// Deprecated: use controllers/externalDbController.ts (lowercase 'b')
+export {};

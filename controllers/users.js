@@ -1,3 +1,4 @@
+// @ts-nocheck
 const User = require('../models/users.js'); 
 const bcrypt = require('bcrypt');
 

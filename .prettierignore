@@ -1,0 +1,10 @@
+node_modules
+dist
+build
+.git
+.vscode
+*.log
+coverage
+package-lock.json
+mockup_simple/*.json
+mockup_simple/*.md

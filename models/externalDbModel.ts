@@ -1,3 +1,6 @@
+// Re-export to keep backward compatibility while renaming to externalDbModel.ts
+// Deprecated: use models/externalDbModel.ts (lowercase 'b')
+export {};
 import mongoose from 'mongoose';
 
 const { Schema, model, Types } = mongoose;
@@ -27,6 +30,12 @@ const ExternalDbSchema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
-const ExternalDb = model('ExternalDb', ExternalDbSchema);
+import { applyIdTransform } from '../utils/modelUtils.ts';
+
+// Apply common toJSON transform
+applyIdTransform(ExternalDbSchema);
+
+// Evitar overwrite cuando el mismo modelo se carga varias veces
+const ExternalDb = mongoose.models?.ExternalDb || model('ExternalDb', ExternalDbSchema as any);
 
 export default ExternalDb;

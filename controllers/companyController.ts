@@ -15,6 +15,7 @@ export const getCompanyById = asyncHandler(async (req: Request, res: Response) =
 export const createCompany = asyncHandler(async (req: Request, res: Response) => {
   const companyData = req.body as Partial<ICompany>;
   assertOrThrow(companyData, 400, 'Datos de compañía requeridos');
+  assertOrThrow(companyData.name, 400, 'El nombre de la compañía es requerido');
 
   const newCompany = await companyService.createCompany(companyData);
 
@@ -45,6 +46,7 @@ export const addBusinessToCompany = asyncHandler(async (req: Request, res: Respo
   const newBusiness = req.body as IBusiness;
   assertOrThrow(companyId, 400, 'ID de compañía requerido');
   assertOrThrow(newBusiness, 400, 'Datos del negocio requeridos');
+  assertOrThrow(newBusiness.name, 400, 'El nombre del negocio es requerido');
 
   const updatedCompany = await companyService.addBusinessToCompany(companyId, newBusiness);
   res.json(updatedCompany);

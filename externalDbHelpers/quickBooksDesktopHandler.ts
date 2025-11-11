@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type {IExternalDB, ITable} from '../interfaces/externalDBInterfaces.ts';
+import type {IExternalDB, ITable} from '../interfaces/externalDbInterfaces.ts';
 import type {QueryResult} from '../interfaces/queryResult.ts';
 
 
@@ -46,8 +46,8 @@ async function executeQuery(db: IExternalDB, sql: string, pageToken?: string ): 
  */
 async function syncTable(db : IExternalDB, table : ITable) : Promise<any> {
   const paramsToFetch = (table.params || [])
-    .filter(p => !p.sourceRef)
-    .map(p => p.name);
+    .filter((p: any) => !p.sourceRef)
+    .map((p: any) => p.name);
 
   const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];
   const sql = generateSQL(finalParams, table);

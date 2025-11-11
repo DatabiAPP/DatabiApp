@@ -14,7 +14,5 @@ router.post('/:externalDbId/tables', externalDbController.addTableToExternalDb);
 router.delete('/:externalDbId/tables/:tableName', externalDbController.removeTableFromExternalDb);
 
 export default router;
-// Re-export from the new-cased routes file to keep compatibility while we migrate file names
-// Deprecated: use routes/externalDbRoutes.ts (lowercase 'b')
-export {};
+
 

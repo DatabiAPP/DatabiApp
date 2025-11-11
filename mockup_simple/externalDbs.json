@@ -1,11 +1,12 @@
 [
   {
     "name": "External DB - Finanzas",
-    "typeOfOrigin": "QuickBooks",
-    "endpointUrl": "https://api.example.com/finanzas",
+    "typeOfOrigin": "quickbooks_desktop",
+    "endpointUrl": "https://connect.skyvia.com/87419yo7",
     "tables": [
-      { "name": "invoices", "params": [ { "name": "invoiceId", "type": "string" } ] },
-      { "name": "customers", "params": [ { "name": "customerId", "type": "string" } ] }
+      { "name": "Invoice", "syncField":"TxnDate", "params": [ { "name": "RefNumber", "alias": "Num. Referencia", "type": "string" },
+      { "name": "TxnDate", "alias": "Fecha de Transacción", "type": "date" } ,
+      { "name": "CustomerName", "alias": "Cliente", "type": "string" }  ] }
     ]
   },
   {

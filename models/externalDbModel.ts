@@ -1,6 +1,3 @@
-// Re-export to keep backward compatibility while renaming to externalDbModel.ts
-// Deprecated: use models/externalDbModel.ts (lowercase 'b')
-export {};
 import mongoose from 'mongoose';
 
 const { Schema, model, Types } = mongoose;

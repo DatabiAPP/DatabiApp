@@ -40,13 +40,13 @@ app.use((err: any, req: any, res: any, next: any) => {
   res.status(status).json({ error: message });
 });
 
-mongoose.connect(mongoUri)
+mongoose
+  .connect(mongoUri)
   .then(() => console.log('Conexión a MongoDB exitosa'))
   .catch(err => console.error('No se logró conexión a MongoDB', err));
 
 // Servidor escuchando
 app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
-  //syncAllDatabases();
+  syncAllDatabases();
 });
-

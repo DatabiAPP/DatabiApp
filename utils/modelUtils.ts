@@ -1,9 +1,5 @@
 import { Schema } from 'mongoose';
 
-/**
- * Apply a common toJSON transform to a schema: map _id -> id and remove __v.
- * Use this helper to keep transform logic consistent across models.
- */
 export function applyIdTransform(schema: Schema) {
   schema.set('toJSON', {
     virtuals: true,

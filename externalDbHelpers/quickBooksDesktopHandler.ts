@@ -1,66 +1,60 @@
 import axios from 'axios';
-import type { IExternalDB, ITable } from '../interfaces/externalDbInterfaces.ts';
-import type { QueryResult } from '../interfaces/queryResult.ts';
-
-function generateSelectClause(params?: string[]): string {
-  if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';
-  return params.join(', ');
-}
-
-function generateSQL(params: string[], table: ITable): string {
-  const selectClause = generateSelectClause(params);
-  let sql = `SELECT ${selectClause} FROM ${table.name}`;
-
-  if (table.lastSync && table.syncField) {
-    const lastSyncISO = table.lastSync.toISOString();
-    sql += ` WHERE ${table.syncField} >= '${lastSyncISO}'`;
-  }
-
-  return sql;
-}
+import type { IExternalDB, ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
+import type { IQueryResult } from '../interfaces/queryResult.ts';
+import { generateSQL, isQueryResult } from '../utils/dbUtils.ts';
 
 async function executeQuery(
   db: IExternalDB,
   sql: string,
   pageToken?: string
-): Promise<QueryResult> {
-  const body: any = { sql };
+): Promise<IQueryResult> {
+  const body: { sql: string; nextPageToken?: string } = { sql };
   if (pageToken) body.nextPageToken = pageToken;
-  const response = await axios.post(`${db.endpointUrl}/execute`, body, {
+
+  const response = await axios.post<{
+    data?: Record<string, unknown>[];
+    nextPageToken?: string | null;
+  }>(`${db.endpointUrl}/execute`, body, {
     headers: {
       ...(db.auth?.token ? { Authorization: `Bearer ${db.auth.token}` } : {}),
       'Content-Type': 'application/json',
     },
   });
+
   const res = response.data || {};
   return {
     data: Array.isArray(res.data) ? res.data : [],
+    db,
+    sql,
     nextPageToken: res.nextPageToken ?? null,
   };
 }
 
-/**
- * Sincroniza una tabla de QuickBooks Desktop.
- */
-async function syncTable(db: IExternalDB, table: ITable): Promise<any> {
+/*
+Sincroniza una tabla de QuickBooks Desktop. Usando sobrecarga de funciones
+Si viene un IExternalDB y un ITable, se ejecuta una consulta SQL para sincronizar la tabla.
+Si viene un IQueryResult, se reutiliza la información de la consulta anterior.
+*/
+async function syncTable(db: IExternalDB, table: ITable): Promise<IQueryResult>;
+async function syncTable(previousRes: IQueryResult): Promise<IQueryResult>;
+
+async function syncTable(arg1: IExternalDB | IQueryResult, arg2?: ITable): Promise<IQueryResult> {
+  if (isQueryResult(arg1)) {
+    const { db, sql, nextPageToken } = arg1;
+    return await executeQuery(db as IExternalDB, sql as string, nextPageToken || undefined);
+  }
+
+  const db = arg1 as IExternalDB;
+  const table = arg2 as ITable;
+
   const paramsToFetch = (table.params || [])
-    .filter((p: any) => !p.sourceRef)
-    .map((p: any) => p.name);
+    .filter((p: IParam) => !p.sourceRef)
+    .map((p: IParam) => p.name);
 
   const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];
   const sql = generateSQL(finalParams, table);
 
-  let allData: any[] = [];
-  let nextPageToken: string | null = null;
-
-  do {
-    const result: QueryResult = await executeQuery(db, sql, nextPageToken || undefined);
-    allData.push(...result.data);
-    nextPageToken = result.nextPageToken || null;
-    break; // 1 iteracion por ahora para testing
-  } while (nextPageToken);
-
-  return allData;
+  return await executeQuery(db, sql);
 }
 
 export default { syncTable };

@@ -57,6 +57,4 @@ export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: 
   const updated = await externalDbService.removeTableFromExternalDb(externalDbId, tableName);
   res.json(updated);
 });
-// Re-export everything from the new controller file to keep compatibility while migrating casing
-// Deprecated: use controllers/externalDbController.ts (lowercase 'b')
 export {};

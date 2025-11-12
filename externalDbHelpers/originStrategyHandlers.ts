@@ -1,9 +1,16 @@
-import type {IExternalDB, ITable} from '../interfaces/externalDbInterfaces.ts';
+import type { IExternalDB, ITable } from '../interfaces/externalDbInterfaces.ts';
+import type { IQueryResult } from '../interfaces/queryResult.ts';
 import quickBooksDesktopHandler from './quickBooksDesktopHandler.ts';
 
-// Todos los handlers deben exponer esta interfaz
+// Todos los handlers deben exponer esta interfaz. La implementación puede
+// devolver una sola página (QueryResult) cuando se le pasa pageToken, o bien
+// devolver todos los registros (Record<string, unknown>[]) si no se pasa token.
 export interface OriginHandler {
-  syncTable(db: IExternalDB, table: ITable): Promise<any[]>;
+  syncTable(
+    db: IExternalDB,
+    table: ITable,
+    pageToken?: string
+  ): Promise<Record<string, unknown>[] | IQueryResult>;
 }
 
 //este map sigue el patrón Strategy, lo que permite agregar nuevos orígenes fácilmente a futuro

@@ -2,6 +2,7 @@ import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
 import type { IExternalDB } from '../interfaces/externalDbInterfaces.ts';
+import type { IQueryResult } from '../interfaces/queryResult.ts';
 import { getOriginHandler } from './originStrategyHandlers.ts';
 
 const activeUpdates = new Set();
@@ -56,7 +57,11 @@ async function syncSingleDB(db: IExternalDB) {
 
           activeUpdates.add((db._id as any).toString() + table.name);
 
-          const data = await handler.syncTable(db, table);
+          let result = (await handler.syncTable(db, table)) as IQueryResult;
+
+          const data = result.data;
+          result = (await handler.syncTable(db, table)) as IQueryResult;
+          data.push(...result.data);
 
           // Persiste los resultados en colección dinámica por tabla
           const collectionName = buildCollectionName(table.name, (db._id as any).toString());
@@ -71,9 +76,11 @@ async function syncSingleDB(db: IExternalDB) {
             session = await mongoose.startSession();
           } catch (startErr) {
             console.warn(
-              `${db.name} - No fue posible iniciar session de MongoDB para transacción, se usará fallback: ${(
-                startErr as Error
-              ).message}`
+              `${
+                db.name
+              } - No fue posible iniciar session de MongoDB para transacción, se usará fallback: ${
+                (startErr as Error).message
+              }`
             );
             session = undefined;
           }
@@ -97,9 +104,7 @@ async function syncSingleDB(db: IExternalDB) {
               });
             } catch (txErr) {
               console.error(
-                `${db.name} - Transacción abortada para ${table.name}: ${(
-                  txErr as Error
-                ).message}`
+                `${db.name} - Transacción abortada para ${table.name}: ${(txErr as Error).message}`
               );
               throw txErr;
             } finally {

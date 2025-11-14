@@ -3,5 +3,5 @@ export interface IQueryResult {
   data: Record<string, unknown>[];
   db: IExternalDB;
   sql: string;
-  nextPageToken: string | null;
+  nextPageToken: string | undefined;
 }

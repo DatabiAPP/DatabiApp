@@ -26,7 +26,7 @@ async function executeQuery(
     data: Array.isArray(res.data) ? res.data : [],
     db,
     sql,
-    nextPageToken: res.nextPageToken ?? null,
+    nextPageToken: res.nextPageToken ?? undefined,
   };
 }
 

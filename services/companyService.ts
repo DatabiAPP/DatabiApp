@@ -3,91 +3,88 @@ import { type ICompany, type IBusiness } from '../interfaces/companyInterfaces.t
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 
-// Payload type aliases for clarity and reuse
-type CompanyPayload = Partial<ICompany>;
+// Payload type aliases
+export type CompanyPayload = Partial<ICompany>;
+export type BusinessPayload = Partial<IBusiness>;
 
-// Helper types and builder for add-business atomic operation
-type BusinessNameFilter = FilterQuery<ICompany> & { 'businesses.name'?: { $ne: string } };
-function buildAddBusinessQuery(companyId: string, newBusiness: IBusiness) {
-  const filter: BusinessNameFilter = {
-    _id: new Types.ObjectId(companyId),
-    'businesses.name': { $ne: newBusiness.name },
-  };
-  const update: UpdateQuery<ICompany> = { $push: { businesses: newBusiness } };
-  const options = { new: true };
-  return { filter, update, options } as const;
+// Utilidades
+const oid = (id: string) => new Types.ObjectId(id);
+
+async function ensureCompanyExists(companyId: string) {
+  const exists = await Company.exists({ _id: oid(companyId) });
+  assertOrThrow(exists, 404, 'Compañía no encontrada');
 }
 
-// Helper para construir la operación atómica de remover un business
-function buildRemoveBusinessQuery(companyId: string, businessId: string) {
-  const filter = { _id: new Types.ObjectId(companyId), 'businesses._id': new Types.ObjectId(businessId) } as const;
-  const update: UpdateQuery<ICompany> = { $pull: { businesses: { _id: new Types.ObjectId(businessId) } } };
-  const options = { new: true };
-  return { filter, update, options } as const;
+async function atomicBusinessUpdate(
+  companyId: string,
+  filter: FilterQuery<ICompany>,
+  update: UpdateQuery<ICompany>
+) {
+  const updated = await Company.findOneAndUpdate({ _id: oid(companyId), ...filter }, update, {
+    new: true,
+  }).exec();
+
+  if (updated) return updated;
+
+  await ensureCompanyExists(companyId);
+  assertOrThrow(false, 404, 'Negocio no encontrado');
 }
 
+// CRUD Company --------------------------------------------------
 export const getCompanyById = async (id: string) => {
   const company = await Company.findById(id).populate('externalDbs').exec();
   assertOrThrow(company, 404, 'Compañía no encontrada');
   return company;
 };
 
-// Crear nueva compañía
-export const createCompany = async (companyData: CompanyPayload) => {
-  const { businesses, ...companyOnly } = companyData as CompanyPayload & { businesses?: IBusiness[] };
-  const newCompany = new Company(companyOnly as CompanyPayload);
-  return await newCompany.save();
+export const createCompany = async (payload: CompanyPayload) => {
+  const { businesses, ...clean } = payload;
+  return await new Company(clean).save();
 };
 
-// Actualizar compañía
 export const updateCompany = async (id: string, updates: CompanyPayload) => {
-  const updatedCompany = await Company.findByIdAndUpdate(
-    id,
-    { $set: updates},
-    { new: true, runValidators: true }
-  );
-  assertOrThrow(updatedCompany, 404, 'Compañía no encontrada');
-  return updatedCompany;
+  const updated = await Company.findByIdAndUpdate(id, updates, {
+    new: true,
+    runValidators: true,
+  }).exec();
+
+  assertOrThrow(updated, 404, 'Compañía no encontrada');
+  return updated;
 };
 
-// Eliminar compañía
 export const deleteCompany = async (id: string) => {
-  const deleted = await Company.findByIdAndDelete(id);
+  const deleted = await Company.findByIdAndDelete(id).exec();
   assertOrThrow(deleted, 404, 'Compañía no encontrada');
   return deleted;
 };
 
-// Agregar negocio a una compañía
+// Business ops --------------------------------------------------
 export const addBusinessToCompany = async (companyId: string, newBusiness: IBusiness) => {
-  // Usar operación atómica para evitar race conditions y duplicados por name
-  const { filter, update, options } = buildAddBusinessQuery(companyId, newBusiness);
-  const updated = await Company.findOneAndUpdate(filter, update, options).exec();
-  if (updated) return updated;
-
-  // Determinar si la compañía no existe o el business ya estaba presente
-  const companyExists = await Company.exists({ _id: new Types.ObjectId(companyId) });
-  assertOrThrow(companyExists, 404, 'Compañía no encontrada');
-
-  const businessExists = await Company.exists({ _id: new Types.ObjectId(companyId), 'businesses.name': newBusiness.name });
-  assertOrThrow(!businessExists, 409, 'Negocio ya existe en la compañía');
-
-  // Fallback
-  assertOrThrow(false, 400, 'No se pudo añadir negocio');
+  return atomicBusinessUpdate(
+    companyId,
+    { 'businesses.name': { $ne: newBusiness.name } },
+    { $push: { businesses: newBusiness } }
+  );
 };
 
-// Eliminar negocio de una compañía
+export const updateBusinessInCompany = async (
+  companyId: string,
+  businessId: string,
+  updates: BusinessPayload
+) => {
+  const set: Record<string, unknown> = {};
+
+  for (const [key, val] of Object.entries(updates)) {
+    if (key !== 'name') set[`businesses.$.${key}`] = val;
+  }
+
+  return atomicBusinessUpdate(companyId, { 'businesses._id': oid(businessId) }, { $set: set });
+};
+
 export const removeBusinessFromCompany = async (companyId: string, businessId: string) => {
-  const { filter, update, options } = buildRemoveBusinessQuery(companyId, businessId);
-  const updated = await Company.findOneAndUpdate(filter, update, options).exec();
-  if (updated) return updated;
-
-  // Si no se actualizó: determinar si la compañía existe o el business no estaba presente
-  const companyExists = await Company.exists({ _id: new Types.ObjectId(companyId) });
-  assertOrThrow(companyExists, 404, 'Compañía no encontrada');
-
-  const businessExists = await Company.exists({ _id: new Types.ObjectId(companyId), 'businesses._id': new Types.ObjectId(businessId) });
-  assertOrThrow(businessExists, 404, 'Negocio no encontrado');
-
-  // Fallback
-  assertOrThrow(false, 400, 'No se pudo eliminar negocio');
+  return atomicBusinessUpdate(
+    companyId,
+    { 'businesses._id': oid(businessId) },
+    { $pull: { businesses: { _id: oid(businessId) } } }
+  );
 };

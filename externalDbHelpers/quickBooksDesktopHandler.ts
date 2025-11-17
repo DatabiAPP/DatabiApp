@@ -8,7 +8,7 @@ async function executeQuery(
   sql: string,
   pageToken?: string
 ): Promise<IQueryResult> {
-  const body: { sql: string; nextPageToken?: string } = { sql };
+  const body: { sql: string; nextPageToken?: string; pageSize: number } = { sql, pageSize: 1000 };
   if (pageToken) body.nextPageToken = pageToken;
 
   const response = await axios.post<{

@@ -4,9 +4,17 @@
     "typeOfOrigin": "quickbooks_desktop",
     "endpointUrl": "https://connect.skyvia.com/4v65xnl0",
     "tables": [
-      { "name": "Invoice", "syncField":"TxnDate", "params": [ { "name": "RefNumber", "alias": "Num. Referencia", "type": "string" },
-      { "name": "TxnDate", "alias": "Fecha de Transacción", "type": "date" } ,
-      { "name": "CustomerName", "alias": "Cliente", "type": "string" }  ] }
+      {
+        "name": "Invoice",
+        "initialSyncField": "TxnDate",
+        "progressiveSyncField": "TimeModified",
+        "params": [
+          { "name": "Id", "alias": "Origin Id", "type": "string", "isKey": true },
+          { "name": "RefNumber", "alias": "Num. Referencia", "type": "string"},
+          { "name": "TxnDate", "alias": "Fecha de Transacción", "type": "date" },
+          { "name": "CustomerName", "alias": "Cliente", "type": "string" }
+        ]
+      }
     ]
-  },
+  }
 ]

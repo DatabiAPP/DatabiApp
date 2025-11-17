@@ -2,86 +2,108 @@ import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { type IExternalDB, type ITable } from '../interfaces/externalDbInterfaces.ts';
+import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
 
 type ExternalDbPayload = Partial<IExternalDB>;
 type TablePayload = Partial<ITable>;
 
-// Helpers para construir operaciones atómicas reutilizables
-function buildAddTableQuery(externalDbId: string, table: ITable) {
-  type TableNameFilter = FilterQuery<IExternalDB> & { 'tables.name'?: { $ne: string } };
-  const filter: TableNameFilter = { _id: new Types.ObjectId(externalDbId), 'tables.name': { $ne: table.name } };
-  const update: UpdateQuery<IExternalDB> = { $push: { tables: table } };
-  const options = { new: true };
-  return { filter, update, options } as const;
+// Convertir id a ObjectId
+const oid = (id: string) => new Types.ObjectId(id);
+
+// Verificar existencia de DB
+async function ensureDbExists(externalDbId: string) {
+  const exists = await ExternalDb.exists({ _id: oid(externalDbId) });
+  assertOrThrow(exists, 404, 'Base externa no encontrada');
 }
 
-function buildRemoveTableQuery(externalDbId: string, tableName: string) {
-  const filter: FilterQuery<IExternalDB> = { _id: new Types.ObjectId(externalDbId), 'tables.name': tableName };
-  const update: UpdateQuery<IExternalDB> = { $pull: { tables: { name: tableName } } };
-  const options = { new: true };
-  return { filter, update, options } as const;
+// Actualización atómica genérica sobre tablas
+async function atomicTableUpdate(
+  externalDbId: string,
+  filter: FilterQuery<IExternalDB>,
+  update: UpdateQuery<IExternalDB>
+) {
+  const updated = await ExternalDb.findOneAndUpdate({ _id: oid(externalDbId), ...filter }, update, {
+    new: true,
+  }).exec();
+
+  if (updated) return updated;
+
+  await ensureDbExists(externalDbId);
+  assertOrThrow(false, 404, 'Tabla no encontrada');
 }
 
-// Obtener ExternalDb por id
+// CRUD ExternalDb ---------------------------------------------
+
 export const getExternalDbById = async (id: string) => {
   const found = await ExternalDb.findById(id).exec();
   assertOrThrow(found, 404, 'Base externa no encontrada');
   return found;
 };
 
-// Crear nueva ExternalDb (ignora `tables` en el payload para centralizar operaciones)
-export const createExternalDb = async (data: ExternalDbPayload) => {
-  const { tables, ...payload } = data as ExternalDbPayload & { tables?: ITable[] };
-  const newDoc = new ExternalDb(payload as ExternalDbPayload);
-  return await newDoc.save();
+export const createExternalDb = async (payload: ExternalDbPayload) => {
+  const { tables, ...clean } = payload;
+
+  // No crear tablas aquí — eso se hace explícitamente con addTable.
+  return await new ExternalDb(clean).save();
 };
 
-// Actualizar ExternalDb
 export const updateExternalDb = async (id: string, updates: ExternalDbPayload) => {
-  const updated = await ExternalDb.findByIdAndUpdate(
-    id,
-    { $set: updates },
-    { new: true, runValidators: true }
-  ).exec();
+  const updated = await ExternalDb.findByIdAndUpdate(id, updates, {
+    new: true,
+    runValidators: true,
+  }).exec();
+
   assertOrThrow(updated, 404, 'Base externa no encontrada');
   return updated;
 };
 
-// Borrar ExternalDb
 export const deleteExternalDb = async (id: string) => {
   const deleted = await ExternalDb.findByIdAndDelete(id).exec();
   assertOrThrow(deleted, 404, 'Base externa no encontrada');
   return deleted;
 };
 
-// Añadir tabla a ExternalDb (operación atómica que evita duplicados por `name`)
-export const addTableToExternalDb = async (externalDbId: string, table: TablePayload) => {
-  assertOrThrow(table && table.name, 400, 'El nombre de la tabla es requerido');
-  
-  const { filter, update, options } = buildAddTableQuery(externalDbId, table as ITable);
-  const updated = await ExternalDb.findOneAndUpdate(filter, update, options).exec();
-  if (updated) return updated;
+// Operaciones sobre tablas --------------------------------------
 
-  // Determinar si ya existía la tabla o si la base externa no existe
-  const tableExists = await ExternalDb.exists({ _id: new Types.ObjectId(externalDbId), 'tables.name': table.name });
-  if (tableExists) assertOrThrow(false, 409, 'La tabla ya existe');
-  assertOrThrow(false, 404, 'Base externa no encontrada');
+// Crear tabla
+export const addTableToExternalDb = async (externalDbId: string, table: ITable) => {
+  validateAndGetUniqueKey(table);
+
+  return atomicTableUpdate(
+    externalDbId,
+    { 'tables.name': { $ne: table.name } },
+    { $push: { tables: table } }
+  );
 };
 
-// Eliminar tabla de ExternalDb por nombre
+// Editar tabla existente
+export const updateTableToExternalDb = async (
+  externalDbId: string,
+  tableName: string,
+  updates: TablePayload
+) => {
+  // Si el payload incluye cambios en params, validar uniqueKey de forma correcta
+  if (updates.params) {
+    const temp: ITable = { name: tableName, params: updates.params } as ITable;
+    validateAndGetUniqueKey(temp);
+  }
+
+  // No permite cambiar el name
+  const set: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(updates)) {
+    if (key !== 'name') {
+      set[`tables.$.${key}`] = val;
+    }
+  }
+
+  return atomicTableUpdate(externalDbId, { 'tables.name': tableName }, { $set: set });
+};
+
+// Eliminar tabla
 export const removeTableFromExternalDb = async (externalDbId: string, tableName: string) => {
-  assertOrThrow(tableName, 400, 'El nombre de la tabla es requerido');
-  const { filter, update, options } = buildRemoveTableQuery(externalDbId, tableName);
-  const updated = await ExternalDb.findOneAndUpdate(filter, update, options).exec();
-  if (updated) return updated;
-
-  // Si no se actualizó: comprobar existencia
-  const exists = await ExternalDb.exists({ _id: new Types.ObjectId(externalDbId) });
-  assertOrThrow(exists, 404, 'Base externa no encontrada');
-
-  const tableExists = await ExternalDb.exists({ _id: new Types.ObjectId(externalDbId), 'tables.name': tableName });
-  assertOrThrow(tableExists, 404, 'Base externa o tabla no encontrada');
-
-  // Fallback
-  assertOrThrow(false, 400, 'No se pudo eliminar la tabla');
+  return atomicTableUpdate(
+    externalDbId,
+    { 'tables.name': tableName },
+    { $pull: { tables: { name: tableName } } }
+  );
 };

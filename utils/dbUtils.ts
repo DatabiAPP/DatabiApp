@@ -1,7 +1,12 @@
 import mongoose from 'mongoose';
 import DynamicModelRegistry from './dynamicModelRegistry.ts';
-import type { ITable } from '../interfaces/externalDbInterfaces.ts';
+import type { ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
+import { assertOrThrow } from './errorHandlerUtils.ts';
 import type { IQueryResult } from '../interfaces/queryResult.ts';
+
+function getSyncField(table: ITable): string | undefined {
+  return table.initiallySynced ? table.progressiveSyncField : table.initialSyncField;
+}
 
 export function generateSelectClause(params?: string[]): string {
   if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';
@@ -10,15 +15,17 @@ export function generateSelectClause(params?: string[]): string {
 
 export function generateSQL(params: string[], table: ITable): string {
   const selectClause = generateSelectClause(params);
+  const syncField = getSyncField(table);
+
   let sql = `SELECT ${selectClause} FROM ${table.name}`;
 
-  if (table.lastSync && table.syncField) {
+  if (syncField && table.lastSync) {
     const lastSyncISO = table.lastSync.toISOString();
-    sql += ` WHERE ${table.syncField} > '${lastSyncISO}'`;
+    sql += ` WHERE ${syncField} > '${lastSyncISO}'`;
   }
 
-  if (table.syncField) {
-    sql += ` ORDER BY ${table.syncField} ASC`;
+  if (syncField) {
+    sql += ` ORDER BY ${syncField} ASC`;
   }
 
   return sql;
@@ -32,27 +39,57 @@ export const isQueryResult = (v: unknown): v is IQueryResult => {
 
 const dynamicRegistry = DynamicModelRegistry.getInstance();
 
-export function sanitizeName(name: string): string {
-  return dynamicRegistry.sanitizeName(name);
+export function getDynamicModel(
+  collectionName: string,
+  params?: IParam[]
+): mongoose.Model<Record<string, unknown>> {
+  return dynamicRegistry.getDynamicModel(collectionName, params);
 }
 
-export function buildCollectionName(tableName: string, dbId: string): string {
-  return dynamicRegistry.buildCollectionName(tableName, dbId);
-}
-
-export function getDynamicModel(collectionName: string): mongoose.Model<Record<string, unknown>> {
-  return dynamicRegistry.getDynamicModel(collectionName);
+export function buildSchemaFromParams(params?: IParam[]) {
+  return (dynamicRegistry as any).buildSchemaFromParams?.(params);
 }
 
 export function computePageMaxTs(
   data: Record<string, unknown>[],
-  syncField?: string
+  timestampField?: string
 ): Date | undefined {
-  if (!syncField || data.length === 0) return undefined;
+  if (!timestampField || data.length === 0) return undefined;
+
+  const firstRowWithValue = (data[0] as Record<string, unknown>)[timestampField];
+  assertOrThrow(
+    firstRowWithValue || !(firstRowWithValue instanceof Date),
+    500,
+    `El campo "${timestampField}" debe ser de tipo Date para la sincronización`
+  );
+
   const millis = data
-    .map(r => (r as Record<string, unknown>)[syncField as string])
+    .map(r => (r as Record<string, unknown>)[timestampField as string])
     .filter(Boolean)
     .map(v => new Date(v as string).getTime())
     .filter(n => !Number.isNaN(n));
   return millis.length ? new Date(Math.max(...millis)) : undefined;
+}
+
+export function validateAndGetUniqueKey(table: ITable): string {
+  assertOrThrow(
+    table.params?.length,
+    400,
+    `La tabla "${table.name}" no tiene parámetros definidos`
+  );
+
+  const keyParams = table.params!.filter(p => p.isKey === true);
+
+  assertOrThrow(
+    keyParams.length === 1,
+    400,
+    `La tabla "${table.name}" debe tener exactamente un campo marcado como clave única (isKey: true). Encontrados: ${keyParams.length}`
+  );
+
+  return keyParams[0]!.name;
+}
+
+export function getUniqueKeyField(table: ITable): string {
+  const keyParam = table.params!.find(p => p.isKey === true);
+  return keyParam!.name;
 }

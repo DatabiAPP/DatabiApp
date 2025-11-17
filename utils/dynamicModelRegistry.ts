@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import type { IParam } from '../interfaces/externalDbInterfaces.ts';
+import { sanitizeName } from './sanitizeUtils.ts';
 
 export default class DynamicModelRegistry {
   private static _instance: DynamicModelRegistry | undefined;
@@ -14,25 +16,59 @@ export default class DynamicModelRegistry {
     }
     return DynamicModelRegistry._instance;
   }
-
-  sanitizeName(name: string): string {
-    return String(name)
-      .trim()
-      .replace(/\s+/g, '_')
-      .replace(/[^a-zA-Z0-9_]/g, '')
-      .toLowerCase();
-  }
-
-  buildCollectionName(tableName: string, dbId: string): string {
-    const sanitized = this.sanitizeName(tableName);
+  getCollectionName(tableName: string, dbId: string): string {
+    const sanitized = sanitizeName(tableName);
     return `${sanitized}_${dbId}`;
   }
 
-  getDynamicModel(collectionName: string): mongoose.Model<Record<string, unknown>> {
+  private mapFieldTypeToMongoose(typeName?: string) {
+    if (!typeName) return mongoose.Schema.Types.Mixed;
+    switch (typeName.toLowerCase()) {
+      case 'string':
+        return String;
+      case 'number':
+      case 'int':
+      case 'float':
+        return Number;
+      case 'boolean':
+      case 'bool':
+        return Boolean;
+      case 'date':
+      case 'datetime':
+        return Date;
+      case 'array':
+        return Array;
+      case 'object':
+        return Object;
+      default:
+        return mongoose.Schema.Types.Mixed;
+    }
+  }
+
+  private buildSchemaFromParams(params?: IParam[]) {
+    if (!params || params.length === 0) {
+      return new mongoose.Schema({}, { strict: false, versionKey: false });
+    }
+    const def: Record<string, unknown> = {};
+    for (const p of params) {
+      const type = this.mapFieldTypeToMongoose(p.type);
+      if (type === Array) {
+        def[p.name] = [{ type: mongoose.Schema.Types.Mixed }];
+      } else {
+        def[p.name] = { type, unique: p.isKey === true };
+      }
+    }
+    return new mongoose.Schema(def, { strict: true, versionKey: false });
+  }
+
+  getDynamicModel(
+    collectionName: string,
+    params?: IParam[]
+  ): mongoose.Model<Record<string, unknown>> {
     const modelKey = `Dyn_${collectionName}`;
     if (this.dynamicModels.has(modelKey)) return this.dynamicModels.get(modelKey)!;
 
-    const schema = new mongoose.Schema({}, { strict: false });
+    const schema = this.buildSchemaFromParams(params);
 
     const existing = (mongoose.models as Record<string, unknown>)[modelKey];
     const model =

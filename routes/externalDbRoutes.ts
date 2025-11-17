@@ -11,6 +11,7 @@ router.delete('/:id', externalDbController.deleteExternalDb);
 
 // Operaciones con tablas dentro de la base externa
 router.post('/:externalDbId/tables', externalDbController.addTableToExternalDb);
+router.put('/:externalDbId/tables/:tableName', externalDbController.updateTableToExternalDb);
 router.delete('/:externalDbId/tables/:tableName', externalDbController.removeTableFromExternalDb);
 
 export default router;

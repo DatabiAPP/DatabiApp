@@ -1,19 +1,28 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
-import type { IExternalDB, ITable } from '../interfaces/externalDbInterfaces.ts';
+import type { IExternalDB, ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
 import type { IQueryResult } from '../interfaces/queryResult.ts';
 import { getOriginHandler } from './originStrategyHandlers.ts';
 import type { OriginHandler } from './originStrategyHandlers.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { buildCollectionName, getDynamicModel, computePageMaxTs } from '../utils/dbUtils.ts';
-
-const activeUpdates = new Set();
+import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.ts';
+import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
+import SyncLockManager from '../utils/syncLockManager.ts';
 
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);
 
 async function syncSingleDB(db: IExternalDB) {
+  const dbId = String(db._id);
+  const lockManager = SyncLockManager.getInstance();
+
+  assertOrThrow(
+    lockManager.tryLock(dbId),
+    409,
+    `${db.name} - Sincronización ya en progreso, omitiendo...`
+  );
+
   try {
     console.log(`${db.name} - Paso [1/3]: iniciando sincronización de tablas...`);
 
@@ -29,6 +38,43 @@ async function syncSingleDB(db: IExternalDB) {
       return session;
     }
 
+    async function performSync(
+      handler: OriginHandler,
+      db: IExternalDB,
+      table: ITable,
+      DynModel: mongoose.Model<any>,
+      session: mongoose.ClientSession
+    ) {
+      let pageToken: string | undefined = undefined;
+
+      do {
+        const result = (await handler.syncTable(db, table, pageToken)) as IQueryResult;
+        const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
+
+        const pageMaxTs = computePageMaxTs(data, table.initialSyncField);
+
+        await session.withTransaction(async () => {
+          !table.initiallySynced
+            ? await DynModel.insertMany(data, { ordered: false, session })
+            : await DynModel.bulkWrite(buildBulkUpsertOperations(table, data), {
+                ordered: false,
+                session,
+              });
+
+          table.lastSync = pageMaxTs ?? new Date();
+          await db.save({ session });
+        });
+
+        pageToken = result.nextPageToken;
+      } while (pageToken);
+
+      // Marcar como sincronizada inicialmente cuando pageToken sea null
+      await session.withTransaction(async () => {
+        table.initiallySynced = true;
+        await db.save({ session });
+      });
+    }
+
     async function processTable(
       handler: OriginHandler,
       db: IExternalDB,
@@ -41,47 +87,21 @@ async function syncSingleDB(db: IExternalDB) {
         })`
       );
 
-      activeUpdates.add(String(db._id) + table.name);
-
       const totalTables = db.tables.length;
 
-      // Preparar colección/modelo dinámico
-      const collectionName = buildCollectionName(table.name, String(db._id));
-      const DynModel = getDynamicModel(collectionName);
+      const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
+        table.name,
+        String(db._id)
+      );
+
+      const DynModel = getDynamicModel(collectionName, table.params);
 
       const session = await startRequiredSession();
+
       try {
-        let pageToken: string | undefined = undefined;
-        let firstPage = true;
-
-        do {
-          const result = (await handler.syncTable(db, table, pageToken)) as IQueryResult;
-          const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
-
-          let pageMaxTs: Date | undefined;
-          if (table.syncField) {
-            pageMaxTs = computePageMaxTs(data, table.syncField);
-          }
-
-          await session.withTransaction(async () => {
-            if (firstPage && !table.lastSync) {
-              await DynModel.deleteMany({}, { session });
-            }
-
-            if (data.length) {
-              await DynModel.insertMany(data, { ordered: false, session });
-            }
-
-            table.lastSync = pageMaxTs ?? new Date();
-            await db.save({ session });
-          });
-
-          firstPage = false;
-          pageToken = result.nextPageToken ?? undefined;
-        } while (pageToken);
+        await performSync(handler, db, table, DynModel, session);
       } finally {
         session.endSession();
-        activeUpdates.delete(String(db._id) + table.name);
       }
 
       console.log(
@@ -100,6 +120,8 @@ async function syncSingleDB(db: IExternalDB) {
     console.log(`${db.name} - Paso [3/3]: sincronización completa.`);
   } catch (err) {
     console.error(`${db.name}: ERROR - sincronización fallida`, (err as Error).message);
+  } finally {
+    lockManager.unlock(dbId);
   }
 }
 
@@ -113,4 +135,23 @@ export async function syncAllDatabases() {
   await Promise.allSettled(dbTasks);
 
   console.log('DATABI MAIN - Sincronización global de BDs completa\n');
+}
+
+function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[]) {
+  // Asume que la tabla ya fue validada en el controller
+  const key = getUniqueKeyField(table);
+
+  const ops = data.map(record => {
+    const keyValue = record[key];
+    console.log(key, keyValue, record);
+    return {
+      updateOne: {
+        filter: { [key]: keyValue },
+        update: { $set: record },
+        upsert: true,
+      },
+    };
+  });
+
+  return ops;
 }

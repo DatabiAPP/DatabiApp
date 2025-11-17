@@ -23,6 +23,7 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
   const updates = req.body as Partial<IExternalDB>;
+
   assertOrThrow(id, 400, 'ID de base externa requerido');
   assertOrThrow(updates, 400, 'Datos de actualización requeridos');
 
@@ -41,6 +42,7 @@ export const deleteExternalDb = asyncHandler(async (req: Request, res: Response)
 export const addTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { externalDbId } = req.params;
   const table = req.body as ITable;
+
   assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
   assertOrThrow(table, 400, 'Datos de la tabla requeridos');
   assertOrThrow(table.name, 400, 'El nombre de la tabla es requerido');
@@ -49,12 +51,29 @@ export const addTableToExternalDb = asyncHandler(async (req: Request, res: Respo
   res.json(updated);
 });
 
+export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
+  const { externalDbId, tableName } = req.params;
+  const tableUpdates = req.body as Partial<ITable>;
+
+  assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
+  assertOrThrow(tableName, 400, 'El nombre de la tabla es requerido');
+  assertOrThrow(tableUpdates, 400, 'Datos de actualización requeridos');
+
+  const updated = await externalDbService.updateTableToExternalDb(
+    externalDbId,
+    tableName,
+    tableUpdates
+  );
+
+  res.json(updated);
+});
+
 export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { externalDbId, tableName } = req.params;
+
   assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
   assertOrThrow(tableName, 400, 'El nombre de la tabla es requerido');
 
   const updated = await externalDbService.removeTableFromExternalDb(externalDbId, tableName);
   res.json(updated);
 });
-export {};

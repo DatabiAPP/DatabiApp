@@ -20,7 +20,6 @@ const TableSchema = new Schema(
     params: { type: [ParamSchema], default: [] },
     lastSync: { type: Date }, // campo de tipo fecha para sincronizaciones incrementales
     initiallySynced: { type: Boolean, default: false },
-    initialSyncField: { type: String },
     progressiveSyncField: { type: String },
   },
   { _id: false }

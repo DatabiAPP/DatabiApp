@@ -4,10 +4,6 @@ import type { ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
 import { assertOrThrow } from './errorHandlerUtils.ts';
 import type { IQueryResult } from '../interfaces/queryResult.ts';
 
-function getSyncField(table: ITable): string | undefined {
-  return table.initiallySynced ? table.progressiveSyncField : table.initialSyncField;
-}
-
 export function generateSelectClause(params?: string[]): string {
   if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';
   return params.join(', ');
@@ -15,17 +11,17 @@ export function generateSelectClause(params?: string[]): string {
 
 export function generateSQL(params: string[], table: ITable): string {
   const selectClause = generateSelectClause(params);
-  const syncField = getSyncField(table);
+  const { progressiveSyncField, lastSync } = table;
 
   let sql = `SELECT ${selectClause} FROM ${table.name}`;
 
-  if (syncField && table.lastSync) {
-    const lastSyncISO = table.lastSync.toISOString();
-    sql += ` WHERE ${syncField} > '${lastSyncISO}'`;
+  if (progressiveSyncField && lastSync) {
+    const lastSyncISO = lastSync.toISOString();
+    sql += ` WHERE ${progressiveSyncField} > '${lastSyncISO}'`;
   }
 
-  if (syncField) {
-    sql += ` ORDER BY ${syncField} ASC`;
+  if (progressiveSyncField) {
+    sql += ` ORDER BY ${progressiveSyncField} ASC`;
   }
 
   return sql;
@@ -55,10 +51,10 @@ export function computePageMaxTs(
   timestampField?: string
 ): Date | undefined {
   if (!timestampField || data.length === 0) return undefined;
-
   const firstRowWithValue = (data[0] as Record<string, unknown>)[timestampField];
+
   assertOrThrow(
-    firstRowWithValue || !(firstRowWithValue instanceof Date),
+    !firstRowWithValue || !(firstRowWithValue instanceof Date),
     500,
     `El campo "${timestampField}" debe ser de tipo Date para la sincronización`
   );
@@ -68,6 +64,7 @@ export function computePageMaxTs(
     .filter(Boolean)
     .map(v => new Date(v as string).getTime())
     .filter(n => !Number.isNaN(n));
+
   return millis.length ? new Date(Math.max(...millis)) : undefined;
 }
 

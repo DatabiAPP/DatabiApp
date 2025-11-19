@@ -14,7 +14,6 @@ export interface ITable {
   params?: IParam[];
   lastSync?: Date;
   initiallySynced: boolean;
-  initialSyncField?: string;
   progressiveSyncField?: string;
 }
 

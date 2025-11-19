@@ -51,7 +51,7 @@ async function syncSingleDB(db: IExternalDB) {
         const result = (await handler.syncTable(db, table, pageToken)) as IQueryResult;
         const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
 
-        const pageMaxTs = computePageMaxTs(data, table.initialSyncField);
+        const pageMaxTs = computePageMaxTs(data, table.progressiveSyncField);
 
         await session.withTransaction(async () => {
           !table.initiallySynced
@@ -138,12 +138,10 @@ export async function syncAllDatabases() {
 }
 
 function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[]) {
-  // Asume que la tabla ya fue validada en el controller
   const key = getUniqueKeyField(table);
 
   const ops = data.map(record => {
     const keyValue = record[key];
-    console.log(key, keyValue, record);
     return {
       updateOne: {
         filter: { [key]: keyValue },

@@ -6,7 +6,6 @@
     "tables": [
       {
         "name": "Invoice",
-        "initialSyncField": "TxnDate",
         "progressiveSyncField": "TimeModified",
         "params": [
           { "name": "Id", "alias": "Origin Id", "type": "string", "isKey": true },

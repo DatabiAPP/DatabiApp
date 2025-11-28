@@ -30,7 +30,7 @@ export const es = {
     ],
 
     secondaryMenu: [
-      { key: 'configuration', label: 'Configuraciones' },
+      { key: 'configuration', label: 'Centro de ajustes' },
       { key: 'log', label: 'Registro' },
       { key: 'suggestions', label: 'Sugerencias' },
     ],

@@ -55,7 +55,7 @@ export const navbarSchema = {
   ],
 
   secondaryMenu: [
-    { key: 'configuration', href: '/', icon: Cog },
+    { key: 'configuration', href: '/centro-de-ajustes', icon: Cog },
     { key: 'log', href: '/', icon: History },
     { key: 'suggestions', href: '/', icon: MessagesSquare },
   ],

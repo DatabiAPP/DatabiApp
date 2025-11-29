@@ -29,7 +29,7 @@ export function AppNavbarContent({
             <Collapsible key={item.key} asChild defaultOpen className="group/collapsible">
               <SidebarMenuItem>
                 <CollapsibleTrigger asChild>
-                  <SidebarMenuButton tooltip={localeItem.label}>
+                  <SidebarMenuButton className="font-semibold" tooltip={localeItem.label}>
                     {item.icon && <item.icon />}
                     <span>{localeItem.label}</span>
                     {item.submenu && item.submenu.length > 0 && (

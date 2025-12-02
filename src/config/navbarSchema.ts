@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { use } from 'react';
 
+export const CONFIGURATION_CENTER_BASE_PATH = '/centro-de-ajustes';
+
 export type NavbarLocaleItem = {
   key: string;
   label: string;
@@ -55,7 +57,7 @@ export const navbarSchema = {
   ],
 
   secondaryMenu: [
-    { key: 'configuration', href: '/centro-de-ajustes', icon: Cog },
+    { key: 'configuration', href: CONFIGURATION_CENTER_BASE_PATH, icon: Cog },
     { key: 'log', href: '/', icon: History },
     { key: 'suggestions', href: '/', icon: MessagesSquare },
   ],

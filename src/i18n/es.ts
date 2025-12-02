@@ -1,8 +1,16 @@
+const DATA_SOURCES_COMMMON_TITLE = 'Fuentes de Datos';
+const DATA_SOURCES_COMMON_DESCRIPTION =
+  'Administra las conexiones a las bases de datos y otras fuentes de datos externas.';
+
 export const es = {
   common: {
     save: 'Guardar',
     cancel: 'Cancelar',
     delete: 'Eliminar',
+    search: 'Buscar',
+    add: 'Agregar',
+    previous: 'Anterior',
+    next: 'Siguiente',
   },
 
   navbar: {
@@ -45,9 +53,8 @@ export const es = {
   configurationCenter: [
     {
       key: 'dataSources',
-      title: 'Fuentes de Datos',
-      description:
-        'Administra las conexiones a las bases de datos y otras fuentes de datos externas.',
+      title: DATA_SOURCES_COMMMON_TITLE,
+      description: DATA_SOURCES_COMMON_DESCRIPTION,
       actionLabel: 'Gestionar',
     },
     {
@@ -89,6 +96,31 @@ export const es = {
     configurationCenter: {
       title: 'Centro de Ajustes',
       description: 'Administra la configuración de tu sistema.',
+    },
+    dataSources: {
+      title: DATA_SOURCES_COMMMON_TITLE,
+      description: DATA_SOURCES_COMMON_DESCRIPTION,
+      subtitle: 'Fuentes enlazadas a tu sistema',
+      searchPlaceholder: 'Buscar fuentes...',
+      addButton: 'Agregar nueva fuente de datos',
+      addButtonShort: 'Agregar',
+      pagination: {
+        showing: 'Mostrando {start}-{end} de {total} fuentes de datos',
+        previous: 'Ir a página anterior',
+        next: 'Ir a página siguiente',
+        ariaLabel: 'Paginación de fuentes de datos',
+      },
+      status: {
+        active: 'Activa',
+        syncing: 'Sincronizando',
+        error: 'Error',
+        inactive: 'Inactiva',
+      },
+      ariaLabels: {
+        search: 'Buscar fuentes de datos',
+        dataSource: 'Fuente de datos',
+        status: 'Estado',
+      },
     },
   },
 };

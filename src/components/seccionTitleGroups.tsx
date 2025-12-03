@@ -16,6 +16,28 @@ export function SeccionTitleGroup({ title, description }: SeccionTitleGroupProps
   );
 }
 
+export function SubseccionTitleGroup({
+  title,
+  description,
+  Icon,
+  ordinal,
+}: SeccionTitleGroupProps) {
+  return (
+    <div>
+      <div className="flex gap-2 my-2 items-center">
+        {Icon && <Icon className="h-5 w-5 text-[var(--databi-primary)] " />}
+        {ordinal && (
+          <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[var(--databi-primary)] text-primary-foreground text-xs font-semibold">
+            {ordinal}
+          </span>
+        )}
+        <h3 className="text-base font-semibold tracking-tight text-zinc-900">{title}</h3>
+      </div>
+      {description && <p className="text-sm mt-2 text-zinc-600">{description}</p>}
+    </div>
+  );
+}
+
 export function SeccionSubtitleTitleGroup({
   title,
   description,
@@ -33,7 +55,7 @@ export function SeccionSubtitleTitleGroup({
         )}
         <h3 className="text-lg font-semibold tracking-tight text-zinc-900">{title}</h3>
       </div>
-      {description && <p className="mt-2 text-zinc-600">{description}</p>}
+      {description && <p className="mt-2 text-base text-zinc-600">{description}</p>}
     </div>
   );
 }

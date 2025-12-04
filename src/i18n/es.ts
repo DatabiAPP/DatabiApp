@@ -11,6 +11,10 @@ export const es = {
     add: 'Agregar',
     previous: 'Anterior',
     next: 'Siguiente',
+    ariaLabels: {
+      clearSearch: 'Limpiar búsqueda',
+      goToPage: 'Ir a página',
+    },
   },
 
   navbar: {
@@ -104,10 +108,15 @@ export const es = {
       searchPlaceholder: 'Buscar fuentes...',
       addButton: 'Agregar nueva fuente de datos',
       addButtonShort: 'Agregar',
+      noResults: 'No se encontraron fuentes de datos que coincidan con los filtros',
+      filterByStatus: 'Filtrar por estado',
+      filterBySource: 'Filtrar por fuente',
+      showFilters: 'Mostrar filtros',
+      hideFilters: 'Ocultar filtros',
+      resetFilters: 'Limpiar filtros',
+      allStatuses: 'Todos los estados',
+      allSources: 'Todas las fuentes',
       pagination: {
-        showing: 'Mostrando {start}-{end} de {total} fuentes de datos',
-        previous: 'Ir a página anterior',
-        next: 'Ir a página siguiente',
         ariaLabel: 'Paginación de fuentes de datos',
       },
       status: {

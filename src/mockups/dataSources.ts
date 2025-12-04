@@ -29,4 +29,18 @@ export const mockDataSources: DataSource[] = [
     status: 'inactive',
     lastSync: '2023-09-15 10:00:00',
   },
+  {
+    id: '5',
+    name: 'PostgreSQL Analytics',
+    type: 'PostgreSQL',
+    status: 'active',
+    lastSync: '2023-10-27 03:15:30',
+  },
+  {
+    id: '6',
+    name: 'MongoDB Logs del Sistema',
+    type: 'MongoDB',
+    status: 'syncing',
+    lastSync: '2023-10-27 02:45:00',
+  },
 ];

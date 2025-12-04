@@ -1,0 +1,77 @@
+import { Card, CardContent } from '@/components/ui/card';
+import { Box, Clock } from 'lucide-react';
+import { DataSource, StatusConfig } from '@/config/pagesSchema';
+
+interface DataSourceCardProps {
+  source: DataSource;
+  statusConfig: StatusConfig;
+  ariaLabels: {
+    dataSource: string;
+    status: string;
+  };
+  onClick?: () => void;
+}
+
+interface StatusBarProps {
+  position: 'left' | 'right';
+  statusConfig: StatusConfig;
+  ariaLabel?: string;
+}
+
+function StatusBar({ position, statusConfig, ariaLabel }: StatusBarProps) {
+  const isLeft = position === 'left';
+  const StatusIcon = statusConfig.icon;
+
+  const baseClasses = 'self-stretch -my-2 rounded flex items-center justify-center flex-shrink-0';
+  const sizeClasses = isLeft ? 'w-8 mr-4 -ml-2 rounded-l-md' : 'w-4 -mr-2 rounded-r-md';
+
+  return (
+    <div
+      className={`${baseClasses} ${sizeClasses} ${statusConfig.bgColor}`}
+      role={isLeft ? 'status' : undefined}
+      aria-label={ariaLabel}
+      aria-hidden={!isLeft}
+    >
+      {isLeft && <StatusIcon className={`icon-sm ${statusConfig.iconColor}`} aria-hidden="true" />}
+    </div>
+  );
+}
+
+export function DataSourceCard({ source, statusConfig, ariaLabels, onClick }: DataSourceCardProps) {
+  return (
+    <Card
+      className="w-full flex flex-col shadow-none p-2 m-0 transition-all duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-muted/50 active:scale-[0.99] cursor-pointer overflow-hidden"
+      role="article"
+      aria-label={`${ariaLabels.dataSource}: ${source.name}`}
+      onClick={onClick}
+    >
+      <CardContent className="p-0 m-0">
+        <div className="flex items-stretch flex-1">
+          <StatusBar
+            position="left"
+            statusConfig={statusConfig}
+            ariaLabel={`${ariaLabels.status}: ${statusConfig.label}`}
+          />
+
+          <div className="flex flex-row items-center sm:flex-wrap flex-1 min-w-0">
+            <div className="flex-grow min-w-0 mr-4">
+              <h3 className="font-normal truncate text-sm">{source.name}</h3>
+
+              <p className="text-detail">
+                <Box className="icon-xs" aria-hidden="true" />
+                <span>{source.type}</span>
+              </p>
+
+              <p className="text-detail">
+                <Clock className="icon-xs" aria-hidden="true" />
+                <time dateTime={source.lastSync}>{source.lastSync}</time>
+              </p>
+            </div>
+
+            <StatusBar position="right" statusConfig={statusConfig} />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

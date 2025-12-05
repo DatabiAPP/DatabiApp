@@ -22,8 +22,9 @@ function StatusBar({ position, statusConfig, ariaLabel }: StatusBarProps) {
   const isLeft = position === 'left';
   const StatusIcon = statusConfig.icon;
 
-  const baseClasses = 'self-stretch -my-2 rounded flex items-center justify-center flex-shrink-0';
-  const sizeClasses = isLeft ? 'w-8 mr-4 -ml-2 rounded-l-md' : 'w-4 -mr-2 rounded-r-md';
+  const baseClasses =
+    'self-stretch -my-2 rounded-none flex items-center justify-center flex-shrink-0';
+  const sizeClasses = isLeft ? 'w-8 mr-4 -ml-2 rounded-l-md' : 'w-2 -mr-2';
 
   return (
     <div
@@ -40,7 +41,7 @@ function StatusBar({ position, statusConfig, ariaLabel }: StatusBarProps) {
 export function DataSourceCard({ source, statusConfig, ariaLabels, onClick }: DataSourceCardProps) {
   return (
     <Card
-      className="w-full flex flex-col shadow-none p-2 m-0 transition-all duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-muted/50 active:scale-[0.99] cursor-pointer overflow-hidden"
+      className="w-full rounded-r-none flex flex-col shadow-none p-2 m-0 transition-all duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-muted/50 active:scale-[0.99] cursor-pointer overflow-hidden"
       role="article"
       aria-label={`${ariaLabels.dataSource}: ${source.name}`}
       onClick={onClick}

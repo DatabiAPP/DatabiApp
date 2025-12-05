@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup, SeccionSubtitleTitleGroup } from '@/components/seccionTitleGroups';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -17,50 +18,67 @@ import { DataSourceCard } from '@/components/dataSourceCard';
 import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
-import { getStatusConfig } from '@/config/pagesSchema';
+import { getStatusConfig, DataSource } from '@/config/pagesSchema';
 import { mockDataSources } from '@/mockups/dataSources';
-import { AddDataSourceModal } from '@/components/addDataSourceModal';
-import { Database, DatabaseZap, Filter, FilterX } from 'lucide-react';
+import React, { Suspense } from 'react';
+const AddDataSourceModal = React.lazy(() => import('@/components/addDataSourceModal'));
+import { Database, DatabaseZap, FilterX, FunnelPlus, SearchX } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+function getFilterButtonClass(
+  isActive: boolean,
+  isDisabled: boolean = false,
+  danger: boolean = false
+) {
+  if (isDisabled) return 'btn-filter-base btn-disabled';
+  if (danger) return 'btn-filter-base btn-danger';
+  return `btn-filter-base ${isActive ? 'btn-active' : 'btn-inactive'}`;
+}
 
 export default function DataSourcesPage() {
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [sourceFilter, setSourceFilter] = useState<string>('all');
-  const [showFilters, setShowFilters] = useState(false);
-  const itemsPerPage = 5;
-
   const locale = getLocaleTexts();
   const pageDataSources = locale.pages.dataSources;
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const itemsPerPage = 5;
+
   const common = locale.common;
+
+  const filterConfigs: { attribute: keyof DataSource; allLabel: string }[] = [
+    {
+      attribute: 'status',
+      allLabel: pageDataSources.allStatuses,
+    },
+    {
+      attribute: 'type',
+      allLabel: pageDataSources.allSources,
+    },
+  ];
+
+  // Hook de filtros y búsqueda
+  const {
+    filters,
+    setFilters,
+    filterOptions,
+    searchQuery,
+    setSearchQuery,
+    currentPage,
+    setCurrentPage,
+    currentItems,
+    totalItems,
+    totalPages,
+    resetFilters,
+  } = useFilteredData(
+    mockDataSources,
+    filterConfigs,
+    { status: 'all', type: 'all' },
+    '',
+    itemsPerPage
+  );
+  const [showFilters, setShowFilters] = useState(false);
 
   const statusConfig = getStatusConfig(pageDataSources.status);
 
-  const uniqueSources = Array.from(new Set(mockDataSources.map((source) => source.type)));
-  const uniqueStatuses = Array.from(new Set(mockDataSources.map((source) => source.status)));
-
-  const filteredSources = mockDataSources.filter((source) => {
-    const matchesSearch = source.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || source.status === statusFilter;
-    const matchesSource = sourceFilter === 'all' || source.type === sourceFilter;
-    return matchesSearch && matchesStatus && matchesSource;
-  });
-
-  const totalItems = filteredSources.length;
-  const totalPages = Math.ceil(totalItems / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const endIndex = Math.min(startIndex + itemsPerPage, totalItems);
-  const currentItems = filteredSources.slice(startIndex, endIndex);
-
-  const hasActiveFilters = statusFilter !== 'all' || sourceFilter !== 'all' || searchQuery !== '';
-
-  const handleResetFilters = () => {
-    setStatusFilter('all');
-    setSourceFilter('all');
-    setSearchQuery('');
-    setCurrentPage(1);
-  };
+  const hasActiveFilters = Object.values(filters).some((v) => v !== 'all') || searchQuery !== '';
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
@@ -86,6 +104,7 @@ export default function DataSourcesPage() {
               placeholder={pageDataSources.searchPlaceholder}
               ariaLabel={pageDataSources.ariaLabels.search}
               clearAriaLabel={common.ariaLabels.clearSearch}
+              value={searchQuery ?? ''}
               onChange={(value) => {
                 setSearchQuery(value);
                 setCurrentPage(1);
@@ -93,32 +112,11 @@ export default function DataSourcesPage() {
               className="flex-1"
             />
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="lg:hidden w-9 h-9 p-0 flex-shrink-0"
-              onClick={() => setShowFilters(!showFilters)}
-              aria-label={showFilters ? pageDataSources.hideFilters : pageDataSources.showFilters}
-            >
-              <Filter className="icon-sm" />
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-9 h-9 p-0 flex-shrink-0"
-              onClick={handleResetFilters}
-              disabled={!hasActiveFilters}
-              aria-label={pageDataSources.resetFilters}
-            >
-              <FilterX className="icon-sm" />
-            </Button>
-
             <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
               <Select
-                value={statusFilter}
+                value={filters.status}
                 onValueChange={(value) => {
-                  setStatusFilter(value);
+                  setFilters((prev) => ({ ...prev, status: value }));
                   setCurrentPage(1);
                 }}
               >
@@ -130,9 +128,10 @@ export default function DataSourcesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{pageDataSources.allStatuses}</SelectItem>
-                  {uniqueStatuses.map((status) => (
+                  {filterOptions.status.map((status) => (
                     <SelectItem key={status} value={status}>
-                      {pageDataSources.status[status as keyof typeof pageDataSources.status]}
+                      {pageDataSources.status[status as keyof typeof pageDataSources.status] ??
+                        status}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -141,9 +140,9 @@ export default function DataSourcesPage() {
 
             <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
               <Select
-                value={sourceFilter}
+                value={filters.type}
                 onValueChange={(value) => {
-                  setSourceFilter(value);
+                  setFilters((prev) => ({ ...prev, type: value }));
                   setCurrentPage(1);
                 }}
               >
@@ -155,7 +154,7 @@ export default function DataSourcesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{pageDataSources.allSources}</SelectItem>
-                  {uniqueSources.map((source) => (
+                  {filterOptions.type.map((source) => (
                     <SelectItem key={source} value={source}>
                       {source}
                     </SelectItem>
@@ -163,14 +162,48 @@ export default function DataSourcesPage() {
                 </SelectContent>
               </Select>
             </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className={`lg:hidden ${getFilterButtonClass(showFilters)}`}
+              onClick={() => setShowFilters(!showFilters)}
+              aria-label={showFilters ? pageDataSources.hideFilters : pageDataSources.showFilters}
+            >
+              <FunnelPlus className="icon-sm" />
+            </Button>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={getFilterButtonClass(
+                    hasActiveFilters,
+                    !hasActiveFilters,
+                    hasActiveFilters
+                  )}
+                  onClick={resetFilters}
+                  disabled={!hasActiveFilters}
+                  aria-label={pageDataSources.resetFilters}
+                >
+                  <FilterX className="icon-sm" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">{pageDataSources.resetFilters}</TooltipContent>
+            </Tooltip>
           </div>
 
-          {showFilters && (
-            <div className="flex flex-col gap-3 lg:hidden animate-in fade-in slide-in-from-top-2 duration-300">
+          <div
+            className={`overflow-hidden transition-all duration-500 lg:hidden ${
+              showFilters ? 'max-h-[120px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
+            }`}
+          >
+            <div className="flex flex-col gap-3">
               <Select
-                value={statusFilter}
+                value={filters.status}
                 onValueChange={(value) => {
-                  setStatusFilter(value);
+                  setFilters((prev) => ({ ...prev, status: value }));
                   setCurrentPage(1);
                 }}
               >
@@ -179,18 +212,19 @@ export default function DataSourcesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{pageDataSources.allStatuses}</SelectItem>
-                  {uniqueStatuses.map((status) => (
+                  {filterOptions.status.map((status) => (
                     <SelectItem key={status} value={status}>
-                      {pageDataSources.status[status as keyof typeof pageDataSources.status]}
+                      {pageDataSources.status[status as keyof typeof pageDataSources.status] ??
+                        status}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
 
               <Select
-                value={sourceFilter}
+                value={filters.type}
                 onValueChange={(value) => {
-                  setSourceFilter(value);
+                  setFilters((prev) => ({ ...prev, type: value }));
                   setCurrentPage(1);
                 }}
               >
@@ -199,7 +233,7 @@ export default function DataSourcesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{pageDataSources.allSources}</SelectItem>
-                  {uniqueSources.map((source) => (
+                  {filterOptions.type.map((source) => (
                     <SelectItem key={source} value={source}>
                       {source}
                     </SelectItem>
@@ -207,7 +241,7 @@ export default function DataSourcesPage() {
                 </SelectContent>
               </Select>
             </div>
-          )}
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 min-h-[405px]">
@@ -221,7 +255,11 @@ export default function DataSourcesPage() {
               />
             ))
           ) : (
-            <div className="flex items-center justify-center h-[442px]">
+            <div className="flex flex-col items-center justify-center min-h-full gap-2">
+              <SearchX
+                className="w-8 h-8 text-muted-foreground mb-2 icon-impact-animate"
+                aria-hidden="true"
+              />
               <p className="text-sm text-muted-foreground text-center">
                 {pageDataSources.noResults}
               </p>
@@ -249,7 +287,9 @@ export default function DataSourcesPage() {
         ariaLabel={pageDataSources.addButton}
       />
 
-      <AddDataSourceModal open={isModalOpen} onOpenChange={setIsModalOpen} />
+      <Suspense fallback={null}>
+        <AddDataSourceModal open={isModalOpen} onOpenChange={setIsModalOpen} />
+      </Suspense>
     </div>
   );
 }

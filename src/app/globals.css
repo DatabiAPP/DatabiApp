@@ -1,4 +1,68 @@
+/* Base style for filter buttons */
+.btn-filter-base {
+  background-color: transparent;
+
+  border-radius: 0.375rem;
+  border-width: 1px;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.btn-active {
+  @extend .btn-filter-base;
+  border-color: var(--databi-primary);
+  color: var(--databi-primary);
+}
+
+.btn-danger {
+  @extend .btn-filter-base;
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.btn-inactive {
+  @extend .btn-filter-base;
+  border-color: var(--color-border);
+  color: var(--color-muted-foreground);
+}
+
+.btn-disabled {
+  @extend .btn-filter-base;
+  border-color: var(--color-border);
+  color: var(--color-muted-foreground);
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+@keyframes databi-cards-move {
+  0% {
+    opacity: 0.7;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-databi-cards {
+  animation: databi-cards-move 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
 @import 'tailwindcss';
+
+/* Reusable styles for disabled buttons */
+.btn-disabled {
+  opacity: 0.25;
+  background-color: rgba(0, 0, 0, 0.01);
+  border-color: rgba(0, 0, 0, 0.02);
+  color: var(--color-muted-foreground);
+}
+
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
@@ -158,6 +222,31 @@
 
 .icon-sm {
   @apply h-4 w-4;
+}
+
+.icon-impact-animate {
+  animation: icon-impact-fade-in-scale 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes icon-impact-fade-in-scale {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) translateY(20px);
+    filter: blur(2px);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12) translateY(-6px);
+    filter: blur(0);
+  }
+  80% {
+    transform: scale(0.98) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
 }
 
 .icon-xs {

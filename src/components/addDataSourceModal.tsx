@@ -29,7 +29,7 @@ interface AddDataSourceModalProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
+function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   const locale = getLocaleTexts();
   const common = locale.common;
   const pageDataSources = locale.pages.dataSources;
@@ -441,3 +441,4 @@ export function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalPro
     </Dialog>
   );
 }
+export default AddDataSourceModal;

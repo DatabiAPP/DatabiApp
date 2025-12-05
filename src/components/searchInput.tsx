@@ -7,6 +7,7 @@ interface SearchInputProps {
   placeholder: string;
   ariaLabel: string;
   clearAriaLabel: string;
+  value: string;
   onChange?: (value: string) => void;
   className?: string;
 }
@@ -15,18 +16,15 @@ export function SearchInput({
   placeholder,
   ariaLabel,
   clearAriaLabel,
+  value,
   onChange,
   className = '',
 }: SearchInputProps) {
-  const [value, setValue] = useState('');
-
   const handleChange = (newValue: string) => {
-    setValue(newValue);
     onChange?.(newValue);
   };
 
   const handleClear = () => {
-    setValue('');
     onChange?.('');
   };
 

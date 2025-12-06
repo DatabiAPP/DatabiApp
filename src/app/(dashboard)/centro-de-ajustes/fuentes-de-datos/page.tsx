@@ -1,60 +1,45 @@
 'use client';
-
-import { useState, useEffect } from 'react';
+import { DatabaseZap } from 'lucide-react';
+import { useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
-import { SeccionTitleGroup, SeccionSubtitleTitleGroup } from '@/components/seccionTitleGroups';
-import { Button } from '@/components/ui/button';
+import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { SearchInput } from '@/components/searchInput';
-import { DataSourceCard } from '@/components/dataSourceCard';
 import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig, DataSource } from '@/config/pagesSchema';
-import { mockDataSources } from '@/mockups/dataSources';
+import { useSelector, useDispatch } from 'react-redux';
+import { addDataSource } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
+import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
+import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
+import { DataSourceList } from '@/components/dataSources/DataSourceList';
+import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 const AddDataSourceModal = React.lazy(() => import('@/components/addDataSourceModal'));
-import { Database, DatabaseZap, FilterX, FunnelPlus, SearchX } from 'lucide-react';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-
-function getFilterButtonClass(
-  isActive: boolean,
-  isDisabled: boolean = false,
-  danger: boolean = false
-) {
-  if (isDisabled) return 'btn-filter-base btn-disabled';
-  if (danger) return 'btn-filter-base btn-danger';
-  return `btn-filter-base ${isActive ? 'btn-active' : 'btn-inactive'}`;
-}
 
 export default function DataSourcesPage() {
+  // Locale y textos
   const locale = getLocaleTexts();
   const pageDataSources = locale.pages.dataSources;
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const itemsPerPage = 5;
-
   const common = locale.common;
 
+  // Configuración de filtros
   const filterConfigs: { attribute: keyof DataSource; allLabel: string }[] = [
-    {
-      attribute: 'status',
-      allLabel: pageDataSources.allStatuses,
-    },
-    {
-      attribute: 'type',
-      allLabel: pageDataSources.allSources,
-    },
+    { attribute: 'status', allLabel: pageDataSources.allStatuses },
+    { attribute: 'typeOfOrigin', allLabel: pageDataSources.allSources },
   ];
 
-  // Hook de filtros y búsqueda
+  // Estado UI
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const itemsPerPage = 5;
+
+  // Redux
+  const dataSources = useSelector((state: any) => state.dataSources.items);
+  const dispatch = useDispatch();
+
+  // Hook de filtros y paginación
   const {
     filters,
     setFilters,
@@ -68,203 +53,73 @@ export default function DataSourcesPage() {
     totalPages,
     resetFilters,
   } = useFilteredData(
-    mockDataSources,
+    dataSources,
     filterConfigs,
-    { status: 'all', type: 'all' },
+    { status: '', typeOfOrigin: '' },
     '',
     itemsPerPage
   );
-  const [showFilters, setShowFilters] = useState(false);
 
+  // Configuración de estados y helpers
   const statusConfig = getStatusConfig(pageDataSources.status);
-
-  const hasActiveFilters = Object.values(filters).some((v) => v !== 'all') || searchQuery !== '';
+  const hasActiveFilters = Object.values(filters).some((v) => v !== '') || searchQuery !== '';
+  const noData = dataSources.length === 0;
+  const noFilteredData = currentItems.length === 0;
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
       <SeccionTitleGroup title={pageDataSources.title} description={pageDataSources.description} />
 
       <Card className="flex flex-col gap-4 p-4">
-        <div className="header-row">
-          <SeccionSubtitleTitleGroup title={pageDataSources.subtitle} Icon={Database} />
-          <Button
-            variant="default"
-            className="hidden sm:flex btn-primary gap-2"
-            aria-label={pageDataSources.addButton}
-            onClick={() => setIsModalOpen(true)}
-          >
-            <DatabaseZap className="icon-sm" aria-hidden="true" />
-            {pageDataSources.addButtonShort}
-          </Button>
-        </div>
+        <DataSourceHeader
+          subtitle={pageDataSources.subtitle}
+          addButtonShort={pageDataSources.addButtonShort}
+          addButtonAria={pageDataSources.addButton}
+          onAdd={() => setIsModalOpen(true)}
+        />
 
         <div className="flex flex-col gap-3">
-          <div className="flex flex-row gap-3">
-            <SearchInput
-              placeholder={pageDataSources.searchPlaceholder}
-              ariaLabel={pageDataSources.ariaLabels.search}
-              clearAriaLabel={common.ariaLabels.clearSearch}
-              value={searchQuery ?? ''}
-              onChange={(value) => {
-                setSearchQuery(value);
-                setCurrentPage(1);
-              }}
-              className="flex-1"
-            />
-
-            <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
-              <Select
-                value={filters.status}
-                onValueChange={(value) => {
-                  setFilters((prev) => ({ ...prev, status: value }));
-                  setCurrentPage(1);
-                }}
-              >
-                <SelectTrigger
-                  className="w-full overflow-hidden"
-                  aria-label={pageDataSources.filterByStatus}
-                >
-                  <SelectValue placeholder={pageDataSources.filterByStatus} className="truncate" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{pageDataSources.allStatuses}</SelectItem>
-                  {filterOptions.status.map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {pageDataSources.status[status as keyof typeof pageDataSources.status] ??
-                        status}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
-              <Select
-                value={filters.type}
-                onValueChange={(value) => {
-                  setFilters((prev) => ({ ...prev, type: value }));
-                  setCurrentPage(1);
-                }}
-              >
-                <SelectTrigger
-                  className="w-full overflow-hidden"
-                  aria-label={pageDataSources.filterBySource}
-                >
-                  <SelectValue placeholder={pageDataSources.filterBySource} className="truncate" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{pageDataSources.allSources}</SelectItem>
-                  {filterOptions.type.map((source) => (
-                    <SelectItem key={source} value={source}>
-                      {source}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              className={`lg:hidden ${getFilterButtonClass(showFilters)}`}
-              onClick={() => setShowFilters(!showFilters)}
-              aria-label={showFilters ? pageDataSources.hideFilters : pageDataSources.showFilters}
-            >
-              <FunnelPlus className="icon-sm" />
-            </Button>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={getFilterButtonClass(
-                    hasActiveFilters,
-                    !hasActiveFilters,
-                    hasActiveFilters
-                  )}
-                  onClick={resetFilters}
-                  disabled={!hasActiveFilters}
-                  aria-label={pageDataSources.resetFilters}
-                >
-                  <FilterX className="icon-sm" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">{pageDataSources.resetFilters}</TooltipContent>
-            </Tooltip>
-          </div>
+          <DataSourceFilters
+            filters={filters}
+            filterOptions={filterOptions}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            setFilters={setFilters}
+            setCurrentPage={setCurrentPage}
+            showFilters={showFilters}
+            setShowFilters={setShowFilters}
+            hasActiveFilters={hasActiveFilters}
+            resetFilters={resetFilters}
+            noData={noData}
+            pageDataSources={pageDataSources}
+            common={common}
+          />
 
           <div
             className={`overflow-hidden transition-all duration-500 lg:hidden ${
               showFilters ? 'max-h-[120px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
             }`}
           >
-            <div className="flex flex-col gap-3">
-              <Select
-                value={filters.status}
-                onValueChange={(value) => {
-                  setFilters((prev) => ({ ...prev, status: value }));
-                  setCurrentPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full" aria-label={pageDataSources.filterByStatus}>
-                  <SelectValue placeholder={pageDataSources.filterByStatus} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{pageDataSources.allStatuses}</SelectItem>
-                  {filterOptions.status.map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {pageDataSources.status[status as keyof typeof pageDataSources.status] ??
-                        status}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={filters.type}
-                onValueChange={(value) => {
-                  setFilters((prev) => ({ ...prev, type: value }));
-                  setCurrentPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full" aria-label={pageDataSources.filterBySource}>
-                  <SelectValue placeholder={pageDataSources.filterBySource} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{pageDataSources.allSources}</SelectItem>
-                  {filterOptions.type.map((source) => (
-                    <SelectItem key={source} value={source}>
-                      {source}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <DataSourceMobileFilters
+              filters={filters}
+              filterOptions={filterOptions}
+              setFilters={setFilters}
+              setCurrentPage={setCurrentPage}
+              noData={noData}
+              pageDataSources={pageDataSources}
+            />
           </div>
         </div>
 
         <div className="flex flex-col gap-2 min-h-[405px]">
-          {currentItems.length > 0 ? (
-            currentItems.map((source) => (
-              <DataSourceCard
-                key={source.id}
-                source={source}
-                statusConfig={statusConfig[source.status]}
-                ariaLabels={pageDataSources.ariaLabels}
-              />
-            ))
-          ) : (
-            <div className="flex flex-col items-center justify-center min-h-full gap-2">
-              <SearchX
-                className="w-8 h-8 text-muted-foreground mb-2 icon-impact-animate"
-                aria-hidden="true"
-              />
-              <p className="text-sm text-muted-foreground text-center">
-                {pageDataSources.noResults}
-              </p>
-            </div>
-          )}
+          <DataSourceList
+            itemsPerPage={itemsPerPage}
+            currentItems={currentItems}
+            noData={noData}
+            noFilteredData={noFilteredData}
+            pageDataSources={pageDataSources}
+            statusConfig={statusConfig}
+          />
         </div>
 
         <Separator />

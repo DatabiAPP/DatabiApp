@@ -10,6 +10,7 @@ interface SearchInputProps {
   value: string;
   onChange?: (value: string) => void;
   className?: string;
+  disabled?: boolean;
 }
 
 export function SearchInput({
@@ -19,6 +20,7 @@ export function SearchInput({
   value,
   onChange,
   className = '',
+  disabled = false,
 }: SearchInputProps) {
   const handleChange = (newValue: string) => {
     onChange?.(newValue);
@@ -41,8 +43,9 @@ export function SearchInput({
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => handleChange(e.target.value)}
+        disabled={disabled}
       />
-      {value && (
+      {value && !disabled && (
         <Button
           type="button"
           variant="ghost"

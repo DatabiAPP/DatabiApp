@@ -109,6 +109,7 @@ export const es = {
       addButton: 'Agregar nueva fuente de datos',
       addButtonShort: 'Agregar',
       noResults: 'No se encontraron fuentes de datos que coincidan con los filtros',
+      noExternalSources: 'No hay fuentes de datos conectadas',
       filterByStatus: 'Filtrar por estado',
       filterBySource: 'Filtrar por fuente',
       showFilters: 'Mostrar filtros',

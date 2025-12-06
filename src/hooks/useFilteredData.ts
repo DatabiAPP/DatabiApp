@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 
 interface FilterConfig<T> {
   attribute: keyof T;
@@ -15,6 +15,15 @@ export function useFilteredData<T extends Record<string, any>>(
   // Estado de filtros y búsqueda
   const [filters, setFilters] = useState<Record<string, string>>(initialFilters || {});
   const [searchQuery, setSearchQuery] = useState(initialSearch || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
+
+  // Debounce para searchQuery
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [searchQuery]);
   const [currentPage, setCurrentPage] = useState(1);
 
   // Opciones únicas para cada filtro
@@ -38,15 +47,16 @@ export function useFilteredData<T extends Record<string, any>>(
       }
     });
     // Búsqueda
-    if (searchQuery) {
+    if (debouncedSearch) {
       result = result.filter((item) => {
         return Object.values(item).some(
-          (val) => typeof val === 'string' && val.toLowerCase().includes(searchQuery.toLowerCase())
+          (val) =>
+            typeof val === 'string' && val.toLowerCase().includes(debouncedSearch.toLowerCase())
         );
       });
     }
     return result;
-  }, [data, filters, searchQuery]);
+  }, [data, filters, debouncedSearch]);
 
   // Paginación
   const totalItems = filteredData.length;
@@ -59,7 +69,7 @@ export function useFilteredData<T extends Record<string, any>>(
   // Reset
   function resetFilters() {
     setFilters(
-      Object.fromEntries(filterConfigs.map(({ attribute }) => [String(attribute), 'all']))
+      Object.fromEntries(filterConfigs.map(({ attribute }) => [String(attribute), '']))
     );
     setSearchQuery('');
     setCurrentPage(1);

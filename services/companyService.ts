@@ -37,6 +37,12 @@ export const getCompanyById = async (id: string) => {
   return company;
 };
 
+export const getExternalDbsByCompanyId = async (companyId: string) => {
+  const company = await Company.findById(companyId).populate('externalDbs').exec();
+  assertOrThrow(company, 404, 'Compañía no encontrada');
+  return company.externalDbs || [];
+};
+
 export const createCompany = async (payload: CompanyPayload) => {
   const { businesses, ...clean } = payload;
   return await new Company(clean).save();

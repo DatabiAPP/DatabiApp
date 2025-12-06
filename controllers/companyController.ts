@@ -58,3 +58,10 @@ export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: 
   const updatedCompany = await companyService.removeBusinessFromCompany(companyId, businessId);
   res.json(updatedCompany);
 });
+
+export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
+  assertOrThrow(companyId, 400, 'ID de compañía requerido');
+  const externalDbs = await companyService.getExternalDbsByCompanyId(companyId);
+  res.json(externalDbs);
+});

@@ -1,0 +1,19 @@
+{
+  "name": "@ikxvxn/databi-sharedtypes",
+  "version": "0.0.5",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "release": "npm install && npm run build && npm version patch && npm publish"
+  },
+  "devDependencies": {
+    "@types/mongoose": "^5.11.96",
+    "@types/node": "^24.10.2",
+    "mongoose": "^9.0.1",
+    "typescript": "^5.9.3"
+  }
+}

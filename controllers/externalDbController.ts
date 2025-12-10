@@ -1,7 +1,7 @@
 import { type Request, type Response } from 'express';
 import * as externalDbService from '../services/externalDbService.ts';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { type IExternalDB, type ITable } from '../interfaces/externalDbInterfaces.ts';
+import { type IExternalDb, type ITable } from '@ikxvxn/databi-sharedtypes';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -12,7 +12,7 @@ export const getExternalDbById = asyncHandler(async (req: Request, res: Response
 });
 
 export const createExternalDb = asyncHandler(async (req: Request, res: Response) => {
-  const payload = req.body as Partial<IExternalDB>;
+  const payload = req.body as Partial<IExternalDb>;
   assertOrThrow(payload, 400, 'Datos de base externa requeridos');
   assertOrThrow(payload.name, 400, 'El nombre de la base externa es requerido');
 
@@ -22,7 +22,7 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
 
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const updates = req.body as Partial<IExternalDB>;
+  const updates = req.body as Partial<IExternalDb>;
 
   assertOrThrow(id, 400, 'ID de base externa requerido');
   assertOrThrow(updates, 400, 'Datos de actualización requeridos');

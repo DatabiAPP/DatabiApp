@@ -1,3 +1,4 @@
+import { TypeOfOriginEnum, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import mongoose from 'mongoose';
 
 const { Schema, model, Types } = mongoose;
@@ -28,10 +29,15 @@ const TableSchema = new Schema(
 //Véase Business como un negocio dentro de una empresa (Company)
 const ExternalDbSchema = new Schema({
   name: { type: String, required: true },
-  typeOfOrigin: { type: String, default: 'quickbooks_desktop' },
+  typeOfOrigin: {
+    type: String,
+    enum: Object.keys(TypeOfOriginEnum) as TypeOfOrigin[],
+    default: 'quick_books_desktop' as TypeOfOrigin,
+  },
   endpointUrl: { type: String, required: true },
   auth: { type: Schema.Types.Mixed }, // ej: { type: ('basic', 'user', ...), credentials: (user/password, token, ...) }
   tables: { type: [TableSchema], default: [] },
+  status: { type: Number, enum: [0, 1, 2, 3], default: 1 }, // 0: paused, 1: active, 2: syncing, 3: error
   createdAt: { type: Date, default: Date.now },
 });
 

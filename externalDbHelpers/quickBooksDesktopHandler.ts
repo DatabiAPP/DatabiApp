@@ -1,10 +1,9 @@
 import axios from 'axios';
-import type { IExternalDB, ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
-import type { IQueryResult } from '../interfaces/queryResult.ts';
+import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { generateSQL, isQueryResult } from '../utils/dbUtils.ts';
 
 async function executeQuery(
-  db: IExternalDB,
+  db: IExternalDb,
   sql: string,
   pageToken?: string
 ): Promise<IQueryResult> {
@@ -32,19 +31,19 @@ async function executeQuery(
 
 /*
 Sincroniza una tabla de QuickBooks Desktop. Usando sobrecarga de funciones
-Si viene un IExternalDB y un ITable, se ejecuta una consulta SQL para sincronizar la tabla.
+Si viene un IExternalDb y un ITable, se ejecuta una consulta SQL para sincronizar la tabla.
 Si viene un IQueryResult, se reutiliza la información de la consulta anterior.
 */
-async function syncTable(db: IExternalDB, table: ITable): Promise<IQueryResult>;
+async function syncTable(db: IExternalDb, table: ITable): Promise<IQueryResult>;
 async function syncTable(previousRes: IQueryResult): Promise<IQueryResult>;
 
-async function syncTable(arg1: IExternalDB | IQueryResult, arg2?: ITable): Promise<IQueryResult> {
+async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promise<IQueryResult> {
   if (isQueryResult(arg1)) {
     const { db, sql, nextPageToken } = arg1;
-    return await executeQuery(db as IExternalDB, sql as string, nextPageToken || undefined);
+    return await executeQuery(db as IExternalDb, sql as string, nextPageToken || undefined);
   }
 
-  const db = arg1 as IExternalDB;
+  const db = arg1 as IExternalDb;
   const table = arg2 as ITable;
 
   const paramsToFetch = (table.params || [])

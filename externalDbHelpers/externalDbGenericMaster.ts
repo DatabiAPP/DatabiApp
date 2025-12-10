@@ -1,8 +1,7 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
-import type { IExternalDB, ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
-import type { IQueryResult } from '../interfaces/queryResult.ts';
+import type { IExternalDB, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { getOriginHandler } from './originStrategyHandlers.ts';
 import type { OriginHandler } from './originStrategyHandlers.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';

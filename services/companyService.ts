@@ -1,5 +1,6 @@
 import { Company } from '../models/companyModel.ts';
-import { type ICompany, type IBusiness } from '../interfaces/companyInterfaces.ts';
+import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.ts';
+import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 
@@ -34,13 +35,23 @@ async function atomicBusinessUpdate(
 export const getCompanyById = async (id: string) => {
   const company = await Company.findById(id).populate('externalDbs').exec();
   assertOrThrow(company, 404, 'Compañía no encontrada');
-  return company;
+  const externalDbs = (company.externalDbs || []).map((db: any) => ({
+    ...db.toObject(),
+    status: getExternalDbStatusText(db),
+  }));
+  return {
+    ...company.toObject(),
+    externalDbs,
+  };
 };
 
 export const getExternalDbsByCompanyId = async (companyId: string) => {
   const company = await Company.findById(companyId).populate('externalDbs').exec();
   assertOrThrow(company, 404, 'Compañía no encontrada');
-  return company.externalDbs || [];
+  return (company.externalDbs || []).map((db: any) => ({
+    ...db.toJSON(),
+    status: getExternalDbStatusText(db),
+  }));
 };
 
 export const createCompany = async (payload: CompanyPayload) => {

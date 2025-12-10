@@ -1,8 +1,7 @@
 import mongoose from 'mongoose';
 import DynamicModelRegistry from './dynamicModelRegistry.ts';
-import type { ITable, IParam } from '../interfaces/externalDbInterfaces.ts';
+import type { ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from './errorHandlerUtils.ts';
-import type { IQueryResult } from '../interfaces/queryResult.ts';
 
 export function generateSelectClause(params?: string[]): string {
   if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';

@@ -1,10 +1,10 @@
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { type IExternalDB, type ITable } from '../interfaces/externalDbInterfaces.ts';
+import { type IExternalDb, type ITable } from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
 
-type ExternalDbPayload = Partial<IExternalDB>;
+type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
 
 // Convertir id a ObjectId
@@ -19,8 +19,8 @@ async function ensureDbExists(externalDbId: string) {
 // Actualización atómica genérica sobre tablas
 async function atomicTableUpdate(
   externalDbId: string,
-  filter: FilterQuery<IExternalDB>,
-  update: UpdateQuery<IExternalDB>
+  filter: FilterQuery<IExternalDb>,
+  update: UpdateQuery<IExternalDb>
 ) {
   const updated = await ExternalDb.findOneAndUpdate({ _id: oid(externalDbId), ...filter }, update, {
     new: true,

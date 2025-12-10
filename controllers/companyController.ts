@@ -1,7 +1,7 @@
 import { type Request, type Response } from 'express';
 import * as companyService from '../services/companyService.ts';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { type ICompany, type IBusiness } from '../interfaces/companyInterfaces.ts';
+import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 
 export const getCompanyById = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;

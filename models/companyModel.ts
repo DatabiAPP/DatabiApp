@@ -1,15 +1,18 @@
 import { Schema, model, Types } from 'mongoose';
-import { type ICompany } from '../interfaces/companyInterfaces.ts';
+import { type ICompany } from '@ikxvxn/databi-sharedtypes';
 import { applyIdTransform } from '../utils/modelUtils.ts';
 
-const PermissionSchema = new Schema({
-  name: { type: String, required: true } // ej: "read_reports", "write_config"
-}, { _id: false });
+const PermissionSchema = new Schema(
+  {
+    name: { type: String, required: true }, // ej: "read_reports", "write_config"
+  },
+  { _id: false }
+);
 
 const RoleSchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true },
-  permissions: { type: [PermissionSchema], default: [] }
+  permissions: { type: [PermissionSchema], default: [] },
 });
 
 const RecipeSchema = new Schema({
@@ -22,8 +25,8 @@ const BusinessesSchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true, index: true },
   roles: { type: [RoleSchema], default: [] },
-  accessibleTables: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }], 
-  recipes: { type: [RecipeSchema], default: [] }, 
+  accessibleTables: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }],
+  recipes: { type: [RecipeSchema], default: [] },
   createdAt: { type: Date, default: Date.now },
 });
 

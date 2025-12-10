@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import type { IParam } from '../interfaces/externalDbInterfaces.ts';
+import type { IParam } from '@ikxvxn/databi-sharedtypes';
 import { sanitizeName } from './sanitizeUtils.ts';
 
 export default class DynamicModelRegistry {

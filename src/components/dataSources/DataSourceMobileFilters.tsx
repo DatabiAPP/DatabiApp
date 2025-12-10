@@ -8,7 +8,7 @@ interface DataSourceMobileFiltersProps {
   filterOptions: any;
   setFilters: (cb: any) => void;
   setCurrentPage: (n: number) => void;
-  noData: boolean;
+  isDisabled: boolean;
   pageDataSources: any;
 }
 
@@ -17,7 +17,7 @@ export function DataSourceMobileFilters({
   filterOptions,
   setFilters,
   setCurrentPage,
-  noData,
+  isDisabled,
   pageDataSources,
 }: DataSourceMobileFiltersProps) {
   const originTypeMap = useSelector(selectOriginTypeMap);
@@ -30,7 +30,7 @@ export function DataSourceMobileFilters({
           setFilters((prev: any) => ({ ...prev, status: value }));
           setCurrentPage(1);
         }}
-        disabled={noData}
+        disabled={isDisabled}
         placeholder={pageDataSources.filterByStatus}
         statusLabels={pageDataSources.status}
       />
@@ -41,7 +41,7 @@ export function DataSourceMobileFilters({
           setFilters((prev: any) => ({ ...prev, typeOfOrigin: value }));
           setCurrentPage(1);
         }}
-        disabled={noData}
+        disabled={isDisabled}
         placeholder={pageDataSources.filterBySource}
         allLabel={pageDataSources.allSources}
       />

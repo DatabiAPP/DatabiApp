@@ -1,27 +1,5 @@
 import { Check, X, Pause, RefreshCw } from 'lucide-react';
-
-export type DataSourceStatus = 'active' | 'error' | 'inactive' | 'syncing';
-
-export type DataSource = {
-  id: string;
-  name: string;
-  typeOfOrigin: string;
-  endpointUrl: string;
-  status?: DataSourceStatus;
-  tables: Array<{
-    name: string;
-    params: Array<{
-      name: string;
-      alias?: string;
-      type: string;
-      isKey: boolean;
-    }>;
-    initiallySynced: boolean;
-    progressiveSyncField: string;
-    lastSync: string;
-  }>;
-  createdAt: string;
-};
+import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 
 export type StatusConfig = {
   label: string;

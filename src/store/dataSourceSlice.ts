@@ -1,10 +1,15 @@
-import { createSelector } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, createSelector } from '@reduxjs/toolkit';
 import type { RootState } from './store';
+import { apiFetch } from '@/api/apiClient';
+import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import { mockDataSources } from '@/mockups/dataSources';
+import { COMPANY_PATH, COMPANY_ID, EXTERNAL_DBS_PATH } from '@/config/api';
 import { formatOrigin } from '@/utils/formatOrigin';
 
+// Selector
 export const selectOriginTypeMap = createSelector(
   [(state: RootState) => state.dataSources.items],
-  (items: DataSource[]) => {
+  (items: IExternalDbClient[]) => {
     const map = new Map<string, string>();
     for (const ds of items) {
       if (!map.has(ds.typeOfOrigin)) {
@@ -14,31 +19,27 @@ export const selectOriginTypeMap = createSelector(
     return map;
   }
 );
-import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { apiFetch } from '@/api/apiClient';
-import type { DataSource } from '@/config/pagesSchema';
-import { mockDataSources } from '@/mockups/dataSources';
-import { API_BASE_URL } from '@/config/api';
-import { COMPANY_PATH, COMPANY_ID, EXTERNAL_DBS_PATH } from '@/config/api';
 
+// Async thunk
 export const fetchDataSources = createAsyncThunk(
   'dataSources/fetchDataSources',
   async (companyId: string, { rejectWithValue }) => {
     try {
-      const endpoint = `${API_BASE_URL}${COMPANY_PATH}/${COMPANY_ID}${EXTERNAL_DBS_PATH}`;
+      const endpoint = `${COMPANY_PATH}/${COMPANY_ID}${EXTERNAL_DBS_PATH}`;
       const data = await apiFetch(endpoint);
-      return data as DataSource[];
+      return [...data, ...mockDataSources] as IExternalDbClient[];
     } catch (error: any) {
       return rejectWithValue(error.message || 'Error fetching data sources');
     }
   }
 );
 
+// Slice
 const dataSourceSlice = createSlice({
   name: 'dataSources',
   initialState: {
-    items: [...mockDataSources] as DataSource[],
-    loading: false,
+    items: [] as IExternalDbClient[],
+    loading: true,
     error: null as string | null,
   },
   reducers: {

@@ -29,7 +29,6 @@ export const OriginFilter: React.FC<OriginFilterProps> = ({
       <SelectValue placeholder={placeholder} />
     </SelectTrigger>
     <SelectContent>
-      {allLabel && <SelectItem value="all">{allLabel}</SelectItem>}
       {options && typeof options.entries === 'function'
         ? Array.from(options.entries()).map(([origin, label]) => (
             <SelectItem key={origin} value={origin}>

@@ -1,9 +1,10 @@
 import { Card, CardContent } from '@/components/ui/card';
-import { Box, ClockArrowDown, Table } from 'lucide-react';
-import { DataSource, StatusConfig } from '@/config/pagesSchema';
+import { Box, ClockArrowDown } from 'lucide-react';
+import { StatusConfig } from '@/config/pagesSchema';
+import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 
 interface DataSourceCardProps {
-  source: DataSource & { typeOfOriginFormatted?: string };
+  source: IExternalDbClient & { typeOfOriginFormatted?: string };
   statusConfig: StatusConfig;
   ariaLabels: {
     dataSource: string;
@@ -72,7 +73,9 @@ export function DataSourceCard({ source, statusConfig, ariaLabels, onClick }: Da
 
               <p className="text-detail">
                 <ClockArrowDown className="icon-xs" aria-hidden="true" />
-                <time dateTime={source.createdAt}>{source.createdAt?.slice(0, 10)}</time>
+                <time dateTime={String(source.createdAt)}>
+                  {String(source.createdAt)?.slice(0, 10)}
+                </time>
               </p>
             </div>
 

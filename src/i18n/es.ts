@@ -108,8 +108,8 @@ export const es = {
       searchPlaceholder: 'Buscar fuentes...',
       addButton: 'Agregar nueva fuente de datos',
       addButtonShort: 'Agregar',
-      noResults: 'No se encontraron fuentes de datos que coincidan con los filtros',
-      noExternalSources: 'No hay fuentes de datos conectadas',
+      noResults: 'No se encontraron fuentes de datos que coincidan con los filtros.',
+      noExternalSources: 'No hay fuentes de datos conectadas.',
       filterByStatus: 'Filtrar por estado',
       filterBySource: 'Filtrar por fuente',
       showFilters: 'Mostrar filtros',
@@ -131,6 +131,7 @@ export const es = {
         dataSource: 'Fuente de datos',
         status: 'Estado',
       },
+      serverError: 'Error de servidor al cargar las fuentes de datos.',
     },
   },
 };

@@ -18,7 +18,7 @@ interface DataSourceFiltersProps {
   setShowFilters: (v: boolean) => void;
   hasActiveFilters: boolean;
   resetFilters: () => void;
-  noData: boolean;
+  isDisabled: boolean;
   pageDataSources: any;
   common: any;
 }
@@ -34,7 +34,7 @@ export function DataSourceFilters({
   setShowFilters,
   hasActiveFilters,
   resetFilters,
-  noData,
+  isDisabled,
   pageDataSources,
   common,
 }: DataSourceFiltersProps) {
@@ -51,7 +51,7 @@ export function DataSourceFilters({
           }}
           placeholder={pageDataSources.searchPlaceholder}
           ariaLabel={pageDataSources.ariaLabels.search}
-          disabled={noData}
+          disabled={isDisabled}
         />
       </div>
       <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
@@ -62,7 +62,7 @@ export function DataSourceFilters({
             setFilters((prev: any) => ({ ...prev, status: value }));
             setCurrentPage(1);
           }}
-          disabled={noData}
+          disabled={isDisabled}
           placeholder={pageDataSources.filterByStatus}
           statusLabels={pageDataSources.status}
         />
@@ -75,7 +75,7 @@ export function DataSourceFilters({
             setFilters((prev: any) => ({ ...prev, typeOfOrigin: value }));
             setCurrentPage(1);
           }}
-          disabled={noData}
+          disabled={isDisabled}
           placeholder={pageDataSources.filterBySource}
           allLabel={pageDataSources.allSources}
         />

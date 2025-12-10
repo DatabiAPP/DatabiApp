@@ -21,7 +21,8 @@ import {
 import { Label } from '@/components/ui/label';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
-import { DataSourceStatus, getStatusConfig } from '@/config/pagesSchema';
+import { getStatusConfig } from '@/config/pagesSchema';
+import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 import { Check, X, Trash2, ArrowRightLeft } from 'lucide-react';
 
 interface AddDataSourceModalProps {

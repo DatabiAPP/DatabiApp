@@ -9,8 +9,9 @@ import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig, DataSource } from '@/config/pagesSchema';
-import { useSelector, useDispatch } from 'react-redux';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { addDataSource } from '@/store/dataSourceSlice';
+import { fetchDataSources } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
 import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
 import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
@@ -19,6 +20,11 @@ import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobi
 const AddDataSourceModal = React.lazy(() => import('@/components/addDataSourceModal'));
 
 export default function DataSourcesPage() {
+  // Redux
+  const dataSources = useAppSelector((state) => state.dataSources.items);
+  const error = useAppSelector((state) => state.dataSources.error);
+  const dispatch = useAppDispatch();
+
   // Locale y textos
   const locale = getLocaleTexts();
   const pageDataSources = locale.pages.dataSources;
@@ -35,9 +41,10 @@ export default function DataSourcesPage() {
   const [showFilters, setShowFilters] = useState(false);
   const itemsPerPage = 5;
 
-  // Redux
-  const dataSources = useSelector((state: any) => state.dataSources.items);
-  const dispatch = useDispatch();
+  // Cargar fuentes al montar la página
+  React.useEffect(() => {
+    dispatch(fetchDataSources('default'));
+  }, [dispatch]);
 
   // Hook de filtros y paginación
   const {
@@ -65,6 +72,7 @@ export default function DataSourcesPage() {
   const hasActiveFilters = Object.values(filters).some((v) => v !== '') || searchQuery !== '';
   const noData = dataSources.length === 0;
   const noFilteredData = currentItems.length === 0;
+  const isDisabled = Boolean(noData || error);
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
@@ -90,7 +98,7 @@ export default function DataSourcesPage() {
             setShowFilters={setShowFilters}
             hasActiveFilters={hasActiveFilters}
             resetFilters={resetFilters}
-            noData={noData}
+            isDisabled={isDisabled}
             pageDataSources={pageDataSources}
             common={common}
           />
@@ -105,7 +113,7 @@ export default function DataSourcesPage() {
               filterOptions={filterOptions}
               setFilters={setFilters}
               setCurrentPage={setCurrentPage}
-              noData={noData}
+              isDisabled={isDisabled}
               pageDataSources={pageDataSources}
             />
           </div>
@@ -132,7 +140,7 @@ export default function DataSourcesPage() {
           previousText={common.previous}
           nextText={common.next}
           goToPageText={common.ariaLabels.goToPage}
-          disabled={totalItems === 0}
+          disabled={isDisabled}
         />
       </Card>
 

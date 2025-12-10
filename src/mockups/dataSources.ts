@@ -1,11 +1,11 @@
-import { DataSource } from '@/config/pagesSchema';
-
-export const mockDataSources: DataSource[] = [
+import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+export const mockDataSources: IExternalDbClient[] = [
   {
-    id: '691a6340fb8f9654ce33afa0',
-    name: 'External DB - Finanzas',
+    id: '691a6340fb8f9654ce33afa1',
+    name: 'Fuente Skyvia',
     typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.skyvia.com/4v65xnl0',
+    auth: '',
     status: 'active',
     tables: [
       {
@@ -27,8 +27,9 @@ export const mockDataSources: DataSource[] = [
   {
     id: '691a6341fb8f9654ce33afa1',
     name: 'SAP Inventario',
-    typeOfOrigin: 'sap_business_one',
+    typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.sap.com/inventario',
+    auth: '',
     status: 'error',
     tables: [
       {
@@ -47,8 +48,9 @@ export const mockDataSources: DataSource[] = [
   {
     id: '691a6342fb8f9654ce33afa2',
     name: 'NetSuite CRM',
-    typeOfOrigin: 'oracle_netsuite',
+    typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.netsuite.com/crm',
+    auth: '',
     status: 'inactive',
     tables: [
       {
@@ -66,10 +68,11 @@ export const mockDataSources: DataSource[] = [
   },
   {
     id: '691a6343fb8f9654ce33afa3',
-    name: 'MySQL Históricos',
-    typeOfOrigin: 'mysql',
+    name: 'quick_books_desktop',
+    typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.mysql.com/historicos',
     status: 'syncing',
+    auth: '',
     tables: [
       {
         name: 'Historial',
@@ -87,9 +90,10 @@ export const mockDataSources: DataSource[] = [
   {
     id: '691a6344fb8f9654ce33afa4',
     name: 'PostgreSQL Analytics',
-    typeOfOrigin: 'postgresql',
+    typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.postgresql.com/analytics',
     status: 'active',
+    auth: '',
     tables: [
       {
         name: 'Analytics',
@@ -107,9 +111,10 @@ export const mockDataSources: DataSource[] = [
   {
     id: '691a6345fb8f9654ce33afa5',
     name: 'MongoDB Logs',
-    typeOfOrigin: 'mongodb',
+    typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.mongodb.com/logs',
     status: 'error',
+    auth: '',
     tables: [
       {
         name: 'Logs',

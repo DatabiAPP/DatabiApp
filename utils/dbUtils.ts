@@ -15,7 +15,7 @@ export function generateSQL(params: string[], table: ITable): string {
   let sql = `SELECT ${selectClause} FROM ${table.name}`;
 
   if (progressiveSyncField && lastSync) {
-    const lastSyncISO = lastSync.toISOString();
+    const lastSyncISO = new Date(lastSync).toISOString();
     sql += ` WHERE ${progressiveSyncField} > '${lastSyncISO}'`;
   }
 

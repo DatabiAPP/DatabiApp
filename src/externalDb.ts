@@ -5,7 +5,11 @@ export enum DataSourceStatusEnum {
   active = 1,
   syncing = 2,
   error = 3,
+  incomplete = 4,
+  unknown = 5,
 }
+
+export type DataSourceStatus = keyof typeof DataSourceStatusEnum;
 
 // Enum para origen de datos
 export enum TypeOfOriginEnum {
@@ -24,8 +28,6 @@ export interface ExternalDbShared {
   status?: DataSourceStatus;
   createdAt?: Date | string;
 }
-
-export type DataSourceStatus = keyof typeof DataSourceStatusEnum;
 
 export interface IParam {
   name: string;
@@ -50,4 +52,5 @@ export interface IExternalDb extends ExternalDbShared, Document {
 export interface IExternalDbClient extends ExternalDbShared{
   id: string;
 }
+
 

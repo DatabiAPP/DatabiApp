@@ -3,8 +3,11 @@ export declare enum DataSourceStatusEnum {
     inactive = 0,
     active = 1,
     syncing = 2,
-    error = 3
+    error = 3,
+    incomplete = 4,
+    unknown = 5
 }
+export type DataSourceStatus = keyof typeof DataSourceStatusEnum;
 export declare enum TypeOfOriginEnum {
     quickbooks_desktop = 0
 }
@@ -18,7 +21,6 @@ export interface ExternalDbShared {
     status?: DataSourceStatus;
     createdAt?: Date | string;
 }
-export type DataSourceStatus = keyof typeof DataSourceStatusEnum;
 export interface IParam {
     name: string;
     alias?: string;

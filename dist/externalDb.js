@@ -7,6 +7,8 @@ var DataSourceStatusEnum;
     DataSourceStatusEnum[DataSourceStatusEnum["active"] = 1] = "active";
     DataSourceStatusEnum[DataSourceStatusEnum["syncing"] = 2] = "syncing";
     DataSourceStatusEnum[DataSourceStatusEnum["error"] = 3] = "error";
+    DataSourceStatusEnum[DataSourceStatusEnum["incomplete"] = 4] = "incomplete";
+    DataSourceStatusEnum[DataSourceStatusEnum["unknown"] = 5] = "unknown";
 })(DataSourceStatusEnum || (exports.DataSourceStatusEnum = DataSourceStatusEnum = {}));
 // Enum para origen de datos
 var TypeOfOriginEnum;

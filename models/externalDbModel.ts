@@ -1,4 +1,8 @@
-import { TypeOfOriginEnum, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
+import {
+  TypeOfOriginEnum,
+  type TypeOfOrigin,
+  DataSourceStatusEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import mongoose from 'mongoose';
 
 const { Schema, model, Types } = mongoose;
@@ -37,7 +41,11 @@ const ExternalDbSchema = new Schema({
   endpointUrl: { type: String, required: true },
   auth: { type: Schema.Types.Mixed }, // ej: { type: ('basic', 'user', ...), credentials: (user/password, token, ...) }
   tables: { type: [TableSchema], default: [] },
-  status: { type: Number, enum: [0, 1, 2, 3], default: 1 }, // 0: paused, 1: active, 2: syncing, 3: error
+  status: {
+    type: Number,
+    enum: Object.values(DataSourceStatusEnum).filter(v => typeof v === 'number'),
+    default: DataSourceStatusEnum.active,
+  },
   createdAt: { type: Date, default: Date.now },
 });
 

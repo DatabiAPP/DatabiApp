@@ -12,7 +12,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.14",
+    "@ikxvxn/databi-sharedtypes": "^0.0.15",
     "axios": "^1.12.2",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.5",

@@ -1,4 +1,5 @@
 import React from 'react';
+import { SelectOptions } from '@/components/SelectOptions';
 import {
   Select,
   SelectContent,
@@ -29,19 +30,7 @@ export const OriginFilter: React.FC<OriginFilterProps> = ({
       <SelectValue placeholder={placeholder} />
     </SelectTrigger>
     <SelectContent>
-      {options && typeof options.entries === 'function'
-        ? Array.from(options.entries()).map(([origin, label]) => (
-            <SelectItem key={origin} value={origin}>
-              {label}
-            </SelectItem>
-          ))
-        : Array.isArray(options)
-        ? options.map((origin: string) => (
-            <SelectItem key={origin} value={origin}>
-              {origin}
-            </SelectItem>
-          ))
-        : null}
+      <SelectOptions options={options} />
     </SelectContent>
   </Select>
 );

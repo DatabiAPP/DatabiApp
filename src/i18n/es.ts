@@ -125,6 +125,8 @@ export const es = {
         syncing: 'Sincronizando',
         error: 'Error',
         inactive: 'Inactiva',
+        incomplete: 'Incompleta',
+        unknown: 'Desconocido',
       },
       ariaLabels: {
         search: 'Buscar fuentes de datos',

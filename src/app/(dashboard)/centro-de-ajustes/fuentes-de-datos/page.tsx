@@ -8,7 +8,8 @@ import { Separator } from '@/components/ui/separator';
 import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
-import { getStatusConfig, DataSource } from '@/config/pagesSchema';
+import { getStatusConfig } from '@/config/pagesSchema';
+import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { addDataSource } from '@/store/dataSourceSlice';
 import { fetchDataSources } from '@/store/dataSourceSlice';
@@ -31,7 +32,7 @@ export default function DataSourcesPage() {
   const common = locale.common;
 
   // Configuración de filtros
-  const filterConfigs: { attribute: keyof DataSource; allLabel: string }[] = [
+  const filterConfigs: { attribute: keyof IExternalDbClient; allLabel: string }[] = [
     { attribute: 'status', allLabel: pageDataSources.allStatuses },
     { attribute: 'typeOfOrigin', allLabel: pageDataSources.allSources },
   ];

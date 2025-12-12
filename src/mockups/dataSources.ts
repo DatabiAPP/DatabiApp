@@ -6,7 +6,7 @@ export const mockDataSources: IExternalDbClient[] = [
     typeOfOrigin: 'quickbooks_desktop',
     endpointUrl: 'https://connect.skyvia.com/4v65xnl0',
     auth: '',
-    status: 'active',
+    status: 'incomplete',
     tables: [
       {
         name: 'Invoice',

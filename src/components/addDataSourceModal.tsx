@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { z } from 'zod';
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,9 @@ import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTit
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
+import { useAppSelector } from '@/store/hooks';
+import { selectOriginTypeMap } from '@/store/dataSourceSlice';
+import { SelectOptions } from '@/components/SelectOptions';
 import { Check, X, Trash2, ArrowRightLeft } from 'lucide-react';
 
 interface AddDataSourceModalProps {
@@ -36,9 +40,24 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   const pageDataSources = locale.pages.dataSources;
   const statusConfig = getStatusConfig(pageDataSources.status);
 
+  // Estado de avance de los pasos (cards)
+  // [0]: conexión, [1]: tablas, [2]: mapeo, [3]: sync, [4]: log
+  const [stepActive, setStepActive] = useState([true, false, false, false, false]);
+
+  // Permite activar/desactivar pasos pasando los índices a activar
+  const setStepsActive = (activeIndices: number[]) => {
+    setStepActive((prev) => prev.map((_, i) => activeIndices.includes(i)));
+  };
+
+  // Estado para log de sincronización
+  const [syncLog, setSyncLog] = useState<string[]>([]);
+
   const [connectionStatus, setConnectionStatus] = useState<DataSourceStatus>('inactive');
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [connectionName, setConnectionName] = useState('');
+  // Errores separados para fuente y URL
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [selectedProvider, setSelectedProvider] = useState('');
   const [selectedTableForMapping, setSelectedTableForMapping] = useState('');
   const [tableMappings, setTableMappings] = useState<
@@ -51,11 +70,8 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   // Obtener mapeos de la tabla seleccionada
   const fieldMappings = selectedTableForMapping ? tableMappings[selectedTableForMapping] || [] : [];
 
-  const providers = [
-    { key: 'quickbooks', label: 'QuickBooks' },
-    { key: 'netsuite', label: 'NetSuite' },
-    { key: 'sap', label: 'SAP Business One' },
-  ];
+  // Obtener opciones dinámicas de tipos de origen desde el store
+  const originTypeMap = useAppSelector(selectOriginTypeMap);
 
   const databases = [
     { key: 'ventas', label: 'Ventas' },
@@ -78,42 +94,80 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     reportes: ['id', 'tipo', 'fecha', 'estado', 'usuario_id'],
   };
 
-  const handleTableToggle = (tableKey: string) => {
-    setSelectedTables((prev) =>
-      prev.includes(tableKey) ? prev.filter((t) => t !== tableKey) : [...prev, tableKey]
-    );
-  };
+  // DEPRECATED: activateStep. Usar setStepsActive para control total.
 
+  // Zod schema para la URL de conexión (versión recomendada)
+  const connectionSchema = z.object({
+    url: z.string().min(1, { message: 'La URL es obligatoria' }).startsWith('http', {
+      message: 'Debe comenzar con http o https (ej: https://api.ejemplo.com/entrypoint)',
+    }),
+  });
+
+  // Guardar conexión y avanzar al siguiente paso
   const handleSave = () => {
-    console.log({
-      connectionName,
-      selectedProvider,
-      selectedTables,
-      tableMappings,
-      syncType,
-      syncFrequency,
-      syncTime,
-    });
-    onOpenChange(false);
+    // Validar que se haya seleccionado una fuente
+    if (!selectedProvider) {
+      setProviderError('Debe seleccionar una fuente de origen de datos');
+    } else {
+      setProviderError(null);
+    }
+    // Validar la URL antes de continuar
+    const result = connectionSchema.safeParse({ url: connectionName });
+    if (!result.success) {
+      setConnectionError(result.error.issues[0].message);
+      return;
+    }
+    setConnectionError(null);
+    setConnectionStatus('active');
+    // Activa conexión y tablas
+    setStepsActive([0, 1]);
+    // Si quieres cerrar el modal al guardar, descomenta la siguiente línea:
+    // onOpenChange(false);
   };
 
+  // Cuando selecciona tablas, habilita el siguiente paso
+  const handleTableToggle = (tableKey: string) => {
+    setSelectedTables((prev) => {
+      const newTables = prev.includes(tableKey)
+        ? prev.filter((t) => t !== tableKey)
+        : [...prev, tableKey];
+      // Activa conexión, tablas y mapeo si hay tablas seleccionadas
+      if (newTables.length > 0) setStepsActive([0, 1, 2]);
+      else setStepsActive([0, 1]);
+      return newTables;
+    });
+  };
+
+  // Cuando agrega un mapeo, habilita el siguiente paso
   const handleAddFieldMapping = () => {
     if (!selectedTableForMapping) return;
-    setTableMappings((prev) => ({
-      ...prev,
-      [selectedTableForMapping]: [
-        ...(prev[selectedTableForMapping] || []),
-        { originalField: '', alias: '' },
-      ],
-    }));
+    setTableMappings((prev) => {
+      const updated = {
+        ...prev,
+        [selectedTableForMapping]: [
+          ...(prev[selectedTableForMapping] || []),
+          { originalField: '', alias: '' },
+        ],
+      };
+      // Si hay al menos un mapeo en cualquier tabla, activa hasta sync
+      const hasAnyMapping = Object.values(updated).some((arr) => arr.length > 0);
+      if (hasAnyMapping) setStepsActive([0, 1, 2, 3]);
+      return updated;
+    });
   };
 
   const handleRemoveFieldMapping = (index: number) => {
     if (!selectedTableForMapping) return;
-    setTableMappings((prev) => ({
-      ...prev,
-      [selectedTableForMapping]: prev[selectedTableForMapping].filter((_, i) => i !== index),
-    }));
+    setTableMappings((prev) => {
+      const updated = {
+        ...prev,
+        [selectedTableForMapping]: prev[selectedTableForMapping].filter((_, i) => i !== index),
+      };
+      // Si ya no hay mapeos, desactiva sync
+      const hasAnyMapping = Object.values(updated).some((arr) => arr.length > 0);
+      if (!hasAnyMapping) setStepsActive([0, 1, 2]);
+      return updated;
+    });
   };
 
   const handleFieldMappingChange = (
@@ -124,10 +178,28 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     if (!selectedTableForMapping) return;
     const updated = [...(tableMappings[selectedTableForMapping] || [])];
     updated[index][field] = value;
-    setTableMappings((prev) => ({
-      ...prev,
-      [selectedTableForMapping]: updated,
-    }));
+    setTableMappings((prev) => {
+      const newMappings = {
+        ...prev,
+        [selectedTableForMapping]: updated,
+      };
+      // Si hay al menos un mapeo, activa hasta sync
+      const hasAnyMapping = Object.values(newMappings).some((arr) => arr.length > 0);
+      if (hasAnyMapping) setStepsActive([0, 1, 2, 3]);
+      return newMappings;
+    });
+  };
+
+  // Cuando cambia la configuración de sincronización, habilita el log
+  const handleSyncConfigChange = (
+    field: 'syncType' | 'syncFrequency' | 'syncTime',
+    value: string
+  ) => {
+    if (field === 'syncType') setSyncType(value);
+    if (field === 'syncFrequency') setSyncFrequency(value);
+    if (field === 'syncTime') setSyncTime(value);
+    // Activa todos los pasos
+    setStepsActive([0, 1, 2, 3, 4]);
   };
 
   return (
@@ -143,7 +215,12 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
           </DialogHeader>
 
           <div className="flex flex-col gap-4">
-            <Card className="flex flex-col gap-4 p-4 relative">
+            <Card
+              className="flex flex-col gap-4 p-4 relative"
+              aria-disabled={!stepActive[0]}
+              tabIndex={stepActive[0] ? 0 : -1}
+              style={!stepActive[0] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
+            >
               <div
                 className={`absolute top-4 right-4 w-6 h-6 rounded-full flex items-center justify-center ${statusConfig[connectionStatus].bgColor}`}
                 role="status"
@@ -169,37 +246,72 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
 
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Fuente de Origen de Datos</Label>
-                <Select value={selectedProvider} onValueChange={setSelectedProvider}>
-                  <SelectTrigger className="h-9 !w-full">
+                <Select
+                  value={selectedProvider}
+                  onValueChange={(v) => {
+                    setSelectedProvider(v);
+                    if (providerError) setProviderError(null);
+                  }}
+                >
+                  <SelectTrigger
+                    className={`h-9 !w-full${
+                      providerError
+                        ? ' border-[var(--color-error)] focus-visible:ring-[var(--color-error)]'
+                        : ''
+                    }`}
+                  >
                     <SelectValue placeholder="Seleccionar fuente..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {providers.map((provider) => (
-                      <SelectItem key={provider.key} value={provider.key}>
-                        {provider.label}
-                      </SelectItem>
-                    ))}
+                    <SelectOptions options={originTypeMap} />
                   </SelectContent>
                 </Select>
+                {providerError && (
+                  <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
+                    {providerError}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
                 <Label className="text-sm font-medium">URL de Conexión</Label>
                 <div className="flex gap-2">
                   <Input
-                    placeholder="mongodb://usuario:contraseña@host:puerto/database"
+                    placeholder="https://api.ejemplo.com/entrypoint"
                     value={connectionName}
-                    onChange={(e) => setConnectionName(e.target.value)}
-                    className="flex-1"
+                    onChange={(e) => {
+                      setConnectionName(e.target.value);
+                      if (connectionError) setConnectionError(null);
+                    }}
+                    className={`flex-1 ${
+                      connectionError
+                        ? 'border-[var(--color-error)] focus-visible:ring-[var(--color-error)]'
+                        : ''
+                    }`}
                   />
-                  <Button variant="outline" className="whitespace-nowrap">
+                  <Button
+                    variant="outline"
+                    className="whitespace-nowrap"
+                    onClick={handleSave}
+                    type="button"
+                  >
                     Conectar
                   </Button>
                 </div>
+                {connectionError && (
+                  <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
+                    {connectionError}
+                  </p>
+                )}
               </div>
             </Card>
 
-            <Card className="flex flex-col gap-4 p-4">
+            <Card
+              className="flex flex-col gap-4 p-4"
+              aria-disabled={!stepActive[1]}
+              tabIndex={stepActive[1] ? 0 : -1}
+              style={!stepActive[1] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
+            >
               <SubseccionTitleGroup
                 title="Selección de Tablas a Cargar"
                 description="Seleccione las tablas que desea sincronizar desde su base de datos"
@@ -234,7 +346,12 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
               </div>
             </Card>
 
-            <Card className="flex flex-col gap-4 p-4">
+            <Card
+              className="flex flex-col gap-4 p-4"
+              aria-disabled={!stepActive[2]}
+              tabIndex={stepActive[2] ? 0 : -1}
+              style={!stepActive[2] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
+            >
               <SubseccionTitleGroup
                 title="Mapeo de Campos"
                 description="Personalice los nombres de los campos según sus necesidades"
@@ -366,7 +483,12 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
               )}
             </Card>
 
-            <Card className="flex flex-col gap-4 p-4">
+            <Card
+              className="flex flex-col gap-4 p-4"
+              aria-disabled={!stepActive[3]}
+              tabIndex={stepActive[3] ? 0 : -1}
+              style={!stepActive[3] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
+            >
               <SubseccionTitleGroup
                 title="Configuración de Sincronización"
                 description="Defina cómo y cuándo se actualizarán los datos"
@@ -375,7 +497,10 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
 
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Modo de Actualización</Label>
-                <Select value={syncType} onValueChange={setSyncType}>
+                <Select
+                  value={syncType}
+                  onValueChange={(v) => handleSyncConfigChange('syncType', v)}
+                >
                   <SelectTrigger className="h-9 !w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -391,7 +516,10 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">Periodicidad</Label>
-                    <Select value={syncFrequency} onValueChange={setSyncFrequency}>
+                    <Select
+                      value={syncFrequency}
+                      onValueChange={(v) => handleSyncConfigChange('syncFrequency', v)}
+                    >
                       <SelectTrigger className="h-9 !w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -407,7 +535,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                     <Input
                       type="time"
                       value={syncTime}
-                      onChange={(e) => setSyncTime(e.target.value)}
+                      onChange={(e) => handleSyncConfigChange('syncTime', e.target.value)}
                       className="h-9"
                     />
                   </div>
@@ -415,16 +543,46 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
               )}
             </Card>
 
-            <Card className="flex flex-col gap-4 p-4">
+            <Card
+              className="flex flex-col gap-4 p-4"
+              aria-disabled={!stepActive[4]}
+              tabIndex={stepActive[4] ? 0 : -1}
+              style={!stepActive[4] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
+            >
               <SubseccionTitleGroup
                 title="Log de Sincronización"
                 description="Historial de sincronizaciones realizadas"
                 ordinal={5}
               />
-              <div className="border rounded-md p-6 bg-muted/30 min-h-[100px] flex items-center justify-center">
-                <p className="text-sm text-muted-foreground">
-                  No hay registros de sincronización aún
-                </p>
+              <div className="border rounded-md p-6 bg-muted/30 min-h-[100px] flex flex-col items-center justify-center gap-2">
+                {syncLog.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No hay registros de sincronización aún
+                  </p>
+                ) : (
+                  <ul className="w-full text-xs text-left space-y-1">
+                    {syncLog.map((log, idx) => (
+                      <li key={idx} className="break-all">
+                        {log}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() =>
+                    setSyncLog((prev) => [
+                      ...prev,
+                      `Sincronización realizada el ${new Date().toLocaleString()}`,
+                    ])
+                  }
+                  disabled={!stepActive[4]}
+                >
+                  Simular sincronización
+                </Button>
               </div>
             </Card>
           </div>

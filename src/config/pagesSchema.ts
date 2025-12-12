@@ -1,4 +1,4 @@
-import { Check, X, Pause, RefreshCw } from 'lucide-react';
+import { Check, X, Pause, RefreshCw, AlertCircle, Box, Workflow } from 'lucide-react';
 import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 
 export type StatusConfig = {
@@ -39,6 +39,20 @@ export const getStatusConfig = (
     bgColor: 'bg-[var(--color-inactive)]',
     iconColor: 'text-white',
     icon: Pause,
+  },
+  incomplete: {
+    label: statusLabels.incomplete,
+    variant: 'secondary',
+    bgColor: 'bg-[var(--color-warning)]',
+    iconColor: 'text-white',
+    icon: Workflow,
+  },
+  unknown: {
+    label: statusLabels.unknown,
+    variant: 'secondary',
+    bgColor: 'bg-[var(--color-unknown)]',
+    iconColor: 'text-white',
+    icon: Box,
   },
 });
 

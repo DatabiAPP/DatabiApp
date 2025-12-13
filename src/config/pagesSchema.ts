@@ -1,4 +1,12 @@
-import { Check, X, Pause, RefreshCw, AlertCircle, Box, Workflow } from 'lucide-react';
+import {
+  Check,
+  MonitorX,
+  MonitorPlay,
+  MonitorPause,
+  MonitorDown,
+  Monitor,
+  MonitorCog,
+} from 'lucide-react';
 import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 
 export type StatusConfig = {
@@ -17,42 +25,42 @@ export const getStatusConfig = (
     variant: 'default',
     bgColor: 'bg-[var(--color-ok)]',
     iconColor: 'text-white',
-    icon: Check,
+    icon: MonitorPlay,
   },
   syncing: {
     label: statusLabels.syncing,
     variant: 'outline',
     bgColor: 'bg-[var(--color-info)]',
     iconColor: 'text-white',
-    icon: RefreshCw,
+    icon: MonitorDown,
   },
   error: {
     label: statusLabels.error,
     variant: 'destructive',
     bgColor: 'bg-[var(--color-error)]',
     iconColor: 'text-white',
-    icon: X,
+    icon: MonitorX,
   },
   inactive: {
     label: statusLabels.inactive,
     variant: 'secondary',
     bgColor: 'bg-[var(--color-inactive)]',
     iconColor: 'text-white',
-    icon: Pause,
+    icon: MonitorPause,
   },
   incomplete: {
     label: statusLabels.incomplete,
     variant: 'secondary',
     bgColor: 'bg-[var(--color-warning)]',
     iconColor: 'text-white',
-    icon: Workflow,
+    icon: MonitorCog,
   },
   unknown: {
     label: statusLabels.unknown,
     variant: 'secondary',
     bgColor: 'bg-[var(--color-unknown)]',
     iconColor: 'text-white',
-    icon: Box,
+    icon: Monitor,
   },
 });
 

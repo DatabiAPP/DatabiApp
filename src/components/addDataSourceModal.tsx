@@ -23,11 +23,18 @@ import { Label } from '@/components/ui/label';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
-import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
+import {
+  DataSourceStatus,
+  defaultTablesByExternalDb,
+  ITablexParamsSuggestions,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import { useAppSelector } from '@/store/hooks';
 import { selectOriginTypeMap } from '@/store/dataSourceSlice';
 import { SelectOptions } from '@/components/SelectOptions';
 import { Check, X, Trash2, ArrowRightLeft } from 'lucide-react';
+import { apiFetch } from '@/api/apiClient';
+import { Spinner } from '@/components/ui/spinner';
 
 interface AddDataSourceModalProps {
   open: boolean;
@@ -53,6 +60,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   const [syncLog, setSyncLog] = useState<string[]>([]);
 
   const [connectionStatus, setConnectionStatus] = useState<DataSourceStatus>('inactive');
+  const [isCheckingDbStatus, setIsCheckingDbStatus] = useState(false);
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [connectionName, setConnectionName] = useState('');
   // Errores separados para fuente y URL
@@ -67,6 +75,26 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   const [syncFrequency, setSyncFrequency] = useState('daily');
   const [syncTime, setSyncTime] = useState('02:00');
 
+  // Reset all state when modal closes
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setStepActive([true, false, false, false, false]);
+      setSyncLog([]);
+      setConnectionStatus('inactive');
+      setSelectedTables([]);
+      setConnectionName('');
+      setProviderError(null);
+      setConnectionError(null);
+      setSelectedProvider('');
+      setSelectedTableForMapping('');
+      setTableMappings({});
+      setSyncType('manual');
+      setSyncFrequency('daily');
+      setSyncTime('02:00');
+    }
+    onOpenChange(nextOpen);
+  };
+
   // Obtener mapeos de la tabla seleccionada
   const fieldMappings = selectedTableForMapping ? tableMappings[selectedTableForMapping] || [] : [];
 
@@ -79,20 +107,30 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     { key: 'inventarios', label: 'Inventarios' },
   ];
 
-  const tables = [
-    { key: 'clientes', label: 'Clientes' },
-    { key: 'productos', label: 'Productos' },
-    { key: 'facturas', label: 'Facturas' },
-    { key: 'reportes', label: 'Reportes' },
-  ];
+  // Obtener tablas y campos sugeridos desde el paquete compartido según el provider seleccionado
+  // Sólo cargar cuando el provider esté seleccionado y el estado de conexión sea distinto de 'inactive'
+  // Mapear el string `selectedProvider` (p. ej. 'quickbooks_desktop')
+  // al valor numérico del enum `TypeOfOriginEnum` antes de indexar
+  // `defaultTablesByExternalDb`, que usa las claves del enum.
+  let tablesFromShared: ITablexParamsSuggestions[] = [];
+  if (selectedProvider && connectionStatus !== 'inactive') {
+    const enumKey = (TypeOfOriginEnum as any)[selectedProvider as string];
+    if (enumKey !== undefined) {
+      tablesFromShared = (defaultTablesByExternalDb as any)[enumKey] || [];
+    } else {
+      tablesFromShared = [];
+    }
+  }
 
-  // Campos de ejemplo para cada tabla
-  const sampleFields: Record<string, string[]> = {
-    clientes: ['id', 'nombre', 'email', 'telefono', 'direccion'],
-    productos: ['id', 'nombre', 'precio', 'stock', 'categoria'],
-    facturas: ['id', 'numero', 'fecha', 'monto', 'cliente_id'],
-    reportes: ['id', 'tipo', 'fecha', 'estado', 'usuario_id'],
-  };
+  const tables = tablesFromShared.length
+    ? tablesFromShared.map((t) => ({ key: t.table, label: t.table }))
+    : [];
+
+  // Campos de ejemplo por tabla (derivado de `fields` en shared types)
+  const sampleFields: Record<string, string[]> = {};
+  tablesFromShared.forEach((t) => {
+    sampleFields[t.table] = t.fields.map((f: any) => f.name);
+  });
 
   // DEPRECATED: activateStep. Usar setStepsActive para control total.
 
@@ -103,14 +141,16 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     }),
   });
 
-  // Guardar conexión y avanzar al siguiente paso
-  const handleSave = () => {
+  // Verificar conexión a DB y avanzar al siguiente paso
+  const handleVerifyDb = async () => {
     // Validar que se haya seleccionado una fuente
     if (!selectedProvider) {
       setProviderError('Debe seleccionar una fuente de origen de datos');
+      return;
     } else {
       setProviderError(null);
     }
+
     // Validar la URL antes de continuar
     const result = connectionSchema.safeParse({ url: connectionName });
     if (!result.success) {
@@ -118,11 +158,46 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
       return;
     }
     setConnectionError(null);
-    setConnectionStatus('active');
-    // Activa conexión y tablas
-    setStepsActive([0, 1]);
-    // Si quieres cerrar el modal al guardar, descomenta la siguiente línea:
-    // onOpenChange(false);
+
+    // Preparar petición con AbortController + timeout
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
+
+    // Mostrar spinner
+    setIsCheckingDbStatus(true);
+    // Forzar mínimo de 1.5s con Promise
+    try {
+      const endpoint = `/external-dbs/pingByDbURL?endpointUrl=${encodeURIComponent(
+        connectionName
+      )}&typeOfOrigin=${encodeURIComponent(selectedProvider)}`;
+
+      const minDelay = new Promise((res) => setTimeout(res, 1500));
+      const fetchPromise = apiFetch(endpoint, { method: 'GET', signal: controller.signal });
+      const [data] = await Promise.all([fetchPromise, minDelay]);
+
+      // Esperamos formato { ok: boolean }
+      if (data && data.ok === true) {
+        setConnectionStatus('incomplete');
+        setConnectionError(null);
+        setStepsActive([0, 1]);
+      } else {
+        setConnectionStatus('error');
+        setConnectionError('No se pudo verificar la conexión. Revise la URL y el tipo de origen.');
+        // Mantener sólo el paso 0 activo
+        setStepsActive([0]);
+      }
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        setConnectionError('La verificación tardó demasiado y fue cancelada. Intente de nuevo.');
+      } else {
+        setConnectionError('Error en la verificación. Revise su conexión y vuelva a intentar.');
+      }
+      setConnectionStatus('error');
+      setStepsActive([0]);
+    } finally {
+      clearTimeout(timeout);
+      setIsCheckingDbStatus(false);
+    }
   };
 
   // Cuando selecciona tablas, habilita el siguiente paso
@@ -203,7 +278,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden w-[95vw] sm:w-full">
         <div className="w-full overflow-x-hidden">
           <DialogHeader>
@@ -216,26 +291,31 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
 
           <div className="flex flex-col gap-4">
             <Card
-              className="flex flex-col gap-4 p-4 relative"
+              className={`flex flex-col gap-4 p-4 mt-4 relative transition-opacity duration-[375ms] ease ${
+                !stepActive[0] ? 'opacity-50 pointer-events-none' : ''
+              }`}
               aria-disabled={!stepActive[0]}
               tabIndex={stepActive[0] ? 0 : -1}
-              style={!stepActive[0] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
             >
-              <div
-                className={`absolute top-4 right-4 w-6 h-6 rounded-full flex items-center justify-center ${statusConfig[connectionStatus].bgColor}`}
-                role="status"
-                title={statusConfig[connectionStatus].label}
-                aria-label={`Estado: ${statusConfig[connectionStatus].label}`}
-              >
-                {(() => {
-                  const StatusIcon = statusConfig[connectionStatus].icon;
-                  return (
-                    <StatusIcon
-                      className={`h-3.5 w-3.5 ${statusConfig[connectionStatus].iconColor}`}
-                      aria-hidden="true"
-                    />
-                  );
-                })()}
+              <div className="absolute top-4 right-4">
+                {isCheckingDbStatus ? (
+                  <div className="w-6 h-6 rounded-full flex items-center justify-center bg-[var(--color-unknown)] transition-colors duration-[750ms]">
+                    <Spinner className="h-4 w-4 text-white" />
+                  </div>
+                ) : (
+                  <div
+                    className={`w-6 h-6 rounded-full ${
+                      connectionStatus === 'inactive'
+                        ? 'bg-[var(--color-unknown)]'
+                        : statusConfig[connectionStatus]?.bgColor || 'bg-[var(--color-unknown)]'
+                    } transition-colors duration-[750ms]`}
+                    title={
+                      connectionStatus === 'inactive'
+                        ? undefined
+                        : statusConfig[connectionStatus]?.label
+                    }
+                  />
+                )}
               </div>
 
               <SubseccionTitleGroup
@@ -292,10 +372,10 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                   <Button
                     variant="outline"
                     className="whitespace-nowrap"
-                    onClick={handleSave}
+                    onClick={handleVerifyDb}
                     type="button"
                   >
-                    Conectar
+                    Verificar
                   </Button>
                 </div>
                 {connectionError && (
@@ -307,10 +387,11 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
             </Card>
 
             <Card
-              className="flex flex-col gap-4 p-4"
+              className={`flex flex-col gap-4 p-4 transition-opacity duration-[375ms] ease ${
+                !stepActive[1] ? 'opacity-50 pointer-events-none' : ''
+              }`}
               aria-disabled={!stepActive[1]}
               tabIndex={stepActive[1] ? 0 : -1}
-              style={!stepActive[1] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
             >
               <SubseccionTitleGroup
                 title="Selección de Tablas a Cargar"
@@ -347,10 +428,11 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
             </Card>
 
             <Card
-              className="flex flex-col gap-4 p-4"
+              className={`flex flex-col gap-4 p-4 transition-opacity duration-[375ms] ease ${
+                !stepActive[2] ? 'opacity-50 pointer-events-none' : ''
+              }`}
               aria-disabled={!stepActive[2]}
               tabIndex={stepActive[2] ? 0 : -1}
-              style={!stepActive[2] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
             >
               <SubseccionTitleGroup
                 title="Mapeo de Campos"
@@ -484,10 +566,11 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
             </Card>
 
             <Card
-              className="flex flex-col gap-4 p-4"
+              className={`flex flex-col gap-4 p-4 transition-opacity duration-[375ms] ease ${
+                !stepActive[3] ? 'opacity-50 pointer-events-none' : ''
+              }`}
               aria-disabled={!stepActive[3]}
               tabIndex={stepActive[3] ? 0 : -1}
-              style={!stepActive[3] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
             >
               <SubseccionTitleGroup
                 title="Configuración de Sincronización"
@@ -544,10 +627,11 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
             </Card>
 
             <Card
-              className="flex flex-col gap-4 p-4"
+              className={`flex flex-col gap-4 p-4 transition-opacity duration-[375ms] ease ${
+                !stepActive[4] ? 'opacity-50 pointer-events-none' : ''
+              }`}
               aria-disabled={!stepActive[4]}
               tabIndex={stepActive[4] ? 0 : -1}
-              style={!stepActive[4] ? { opacity: 0.5, pointerEvents: 'none' } : {}}
             >
               <SubseccionTitleGroup
                 title="Log de Sincronización"
@@ -588,10 +672,10 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
           </div>
 
           <DialogFooter className="gap-2 pt-4">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" onClick={() => handleOpenChange(false)}>
               {common.cancel}
             </Button>
-            <Button onClick={handleSave} className="btn-primary">
+            <Button onClick={handleVerifyDb} className="btn-primary">
               {common.save}
             </Button>
           </DialogFooter>

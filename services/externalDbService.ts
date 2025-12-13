@@ -1,8 +1,9 @@
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { type IExternalDb, type ITable } from '@ikxvxn/databi-sharedtypes';
+import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
+import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.ts';
 
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
@@ -16,6 +17,15 @@ async function ensureDbExists(externalDbId: string) {
   assertOrThrow(exists, 404, 'Base externa no encontrada');
 }
 
+// Ping a external DB by its URL
+export const pingExternalDbByDbURL = async (
+  endpointUrl: string,
+  typeOfOrigin: TypeOfOrigin,
+  token?: string
+): Promise<boolean> => {
+  const handler = getOriginHandler(typeOfOrigin);
+  return handler.pingDbByUrl(endpointUrl, token);
+};
 // Actualización atómica genérica sobre tablas
 async function atomicTableUpdate(
   externalDbId: string,

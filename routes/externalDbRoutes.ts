@@ -3,6 +3,9 @@ import * as externalDbController from '../controllers/externalDbController.ts';
 
 const router = Router();
 
+// Utils
+router.get('/pingByDbURL', externalDbController.pingExternalDbByDbURL);
+
 // CRUD principal
 router.get('/:id', externalDbController.getExternalDbById);
 router.post('/', externalDbController.createExternalDb);
@@ -15,5 +18,3 @@ router.put('/:externalDbId/tables/:tableName', externalDbController.updateTableT
 router.delete('/:externalDbId/tables/:tableName', externalDbController.removeTableFromExternalDb);
 
 export default router;
-
-

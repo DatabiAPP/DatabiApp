@@ -4,6 +4,8 @@ import {
   DataSourceStatusEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import mongoose from 'mongoose';
+import { encrypt } from '../utils/encryptationUtils.ts';
+import { externalBdTransformer } from '../utils/modelUtils.ts';
 
 const { Schema, model, Types } = mongoose;
 
@@ -49,10 +51,31 @@ const ExternalDbSchema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
-import { applyIdTransform } from '../utils/modelUtils.ts';
+//Middleares
+//Encriptar antes de guardar
+ExternalDbSchema.pre('save', function (next) {
+  if (this.isModified('endpointUrl')) {
+    this.endpointUrl = encrypt(this.endpointUrl);
+  }
+  next();
+});
+
+//Encriptar en updates directos
+ExternalDbSchema.pre('findOneAndUpdate', function (next) {
+  const update: any = this.getUpdate();
+
+  if (update?.$set?.endpointUrl) {
+    update.$set.endpointUrl = encrypt(update.$set.endpointUrl);
+  } else if (update?.endpointUrl) {
+    update.endpointUrl = encrypt(update.endpointUrl);
+  }
+
+  this.setUpdate(update);
+  next();
+});
 
 // Apply common toJSON transform
-applyIdTransform(ExternalDbSchema);
+externalBdTransformer(ExternalDbSchema);
 
 // Evitar overwrite cuando el mismo modelo se carga varias veces
 const ExternalDb = mongoose.models?.ExternalDb || model('ExternalDb', ExternalDbSchema as any);

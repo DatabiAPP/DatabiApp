@@ -6,6 +6,7 @@ import quickBooksDesktopHandler from './quickBooksDesktopHandler.ts';
 // devolver todos los registros (Record<string, unknown>[]) si no se pasa token.
 export interface OriginHandler {
   syncTable(db: IExternalDb, table: ITable, pageToken?: string | undefined): Promise<IQueryResult>;
+  pingDbByUrl(url: string, token?: string): Promise<boolean>;
 }
 
 //este map sigue el patrón Strategy, lo que permite agregar nuevos orígenes fácilmente a futuro

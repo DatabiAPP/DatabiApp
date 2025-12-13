@@ -2,6 +2,17 @@ import axios from 'axios';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { generateSQL, isQueryResult } from '../utils/dbUtils.ts';
 
+async function executeGet<T>(url: string, token?: string): Promise<T> {
+  const response = await axios.get<T>(url, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json',
+    },
+  });
+
+  return response.data;
+}
+
 async function executeQuery(
   db: IExternalDb,
   sql: string,
@@ -56,4 +67,11 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
   return await executeQuery(db, sql);
 }
 
-export default { syncTable };
+async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
+  return executeGet<{ ok?: boolean }>(`${url}/ping`, token).then(
+    () => true,
+    () => false
+  );
+}
+
+export default { syncTable, pingDbByUrl };

@@ -1,7 +1,13 @@
 import { type Request, type Response } from 'express';
 import * as externalDbService from '../services/externalDbService.ts';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { type IExternalDb, type ITable } from '@ikxvxn/databi-sharedtypes';
+import {
+  type IExternalDb,
+  type ITable,
+  type TypeOfOrigin,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
+import { extractParams } from '../utils/paramUtils.ts';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -76,4 +82,23 @@ export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: 
 
   const updated = await externalDbService.removeTableFromExternalDb(externalDbId, tableName);
   res.json(updated);
+});
+
+export const pingExternalDbByDbURL = asyncHandler(async (req: Request, res: Response) => {
+  const { endpointUrl, typeOfOrigin, token } = extractParams(req, [
+    'endpointUrl',
+    'typeOfOrigin',
+    'token',
+  ]);
+  assertOrThrow(endpointUrl, 400, 'URL de conexión requerido');
+  assertOrThrow(typeOfOrigin, 400, 'Tipo de fuente de origen es requerido');
+  assertOrThrow(typeOfOrigin in TypeOfOriginEnum, 422, 'Tipo de fuente de origen no soportado');
+
+  const result = await externalDbService.pingExternalDbByDbURL(
+    endpointUrl,
+    typeOfOrigin as TypeOfOrigin,
+    token
+  );
+
+  res.json({ ok: result });
 });

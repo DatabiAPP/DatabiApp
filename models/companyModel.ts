@@ -1,6 +1,6 @@
 import { Schema, model, Types } from 'mongoose';
 import { type ICompany } from '@ikxvxn/databi-sharedtypes';
-import { applyIdTransform } from '../utils/modelUtils.ts';
+import { externalBdTransformer } from '../utils/modelUtils.ts';
 
 const PermissionSchema = new Schema(
   {
@@ -39,6 +39,6 @@ const CompanySchema = new Schema({
 });
 
 // Apply common toJSON transform
-applyIdTransform(CompanySchema);
+externalBdTransformer(CompanySchema);
 
 export const Company = model<ICompany>('Company', CompanySchema);

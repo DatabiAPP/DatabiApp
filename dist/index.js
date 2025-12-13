@@ -17,3 +17,4 @@ Object.defineProperty(exports, "__esModule", { value: true });
 __exportStar(require("./company"), exports);
 __exportStar(require("./externalDb"), exports);
 __exportStar(require("./queryResult"), exports);
+__exportStar(require("./defaultTablesByExternalDb"), exports);

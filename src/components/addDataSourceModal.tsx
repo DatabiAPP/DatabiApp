@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import {
   Dialog,
@@ -32,7 +32,7 @@ import {
 import { useAppSelector } from '@/store/hooks';
 import { selectOriginTypeMap } from '@/store/dataSourceSlice';
 import { SelectOptions } from '@/components/SelectOptions';
-import { Check, X, Trash2, ArrowRightLeft } from 'lucide-react';
+import { Check, X, Trash2, SatelliteDish } from 'lucide-react';
 import { apiFetch } from '@/api/apiClient';
 import { Spinner } from '@/components/ui/spinner';
 
@@ -53,6 +53,16 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
 
   // Permite activar/desactivar pasos pasando los índices a activar
   const setStepsActive = (activeIndices: number[]) => {
+    // Si el estado de conexión es 'inactive', 'error' u 'unknown', forzamos que
+    // sólo el paso de conexión (índice 0) permanezca activo.
+    if (
+      connectionStatus === 'error' ||
+      connectionStatus === 'unknown' ||
+      connectionStatus === 'inactive'
+    ) {
+      setStepActive([true, false, false, false, false]);
+      return;
+    }
     setStepActive((prev) => prev.map((_, i) => activeIndices.includes(i)));
   };
 
@@ -66,10 +76,12 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   // Errores separados para fuente y URL
   const [providerError, setProviderError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [tableSelectionError, setTableSelectionError] = useState<string | null>(null);
+  const [mappingError, setMappingError] = useState<string | null>(null);
   const [selectedProvider, setSelectedProvider] = useState('');
   const [selectedTableForMapping, setSelectedTableForMapping] = useState('');
   const [tableMappings, setTableMappings] = useState<
-    Record<string, { originalField: string; alias: string }[]>
+    Record<string, { originalField: string; alias: string; enabled?: boolean }[]>
   >({});
   const [syncType, setSyncType] = useState('manual');
   const [syncFrequency, setSyncFrequency] = useState('daily');
@@ -85,6 +97,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
       setConnectionName('');
       setProviderError(null);
       setConnectionError(null);
+      setTableSelectionError(null);
       setSelectedProvider('');
       setSelectedTableForMapping('');
       setTableMappings({});
@@ -131,6 +144,134 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   tablesFromShared.forEach((t) => {
     sampleFields[t.table] = t.fields.map((f: any) => f.name);
   });
+
+  // Seleccionar todas las tablas por defecto cuando se carguen (solo si
+  // no hay selección previa). Activar pasos hasta mapeo si corresponde.
+  const autoSelectedRef = useRef(false);
+
+  useEffect(() => {
+    // Sólo realizar la selección automática la primera vez que se cargan tablas
+    // para evitar re-seleccionar cuando el usuario desmarca manualmente todas.
+    if (tables.length > 0 && selectedTables.length === 0 && !autoSelectedRef.current) {
+      const allKeys = tables.map((t) => t.key);
+      setSelectedTables(allKeys);
+      // La activación de pasos la controla el efecto centralizado que escucha
+      // `connectionStatus` y `selectedTables`, por lo que no forzamos aquí.
+      autoSelectedRef.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tables]);
+
+  // Resetear la bandera de selección automática cuando cambia el provider
+  // o la conexión vuelve a 'inactive', para permitir auto-selección en nuevos providers.
+  useEffect(() => {
+    if (!selectedProvider || connectionStatus === 'inactive') {
+      autoSelectedRef.current = false;
+    }
+  }, [selectedProvider, connectionStatus]);
+
+  // Mantener el paso 3 (índice 2) activo siempre que haya al menos una tabla seleccionada.
+  // Preservar el resto del estado de pasos para no desactivar progresos existentes.
+  useEffect(() => {
+    // Si el estado de conexión es 'inactive', 'error' u 'unknown', desactivar todos los
+    // pasos excepto el de conexión (índice 0).
+    if (
+      connectionStatus === 'error' ||
+      connectionStatus === 'unknown' ||
+      connectionStatus === 'inactive'
+    ) {
+      setStepActive([true, false, false, false, false]);
+      return;
+    }
+
+    // Control centralizado de pasos según estado de conexión y selección de tablas
+    // cuando la conexión está en un estado válido (no inactive/error/unknown).
+    setStepActive((prev) =>
+      prev.map((_, idx) => {
+        if (idx === 0) return true; // conexión siempre
+        if (idx === 1) return true; // tablas activas cuando la conexión es válida
+        if (idx === 2) return selectedTables.length > 0; // mapeo requiere tablas seleccionadas
+        if (idx === 3) return selectedTables.length > 0; // sync requiere tablas seleccionadas
+        return prev[idx];
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTables, connectionStatus]);
+
+  // Mostrar mensaje de error en la sección de tablas únicamente cuando
+  // hay tablas disponibles (tables.length > 0) y no se ha seleccionado ninguna.
+  useEffect(() => {
+    if (tables.length > 0 && selectedTables.length === 0) {
+      setTableSelectionError('Debe seleccionar al menos una tabla para continuar');
+    } else {
+      setTableSelectionError(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tables, selectedTables]);
+
+  // Cuando se selecciona una tabla para mapeo por primera vez, poblar sus campos
+  // por defecto con todos los campos disponibles (si aún no existe una entrada
+  // para esa tabla en `tableMappings`). No re-poblar si el usuario ya creó o
+  // vació manualmente la lista (preservar intención del usuario).
+  useEffect(() => {
+    if (!selectedTableForMapping) return;
+    // sólo si no existe la clave en tableMappings
+    if (Object.prototype.hasOwnProperty.call(tableMappings, selectedTableForMapping)) return;
+
+    const fields = sampleFields[selectedTableForMapping] || [];
+    const defaultMappings = fields.map((name) => ({
+      originalField: name,
+      alias: name,
+      enabled: true,
+    }));
+    setTableMappings((prev) => ({ ...prev, [selectedTableForMapping]: defaultMappings }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTableForMapping]);
+
+  // Validaciones para el paso 3 (Mapeo de Campos) — se aplican sobre la tabla seleccionada
+  useEffect(() => {
+    if (!selectedTableForMapping) {
+      setMappingError(null);
+      return;
+    }
+
+    const mappings = tableMappings[selectedTableForMapping] || [];
+
+    // 1) Si no hay mapeos configurados
+    if (mappings.length === 0) {
+      setMappingError('Debe configurar al menos un campo para esta tabla');
+      return;
+    }
+
+    // 2) Todos los campos deseleccionados (enabled === false) -> mayor prioridad
+    const allDisabled = mappings.every((m) => m.enabled === false);
+    if (allDisabled) {
+      setMappingError('Debe activar al menos un campo en la tabla seleccionada.');
+      return;
+    }
+
+    // 3) Alias vacíos
+    const hasEmptyAlias = mappings.some((m) => !m.alias || m.alias.toString().trim() === '');
+    if (hasEmptyAlias) {
+      setMappingError('Hay alias vacíos. Complete todos los alias.');
+      return;
+    }
+
+    // 4) Alias duplicados dentro de la misma tabla (case-insensitive)
+    const aliases = mappings.map((m) => (m.alias || '').toString().trim().toLowerCase());
+    const seen = new Set<string>();
+    const hasDuplicates = aliases.some((a) => {
+      if (seen.has(a)) return true;
+      seen.add(a);
+      return false;
+    });
+    if (hasDuplicates) {
+      setMappingError('Existen alias duplicados en esta tabla. Use alias únicos.');
+      return;
+    }
+
+    setMappingError(null);
+  }, [tableMappings, selectedTableForMapping]);
 
   // DEPRECATED: activateStep. Usar setStepsActive para control total.
 
@@ -179,12 +320,15 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
       if (data && data.ok === true) {
         setConnectionStatus('incomplete');
         setConnectionError(null);
-        setStepsActive([0, 1]);
+        // activar pasos: conexión y tablas. El paso 3 (mapeo) se controla por el efecto
+        // que escucha `selectedTables` y activa/desactiva el índice 2 según corresponda.
+        setTableSelectionError(null);
+        // step activation handled by effect
       } else {
         setConnectionStatus('error');
         setConnectionError('No se pudo verificar la conexión. Revise la URL y el tipo de origen.');
         // Mantener sólo el paso 0 activo
-        setStepsActive([0]);
+        // step activation handled by effect
       }
     } catch (err: any) {
       if (err.name === 'AbortError') {
@@ -193,7 +337,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
         setConnectionError('Error en la verificación. Revise su conexión y vuelva a intentar.');
       }
       setConnectionStatus('error');
-      setStepsActive([0]);
+      // step activation handled by effect
     } finally {
       clearTimeout(timeout);
       setIsCheckingDbStatus(false);
@@ -203,31 +347,29 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   // Cuando selecciona tablas, habilita el siguiente paso
   const handleTableToggle = (tableKey: string) => {
     setSelectedTables((prev) => {
-      const newTables = prev.includes(tableKey)
-        ? prev.filter((t) => t !== tableKey)
-        : [...prev, tableKey];
-      // Activa conexión, tablas y mapeo si hay tablas seleccionadas
-      if (newTables.length > 0) setStepsActive([0, 1, 2]);
-      else setStepsActive([0, 1]);
-      return newTables;
-    });
-  };
+      const isRemoving = prev.includes(tableKey);
+      const newTables = isRemoving ? prev.filter((t) => t !== tableKey) : [...prev, tableKey];
 
-  // Cuando agrega un mapeo, habilita el siguiente paso
-  const handleAddFieldMapping = () => {
-    if (!selectedTableForMapping) return;
-    setTableMappings((prev) => {
-      const updated = {
-        ...prev,
-        [selectedTableForMapping]: [
-          ...(prev[selectedTableForMapping] || []),
-          { originalField: '', alias: '' },
-        ],
-      };
-      // Si hay al menos un mapeo en cualquier tabla, activa hasta sync
-      const hasAnyMapping = Object.values(updated).some((arr) => arr.length > 0);
-      if (hasAnyMapping) setStepsActive([0, 1, 2, 3]);
-      return updated;
+      // Si estamos removiendo una tabla, limpiar sus mappings y resetear el selector
+      if (isRemoving) {
+        setTableMappings((prevMap) => {
+          const copy = { ...prevMap } as typeof prevMap;
+          delete copy[tableKey];
+          return copy;
+        });
+        if (selectedTableForMapping === tableKey) {
+          setSelectedTableForMapping('');
+        }
+      }
+
+      // Si ahora hay tablas seleccionadas, limpiar el error de selección
+      if (newTables.length > 0) {
+        setTableSelectionError(null);
+      }
+
+      // La activación de pasos se controla por el efecto centralizado
+
+      return newTables;
     });
   };
 
@@ -240,8 +382,17 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
       };
       // Si ya no hay mapeos, desactiva sync
       const hasAnyMapping = Object.values(updated).some((arr) => arr.length > 0);
-      if (!hasAnyMapping) setStepsActive([0, 1, 2]);
       return updated;
+    });
+  };
+
+  // Toggle enabled/disabled for a field mapping (no lo borra)
+  const handleDeselectFieldMapping = (index: number) => {
+    if (!selectedTableForMapping) return;
+    setTableMappings((prev) => {
+      const arr = prev[selectedTableForMapping] || [];
+      const updated = arr.map((m, i) => (i === index ? { ...m, enabled: !m.enabled } : m));
+      return { ...prev, [selectedTableForMapping]: updated };
     });
   };
 
@@ -258,9 +409,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
         ...prev,
         [selectedTableForMapping]: updated,
       };
-      // Si hay al menos un mapeo, activa hasta sync
-      const hasAnyMapping = Object.values(newMappings).some((arr) => arr.length > 0);
-      if (hasAnyMapping) setStepsActive([0, 1, 2, 3]);
+      // La activación de pasos la gestiona el efecto centralizado
       return newMappings;
     });
   };
@@ -334,7 +483,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                   }}
                 >
                   <SelectTrigger
-                    className={`h-9 !w-full${
+                    className={`h-9 !w-full cursor-pointer${
                       providerError
                         ? ' border-[var(--color-error)] focus-visible:ring-[var(--color-error)]'
                         : ''
@@ -371,11 +520,19 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                   />
                   <Button
                     variant="outline"
-                    className="whitespace-nowrap"
+                    className={`whitespace-nowrap cursor-pointer bg-white gap-2 hover:bg-[#4e6181]/10 hover:border-[#4e6181]/30 ${
+                      isCheckingDbStatus ? 'opacity-60 pointer-events-none' : ''
+                    }`}
                     onClick={handleVerifyDb}
                     type="button"
+                    disabled={isCheckingDbStatus}
+                    aria-disabled={isCheckingDbStatus}
                   >
-                    Verificar
+                    <SatelliteDish
+                      className="icon-sm text-[var(--databi-primary)]"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[var(--databi-primary)]">Verificar</span>
                   </Button>
                 </div>
                 {connectionError && (
@@ -398,32 +555,40 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                 description="Seleccione las tablas que desea sincronizar desde su base de datos"
                 ordinal={2}
               />
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {tables.map((table) => {
-                  const isSelected = selectedTables.includes(table.key);
-                  return (
-                    <Button
-                      key={table.key}
-                      type="button"
-                      variant="outline"
-                      onClick={() => handleTableToggle(table.key)}
-                      className={`justify-start gap-2 h-auto py-2 bg-white hover:bg-[#4e6181]/10 hover:border-[#4e6181]/30 font-normal text-sm ${
-                        isSelected ? 'border-[#4e6181]' : ''
-                      }`}
-                    >
-                      <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center">
-                        <div
-                          className={`w-3.5 h-3.5 rounded-full transition-all ${
-                            isSelected
-                              ? 'bg-[#4e6181] border-2 border-[#4e6181] scale-100'
-                              : 'border-2 border-gray-300 bg-white scale-90'
-                          }`}
-                        />
-                      </div>
-                      <span className="text-left flex-1">{table.label}</span>
-                    </Button>
-                  );
-                })}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {tables.map((table) => {
+                    const isSelected = selectedTables.includes(table.key);
+                    return (
+                      <Button
+                        key={table.key}
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleTableToggle(table.key)}
+                        className={`cursor-pointer justify-start gap-2 h-auto py-2 bg-white hover:bg-[#4e6181]/10 hover:border-[#4e6181]/30 font-normal text-sm ${
+                          isSelected ? 'border-[#4e6181]' : ''
+                        }`}
+                      >
+                        <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center">
+                          <div
+                            className={`w-4 h-4 flex items-center justify-center transition-all ${
+                              isSelected
+                                ? 'bg-[#4e6181] border-2 border-[#4e6181] text-white'
+                                : 'border-2 border-gray-300 bg-white'
+                            } rounded-sm`}
+                          ></div>
+                        </div>
+                        <span className="text-left flex-1">{table.label}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
+
+                {tableSelectionError && (
+                  <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
+                    {tableSelectionError}
+                  </p>
+                )}
               </div>
             </Card>
 
@@ -447,7 +612,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                   onValueChange={setSelectedTableForMapping}
                   disabled={selectedTables.length === 0}
                 >
-                  <SelectTrigger className="h-9 !w-full">
+                  <SelectTrigger className="h-9 !w-full cursor-pointer">
                     <SelectValue
                       placeholder={
                         selectedTables.length === 0
@@ -473,16 +638,6 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <Label className="text-sm font-medium">Mapeos de Campos</Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleAddFieldMapping}
-                      className="h-8 text-sm gap-2 font-normal"
-                    >
-                      <ArrowRightLeft className="h-4 w-4" />
-                      Agregar
-                    </Button>
                   </div>
 
                   {fieldMappings.length === 0 ? (
@@ -492,8 +647,8 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                   ) : (
                     <div className="flex flex-col gap-3">
                       <div className="hidden sm:grid grid-cols-[1fr_1fr_auto] gap-3 pb-2 border-b">
-                        <Label className="text-sm font-normal">Campo Original</Label>
-                        <Label className="text-sm font-normal">Alias</Label>
+                        <Label className="text-sm font-normal italic">Campo Original</Label>
+                        <Label className="text-sm font-normal italic">Alias</Label>
                         <div className="w-9"></div>
                       </div>
 
@@ -502,48 +657,65 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                           key={index}
                           className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-start sm:items-center pb-3 sm:pb-0 border-b sm:border-b-0 last:border-b-0"
                         >
-                          <div className="space-y-1 sm:space-y-0">
+                          <div
+                            className={`space-y-1 sm:space-y-0 ${
+                              !mapping.enabled ? 'opacity-60' : ''
+                            }`}
+                          >
                             <div className="flex items-center justify-between sm:block">
-                              <Label className="text-sm font-normal sm:hidden">
+                              <Label className="text-sm font-normal sm:hidden italic">
                                 Campo Original
                               </Label>
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => handleRemoveFieldMapping(index)}
-                                className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10 sm:hidden"
+                                onClick={() => handleDeselectFieldMapping(index)}
+                                className={`h-8 w-8 p-0 sm:hidden hover:bg-muted/10 ${
+                                  mapping.enabled ? 'text-red-600' : 'text-muted-foreground'
+                                }`}
+                                aria-label={
+                                  mapping.enabled ? 'Desactivar campo' : 'Reactivar campo'
+                                }
                               >
-                                <Trash2 className="h-4 w-4" />
+                                {mapping.enabled ? (
+                                  <X className="h-4 w-4" />
+                                ) : (
+                                  <Check className="h-4 w-4" />
+                                )}
                               </Button>
                             </div>
-                            <Select
-                              value={mapping.originalField}
-                              onValueChange={(value) =>
-                                handleFieldMappingChange(index, 'originalField', value)
-                              }
-                            >
-                              <SelectTrigger className="h-9 !w-full">
-                                <SelectValue placeholder="Seleccionar..." />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {sampleFields[selectedTableForMapping]?.map((field) => (
-                                  <SelectItem key={field} value={field}>
-                                    {field}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <div className="h-9 flex items-center">
+                              <span
+                                className={`text-sm flex-1 ${
+                                  !mapping.enabled ? 'text-muted-foreground' : ''
+                                }`}
+                              >
+                                {mapping.originalField}
+                              </span>
+                            </div>
                           </div>
                           <div className="space-y-1 sm:space-y-0">
-                            <Label className="text-sm font-normal sm:hidden">Alias</Label>
+                            <Label
+                              className={`text-sm font-normal sm:hidden italic ${
+                                !mapping.enabled ? 'text-muted-foreground' : ''
+                              }`}
+                            >
+                              Alias
+                            </Label>
                             <Input
                               value={mapping.alias}
                               onChange={(e) =>
                                 handleFieldMappingChange(index, 'alias', e.target.value)
                               }
                               placeholder="Nombre a mostrar..."
-                              className="h-9"
+                              className={`h-9 ${
+                                !mapping.enabled ? 'pointer-events-none opacity-60 bg-muted/10' : ''
+                              }`}
+                              disabled={!mapping.enabled}
+                              readOnly={!mapping.enabled}
+                              tabIndex={mapping.enabled ? 0 : -1}
+                              aria-disabled={!mapping.enabled}
                             />
                           </div>
                           <div className="flex sm:block justify-end">
@@ -551,14 +723,27 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                               type="button"
                               variant="ghost"
                               size="sm"
-                              onClick={() => handleRemoveFieldMapping(index)}
-                              className="hidden sm:flex h-9 w-9 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => handleDeselectFieldMapping(index)}
+                              className={`hidden sm:flex h-9 w-9 p-0 hover:bg-muted/10 ${
+                                mapping.enabled ? 'text-red-600' : 'text-muted-foreground'
+                              }`}
+                              aria-label={mapping.enabled ? 'Desactivar campo' : 'Reactivar campo'}
                             >
-                              <Trash2 className="h-4 w-4" />
+                              {mapping.enabled ? (
+                                <X className="h-4 w-4" />
+                              ) : (
+                                <Check className="h-4 w-4" />
+                              )}
                             </Button>
                           </div>
                         </div>
                       ))}
+
+                      {mappingError && (
+                        <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
+                          {mappingError}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -584,7 +769,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                   value={syncType}
                   onValueChange={(v) => handleSyncConfigChange('syncType', v)}
                 >
-                  <SelectTrigger className="h-9 !w-full">
+                  <SelectTrigger className="h-9 !w-full cursor-pointer">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -596,14 +781,14 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
               </div>
 
               {syncType === 'automatic' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">Periodicidad</Label>
                     <Select
                       value={syncFrequency}
                       onValueChange={(v) => handleSyncConfigChange('syncFrequency', v)}
                     >
-                      <SelectTrigger className="h-9 !w-full">
+                      <SelectTrigger className="h-9 !w-full cursor-pointer">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -613,19 +798,11 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Hora del día</Label>
-                    <Input
-                      type="time"
-                      value={syncTime}
-                      onChange={(e) => handleSyncConfigChange('syncTime', e.target.value)}
-                      className="h-9"
-                    />
-                  </div>
                 </div>
               )}
             </Card>
 
+            {/*
             <Card
               className={`flex flex-col gap-4 p-4 transition-opacity duration-[375ms] ease ${
                 !stepActive[4] ? 'opacity-50 pointer-events-none' : ''
@@ -669,11 +846,17 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
                 </Button>
               </div>
             </Card>
+            */}
           </div>
 
           <DialogFooter className="gap-2 pt-4">
-            <Button variant="outline" onClick={() => handleOpenChange(false)}>
-              {common.cancel}
+            <Button
+              variant="outline"
+              onClick={() => handleOpenChange(false)}
+              type="button"
+              className={`whitespace-nowrap cursor-pointer bg-white gap-2 text-[var(--color-error)] hover:bg-[var(--color-error)]/5 hover:border-[var(--color-error)]/50`}
+            >
+              <span className="text-[var(--color-error)]">{common.cancel}</span>
             </Button>
             <Button onClick={handleVerifyDb} className="btn-primary">
               {common.save}

@@ -283,3 +283,10 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Use system/default selection colors app-wide */
+::selection,
+::-moz-selection {
+  background: Highlight;
+  color: HighlightText;
+}

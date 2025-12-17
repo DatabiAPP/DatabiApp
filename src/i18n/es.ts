@@ -128,6 +128,39 @@ export const es = {
         incomplete: 'Incompleta',
         unknown: 'Desconocido',
       },
+
+      modal: {
+        title: 'Agregar conexión de Base de Datos',
+        description:
+          'Vincula una conexión a una base de datos externa para sincronizar información automáticamente',
+        statusLabels: {
+          active: 'Fuente activa',
+          syncing: 'Fuente sincronizándose',
+          error: 'Error de ejecución de fuente externa',
+          inactive: 'Actualización de fuente inactiva',
+          incomplete: 'Configuración de fuente incompleta',
+          unknown: 'Estado de fuente desconocido',
+        },
+        mappingErrors: {
+          atLeastOne: 'Debe configurar al menos un campo para esta tabla',
+          atLeastOneEnabled: 'Debe activar al menos un campo en la tabla seleccionada.',
+          emptyAlias: 'Hay alias vacíos. Complete todos los alias.',
+          duplicateAlias: 'Existen alias duplicados en esta tabla. Use alias únicos.',
+        },
+        verifyErrors: {
+          cannotVerify: 'No se pudo verificar la conexión. Revise la URL y el tipo de origen.',
+          aborted: 'La verificación tardó demasiado y fue cancelada. Intente de nuevo.',
+          general: 'Error en la verificación. Revise su conexión y vuelva a intentar.',
+        },
+        ui: {
+          selectTableLabel: 'Seleccionar Tabla',
+          selectPlaceholder: 'Seleccionar tabla...',
+          mappingTitle: 'Mapeos de Campos',
+          noMappings: 'No hay mapeos configurados. Haga clic en "Agregar Mapeo" para comenzar.',
+          aliasPlaceholder: 'Nombre a mostrar...',
+        },
+      },
+
       ariaLabels: {
         search: 'Buscar fuentes de datos',
         dataSource: 'Fuente de datos',

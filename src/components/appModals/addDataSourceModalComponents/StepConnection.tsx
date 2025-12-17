@@ -1,10 +1,14 @@
-"use client";
+'use client';
 
 import React from 'react';
-import { z } from 'zod';
-import { apiFetch } from '@/api/apiClient';
 import StepWrapper from '../StepWrapper';
-import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -12,16 +16,18 @@ import { Spinner } from '@/components/ui/spinner';
 import { SelectOptions } from '@/components/SelectOptions';
 import { SatelliteDish } from 'lucide-react';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
-import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
+import { DataSourceStatusEnum, DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
+import type { StatusConfig } from '@/config/pagesSchema';
+import { useConnectionVerify } from '@/hooks/useConnectionVerify';
 
 interface Props {
   isActive?: boolean;
   selectedProvider: string;
   setSelectedProvider: (v: string) => void;
-  originTypeMap: Record<string, unknown>;
-  onConnectionStatusChange: (status: DataSourceStatus) => void;
-  connectionStatus: DataSourceStatus;
-  statusConfig: Record<string, { bgColor?: string; label?: string }>;
+  originTypeMap: Map<string, string>;
+  onConnectionStatusChange: (status: DataSourceStatusEnum) => void;
+  connectionStatus: DataSourceStatusEnum;
+  statusConfig: Record<DataSourceStatus, StatusConfig>;
 }
 
 const StepConnection = ({
@@ -36,18 +42,27 @@ const StepConnection = ({
   // Local state for connection UI (errors and input)
   const [connectionName, setConnectionName] = React.useState('');
   const [providerError, setProviderError] = React.useState<string | null>(null);
-  const [connectionError, setConnectionError] = React.useState<string | null>(null);
-  const [isCheckingDbStatus, setIsCheckingDbStatus] = React.useState(false);
+  const {
+    isChecking: isCheckingDbStatus,
+    error: connectionError,
+    verify,
+  } = useConnectionVerify(onConnectionStatusChange);
 
   // zod schema local
-  const connectionSchema = z.object({
-    url: z
-      .string()
-      .min(1, { message: 'La URL es obligatoria' })
-      .refine((v) => v.startsWith('http'), {
-        message: 'Debe comenzar con http o https (ej: https://api.ejemplo.com/entrypoint)',
-      }),
-  });
+  const connectionSchema = (() => {
+    try {
+      // lazy import z to avoid top-level dependency issues
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { z } = require('zod');
+      return z.object({
+        url: z.string().min(1, { message: 'La URL es obligatoria' }).startsWith('http', {
+          message: 'Debe comenzar con http o https (ej: https://api.ejemplo.com/entrypoint)',
+        }),
+      });
+    } catch (e) {
+      return null;
+    }
+  })();
 
   const handleVerify = async () => {
     // Validate provider
@@ -61,47 +76,15 @@ const StepConnection = ({
     if (connectionSchema) {
       const result = connectionSchema.safeParse({ url: connectionName });
       if (!result.success) {
-        setConnectionError(result.error.issues[0].message);
+        setProviderError(result.error.issues[0].message);
         return;
       }
     }
-    setConnectionError(null);
 
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
-    setIsCheckingDbStatus(true);
-
-    try {
-      const endpoint = `/external-dbs/pingByDbURL?endpointUrl=${encodeURIComponent(
-        connectionName
-      )}&typeOfOrigin=${encodeURIComponent(selectedProvider)}`;
-
-      const minDelay = new Promise((res) => setTimeout(res, 1500));
-      const fetchPromise = apiFetch(endpoint, { method: 'GET', signal: controller.signal });
-      const [dataUnknown] = await Promise.all([fetchPromise, minDelay]);
-
-      const data = typeof dataUnknown === 'object' && dataUnknown !== null ? (dataUnknown as Record<string, unknown>) : null;
-
-      if (data && data['ok'] === true) {
-        onConnectionStatusChange('incomplete');
-        setConnectionError(null);
-      } else {
-        onConnectionStatusChange('error');
-        setConnectionError('No se pudo verificar la conexión. Revise la URL y el tipo de origen.');
-      }
-    } catch (err) {
-      const e = err as { name?: string };
-      if (e?.name === 'AbortError') {
-        setConnectionError('La verificación tardó demasiado y fue cancelada. Intente de nuevo.');
-      } else {
-        setConnectionError('Error en la verificación. Revise su conexión y vuelva a intentar.');
-      }
-      onConnectionStatusChange('error');
-    } finally {
-      clearTimeout(timeout);
-      setIsCheckingDbStatus(false);
-    }
+    await verify(connectionName, selectedProvider);
   };
+
+  const statusKey = String(connectionStatus) as DataSourceStatus;
 
   return (
     <StepWrapper active={isActive} mt>
@@ -113,12 +96,14 @@ const StepConnection = ({
         ) : (
           <div
             className={`w-6 h-6 rounded-full ${
-              connectionStatus === 'inactive'
+              connectionStatus === DataSourceStatusEnum.inactive
                 ? 'bg-[var(--color-unknown)]'
-                : statusConfig[connectionStatus]?.bgColor || 'bg-[var(--color-unknown)]'
+                : statusConfig[statusKey]?.bgColor || 'bg-[var(--color-unknown)]'
             } transition-colors duration-[750ms]`}
             title={
-              connectionStatus === 'inactive' ? undefined : statusConfig[connectionStatus]?.label
+              connectionStatus === DataSourceStatusEnum.inactive
+                ? undefined
+                : statusConfig[statusKey]?.label
             }
           />
         )}

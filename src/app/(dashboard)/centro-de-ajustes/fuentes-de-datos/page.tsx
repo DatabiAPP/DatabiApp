@@ -18,7 +18,7 @@ import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
 import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
-const AddDataSourceModal = React.lazy(() => import('@/components/addDataSourceModal'));
+const AddDataSourceModal = React.lazy(() => import('@/components/appModals/AddDataSourceModal'));
 
 export default function DataSourcesPage() {
   // Redux

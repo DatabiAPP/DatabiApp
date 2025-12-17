@@ -20,7 +20,8 @@ interface TableItem {
   label: string;
 }
 
-type TableMapping = { originalField: string; alias: string; enabled?: boolean };
+import type { TableMapping } from '@/store/mappingsReducer';
+import { validateTableMappings } from '@/lib/mappingValidation';
 
 interface Props {
   isActive?: boolean;
@@ -51,42 +52,8 @@ const StepMapping = ({
       return;
     }
 
-    const mappings = fieldMappings || [];
-
-    // 1) Si no hay mapeos configurados
-    if (mappings.length === 0) {
-      setMappingError('Debe configurar al menos un campo para esta tabla');
-      return;
-    }
-
-    // 2) Todos los campos deseleccionados (enabled === false) -> mayor prioridad
-    const allDisabled = mappings.every((m) => m.enabled === false);
-    if (allDisabled) {
-      setMappingError('Debe activar al menos un campo en la tabla seleccionada.');
-      return;
-    }
-
-    // 3) Alias vacíos
-    const hasEmptyAlias = mappings.some((m) => !m.alias || m.alias.toString().trim() === '');
-    if (hasEmptyAlias) {
-      setMappingError('Hay alias vacíos. Complete todos los alias.');
-      return;
-    }
-
-    // 4) Alias duplicados dentro de la misma tabla (case-insensitive)
-    const aliases = mappings.map((m) => (m.alias || '').toString().trim().toLowerCase());
-    const seen = new Set<string>();
-    const hasDuplicates = aliases.some((a) => {
-      if (seen.has(a)) return true;
-      seen.add(a);
-      return false;
-    });
-    if (hasDuplicates) {
-      setMappingError('Existen alias duplicados en esta tabla. Use alias únicos.');
-      return;
-    }
-
-    setMappingError(null);
+    const err = validateTableMappings(fieldMappings || []);
+    setMappingError(err);
   }, [fieldMappings, selectedTableForMapping]);
   return (
     <StepWrapper active={isActive}>
@@ -130,9 +97,9 @@ const StepMapping = ({
               <Label className="text-sm font-medium">Mapeos de Campos</Label>
             </div>
 
-                {fieldMappings.length === 0 ? (
+            {fieldMappings.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6 border rounded-md bg-muted/30">
-                No hay mapeos configurados. Haga clic en <q>Agregar Mapeo</q> para comenzar.
+                No hay mapeos configurados. Haga clic en "Agregar Mapeo" para comenzar.
               </p>
             ) : (
               <div className="flex flex-col gap-3">

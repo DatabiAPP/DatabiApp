@@ -8,6 +8,18 @@ export declare enum DataSourceStatusEnum {
     unknown = 5
 }
 export type DataSourceStatus = keyof typeof DataSourceStatusEnum;
+export declare enum SyncModeEnum {
+    inactive = 0,
+    manual = 1,
+    automatic = 2
+}
+export type SyncMode = keyof typeof SyncModeEnum;
+export declare enum AutomaticSyncModeEnum {
+    daily = 0,
+    weekly = 1,
+    monthly = 2
+}
+export type AutomaticSyncMode = keyof typeof AutomaticSyncModeEnum;
 export declare enum TypeOfOriginEnum {
     quickbooks_desktop = 0
 }

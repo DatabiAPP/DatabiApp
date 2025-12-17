@@ -11,6 +11,22 @@ export enum DataSourceStatusEnum {
 
 export type DataSourceStatus = keyof typeof DataSourceStatusEnum;
 
+export enum SyncModeEnum {
+  inactive = 0,
+  manual = 1,
+  automatic = 2,
+}
+
+export type SyncMode = keyof typeof SyncModeEnum; 
+
+export enum AutomaticSyncModeEnum {
+  daily = 0,
+  weekly = 1,
+  monthly = 2,
+}
+
+export type AutomaticSyncMode = keyof typeof AutomaticSyncModeEnum; 
+
 // Enum para origen de datos
 export enum TypeOfOriginEnum {
   quickbooks_desktop = 0,

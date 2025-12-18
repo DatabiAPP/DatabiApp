@@ -16,7 +16,7 @@ import { DataSourceStatusEnum } from '@ikxvxn/databi-sharedtypes';
 
 export function useAutoSelectTables(
   tables: TableItem[],
-  selectedProvider: string,
+  selectedProvider: number | undefined,
   connectionStatus: DataSourceStatusEnum
 ): {
   selectedTables: string[];
@@ -40,7 +40,7 @@ export function useAutoSelectTables(
   }, []);
 
   const autoSelectedRef = useRef(false);
-  const prevProviderRef = useRef<string>('');
+  const prevProviderRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     autoSelectedRef.current = false;

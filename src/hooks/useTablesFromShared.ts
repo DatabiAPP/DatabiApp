@@ -1,10 +1,5 @@
 import { useMemo } from 'react';
-import {
-  defaultTablesByExternalDb,
-  ITablexParamsSuggestions,
-  TypeOfOriginEnum,
-  DataSourceStatusEnum,
-} from '@ikxvxn/databi-sharedtypes';
+import { defaultTablesByExternalDb, ITablexParamsSuggestions } from '@ikxvxn/databi-sharedtypes';
 
 interface TableItem {
   key: string;
@@ -15,32 +10,17 @@ interface FieldInfo {
   name: string;
 }
 
-export function useTablesFromShared(selectedProvider: string) {
+export function useTablesFromShared(selectedProvider?: number) {
   const tablesFromShared = useMemo<ITablexParamsSuggestions[]>(() => {
-    if (!selectedProvider) return [];
-    const enumObj = TypeOfOriginEnum as unknown as Record<string, string | number>;
-
-    // direct key lookup (selectedProvider is enum key)
-    if (enumObj[selectedProvider] !== undefined) {
-      const enumKey = String(enumObj[selectedProvider]);
-      const dbMap = defaultTablesByExternalDb as unknown as Record<
-        string,
-        ITablexParamsSuggestions[]
-      >;
-      return dbMap[enumKey] || [];
-    }
-
-    // otherwise try to find a key whose value matches selectedProvider (selectedProvider is enum value)
-    const foundKey = (Object.keys(enumObj) as string[]).find(
-      (k) => String(enumObj[k]) === selectedProvider
-    );
-    if (!foundKey) return [];
+    if (selectedProvider == null) return [];
 
     const dbMap = defaultTablesByExternalDb as unknown as Record<
       string,
       ITablexParamsSuggestions[]
     >;
-    return dbMap[foundKey] || [];
+
+    const numericKey = String(selectedProvider);
+    return dbMap[numericKey] ?? [];
   }, [selectedProvider]);
 
   const tables = useMemo<TableItem[]>(() => {

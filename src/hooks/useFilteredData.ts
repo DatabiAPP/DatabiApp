@@ -42,8 +42,8 @@ export function useFilteredData<T extends Record<string, any>>(
     let result = data;
     // Filtros
     Object.entries(filters).forEach(([attr, value]) => {
-      if (value && value !== 'all') {
-        result = result.filter((item) => String(item[attr]) === value);
+      if (value) {
+        result = result.filter((item) => String(item[attr]) === String(value));
       }
     });
     // Búsqueda
@@ -68,9 +68,7 @@ export function useFilteredData<T extends Record<string, any>>(
 
   // Reset
   function resetFilters() {
-    setFilters(
-      Object.fromEntries(filterConfigs.map(({ attribute }) => [String(attribute), '']))
-    );
+    setFilters(Object.fromEntries(filterConfigs.map(({ attribute }) => [String(attribute), ''])));
     setSearchQuery('');
     setCurrentPage(1);
   }

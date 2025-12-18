@@ -35,7 +35,7 @@ export function DataSourceMobileFilters({
         statusLabels={pageDataSources.status}
       />
       <OriginFilter
-        value={filters.typeOfOrigin || ''}
+        value={filters.typeOfOrigin}
         options={originTypeMap}
         onChange={(value) => {
           setFilters((prev: any) => ({ ...prev, typeOfOrigin: value }));

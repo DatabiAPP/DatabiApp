@@ -1,30 +1,52 @@
 import React from 'react';
-import { SelectItem } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectValue,
+  SelectItem,
+} from '@/components/ui/select';
 
-/**
- * Renderiza opciones para un <Select> desde un Map<string, string> o un string[]
- */
-export function SelectOptions({ options }: { options: Map<string, string> | string[] }) {
-  if (options && typeof (options as Map<string, string>).entries === 'function') {
-    return (
-      <>
-        {Array.from((options as Map<string, string>).entries()).map(([origin, label]) => (
-          <SelectItem key={origin} value={origin}>
-            {label}
-          </SelectItem>
-        ))}
-      </>
-    );
-  } else if (Array.isArray(options)) {
-    return (
-      <>
-        {options.map((origin: string) => (
-          <SelectItem key={origin} value={origin}>
-            {origin}
-          </SelectItem>
-        ))}
-      </>
-    );
-  }
-  return null;
+type Props = {
+  options: Map<number, string>;
+  value?: number | undefined | null;
+  onChange: (v?: number) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  className?: string;
+};
+
+export function SelectOptions({
+  options,
+  value,
+  onChange,
+  disabled,
+  placeholder,
+  className,
+}: Props) {
+  const renderItems = () =>
+    Array.from(options.entries()).map(([origin, label]) => (
+      <SelectItem key={String(origin)} value={String(origin)}>
+        {label}
+      </SelectItem>
+    ));
+
+  return (
+    <Select
+      value={value !== undefined && value !== null ? String(value) : ''}
+      onValueChange={(v) => {
+        if (v === '') return onChange(undefined);
+        const n = Number(v);
+        onChange(Number.isNaN(n) ? undefined : n);
+      }}
+      disabled={disabled}
+    >
+      <SelectTrigger className={className || 'w-full'} aria-label={placeholder}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>{renderItems()}</SelectContent>
+    </Select>
+  );
 }
+
+export default SelectOptions;

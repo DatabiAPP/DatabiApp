@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { DataSourceStatusEnum } from '@ikxvxn/databi-sharedtypes';
+import { DataSourceStatusEnum, TypeOfOriginEnum, TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from '@/api/apiClient';
 import { getLocaleTexts } from '@/i18n';
 
@@ -27,7 +27,7 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
   }, []);
 
   const verify = useCallback(
-    async (connectionName: string, selectedProvider: string) => {
+    async (connectionName: string, selectedProvider?: number | string) => {
       const locale = getLocaleTexts();
       const texts = locale.pages?.dataSources?.modal?.verifyErrors;
 
@@ -52,9 +52,17 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
       setIsChecking(true);
 
       try {
+        const providerString = (() => {
+          if (selectedProvider == null) return '';
+          if (typeof selectedProvider === 'string') return selectedProvider;
+          // numeric enum -> get the key name (reverse mapping exists for numeric enums)
+          const key = (TypeOfOriginEnum as unknown as TypeOfOrigin)[selectedProvider];
+          return key ?? String(selectedProvider);
+        })();
+
         const endpoint = `/external-dbs/pingByDbURL?endpointUrl=${encodeURIComponent(
           connectionName
-        )}&typeOfOrigin=${encodeURIComponent(selectedProvider)}`;
+        )}&typeOfOrigin=${encodeURIComponent(providerString)}`;
 
         const minDelay = new Promise((res) => setTimeout(res, MIN_SPINNER_MS));
         const fetchPromise = apiFetch(endpoint, { method: 'GET', signal: controller.signal });

@@ -70,7 +70,13 @@ export default function DataSourcesPage() {
 
   // Configuración de estados y helpers
   const statusConfig = getStatusConfig(pageDataSources.status);
-  const hasActiveFilters = Object.values(filters).some((v) => v !== '') || searchQuery !== '';
+  const hasActiveFilters =
+    // status is a string filter (empty string means no filter)
+    (filters.status && filters.status !== '') ||
+    // typeOfOrigin is expected to be numeric (assume caller provides a number)
+    filters.typeOfOrigin != null ||
+    // search query
+    searchQuery !== '';
   const noData = dataSources.length === 0;
   const noFilteredData = currentItems.length === 0;
   const isDisabled = Boolean(noData || error);

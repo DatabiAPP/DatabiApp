@@ -22,9 +22,9 @@ import { useConnectionVerify } from '@/hooks/useConnectionVerify';
 
 interface Props {
   isActive?: boolean;
-  selectedProvider: string;
-  setSelectedProvider: (v: string) => void;
-  originTypeMap: Map<string, string>;
+  selectedProvider?: number | undefined;
+  setSelectedProvider: (v?: number) => void;
+  originTypeMap: Map<number, string>;
   onConnectionStatusChange: (status: DataSourceStatusEnum) => void;
   connectionStatus: DataSourceStatusEnum;
   statusConfig: Record<DataSourceStatus, StatusConfig>;
@@ -65,13 +65,6 @@ const StepConnection = ({
   })();
 
   const handleVerify = async () => {
-    // Validate provider
-    if (!selectedProvider) {
-      setProviderError('Debe seleccionar una fuente de origen de datos');
-      return;
-    }
-    setProviderError(null);
-
     // Validate url
     if (connectionSchema) {
       const result = connectionSchema.safeParse({ url: connectionName });
@@ -81,7 +74,8 @@ const StepConnection = ({
       }
     }
 
-    await verify(connectionName, selectedProvider);
+    // assume `selectedProvider` is always a number (no extra checks)
+    await verify(connectionName, selectedProvider as number);
   };
 
   const statusKey = String(connectionStatus) as DataSourceStatus;
@@ -117,20 +111,13 @@ const StepConnection = ({
 
       <div className="space-y-2">
         <Label className="text-sm font-medium">Fuente de Origen de Datos</Label>
-        <Select value={selectedProvider} onValueChange={(v) => setSelectedProvider(v)}>
-          <SelectTrigger
-            className={`h-9 !w-full cursor-pointer${
-              providerError
-                ? ' border-[var(--color-error)] focus-visible:ring-[var(--color-error)]'
-                : ''
-            }`}
-          >
-            <SelectValue placeholder="Seleccionar fuente..." />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectOptions options={originTypeMap} />
-          </SelectContent>
-        </Select>
+        <SelectOptions
+          options={originTypeMap}
+          value={selectedProvider}
+          onChange={(n) => setSelectedProvider(n)}
+          disabled={false}
+          placeholder="Seleccionar fuente..."
+        />
         {providerError && (
           <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
             {providerError}

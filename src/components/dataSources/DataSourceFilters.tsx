@@ -69,7 +69,7 @@ export function DataSourceFilters({
       </div>
       <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
         <OriginFilter
-          value={filters.typeOfOrigin || ''}
+          value={filters.typeOfOrigin}
           options={originTypeMap}
           onChange={(value) => {
             setFilters((prev: any) => ({ ...prev, typeOfOrigin: value }));

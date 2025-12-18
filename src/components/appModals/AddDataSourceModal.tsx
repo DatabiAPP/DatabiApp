@@ -40,7 +40,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   const [connectionStatus, setConnectionStatus] = useState<DataSourceStatusEnum>(
     DataSourceStatusEnum.inactive
   );
-  const [selectedProvider, setSelectedProvider] = useState<string>('');
+  const [selectedProvider, setSelectedProvider] = useState<number | undefined>(undefined);
   const [selectedTableForMapping, setSelectedTableForMapping] = useState<string>('');
   const {
     initializeTableMappings,
@@ -68,7 +68,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     if (!nextOpen) {
       setConnectionStatus(DataSourceStatusEnum.inactive);
       setSelectedTables([]);
-      setSelectedProvider('');
+      setSelectedProvider(undefined);
       setSelectedTableForMapping('');
       resetMappings();
       setSyncType('manual');

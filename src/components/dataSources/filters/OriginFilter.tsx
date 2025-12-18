@@ -1,17 +1,10 @@
 import React from 'react';
-import { SelectOptions } from '@/components/SelectOptions';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import SelectOptions from '@/components/SelectOptions';
 
 interface OriginFilterProps {
-  value: string;
-  options: Map<string, string>;
-  onChange: (v: string) => void;
+  value?: number | undefined;
+  options: Map<number, string>;
+  onChange: (v?: number) => void;
   disabled?: boolean;
   placeholder: string;
   allLabel?: string;
@@ -23,14 +16,12 @@ export const OriginFilter: React.FC<OriginFilterProps> = ({
   onChange,
   disabled,
   placeholder,
-  allLabel,
 }) => (
-  <Select value={value || ''} onValueChange={onChange} disabled={disabled}>
-    <SelectTrigger className="w-full" aria-label={placeholder}>
-      <SelectValue placeholder={placeholder} />
-    </SelectTrigger>
-    <SelectContent>
-      <SelectOptions options={options} />
-    </SelectContent>
-  </Select>
+  <SelectOptions
+    options={options}
+    value={value}
+    onChange={onChange}
+    disabled={disabled}
+    placeholder={placeholder}
+  />
 );

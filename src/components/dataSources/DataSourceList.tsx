@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { useSelector } from 'react-redux';
 import { selectOriginTypeMap } from '@/store/dataSourceSlice';
 import { DataSourceCard } from '@/components/dataSourceCard';
+import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { DataSourceCardSkeleton } from '@/components/dataSourceCardSkeleton';
 import { EmptyState } from '@/components/emptyState';
 import { Database, SearchX } from 'lucide-react';
@@ -45,14 +46,32 @@ export function DataSourceList({
       ) : noFilteredData ? (
         <EmptyState text={pageDataSources.noResults} icon={<SearchX />} />
       ) : (
-        currentItems.map((source) => (
-          <DataSourceCard
-            key={source.id}
-            source={{ ...source, typeOfOriginFormatted: originTypeMap.get(source.typeOfOrigin) }}
-            statusConfig={statusConfig[source.status]}
-            ariaLabels={pageDataSources.ariaLabels}
-          />
-        ))
+        currentItems.map((source) => {
+          // derive formatted origin label from originTypeMap
+          let formatted: string | undefined;
+          if (typeof source.typeOfOrigin === 'number') {
+            formatted = originTypeMap.get(source.typeOfOrigin as number);
+          } else if (typeof source.typeOfOrigin === 'string') {
+            // try to resolve enum key -> numeric value, then lookup map
+            const enumObj = TypeOfOriginEnum as unknown as Record<string, string | number>;
+            if (enumObj[source.typeOfOrigin] !== undefined) {
+              const num = Number(enumObj[source.typeOfOrigin]);
+              formatted = originTypeMap.get(num);
+            } else {
+              // fallback: use the raw string (could already be formatted)
+              formatted = source.typeOfOrigin;
+            }
+          }
+
+          return (
+            <DataSourceCard
+              key={source.id}
+              source={{ ...source, typeOfOriginFormatted: formatted }}
+              statusConfig={statusConfig[source.status]}
+              ariaLabels={pageDataSources.ariaLabels}
+            />
+          );
+        })
       )}
     </div>
   );

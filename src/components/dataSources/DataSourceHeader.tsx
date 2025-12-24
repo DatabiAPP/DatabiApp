@@ -1,5 +1,5 @@
 import { SeccionSubtitleTitleGroup } from '@/components/seccionTitleGroups';
-import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/action-button';
 import { Database, DatabaseZap } from 'lucide-react';
 
 interface DataSourceHeaderProps {
@@ -18,15 +18,15 @@ export function DataSourceHeader({
   return (
     <div className="header-row">
       <SeccionSubtitleTitleGroup title={subtitle} Icon={Database} />
-      <Button
-        variant="default"
-        className="hidden sm:flex btn-primary gap-2"
-        aria-label={addButtonAria}
+      <ActionButton
+        variant="primary"
+        icon={<DatabaseZap />}
         onClick={onAdd}
+        className="hidden sm:flex"
+        aria-label={addButtonAria}
       >
-        <DatabaseZap className="icon-sm" aria-hidden="true" />
         {addButtonShort}
-      </Button>
+      </ActionButton>
     </div>
   );
 }

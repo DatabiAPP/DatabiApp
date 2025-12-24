@@ -11,13 +11,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { getLocaleTexts } from '@/i18n';
+import { SyncModeEnum, AutomaticSyncModeEnum } from '@ikxvxn/databi-sharedtypes';
 
 interface Props {
   isActive?: boolean;
-  syncType: string;
-  syncFrequency: string;
-  onSyncTypeChange: (value: string) => void;
-  onSyncFrequencyChange: (value: string) => void;
+  syncType: number;
+  syncFrequency: number;
+  onSyncTypeChange: (value: number) => void;
+  onSyncFrequencyChange: (value: number) => void;
 }
 
 const StepSync = ({
@@ -27,6 +29,9 @@ const StepSync = ({
   onSyncTypeChange,
   onSyncFrequencyChange,
 }: Props) => {
+  const locale = getLocaleTexts();
+  const labels = locale.pages.dataSources.modal || { syncModes: {}, syncFrequencies: {} };
+
   return (
     <StepWrapper active={isActive}>
       <SubseccionTitleGroup
@@ -36,30 +41,45 @@ const StepSync = ({
       />
 
       <div className="space-y-2">
-        <Label className="text-sm font-medium">Modo de Actualización</Label>
-        <Select value={syncType} onValueChange={(v) => onSyncTypeChange(v)}>
+        <Label className="title-tertiary">Modo de Actualización</Label>
+        <Select value={String(syncType)} onValueChange={(v) => onSyncTypeChange(Number(v))}>
           <SelectTrigger className="h-9 !w-full cursor-pointer">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="manual">Manual</SelectItem>
-            <SelectItem value="automatic">Automática</SelectItem>
-            <SelectItem value="inactive">Inactiva</SelectItem>
+            <SelectItem value={String(SyncModeEnum.manual)}>
+              {labels.syncModes?.manual ?? 'Manual'}
+            </SelectItem>
+            <SelectItem value={String(SyncModeEnum.automatic)}>
+              {labels.syncModes?.automatic ?? 'Automático'}
+            </SelectItem>
+            <SelectItem value={String(SyncModeEnum.inactive)}>
+              {labels.syncModes?.inactive ?? 'Inactivo'}
+            </SelectItem>
           </SelectContent>
         </Select>
 
-        {syncType === 'automatic' && (
+        {syncType === SyncModeEnum.automatic && (
           <div className="grid grid-cols-1 gap-4">
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Periodicidad</Label>
-              <Select value={syncFrequency} onValueChange={(v) => onSyncFrequencyChange(v)}>
+              <Label className="title-tertiary">Periodicidad</Label>
+              <Select
+                value={String(syncFrequency)}
+                onValueChange={(v) => onSyncFrequencyChange(Number(v))}
+              >
                 <SelectTrigger className="h-9 !w-full cursor-pointer">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="daily">Cada día</SelectItem>
-                  <SelectItem value="weekly">Cada semana</SelectItem>
-                  <SelectItem value="monthly">Cada mes</SelectItem>
+                  <SelectItem value={String(AutomaticSyncModeEnum.daily)}>
+                    {labels.syncFrequencies?.daily ?? 'Cada día'}
+                  </SelectItem>
+                  <SelectItem value={String(AutomaticSyncModeEnum.weekly)}>
+                    {labels.syncFrequencies?.weekly ?? 'Cada semana'}
+                  </SelectItem>
+                  <SelectItem value={String(AutomaticSyncModeEnum.monthly)}>
+                    {labels.syncFrequencies?.monthly ?? 'Cada mes'}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>

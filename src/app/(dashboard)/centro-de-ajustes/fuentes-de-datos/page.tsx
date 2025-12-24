@@ -10,7 +10,7 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { addDataSource } from '@/store/dataSourceSlice';
 import { fetchDataSources } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
@@ -70,13 +70,14 @@ export default function DataSourcesPage() {
 
   // Configuración de estados y helpers
   const statusConfig = getStatusConfig(pageDataSources.status);
+  const isFilterValue = (v: any) => v !== '' && v != null;
   const hasActiveFilters =
-    // status is a string filter (empty string means no filter)
-    (filters.status && filters.status !== '') ||
-    // typeOfOrigin is expected to be numeric (assume caller provides a number)
-    filters.typeOfOrigin != null ||
+    // status (could be string or numeric) -> non-empty and not null
+    isFilterValue(filters.status) ||
+    // typeOfOrigin (could be string/number) -> non-empty and not null
+    isFilterValue(filters.typeOfOrigin) ||
     // search query
-    searchQuery !== '';
+    String(searchQuery).trim() !== '';
   const noData = dataSources.length === 0;
   const noFilteredData = currentItems.length === 0;
   const isDisabled = Boolean(noData || error);

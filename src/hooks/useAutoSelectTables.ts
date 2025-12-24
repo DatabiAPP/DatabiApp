@@ -71,7 +71,7 @@ export function useAutoSelectTables(
     selectedTablesRef.current = result;
     setSelectedTables(result);
     prevProviderRef.current = selectedProvider;
-  }, [tables, selectedProvider]);
+  }, [tables, selectedProvider, connectionStatus]);
 
   const toggleTable = useCallback(
     (tableKey: string) => {

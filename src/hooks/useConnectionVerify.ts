@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { DataSourceStatusEnum, TypeOfOriginEnum, TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
+import { DataSourceStatusEnum, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from '@/api/apiClient';
 import { getLocaleTexts } from '@/i18n';
 
@@ -27,7 +27,7 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
   }, []);
 
   const verify = useCallback(
-    async (connectionName: string, selectedProvider?: number | string) => {
+    async (connectionName: string, selectedProvider?: number) => {
       const locale = getLocaleTexts();
       const texts = locale.pages?.dataSources?.modal?.verifyErrors;
 
@@ -54,9 +54,8 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
       try {
         const providerString = (() => {
           if (selectedProvider == null) return '';
-          if (typeof selectedProvider === 'string') return selectedProvider;
           // numeric enum -> get the key name (reverse mapping exists for numeric enums)
-          const key = (TypeOfOriginEnum as unknown as TypeOfOrigin)[selectedProvider];
+          const key = (TypeOfOriginEnum as unknown as Record<number, string>)[selectedProvider];
           return key ?? String(selectedProvider);
         })();
 

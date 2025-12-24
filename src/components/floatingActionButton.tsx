@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/action-button';
 import { LucideIcon } from 'lucide-react';
 
 interface FloatingActionButtonProps {
@@ -15,14 +15,13 @@ export function FloatingActionButton({
   className = '',
 }: FloatingActionButtonProps) {
   return (
-    <Button
-      variant="default"
-      size="lg"
-      className={`sm:hidden fixed bottom-6 right-6 h-14 w-14 !rounded-full shadow-lg btn-primary p-0 ${className}`}
-      aria-label={ariaLabel}
+    <ActionButton
+      variant="primary"
+      shape="circle"
+      icon={<Icon className="h-6 w-6" />}
       onClick={onClick}
-    >
-      <Icon className="h-6 w-6" aria-hidden="true" />
-    </Button>
+      className={`sm:hidden fixed bottom-6 right-6 shadow-lg ${className}`}
+      aria-label={ariaLabel}
+    />
   );
 }

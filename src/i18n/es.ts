@@ -136,7 +136,7 @@ export const es = {
         statusLabels: {
           active: 'Fuente activa',
           syncing: 'Fuente sincronizándose',
-          error: 'Error de ejecución de fuente externa',
+          error: 'Error en fuente externa',
           inactive: 'Actualización de fuente inactiva',
           incomplete: 'Configuración de fuente incompleta',
           unknown: 'Estado de fuente desconocido',
@@ -158,6 +158,24 @@ export const es = {
           mappingTitle: 'Mapeos de Campos',
           noMappings: 'No hay mapeos configurados. Haga clic en "Agregar Mapeo" para comenzar.',
           aliasPlaceholder: 'Nombre a mostrar...',
+          connectionTitle: 'Colección de Base de Datos',
+          connectionDescription: 'Configure la conexión a su base de datos externa',
+          providerLabel: 'Fuente de Origen de Datos',
+          connectionUrlPlaceholder: 'https://api.ejemplo.com/entrypoint',
+          verifyButton: 'Verificar',
+          selectProviderError: 'Debe seleccionar una fuente de origen de datos',
+          urlRequired: 'La URL es obligatoria',
+          urlInvalid: 'Debe comenzar con http o https (ej: https://api.ejemplo.com/entrypoint)',
+        },
+        syncModes: {
+          inactive: 'Desactivado',
+          manual: 'Manual',
+          automatic: 'Automático',
+        },
+        syncFrequencies: {
+          daily: 'Diario',
+          weekly: 'Semanal',
+          monthly: 'Mensual',
         },
       },
 

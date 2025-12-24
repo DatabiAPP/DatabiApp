@@ -13,13 +13,18 @@ import ModalFooter from '@/components/appModals/ModalFooter';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useTablesFromShared } from '@/hooks/useTablesFromShared';
-import { useAppSelector } from '@/store/hooks';
+import { useAppSelector } from '@/hooks/useStore';
 import { selectOriginTypeMap } from '@/store/dataSourceSlice';
 
-import { DataSourceStatusEnum } from '@ikxvxn/databi-sharedtypes';
+import {
+  DataSourceStatusEnum,
+  SyncModeEnum,
+  AutomaticSyncModeEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import { useMappings } from '@/hooks/useMappings';
 import { useAutoSelectTables } from '@/hooks/useAutoSelectTables';
 import { useStepActivation } from '@/hooks/useStepActivation';
+import { anyTableHasErrors } from '@/app/validators/mappingValidation';
 
 const INVALID_CONNECTION_STATES: DataSourceStatusEnum[] = [
   DataSourceStatusEnum.error,
@@ -61,8 +66,8 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     selectedProvider,
     connectionStatus
   );
-  const [syncType, setSyncType] = useState<string>('manual');
-  const [syncFrequency, setSyncFrequency] = useState<string>('daily');
+  const [syncType, setSyncType] = useState<number>(SyncModeEnum.manual);
+  const [syncFrequency, setSyncFrequency] = useState<number>(AutomaticSyncModeEnum.daily);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -71,8 +76,8 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
       setSelectedProvider(undefined);
       setSelectedTableForMapping('');
       resetMappings();
-      setSyncType('manual');
-      setSyncFrequency('daily');
+      setSyncType(SyncModeEnum.manual);
+      setSyncFrequency(AutomaticSyncModeEnum.daily);
     }
     onOpenChange(nextOpen);
   };
@@ -93,7 +98,20 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
 
     const fields = sampleFields[selectedTableForMapping] || [];
     initializeTableMappings(selectedTableForMapping, fields);
-  }, [selectedTableForMapping, sampleFields]);
+  }, [selectedTableForMapping, sampleFields, selectFieldMappings, initializeTableMappings]);
+
+  useEffect(() => {
+    if (!selectedTables || selectedTables.length === 0) return;
+    for (const tableKey of selectedTables) {
+      const existing = selectFieldMappings(tableKey);
+      if (!existing || existing.length === 0) {
+        const fields = sampleFields[tableKey] || [];
+        if (fields.length > 0) {
+          initializeTableMappings(tableKey, fields);
+        }
+      }
+    }
+  }, [selectedTables, selectFieldMappings, initializeTableMappings, sampleFields]);
 
   const handleTableToggle = useCallback(
     (tableKey: string) => {
@@ -126,10 +144,8 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
   );
 
   const hasMappingErrors = useMemo(() => {
-    // lazy import to avoid circular deps at module level
-    const { anyTableHasErrors } = require('@/lib/mappingValidation');
     return anyTableHasErrors(selectedTables, selectFieldMappings);
-  }, [selectedTables, selectFieldMappings]);
+  }, [selectedTables, selectFieldMappings, connectionStatus]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -162,14 +178,12 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
               connectionStatus={connectionStatus}
               statusConfig={statusConfig}
             />
-
             <StepTables
               isActive={stepActive[1]}
               tables={tables}
               selectedTables={selectedTables}
               handleTableToggle={handleTableToggle}
             />
-
             <StepMapping
               isActive={stepActive[2]}
               selectedTableForMapping={selectedTableForMapping}
@@ -180,7 +194,6 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
               handleDeselectFieldMapping={handleDeselectFieldMapping}
               handleFieldMappingChange={handleFieldMappingChange}
             />
-
             <StepSync
               isActive={stepActive[3]}
               syncType={syncType}
@@ -196,7 +209,7 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
             onSecondary={() => handleOpenChange(false)}
             onPrimary={() => {}}
             primaryDisabled={
-              INVALID_CONNECTION_STATES.includes(connectionStatus) || hasMappingErrors
+              hasMappingErrors || INVALID_CONNECTION_STATES.includes(connectionStatus)
             }
           />
         </div>

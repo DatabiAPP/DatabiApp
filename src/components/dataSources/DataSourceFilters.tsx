@@ -3,7 +3,7 @@ import { selectOriginTypeMap } from '@/store/dataSourceSlice';
 import { SearchBar } from './filters/SearchBar';
 import { StatusFilter } from './filters/StatusFilter';
 import { OriginFilter } from './filters/OriginFilter';
-import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/action-button';
 import { FunnelPlus, FilterX } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -80,27 +80,24 @@ export function DataSourceFilters({
           allLabel={pageDataSources.allSources}
         />
       </div>
-      <Button
+      <ActionButton
         variant="outline"
-        size="sm"
-        className={`lg:hidden btn-filter-base ${showFilters ? 'btn-active' : 'btn-inactive'}`}
+        color="primary"
+        icon={<FunnelPlus />}
         onClick={() => setShowFilters(!showFilters)}
+        className="lg:hidden"
         aria-label={showFilters ? pageDataSources.hideFilters : pageDataSources.showFilters}
-      >
-        <FunnelPlus className="icon-sm" />
-      </Button>
+      />
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            variant="destructive"
-            size="sm"
-            className={`btn-filter-base${hasActiveFilters ? ' btn-danger' : ' btn-disabled'}`}
+          <ActionButton
+            variant="outline"
+            color="danger"
+            icon={<FilterX />}
             onClick={resetFilters}
             disabled={!hasActiveFilters}
             aria-label={pageDataSources.resetFilters}
-          >
-            <FilterX className="icon-sm" />
-          </Button>
+          />
         </TooltipTrigger>
         <TooltipContent side="top">{pageDataSources.resetFilters}</TooltipContent>
       </Tooltip>

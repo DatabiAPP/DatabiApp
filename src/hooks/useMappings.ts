@@ -1,6 +1,9 @@
 import { useCallback } from 'react';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import type { MappingsState, TableMapping } from '@/store/mappingsReducer';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import type {
+  MappingsState,
+  TableMapping,
+} from '@/store/externalTablesMappingStore/mappingsReducer';
 import {
   initTableAction,
   removeTableAction,

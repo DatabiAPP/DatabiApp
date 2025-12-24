@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { DialogFooter } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/action-button';
 
 interface Props {
   primaryText: string;
@@ -21,17 +21,12 @@ const ModalFooter = ({
 }: Props) => {
   return (
     <DialogFooter className="gap-2 pt-4">
-      <Button
-        variant="outline"
-        onClick={onSecondary}
-        type="button"
-        className={`whitespace-nowrap cursor-pointer bg-white gap-2 text-[var(--color-error)] hover:bg-[var(--color-error)]/5 hover:border-[var(--color-error)]/50`}
-      >
-        <span className="text-[var(--color-error)]">{secondaryText}</span>
-      </Button>
-      <Button onClick={onPrimary} className="btn-primary" disabled={primaryDisabled}>
+      <ActionButton variant="outline" color="danger" onClick={onSecondary} type="button">
+        {secondaryText}
+      </ActionButton>
+      <ActionButton variant="primary" onClick={onPrimary} disabled={primaryDisabled}>
         {primaryText}
-      </Button>
+      </ActionButton>
     </DialogFooter>
   );
 };

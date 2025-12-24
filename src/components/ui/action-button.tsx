@@ -1,0 +1,111 @@
+'use client';
+
+import * as React from 'react';
+import { Spinner } from './spinner';
+import { cn } from '@/lib/utils';
+
+interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: 'primary' | 'outline';
+  color?: 'primary' | 'danger';
+  shape?: 'default' | 'circle';
+  icon?: React.ReactNode;
+  loading?: boolean;
+  children?: React.ReactNode;
+}
+
+const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
+  (
+    {
+      variant = 'outline',
+      color = 'primary',
+      shape = 'default',
+      icon,
+      loading = false,
+      disabled,
+      className,
+      children,
+      ...props
+    },
+    ref
+  ) => {
+    const isDisabled = disabled || loading;
+    const hasText = !!children;
+    const hasIcon = !!icon;
+
+    // Base classes
+    const baseClasses =
+      'inline-flex items-center justify-center font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
+
+    // Shape classes
+    const shapeClasses = shape === 'circle' ? 'rounded-full' : 'rounded-md';
+
+    // Size classes based on shape and content
+    const sizeClasses =
+      shape === 'circle'
+        ? 'h-14 w-14 p-0'
+        : hasText && hasIcon
+        ? 'h-9 px-4 gap-2'
+        : hasText
+        ? 'h-9 px-4'
+        : 'h-9 w-9 p-0';
+
+    // Variant and color classes
+    let variantClasses = '';
+    if (variant === 'primary') {
+      variantClasses = shape === 'circle' ? 'btn-fab' : 'btn-primary';
+    } else {
+      // outline variant
+      if (color === 'danger') {
+        variantClasses =
+          'bg-white border border-[var(--color-error)] text-[var(--color-error)] hover:bg-[var(--color-error)]/5 hover:border-[var(--color-error)]/70';
+      } else {
+        // primary
+        variantClasses =
+          'bg-white border border-[var(--databi-primary)] text-[var(--databi-primary)] hover:bg-[var(--databi-primary)]/10 hover:border-[var(--databi-primary)]/30';
+      }
+    }
+
+    // Disabled classes
+    const disabledClasses = isDisabled
+      ? 'opacity-60 pointer-events-none cursor-not-allowed'
+      : 'cursor-pointer';
+
+    // Text size
+    const textSizeClasses = 'text-sm font-medium';
+
+    return (
+      <button
+        ref={ref}
+        disabled={isDisabled}
+        className={cn(
+          baseClasses,
+          shapeClasses,
+          sizeClasses,
+          variantClasses,
+          disabledClasses,
+          textSizeClasses,
+          'whitespace-nowrap',
+          className
+        )}
+        {...props}
+      >
+        {icon && React.isValidElement(icon) && (
+          <span className="flex-shrink-0 flex items-center" aria-hidden="true">
+            {React.cloneElement(icon, {
+              className: cn(
+                shape === 'circle' ? 'h-6 w-6' : 'icon-sm',
+                (icon.props as any).className
+              ),
+            } as React.SVGAttributes<SVGElement>)}
+          </span>
+        )}
+        {children}
+      </button>
+    );
+  }
+);
+
+ActionButton.displayName = 'ActionButton';
+
+export { ActionButton };
+export type { ActionButtonProps };

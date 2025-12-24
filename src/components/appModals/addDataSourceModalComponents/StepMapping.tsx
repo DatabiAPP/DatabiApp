@@ -20,8 +20,8 @@ interface TableItem {
   label: string;
 }
 
-import type { TableMapping } from '@/store/mappingsReducer';
-import { validateTableMappings } from '@/lib/mappingValidation';
+import type { TableMapping } from '@/store/externalTablesMappingStore/mappingsReducer';
+import { validateTableMappings } from '@/app/validators/mappingValidation';
 
 interface Props {
   isActive?: boolean;
@@ -44,16 +44,11 @@ const StepMapping = ({
   handleDeselectFieldMapping,
   handleFieldMappingChange,
 }: Props) => {
-  const [mappingError, setMappingError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!selectedTableForMapping) {
-      setMappingError(null);
-      return;
-    }
-
-    const err = validateTableMappings(fieldMappings || []);
-    setMappingError(err);
+  // Compute a single, global mapping error memoized for render.
+  // Using useMemo avoids an extra render caused by useState/useEffect.
+  const mappingError = React.useMemo(() => {
+    if (!selectedTableForMapping) return null;
+    return validateTableMappings(fieldMappings || []);
   }, [fieldMappings, selectedTableForMapping]);
   return (
     <StepWrapper active={isActive}>
@@ -64,7 +59,7 @@ const StepMapping = ({
       />
 
       <div className="space-y-2">
-        <Label className="text-sm font-medium">Seleccionar Tabla</Label>
+        <Label className="title-tertiary">Seleccionar Tabla</Label>
         <Select
           value={selectedTableForMapping}
           onValueChange={setSelectedTableForMapping}
@@ -94,7 +89,7 @@ const StepMapping = ({
         {selectedTableForMapping && (
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">Mapeos de Campos</Label>
+              <Label className="title-tertiary">Mapeos de Campos</Label>
             </div>
 
             {fieldMappings.length === 0 ? (

@@ -2,23 +2,18 @@
 
 import React from 'react';
 import StepWrapper from '../StepWrapper';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { SelectOptions } from '@/components/SelectOptions';
 import { SatelliteDish } from 'lucide-react';
+import { ActionButton } from '@/components/ui/action-button';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { DataSourceStatusEnum, DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 import type { StatusConfig } from '@/config/pagesSchema';
 import { useConnectionVerify } from '@/hooks/useConnectionVerify';
+import { getLocaleTexts } from '@/i18n';
+import { buildConnectionValidator } from '@/app/validators/connectionValidation';
 
 interface Props {
   isActive?: boolean;
@@ -39,46 +34,37 @@ const StepConnection = ({
   connectionStatus,
   statusConfig,
 }: Props) => {
-  // Local state for connection UI (errors and input)
   const [connectionName, setConnectionName] = React.useState('');
   const [providerError, setProviderError] = React.useState<string | null>(null);
+  const [urlError, setUrlError] = React.useState<string | null>(null);
   const {
     isChecking: isCheckingDbStatus,
     error: connectionError,
     verify,
   } = useConnectionVerify(onConnectionStatusChange);
 
-  // zod schema local
-  const connectionSchema = (() => {
-    try {
-      // lazy import z to avoid top-level dependency issues
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { z } = require('zod');
-      return z.object({
-        url: z.string().min(1, { message: 'La URL es obligatoria' }).startsWith('http', {
-          message: 'Debe comenzar con http o https (ej: https://api.ejemplo.com/entrypoint)',
-        }),
-      });
-    } catch (e) {
-      return null;
-    }
-  })();
+  const locale = getLocaleTexts();
+  const ui = locale.pages.dataSources.modal.ui;
+  const statusLabels = locale.pages.dataSources.modal.statusLabels;
+
+  const { validate } = React.useMemo(() => buildConnectionValidator(locale), [locale]);
 
   const handleVerify = async () => {
-    // Validate url
-    if (connectionSchema) {
-      const result = connectionSchema.safeParse({ url: connectionName });
-      if (!result.success) {
-        setProviderError(result.error.issues[0].message);
-        return;
-      }
+    setProviderError(null);
+    setUrlError(null);
+
+    const { success, fieldErrors } = validate({ provider: selectedProvider, url: connectionName });
+    if (!success) {
+      setProviderError(fieldErrors.provider ?? null);
+      setUrlError(fieldErrors.url ?? null);
+      return;
     }
 
-    // assume `selectedProvider` is always a number (no extra checks)
-    await verify(connectionName, selectedProvider as number);
+    await verify(connectionName, selectedProvider);
   };
 
-  const statusKey = String(connectionStatus) as DataSourceStatus;
+  const statusKey = (DataSourceStatusEnum as any)[connectionStatus] as DataSourceStatus;
+  const statusLabel = statusLabels?.[statusKey] ?? statusConfig[statusKey]?.label;
 
   return (
     <StepWrapper active={isActive} mt>
@@ -94,29 +80,26 @@ const StepConnection = ({
                 ? 'bg-[var(--color-unknown)]'
                 : statusConfig[statusKey]?.bgColor || 'bg-[var(--color-unknown)]'
             } transition-colors duration-[750ms]`}
-            title={
-              connectionStatus === DataSourceStatusEnum.inactive
-                ? undefined
-                : statusConfig[statusKey]?.label
-            }
+            title={connectionStatus === DataSourceStatusEnum.inactive ? undefined : statusLabel}
           />
         )}
       </div>
 
       <SubseccionTitleGroup
-        title="Colección de Base de Datos"
-        description="Configure la conexión a su base de datos externa"
+        title={ui.connectionTitle}
+        description={ui.connectionDescription}
         ordinal={1}
       />
 
       <div className="space-y-2">
-        <Label className="text-sm font-medium">Fuente de Origen de Datos</Label>
+        <Label className="title-tertiary">{ui.providerLabel}</Label>
         <SelectOptions
           options={originTypeMap}
           value={selectedProvider}
           onChange={(n) => setSelectedProvider(n)}
           disabled={false}
-          placeholder="Seleccionar fuente..."
+          placeholder={ui.selectPlaceholder}
+          className="!w-full cursor-pointer"
         />
         {providerError && (
           <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
@@ -126,35 +109,32 @@ const StepConnection = ({
       </div>
 
       <div className="space-y-2">
-        <Label className="text-sm font-medium">URL de Conexión</Label>
+        <Label className="title-tertiary">{ui.connectionTitle}</Label>
         <div className="flex gap-2">
           <Input
-            placeholder="https://api.ejemplo.com/entrypoint"
+            placeholder={ui.connectionUrlPlaceholder}
             value={connectionName}
             onChange={(e) => setConnectionName(e.target.value)}
-            className={`flex-1 ${
-              connectionError
+            className={`flex-1  ${
+              connectionError || urlError
                 ? 'border-[var(--color-error)] focus-visible:ring-[var(--color-error)]'
                 : ''
             }`}
           />
-          <Button
+          <ActionButton
             variant="outline"
-            className={`whitespace-nowrap cursor-pointer bg-white gap-2 hover:bg-[#4e6181]/10 hover:border-[#4e6181]/30 ${
-              isCheckingDbStatus ? 'opacity-60 pointer-events-none' : ''
-            }`}
+            color="primary"
+            icon={<SatelliteDish />}
+            loading={isCheckingDbStatus}
             onClick={handleVerify}
             type="button"
-            disabled={isCheckingDbStatus}
-            aria-disabled={isCheckingDbStatus}
           >
-            <SatelliteDish className="icon-sm text-[var(--databi-primary)]" aria-hidden="true" />
-            <span className="text-[var(--databi-primary)]">Verificar</span>
-          </Button>
+            {ui.verifyButton}
+          </ActionButton>
         </div>
-        {connectionError && (
+        {(urlError || connectionError) && (
           <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
-            {connectionError}
+            {urlError ?? connectionError}
           </p>
         )}
       </div>

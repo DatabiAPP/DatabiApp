@@ -80,6 +80,8 @@ const StepConnection = ({
                 ? 'bg-[var(--color-unknown)]'
                 : statusConfig[statusKey]?.bgColor || 'bg-[var(--color-unknown)]'
             } transition-colors duration-[750ms]`}
+            role="status"
+            aria-label={statusLabel}
             title={connectionStatus === DataSourceStatusEnum.inactive ? undefined : statusLabel}
           />
         )}
@@ -99,13 +101,9 @@ const StepConnection = ({
           onChange={(n) => setSelectedProvider(n)}
           disabled={false}
           placeholder={ui.selectPlaceholder}
-          className="!w-full cursor-pointer"
+          className={`!w-full cursor-pointer ${providerError ? 'border-error-hint' : ''}`}
         />
-        {providerError && (
-          <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
-            {providerError}
-          </p>
-        )}
+        {providerError && <p className="hint-error-text">{providerError}</p>}
       </div>
 
       <div className="space-y-2">
@@ -115,11 +113,7 @@ const StepConnection = ({
             placeholder={ui.connectionUrlPlaceholder}
             value={connectionName}
             onChange={(e) => setConnectionName(e.target.value)}
-            className={`flex-1  ${
-              connectionError || urlError
-                ? 'border-[var(--color-error)] focus-visible:ring-[var(--color-error)]'
-                : ''
-            }`}
+            className={`flex-1 ${connectionError || urlError ? 'border-error-hint' : ''}`}
           />
           <ActionButton
             variant="outline"
@@ -133,9 +127,7 @@ const StepConnection = ({
           </ActionButton>
         </div>
         {(urlError || connectionError) && (
-          <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
-            {urlError ?? connectionError}
-          </p>
+          <p className="hint-error-text">{urlError ?? connectionError}</p>
         )}
       </div>
     </StepWrapper>

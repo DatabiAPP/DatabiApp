@@ -2,6 +2,7 @@
 
 import React from 'react';
 import StepWrapper from '../StepWrapper';
+import { getLocaleTexts } from '@/i18n';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Label } from '@/components/ui/label';
 import {
@@ -11,9 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Check, X } from 'lucide-react';
+import FieldMappingRow from './FieldMappingRow';
 
 interface TableItem {
   key: string;
@@ -44,22 +43,33 @@ const StepMapping = ({
   handleDeselectFieldMapping,
   handleFieldMappingChange,
 }: Props) => {
-  // Compute a single, global mapping error memoized for render.
-  // Using useMemo avoids an extra render caused by useState/useEffect.
   const mappingError = React.useMemo(() => {
     if (!selectedTableForMapping) return null;
     return validateTableMappings(fieldMappings || []);
   }, [fieldMappings, selectedTableForMapping]);
+
+  const onToggle = React.useCallback(
+    (fieldKey: string) => handleDeselectFieldMapping(fieldKey),
+    [handleDeselectFieldMapping]
+  );
+
+  const onAliasChange = React.useCallback(
+    (fieldKey: string, value: string) => handleFieldMappingChange(fieldKey, 'alias', value),
+    [handleFieldMappingChange]
+  );
+  const locale = getLocaleTexts();
+  const ui = locale.pages.dataSources.modal.ui;
+
   return (
     <StepWrapper active={isActive}>
       <SubseccionTitleGroup
-        title="Mapeo de Campos"
-        description="Personalice los nombres de los campos según sus necesidades"
+        title={ui.mappingTitle}
+        description={ui.mappingDescription}
         ordinal={3}
       />
 
       <div className="space-y-2">
-        <Label className="title-tertiary">Seleccionar Tabla</Label>
+        <Label className="title-tertiary">{ui.selectTableLabel}</Label>
         <Select
           value={selectedTableForMapping}
           onValueChange={setSelectedTableForMapping}
@@ -69,8 +79,8 @@ const StepMapping = ({
             <SelectValue
               placeholder={
                 selectedTables.length === 0
-                  ? 'Primero seleccione tablas en la sección anterior'
-                  : 'Seleccionar tabla...'
+                  ? ui.selectTableDisabledPlaceholder
+                  : ui.selectPlaceholder
               }
             />
           </SelectTrigger>
@@ -85,118 +95,43 @@ const StepMapping = ({
             })}
           </SelectContent>
         </Select>
-
-        {selectedTableForMapping && (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <Label className="title-tertiary">Mapeos de Campos</Label>
-            </div>
-
-            {fieldMappings.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-6 border rounded-md bg-muted/30">
-                No hay mapeos configurados. Haga clic en "Agregar Mapeo" para comenzar.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <div className="hidden sm:grid grid-cols-[1fr_1fr_auto] gap-3 pb-2 border-b">
-                  <Label className="text-sm font-normal italic">Campo Original</Label>
-                  <Label className="text-sm font-normal italic">Alias</Label>
-                  <div className="w-9"></div>
-                </div>
-
-                {fieldMappings.map((mapping) => (
-                  <div
-                    key={mapping.originalField}
-                    className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-start sm:items-center pb-3 sm:pb-0 border-b sm:border-b-0 last:border-b-0"
-                  >
-                    <div
-                      className={`space-y-1 sm:space-y-0 ${!mapping.enabled ? 'opacity-60' : ''}`}
-                    >
-                      <div className="flex items-center justify-between sm:block">
-                        <Label className="text-sm font-normal sm:hidden italic">
-                          Campo Original
-                        </Label>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeselectFieldMapping(mapping.originalField)}
-                          className={`h-8 w-8 p-0 sm:hidden hover:bg-muted/10 ${
-                            mapping.enabled ? 'text-red-600' : 'text-muted-foreground'
-                          }`}
-                          aria-label={mapping.enabled ? 'Desactivar campo' : 'Reactivar campo'}
-                        >
-                          {mapping.enabled ? (
-                            <X className="h-4 w-4" />
-                          ) : (
-                            <Check className="h-4 w-4" />
-                          )}
-                        </Button>
-                      </div>
-                      <div className="h-9 flex items-center">
-                        <span
-                          className={`text-sm flex-1 ${
-                            !mapping.enabled ? 'text-muted-foreground' : ''
-                          }`}
-                        >
-                          {mapping.originalField}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="space-y-1 sm:space-y-0">
-                      <Label
-                        className={`text-sm font-normal sm:hidden italic ${
-                          !mapping.enabled ? 'text-muted-foreground' : ''
-                        }`}
-                      >
-                        Alias
-                      </Label>
-                      <Input
-                        value={mapping.alias}
-                        onChange={(e) =>
-                          handleFieldMappingChange(mapping.originalField, 'alias', e.target.value)
-                        }
-                        placeholder="Nombre a mostrar..."
-                        className={`h-9 ${
-                          !mapping.enabled ? 'pointer-events-none opacity-60 bg-muted/10' : ''
-                        }`}
-                        disabled={!mapping.enabled}
-                        readOnly={!mapping.enabled}
-                        tabIndex={mapping.enabled ? 0 : -1}
-                        aria-disabled={!mapping.enabled}
-                      />
-                    </div>
-                    <div className="flex sm:block justify-end">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeselectFieldMapping(mapping.originalField)}
-                        className={`hidden sm:flex h-9 w-9 p-0 hover:bg-muted/10 ${
-                          mapping.enabled ? 'text-red-600' : 'text-muted-foreground'
-                        }`}
-                        aria-label={mapping.enabled ? 'Desactivar campo' : 'Reactivar campo'}
-                      >
-                        {mapping.enabled ? (
-                          <X className="h-4 w-4" />
-                        ) : (
-                          <Check className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-
-                {mappingError && (
-                  <p className="text-xs mt-1" style={{ color: 'var(--color-error)' }}>
-                    {mappingError}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
       </div>
+
+      {selectedTableForMapping && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label className="title-tertiary">{ui.mappingTitle}</Label>
+          </div>
+
+          {fieldMappings.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-6 border rounded-md bg-muted/30">
+              {ui.noMappings}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div className="hidden sm:grid grid-cols-[1fr_1fr_auto] gap-3 pb-2 border-b">
+                <Label className="title-cuaternary">{ui.originalFieldLabel}</Label>
+                <Label className="title-cuaternary">{ui.aliasLabel}</Label>
+                <div className="w-9"></div>
+              </div>
+
+              {fieldMappings.map((mapping, idx) => (
+                <FieldMappingRow
+                  key={mapping.originalField}
+                  mapping={mapping}
+                  index={idx}
+                  showError={Boolean(mappingError?.indices?.includes(idx))}
+                  onToggle={onToggle}
+                  onAliasChange={onAliasChange}
+                  ui={ui}
+                />
+              ))}
+
+              {mappingError && <p className="hint-error-text">{mappingError.message}</p>}
+            </div>
+          )}
+        </div>
+      )}
     </StepWrapper>
   );
 };

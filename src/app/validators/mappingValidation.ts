@@ -2,9 +2,13 @@ import { z } from 'zod';
 import type { TableMapping } from '@/store/externalTablesMappingStore/mappingsReducer';
 import { getLocaleTexts } from '@/i18n';
 
-// Validate mappings for a single table. Returns null when valid, or a localized error message string when invalid.
-// This implementation uses Zod but emits a single GLOBAL message (path = []) for the first encountered problem.
-export function validateTableMappings(mappings: TableMapping[] | undefined): string | null {
+export type MappingValidationResult = { message: string; indices?: number[] } | null;
+
+// Validate mappings for a single table using Zod. Issues that point to a specific row will
+// have a path starting with the row index, so we can collect all indices to mark per-row errors.
+export function validateTableMappings(
+  mappings: TableMapping[] | undefined
+): MappingValidationResult {
   const locale = getLocaleTexts();
   const texts = locale.pages?.dataSources?.modal?.mappingErrors;
 
@@ -17,61 +21,69 @@ export function validateTableMappings(mappings: TableMapping[] | undefined): str
 
   const schema = z.array(itemSchema).superRefine((list, ctx) => {
     if (list.length === 0) {
-      ctx.addIssue({
-        code: 'custom' as const,
-        message: texts?.atLeastOne,
-        path: [],
-      });
+      ctx.addIssue({ code: 'custom' as const, message: texts?.atLeastOne, path: [] });
       return;
     }
 
     const allDisabled = list.every((m) => m.enabled === false);
     if (allDisabled) {
-      ctx.addIssue({
-        code: 'custom' as const,
-        message: texts?.atLeastOneEnabled,
-        path: [],
-      });
+      ctx.addIssue({ code: 'custom' as const, message: texts?.atLeastOneEnabled, path: [] });
       return;
     }
 
-    // Check for empty alias among ACTIVE mappings (global message)
+    // Empty alias: add an issue at the item alias path so Zod records the index
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
-      if (item.enabled === false) continue; // skip disabled fields
+      if (item.enabled === false) continue;
       const a = (item.alias ?? '').toString().trim();
       if (!a) {
         ctx.addIssue({
           code: 'custom' as const,
           message: texts?.emptyAlias,
-          path: [],
+          path: [i, 'alias'],
         });
-        return;
       }
     }
 
-    // Check for duplicate aliases only among ACTIVE mappings (global message)
-    const seen = new Set<string>();
-    for (const item of list) {
-      if (item.enabled === false) continue; // ignore disabled
+    // Duplicate aliases: collect and add issues for each duplicate index
+    const aliasMap = new Map<string, number[]>();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item.enabled === false) continue;
       const a = (item.alias ?? '').toString().trim().toLowerCase();
-      if (!a) continue; // already handled empty alias above, but guard anyway
-      if (seen.has(a)) {
-        ctx.addIssue({
-          code: 'custom' as const,
-          message: texts?.duplicateAlias ?? 'Duplicate alias found',
-          path: [],
-        });
-        return;
+      if (!a) continue;
+      const existing = aliasMap.get(a) || [];
+      existing.push(i);
+      aliasMap.set(a, existing);
+    }
+    for (const [, indices] of aliasMap) {
+      if (indices.length > 1) {
+        for (const idx of indices) {
+          ctx.addIssue({
+            code: 'custom' as const,
+            message: texts?.duplicateAlias ?? 'Duplicate alias found',
+            path: [idx, 'alias'],
+          });
+        }
       }
-      seen.add(a);
     }
   });
 
   const result = schema.safeParse(arr);
   if (result.success) return null;
 
-  return result.error.issues[0]?.message ?? null;
+  // Gather indices from issues that point to a specific row
+  const issues = result.error.issues;
+  const indicesSet = new Set<number>();
+  for (const issue of issues) {
+    if (issue.path && issue.path.length > 0 && typeof issue.path[0] === 'number') {
+      indicesSet.add(issue.path[0] as number);
+    }
+  }
+
+  const indices = Array.from(indicesSet.values()).sort((a, b) => a - b);
+  const message = issues[0]?.message ?? null;
+  return message ? { message, indices: indices.length ? indices : undefined } : null;
 }
 
 // Convenience: returns true if any of the selected tables has validation errors.
@@ -82,7 +94,6 @@ export function anyTableHasErrors(
   if (!selectedTables || selectedTables.length === 0) return true;
   for (const tableKey of selectedTables) {
     const err = validateTableMappings(getFieldMappings(tableKey) || []);
-    console.log('Table', tableKey, 'has error:', err);
     if (err) return true;
   }
   return false;

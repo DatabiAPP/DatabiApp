@@ -72,11 +72,8 @@ export default function DataSourcesPage() {
   const statusConfig = getStatusConfig(pageDataSources.status);
   const isFilterValue = (v: any) => v !== '' && v != null;
   const hasActiveFilters =
-    // status (could be string or numeric) -> non-empty and not null
     isFilterValue(filters.status) ||
-    // typeOfOrigin (could be string/number) -> non-empty and not null
     isFilterValue(filters.typeOfOrigin) ||
-    // search query
     String(searchQuery).trim() !== '';
   const noData = dataSources.length === 0;
   const noFilteredData = currentItems.length === 0;

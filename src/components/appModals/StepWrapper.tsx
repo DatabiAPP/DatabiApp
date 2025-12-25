@@ -24,6 +24,7 @@ const StepWrapper = ({ active = true, mt = false, children }: StepWrapperProps) 
         !active ? 'opacity-50 pointer-events-none' : ''
       }`}
       aria-disabled={!active}
+      aria-hidden={!active}
       tabIndex={active ? 0 : -1}
     >
       {children}

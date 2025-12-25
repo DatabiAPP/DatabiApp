@@ -259,6 +259,26 @@
   @apply text-xs text-muted-foreground mt-0.5 flex items-center gap-1;
 }
 
+/* Small hint text for error messages inside modal steps */
+.hint-error-text {
+  @apply text-xs mt-1;
+  color: var(--color-error);
+}
+
+/* Utility for inputs/selects to show error border + focus outline */
+.border-error-hint {
+  border-color: var(--color-error);
+}
+.border-error-hint:focus-visible,
+.border-error-hint:focus {
+  outline: 3px solid var(--color-error);
+  outline-offset: 2px;
+}
+
+.title-cuaternary {
+  @apply text-sm font-normal italic;
+}
+
 .title-tertiary {
   @apply text-sm font-medium;
 }

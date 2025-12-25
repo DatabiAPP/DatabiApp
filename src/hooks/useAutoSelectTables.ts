@@ -44,7 +44,7 @@ export function useAutoSelectTables(
 
   useEffect(() => {
     autoSelectedRef.current = false;
-  }, [selectedProvider, connectionStatus]);
+  }, [selectedProvider]);
 
   useEffect(() => {
     const prev = selectedTablesRef.current;
@@ -71,7 +71,7 @@ export function useAutoSelectTables(
     selectedTablesRef.current = result;
     setSelectedTables(result);
     prevProviderRef.current = selectedProvider;
-  }, [tables, selectedProvider, connectionStatus]);
+  }, [tables, selectedProvider]);
 
   const toggleTable = useCallback(
     (tableKey: string) => {

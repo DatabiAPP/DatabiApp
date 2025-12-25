@@ -16,11 +16,7 @@ import { useTablesFromShared } from '@/hooks/useTablesFromShared';
 import { useAppSelector } from '@/hooks/useStore';
 import { selectOriginTypeMap } from '@/store/dataSourceSlice';
 
-import {
-  DataSourceStatusEnum,
-  SyncModeEnum,
-  AutomaticSyncModeEnum,
-} from '@ikxvxn/databi-sharedtypes';
+import { DataSourceStatusEnum, SyncModeEnum } from '@ikxvxn/databi-sharedtypes';
 import { useMappings } from '@/hooks/useMappings';
 import { useAutoSelectTables } from '@/hooks/useAutoSelectTables';
 import { useStepActivation } from '@/hooks/useStepActivation';
@@ -55,19 +51,15 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
     resetMappings,
     selectFieldMappings,
   } = useMappings();
-  const { tables: derivedTables, sampleFields: derivedSampleFields } =
-    useTablesFromShared(selectedProvider);
+  const { tables, sampleFields } = useTablesFromShared(selectedProvider);
 
-  const tables = derivedTables;
-  const sampleFields = derivedSampleFields;
-
-  const { selectedTables, setSelectedTables, toggleTable } = useAutoSelectTables(
+  const { selectedTables, setSelectedTables } = useAutoSelectTables(
     tables,
     selectedProvider,
     connectionStatus
   );
-  const [syncType, setSyncType] = useState<number>(SyncModeEnum.manual);
-  const [syncFrequency, setSyncFrequency] = useState<number>(AutomaticSyncModeEnum.daily);
+  const [syncType, setSyncType] = useState<number | undefined>(undefined);
+  const [syncFrequency, setSyncFrequency] = useState<number | undefined>(undefined);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -76,8 +68,8 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
       setSelectedProvider(undefined);
       setSelectedTableForMapping('');
       resetMappings();
-      setSyncType(SyncModeEnum.manual);
-      setSyncFrequency(AutomaticSyncModeEnum.daily);
+      setSyncType(undefined);
+      setSyncFrequency(undefined);
     }
     onOpenChange(nextOpen);
   };
@@ -145,7 +137,33 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
 
   const hasMappingErrors = useMemo(() => {
     return anyTableHasErrors(selectedTables, selectFieldMappings);
-  }, [selectedTables, selectFieldMappings, connectionStatus]);
+  }, [selectedTables, selectFieldMappings]);
+
+  const hasSyncErrors = useMemo(() => {
+    if (syncType === undefined) return true;
+    if (syncType === SyncModeEnum.automatic && syncFrequency === undefined) return true;
+    return false;
+  }, [syncType, syncFrequency]);
+
+  const canSave = useMemo(() => {
+    return !(
+      hasMappingErrors ||
+      hasSyncErrors ||
+      INVALID_CONNECTION_STATES.includes(connectionStatus)
+    );
+  }, [hasMappingErrors, hasSyncErrors, connectionStatus]);
+
+  // Only update connectionStatus after user has verified connection (not inactive anymore)
+  // This prevents overwriting 'inactive' state on modal open/reset
+  useEffect(() => {
+    if (connectionStatus === DataSourceStatusEnum.inactive) return;
+
+    if (canSave) {
+      setConnectionStatus(DataSourceStatusEnum.active);
+    } else if (hasSyncErrors || hasMappingErrors) {
+      setConnectionStatus(DataSourceStatusEnum.incomplete);
+    }
+  }, [canSave, hasSyncErrors, hasMappingErrors, connectionStatus]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -209,7 +227,9 @@ function AddDataSourceModal({ open, onOpenChange }: AddDataSourceModalProps) {
             onSecondary={() => handleOpenChange(false)}
             onPrimary={() => {}}
             primaryDisabled={
-              hasMappingErrors || INVALID_CONNECTION_STATES.includes(connectionStatus)
+              hasMappingErrors ||
+              hasSyncErrors ||
+              INVALID_CONNECTION_STATES.includes(connectionStatus)
             }
           />
         </div>

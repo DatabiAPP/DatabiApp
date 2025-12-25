@@ -10,8 +10,10 @@ type SeccionTitleGroupProps = {
 export function SeccionTitleGroup({ title, description }: SeccionTitleGroupProps) {
   return (
     <div className="mb-2 mt-4 text-left">
-      <h2 className="text-xl font-bold tracking-tight text-zinc-900 text-left">{title}</h2>
-      {description && <p className="text-base mt-2 text-zinc-600 text-left">{description}</p>}
+      <h2 className="text-xl font-bold tracking-tight text-foreground text-left">{title}</h2>
+      {description && (
+        <p className="text-base mt-2 text-muted-foreground text-left">{description}</p>
+      )}
     </div>
   );
 }
@@ -31,9 +33,9 @@ export function SubseccionTitleGroup({
             {ordinal}
           </span>
         )}
-        <h3 className="text-base font-semibold tracking-tight text-zinc-900">{title}</h3>
+        <h3 className="text-base font-semibold tracking-tight text-foreground">{title}</h3>
       </div>
-      {description && <p className="text-sm mt-2 text-zinc-600">{description}</p>}
+      {description && <p className="text-sm mt-2 text-muted-foreground">{description}</p>}
     </div>
   );
 }
@@ -53,9 +55,9 @@ export function SeccionSubtitleTitleGroup({
             {ordinal}
           </span>
         )}
-        <h3 className="text-lg font-semibold tracking-tight text-zinc-900">{title}</h3>
+        <h3 className="text-lg font-semibold tracking-tight text-foreground">{title}</h3>
       </div>
-      {description && <p className="mt-2 text-base text-zinc-600">{description}</p>}
+      {description && <p className="mt-2 text-base text-muted-foreground">{description}</p>}
     </div>
   );
 }

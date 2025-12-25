@@ -18,7 +18,7 @@ interface Props {
 function FieldMappingRow({ mapping, index, showError, onToggle, onAliasChange, ui }: Props) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-start sm:items-center pb-3 sm:pb-0 border-b sm:border-b-0 last:border-b-0">
-      <div className={`space-y-1 sm:space-y-0 ${!mapping.enabled ? 'opacity-60' : ''}`}>
+      <div className={`space-y-1 sm:space-y-0 ${!mapping.enabled ? 'opacity-50' : ''}`}>
         <div className="flex items-center justify-between sm:block">
           <label className="title-cuaternary sm:hidden">{ui.originalFieldLabel}</label>
           <Button
@@ -53,7 +53,7 @@ function FieldMappingRow({ mapping, index, showError, onToggle, onAliasChange, u
           value={mapping.alias}
           onChange={(e) => onAliasChange(mapping.originalField, e.target.value)}
           placeholder={ui.aliasPlaceholder}
-          className={`h-9 ${!mapping.enabled ? 'pointer-events-none opacity-60 bg-muted/10' : ''} ${
+          className={`h-9 ${!mapping.enabled ? 'pointer-events-none opacity-50 bg-muted/10' : ''} ${
             showError ? 'border-error-hint' : ''
           }`}
           disabled={!mapping.enabled}

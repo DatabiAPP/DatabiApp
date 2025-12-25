@@ -50,7 +50,7 @@ const StepSync = ({
           onChange={(v) => onSyncTypeChange(v)}
           disabled={false}
           placeholder={ui.selectModePlaceholder}
-          className="!w-full cursor-pointer"
+          className="!w-full"
         />
 
         {syncType === SyncModeEnum.automatic && (
@@ -63,7 +63,7 @@ const StepSync = ({
                 onChange={(v) => onSyncFrequencyChange(v)}
                 disabled={false}
                 placeholder={ui.selectFrequencyPlaceholder}
-                className="!w-full cursor-pointer"
+                className="!w-full"
               />
             </div>
           </div>

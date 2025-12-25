@@ -3,11 +3,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 function StatusBar({ left = false }) {
   return left ? (
-    <div className="self-stretch -my-2 w-8 mr-4 -ml-2 rounded-l-md bg-gray-200 flex items-center justify-center flex-shrink-0">
+    <div className="self-stretch -my-2 w-8 mr-4 -ml-2 rounded-l-md bg-muted flex items-center justify-center flex-shrink-0">
       <Skeleton className="h-5 w-5 rounded-full" />
     </div>
   ) : (
-    <div className="self-stretch -my-2 w-2 -mr-2 rounded-none bg-gray-100 flex-shrink-0">
+    <div className="self-stretch -my-2 w-2 -mr-2 rounded-none bg-secondary flex-shrink-0">
       <Skeleton className="h-full w-2 rounded-none" />
     </div>
   );

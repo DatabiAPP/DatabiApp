@@ -75,7 +75,7 @@ const StepMapping = ({
           onValueChange={setSelectedTableForMapping}
           disabled={selectedTables.length === 0}
         >
-          <SelectTrigger className="h-9 !w-full cursor-pointer">
+          <SelectTrigger className="h-9 !w-full">
             <SelectValue
               placeholder={
                 selectedTables.length === 0

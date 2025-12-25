@@ -101,7 +101,7 @@ const StepConnection = ({
           onChange={(n) => setSelectedProvider(n)}
           disabled={false}
           placeholder={ui.selectPlaceholder}
-          className={`!w-full cursor-pointer ${providerError ? 'border-error-hint' : ''}`}
+          className={`!w-full ${providerError ? 'border-error-hint' : ''}`}
         />
         {providerError && <p className="hint-error-text">{providerError}</p>}
       </div>

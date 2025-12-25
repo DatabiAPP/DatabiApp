@@ -26,14 +26,14 @@ export default function CentroDeAjustesPage() {
               <CardHeader className="items-center flex-1">
                 <CardTitle className="text-lg flex items-center gap-4 font-semibold tracking-tight">
                   <div
-                    className="flex h-12 w-12 items-center justify-center bg-zinc-100 rounded-full"
+                    className="flex h-12 w-12 items-center justify-center bg-secondary rounded-full"
                     aria-hidden="true"
                   >
                     <Icon className="h-6 w-6 text-[var(--databi-primary)]" />
                   </div>
                   <span>{config.title}</span>
                 </CardTitle>
-                <CardDescription className="mt-3 mb-6 text-sm text-zinc-600">
+                <CardDescription className="mt-3 mb-6 text-sm text-muted-foreground">
                   {config.description}
                 </CardDescription>
               </CardHeader>

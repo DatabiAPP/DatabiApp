@@ -39,10 +39,7 @@ export function DataPagination({
                 e.preventDefault();
                 if (currentPage > 1 && !disabled) onPageChange(currentPage - 1);
               }}
-              aria-disabled={currentPage === 1 || disabled}
-              className={
-                currentPage === 1 || disabled ? 'pointer-events-none opacity-50' : 'cursor-pointer'
-              }
+              aria-disabled={currentPage <= 1 || totalPages === 0 || disabled}
               aria-label={previousText}
             >
               {previousText}
@@ -60,7 +57,7 @@ export function DataPagination({
                 isActive={currentPage === page}
                 aria-label={`${goToPageText} ${page}`}
                 aria-current={currentPage === page ? 'page' : undefined}
-                className={disabled ? 'pointer-events-none opacity-50' : ''}
+                aria-disabled={disabled}
               >
                 {page}
               </PaginationLink>
@@ -74,12 +71,7 @@ export function DataPagination({
                 e.preventDefault();
                 if (currentPage < totalPages && !disabled) onPageChange(currentPage + 1);
               }}
-              aria-disabled={currentPage === totalPages || disabled}
-              className={
-                currentPage === totalPages || disabled
-                  ? 'pointer-events-none opacity-50'
-                  : 'cursor-pointer'
-              }
+              aria-disabled={currentPage >= totalPages || totalPages === 0 || disabled}
               aria-label={nextText}
             >
               {nextText}

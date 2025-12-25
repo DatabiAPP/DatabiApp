@@ -57,18 +57,13 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
       // outline variant
       if (color === 'danger') {
         variantClasses =
-          'bg-white border border-[var(--color-error)] text-[var(--color-error)] hover:bg-[var(--color-error)]/5 hover:border-[var(--color-error)]/70';
+          'bg-card border border-[var(--color-error)] text-[var(--color-error)] hover:bg-[var(--color-error)]/5 hover:border-[var(--color-error)]/70';
       } else {
         // primary
         variantClasses =
-          'bg-white border border-[var(--databi-primary)] text-[var(--databi-primary)] hover:bg-[var(--databi-primary)]/10 hover:border-[var(--databi-primary)]/30';
+          'bg-card border border-[var(--databi-primary)] text-[var(--databi-primary)] hover:bg-[var(--databi-primary)]/10 hover:border-[var(--databi-primary)]/30';
       }
     }
-
-    // Disabled classes
-    const disabledClasses = isDisabled
-      ? 'opacity-60 pointer-events-none cursor-not-allowed'
-      : 'cursor-pointer';
 
     // Text size
     const textSizeClasses = 'text-sm font-medium';
@@ -82,7 +77,6 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
           shapeClasses,
           sizeClasses,
           variantClasses,
-          disabledClasses,
           textSizeClasses,
           'whitespace-nowrap',
           className

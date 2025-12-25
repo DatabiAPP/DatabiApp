@@ -43,8 +43,8 @@ export function DataSourceCard({ source, statusConfig, ariaLabels, onClick }: Da
   const safeStatusConfig = statusConfig ?? {
     label: 'Desconocido',
     variant: 'secondary',
-    bgColor: 'bg-gray-300',
-    iconColor: 'text-gray-500',
+    bgColor: 'bg-muted',
+    iconColor: 'text-muted-foreground',
     icon: Box,
   };
 

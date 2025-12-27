@@ -31,6 +31,8 @@ export interface ExternalDbShared {
     auth: any;
     tables: ITable[];
     status?: DataSourceStatus;
+    syncMode?: SyncMode;
+    automaticSyncMode?: AutomaticSyncMode;
     createdAt?: Date | string;
 }
 export interface IParam {

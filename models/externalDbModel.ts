@@ -2,10 +2,12 @@ import {
   TypeOfOriginEnum,
   type TypeOfOrigin,
   DataSourceStatusEnum,
+  SyncModeEnum,
+  AutomaticSyncModeEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import mongoose from 'mongoose';
 import { encrypt } from '../utils/encryptationUtils.ts';
-import { externalBdTransformer } from '../utils/modelUtils.ts';
+import { externalBdTransformer, externalDbInputSanitizer } from '../utils/modelUtils.ts';
 
 const { Schema, model, Types } = mongoose;
 
@@ -48,6 +50,15 @@ const ExternalDbSchema = new Schema({
     enum: Object.values(DataSourceStatusEnum).filter(v => typeof v === 'number'),
     default: DataSourceStatusEnum.active,
   },
+  syncMode: {
+    type: Number,
+    enum: Object.values(SyncModeEnum).filter(v => typeof v === 'number'),
+    default: SyncModeEnum.inactive,
+  },
+  automaticSyncMode: {
+    type: Number,
+    enum: Object.values(AutomaticSyncModeEnum).filter(v => typeof v === 'number'),
+  },
   createdAt: { type: Date, default: Date.now },
 });
 
@@ -74,7 +85,10 @@ ExternalDbSchema.pre('findOneAndUpdate', function (next) {
   next();
 });
 
-// Apply common toJSON transform
+// Apply input sanitizer (antes de guardar)
+externalDbInputSanitizer(ExternalDbSchema);
+
+// Apply output transform (al leer)
 externalBdTransformer(ExternalDbSchema);
 
 // Evitar overwrite cuando el mismo modelo se carga varias veces

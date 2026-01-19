@@ -9,6 +9,7 @@ router.get('/pingByDbURL', externalDbController.pingExternalDbByDbURL);
 // CRUD principal
 router.get('/:id', externalDbController.getExternalDbById);
 router.post('/', externalDbController.createExternalDb);
+router.post('/full', externalDbController.createExternalDbWithTables);
 router.put('/:id', externalDbController.updateExternalDb);
 router.delete('/:id', externalDbController.deleteExternalDb);
 

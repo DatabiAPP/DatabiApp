@@ -1,7 +1,7 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
-import type { IExternalDB, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
+import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { getOriginHandler } from './originStrategyHandlers.ts';
 import type { OriginHandler } from './originStrategyHandlers.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
@@ -12,7 +12,7 @@ import SyncLockManager from '../utils/syncLockManager.ts';
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);
 
-async function syncSingleDB(db: IExternalDB) {
+async function syncSingleDB(db: IExternalDb) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
 
@@ -39,7 +39,7 @@ async function syncSingleDB(db: IExternalDB) {
 
     async function performSync(
       handler: OriginHandler,
-      db: IExternalDB,
+      db: IExternalDb,
       table: ITable,
       DynModel: mongoose.Model<any>,
       session: mongoose.ClientSession
@@ -76,7 +76,7 @@ async function syncSingleDB(db: IExternalDB) {
 
     async function processTable(
       handler: OriginHandler,
-      db: IExternalDB,
+      db: IExternalDb,
       table: ITable,
       index: number
     ) {
@@ -127,7 +127,7 @@ async function syncSingleDB(db: IExternalDB) {
 export async function syncAllDatabases() {
   console.log('DATABI MAIN - sincronización global de BDs:', new Date().toISOString());
 
-  const allDbs: IExternalDB[] = await ExternalDb.find();
+  const allDbs: IExternalDb[] = await ExternalDb.find();
 
   //esto permite actualizar los orígenes de múltiples empresas en paralelo
   const dbTasks = allDbs.map(db => limit(() => syncSingleDB(db)));

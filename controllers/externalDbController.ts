@@ -6,6 +6,7 @@ import {
   type ITable,
   type TypeOfOrigin,
   TypeOfOriginEnum,
+  DataSourceStatusEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { extractParams } from '../utils/paramUtils.ts';
 
@@ -23,6 +24,17 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
   assertOrThrow(payload.name, 400, 'El nombre de la base externa es requerido');
 
   const created = await externalDbService.createExternalDb(payload);
+  res.status(201).json(created);
+});
+
+export const createExternalDbWithTables = asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, ...payload } = req.body as Partial<IExternalDb> & { companyId: string };
+  assertOrThrow(payload, 400, 'Datos de base externa requeridos');
+  assertOrThrow(payload.name, 400, 'El nombre de la base externa es requerido');
+  assertOrThrow(payload.endpointUrl, 400, 'La URL de conexión es requerida');
+  assertOrThrow(companyId, 400, 'El ID de compañía es requerido');
+
+  const created = await externalDbService.createExternalDbWithTables(payload, companyId);
   res.status(201).json(created);
 });
 

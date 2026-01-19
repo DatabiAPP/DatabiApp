@@ -1,5 +1,7 @@
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
+import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
+import { Company } from '../models/companyModel.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
@@ -26,15 +28,21 @@ export const pingExternalDbByDbURL = async (
   const handler = getOriginHandler(typeOfOrigin);
   return handler.pingDbByUrl(endpointUrl, token);
 };
+
 // Actualización atómica genérica sobre tablas
 async function atomicTableUpdate(
   externalDbId: string,
   filter: FilterQuery<IExternalDb>,
-  update: UpdateQuery<IExternalDb>
+  update: UpdateQuery<IExternalDb>,
+  session?: mongoose.ClientSession
 ) {
-  const updated = await ExternalDb.findOneAndUpdate({ _id: oid(externalDbId), ...filter }, update, {
+  const query = ExternalDb.findOneAndUpdate({ _id: oid(externalDbId), ...filter }, update, {
     new: true,
-  }).exec();
+  });
+  
+  if (session) query.session(session);
+  
+  const updated = await query.exec();
 
   if (updated) return updated;
 
@@ -50,10 +58,17 @@ export const getExternalDbById = async (id: string) => {
   return found;
 };
 
-export const createExternalDb = async (payload: ExternalDbPayload) => {
+export const createExternalDb = async (
+  payload: ExternalDbPayload,
+  session?: mongoose.ClientSession
+) => {
   const { tables, ...clean } = payload;
 
   // No crear tablas aquí — eso se hace explícitamente con addTable.
+  if (session) {
+    const [created] = await ExternalDb.create([clean], { session });
+    return created;
+  }
   return await new ExternalDb(clean).save();
 };
 
@@ -76,13 +91,18 @@ export const deleteExternalDb = async (id: string) => {
 // Operaciones sobre tablas --------------------------------------
 
 // Crear tabla
-export const addTableToExternalDb = async (externalDbId: string, table: ITable) => {
+export const addTableToExternalDb = async (
+  externalDbId: string,
+  table: ITable,
+  session?: mongoose.ClientSession
+) => {
   validateAndGetUniqueKey(table);
 
   return atomicTableUpdate(
     externalDbId,
     { 'tables.name': { $ne: table.name } },
-    { $push: { tables: table } }
+    { $push: { tables: table } },
+    session
   );
 };
 
@@ -92,7 +112,7 @@ export const updateTableToExternalDb = async (
   tableName: string,
   updates: TablePayload
 ) => {
-  // Si el payload incluye cambios en params, validar uniqueKey de forma correcta
+  // Si el payload incluye cambios en params, validar uniqueKey
   if (updates.params) {
     const temp: ITable = { name: tableName, params: updates.params } as ITable;
     validateAndGetUniqueKey(temp);
@@ -116,4 +136,48 @@ export const removeTableFromExternalDb = async (externalDbId: string, tableName:
     { 'tables.name': tableName },
     { $pull: { tables: { name: tableName } } }
   );
+};
+
+// Crear base externa con tablas en una sola operación atómica
+export const createExternalDbWithTables = async (
+  payload: ExternalDbPayload,
+  companyId: string
+) => {
+  const { tables } = payload;
+
+  const session = await mongoose.startSession();
+  assertOrThrow(session, 503, 'No se pudo iniciar sesión de base de datos');
+
+  try {
+    let createdDb: IExternalDb | null = null;
+
+    await session.withTransaction(async () => {
+      // Paso 1: Crear la base externa sin tablas
+      const newDb = await createExternalDb(payload, session);
+      assertOrThrow(newDb, 500, 'Error al crear la base externa');
+
+      const dbId = String(newDb._id);
+
+      // Paso 2: Agregar cada tabla usando el método existente
+      if (tables && tables.length > 0) {
+        for (const table of tables) {
+          await addTableToExternalDb(dbId, table, session);
+        }
+      }
+
+      // Paso 3: Asociar a la compañía
+      await Company.findByIdAndUpdate(
+        companyId,
+        { $addToSet: { externalDbs: newDb._id } },
+        { session }
+      ).exec();
+
+      // Obtener el documento final
+      createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
+    });
+
+    return createdDb;
+  } finally {
+    session.endSession();
+  }
 };

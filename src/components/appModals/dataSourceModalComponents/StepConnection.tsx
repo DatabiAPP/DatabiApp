@@ -14,29 +14,43 @@ import type { StatusConfig } from '@/config/pagesSchema';
 import { useConnectionVerify } from '@/hooks/useConnectionVerify';
 import { getLocaleTexts } from '@/i18n';
 import { buildConnectionValidator } from '@/app/validators/connectionValidation';
+import { toEnumKey } from '@/lib/utils';
 
 interface Props {
   isActive?: boolean;
+  readOnly?: boolean;
   selectedProvider?: number | undefined;
   setSelectedProvider: (v?: number) => void;
   originTypeMap: Map<number, string>;
   onConnectionStatusChange: (status: DataSourceStatusEnum) => void;
   connectionStatus: DataSourceStatusEnum;
   statusConfig: Record<DataSourceStatus, StatusConfig>;
+  connectionUrl: string;
+  onConnectionUrlChange: (url: string) => void;
+  dataSourceName: string;
+  onDataSourceNameChange: (name: string) => void;
+  /** Error externo del nombre (para modo edit) */
+  externalNameError?: string | null;
 }
 
 const StepConnection = ({
   isActive = true,
+  readOnly = false,
   selectedProvider,
   setSelectedProvider,
   originTypeMap,
   onConnectionStatusChange,
   connectionStatus,
   statusConfig,
+  connectionUrl,
+  onConnectionUrlChange,
+  dataSourceName,
+  onDataSourceNameChange,
+  externalNameError,
 }: Props) => {
-  const [connectionName, setConnectionName] = React.useState('');
   const [providerError, setProviderError] = React.useState<string | null>(null);
   const [urlError, setUrlError] = React.useState<string | null>(null);
+  const [nameError, setNameError] = React.useState<string | null>(null);
   const {
     isChecking: isCheckingDbStatus,
     error: connectionError,
@@ -52,18 +66,25 @@ const StepConnection = ({
   const handleVerify = async () => {
     setProviderError(null);
     setUrlError(null);
+    setNameError(null);
 
-    const { success, fieldErrors } = validate({ provider: selectedProvider, url: connectionName });
+    const { success, fieldErrors } = validate({
+      provider: selectedProvider,
+      url: connectionUrl,
+      name: dataSourceName,
+    });
     if (!success) {
       setProviderError(fieldErrors.provider ?? null);
       setUrlError(fieldErrors.url ?? null);
+      setNameError(fieldErrors.name ?? null);
       return;
     }
 
-    await verify(connectionName, selectedProvider);
+    await verify(connectionUrl, selectedProvider);
   };
 
-  const statusKey = (DataSourceStatusEnum as any)[connectionStatus] as DataSourceStatus;
+  const statusKey = (toEnumKey(DataSourceStatusEnum, connectionStatus) ??
+    'unknown') as DataSourceStatus;
   const statusLabel = statusLabels?.[statusKey] ?? statusConfig[statusKey]?.label;
 
   return (
@@ -99,7 +120,7 @@ const StepConnection = ({
           options={originTypeMap}
           value={selectedProvider}
           onChange={(n) => setSelectedProvider(n)}
-          disabled={false}
+          disabled={readOnly}
           placeholder={ui.selectPlaceholder}
           className={`!w-full ${providerError ? 'border-error-hint' : ''}`}
         />
@@ -107,24 +128,41 @@ const StepConnection = ({
       </div>
 
       <div className="space-y-2">
+        <Label className="title-tertiary">{ui.dataSourceNameLabel}</Label>
+        <Input
+          placeholder={ui.dataSourceNamePlaceholder}
+          value={dataSourceName}
+          onChange={(e) => onDataSourceNameChange(e.target.value)}
+          className={nameError || externalNameError ? 'border-error-hint' : ''}
+        />
+        {(nameError || externalNameError) && (
+          <p className="hint-error-text">{nameError ?? externalNameError}</p>
+        )}
+      </div>
+
+      <div className="space-y-2">
         <Label className="title-tertiary">{ui.connectionTitle}</Label>
         <div className="flex gap-2">
           <Input
             placeholder={ui.connectionUrlPlaceholder}
-            value={connectionName}
-            onChange={(e) => setConnectionName(e.target.value)}
+            value={connectionUrl}
+            onChange={(e) => onConnectionUrlChange(e.target.value)}
             className={`flex-1 ${connectionError || urlError ? 'border-error-hint' : ''}`}
+            readOnly={readOnly}
+            disabled={readOnly}
           />
-          <ActionButton
-            variant="outline"
-            color="primary"
-            icon={<SatelliteDish />}
-            loading={isCheckingDbStatus}
-            onClick={handleVerify}
-            type="button"
-          >
-            {ui.verifyButton}
-          </ActionButton>
+          {!readOnly && (
+            <ActionButton
+              variant="outline"
+              color="primary"
+              icon={<SatelliteDish />}
+              loading={isCheckingDbStatus}
+              onClick={handleVerify}
+              type="button"
+            >
+              {ui.verifyButton}
+            </ActionButton>
+          )}
         </div>
         {(urlError || connectionError) && (
           <p className="hint-error-text">{urlError ?? connectionError}</p>

@@ -1,11 +1,15 @@
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { formatOrigin } from '@/utils/formatOrigin';
+import { createEnumMap } from '@/lib/utils';
 
-export const originTypeMap = new Map<number, string>();
-const enumObj = TypeOfOriginEnum as unknown as Record<string, string | number>;
-for (const key of Object.keys(enumObj).filter((k) => Number.isNaN(Number(k)))) {
-  const val = enumObj[key] as number;
-  originTypeMap.set(val, formatOrigin(key));
+// Build labels from enum keys
+const originLabels: Record<string, string> = {};
+for (const key of Object.keys(TypeOfOriginEnum)) {
+  if (Number.isNaN(Number(key))) {
+    originLabels[key] = formatOrigin(key);
+  }
 }
+
+export const originTypeMap = createEnumMap(TypeOfOriginEnum, originLabels);
 
 export default originTypeMap;

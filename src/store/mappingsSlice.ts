@@ -1,5 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { TableMapping, MappingsState } from './mappingsReducer';
+
+export type TableMapping = { originalField: string; alias: string; enabled?: boolean };
+export type MappingsState = Record<string, TableMapping[]>;
 
 const initialState: MappingsState = {};
 
@@ -17,7 +19,6 @@ const mappingsSlice = createSlice({
     removeTable(state, action: PayloadAction<{ table: string }>) {
       const { table } = action.payload;
       if (Object.prototype.hasOwnProperty.call(state, table)) {
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete state[table];
       }
     },
@@ -41,6 +42,10 @@ const mappingsSlice = createSlice({
     setMappings(state, action: PayloadAction<MappingsState>) {
       return { ...action.payload } as MappingsState;
     },
+    setTableMappings(state, action: PayloadAction<{ table: string; mappings: TableMapping[] }>) {
+      const { table, mappings } = action.payload;
+      state[table] = mappings;
+    },
     reset() {
       return {} as MappingsState;
     },
@@ -53,6 +58,7 @@ export const {
   toggleField: toggleFieldAction,
   updateField: updateFieldAction,
   setMappings: setMappingsAction,
+  setTableMappings: setTableMappingsAction,
   reset: resetAction,
 } = mappingsSlice.actions;
 

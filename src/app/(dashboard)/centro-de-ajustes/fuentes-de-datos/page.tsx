@@ -9,20 +9,22 @@ import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
-import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { addDataSource } from '@/store/dataSourceSlice';
-import { fetchDataSources } from '@/store/dataSourceSlice';
+import {
+  fetchDataSources,
+  selectNormalizedDataSources,
+  type NormalizedDataSource,
+} from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
 import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
 import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
-const AddDataSourceModal = React.lazy(() => import('@/components/appModals/AddDataSourceModal'));
+import { DataSourceModalMode } from '@/types/dataSourceModal';
+const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
 
 export default function DataSourcesPage() {
-  // Redux
-  const dataSources = useAppSelector((state) => state.dataSources.items);
+  const dataSources = useAppSelector(selectNormalizedDataSources);
   const error = useAppSelector((state) => state.dataSources.error);
   const dispatch = useAppDispatch();
 
@@ -32,13 +34,15 @@ export default function DataSourcesPage() {
   const common = locale.common;
 
   // Configuración de filtros
-  const filterConfigs: { attribute: keyof IExternalDbClient; allLabel: string }[] = [
+  const filterConfigs: { attribute: keyof NormalizedDataSource; allLabel: string }[] = [
     { attribute: 'status', allLabel: pageDataSources.allStatuses },
     { attribute: 'typeOfOrigin', allLabel: pageDataSources.allSources },
   ];
 
   // Estado UI
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<DataSourceModalMode>(DataSourceModalMode.Create);
+  const [selectedDataSourceId, setSelectedDataSourceId] = useState<string | undefined>(undefined);
   const [showFilters, setShowFilters] = useState(false);
   const itemsPerPage = 5;
 
@@ -57,7 +61,6 @@ export default function DataSourcesPage() {
     currentPage,
     setCurrentPage,
     currentItems,
-    totalItems,
     totalPages,
     resetFilters,
   } = useFilteredData(
@@ -70,7 +73,7 @@ export default function DataSourcesPage() {
 
   // Configuración de estados y helpers
   const statusConfig = getStatusConfig(pageDataSources.status);
-  const isFilterValue = (v: any) => v !== '' && v != null;
+  const isFilterValue = (v: string | number | null | undefined): boolean => v !== '' && v != null;
   const hasActiveFilters =
     isFilterValue(filters.status) ||
     isFilterValue(filters.typeOfOrigin) ||
@@ -78,6 +81,18 @@ export default function DataSourcesPage() {
   const noData = dataSources.length === 0;
   const noFilteredData = currentItems.length === 0;
   const isDisabled = Boolean(noData || error);
+
+  const handleAddDataSource = () => {
+    setModalMode(DataSourceModalMode.Create);
+    setSelectedDataSourceId(undefined);
+    setIsModalOpen(true);
+  };
+
+  const handleEditDataSource = (dataSourceId: string) => {
+    setModalMode(DataSourceModalMode.Edit);
+    setSelectedDataSourceId(dataSourceId);
+    setIsModalOpen(true);
+  };
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
@@ -88,7 +103,7 @@ export default function DataSourcesPage() {
           subtitle={pageDataSources.subtitle}
           addButtonShort={pageDataSources.addButtonShort}
           addButtonAria={pageDataSources.addButton}
-          onAdd={() => setIsModalOpen(true)}
+          onAdd={handleAddDataSource}
         />
 
         <div className="flex flex-col gap-3">
@@ -105,7 +120,6 @@ export default function DataSourcesPage() {
             resetFilters={resetFilters}
             isDisabled={isDisabled}
             pageDataSources={pageDataSources}
-            common={common}
           />
 
           <div
@@ -132,6 +146,7 @@ export default function DataSourcesPage() {
             noFilteredData={noFilteredData}
             pageDataSources={pageDataSources}
             statusConfig={statusConfig}
+            onCardClick={handleEditDataSource}
           />
         </div>
 
@@ -150,13 +165,19 @@ export default function DataSourcesPage() {
       </Card>
 
       <FloatingActionButton
-        onClick={() => setIsModalOpen(true)}
+        onClick={handleAddDataSource}
         icon={DatabaseZap}
         ariaLabel={pageDataSources.addButton}
       />
 
       <Suspense fallback={null}>
-        <AddDataSourceModal open={isModalOpen} onOpenChange={setIsModalOpen} />
+        <DataSourceModal
+          key={`${modalMode}-${selectedDataSourceId ?? 'new'}`}
+          mode={modalMode}
+          dataSourceId={selectedDataSourceId}
+          open={isModalOpen}
+          onOpenChange={setIsModalOpen}
+        />
       </Suspense>
     </div>
   );

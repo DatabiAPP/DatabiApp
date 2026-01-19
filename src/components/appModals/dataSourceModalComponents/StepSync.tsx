@@ -11,6 +11,7 @@ import { SyncModeEnum, AutomaticSyncModeEnum } from '@ikxvxn/databi-sharedtypes'
 
 interface Props {
   isActive?: boolean;
+  readOnly?: boolean;
   syncType: number | undefined;
   syncFrequency: number | undefined;
   onSyncTypeChange: (value: number | undefined) => void;
@@ -19,14 +20,15 @@ interface Props {
 
 const StepSync = ({
   isActive = true,
+  readOnly = false,
   syncType,
   syncFrequency,
   onSyncTypeChange,
   onSyncFrequencyChange,
 }: Props) => {
   const locale = getLocaleTexts();
-  const modal = locale.pages.dataSources.modal || ({} as any);
-  const ui = modal.ui || ({} as any);
+  const modal = locale.pages.dataSources.modal;
+  const ui = modal.ui;
 
   const syncModeMap = React.useMemo(
     () => createEnumMap(SyncModeEnum, modal.syncModes),
@@ -47,8 +49,8 @@ const StepSync = ({
         <SelectOptions
           options={syncModeMap}
           value={syncType}
-          onChange={(v) => onSyncTypeChange(v)}
-          disabled={false}
+          onChange={(v) => !readOnly && onSyncTypeChange(v)}
+          disabled={readOnly}
           placeholder={ui.selectModePlaceholder}
           className="!w-full"
         />
@@ -60,8 +62,8 @@ const StepSync = ({
               <SelectOptions
                 options={syncFrequencyMap}
                 value={syncFrequency}
-                onChange={(v) => onSyncFrequencyChange(v)}
-                disabled={false}
+                onChange={(v) => !readOnly && onSyncFrequencyChange(v)}
+                disabled={readOnly}
                 placeholder={ui.selectFrequencyPlaceholder}
                 className="!w-full"
               />

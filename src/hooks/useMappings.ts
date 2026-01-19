@@ -1,14 +1,12 @@
 import { useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import type {
-  MappingsState,
-  TableMapping,
-} from '@/store/externalTablesMappingStore/mappingsReducer';
+import type { MappingsState, TableMapping } from '@/store/mappingsSlice';
 import {
   initTableAction,
   removeTableAction,
   toggleFieldAction,
   updateFieldAction,
+  setTableMappingsAction,
   resetAction,
 } from '@/store/mappingsSlice';
 
@@ -42,6 +40,13 @@ export function useMappings() {
 
   const resetMappings = useCallback(() => dispatch(resetAction()), [dispatch]);
 
+  const setMappingsFromData = useCallback(
+    (tableKey: string, tableMappings: TableMapping[]) => {
+      dispatch(setTableMappingsAction({ table: tableKey, mappings: tableMappings }));
+    },
+    [dispatch]
+  );
+
   const selectFieldMappings = useCallback(
     (tableKey: string): TableMapping[] => mappings[tableKey] || [],
     [mappings]
@@ -54,6 +59,7 @@ export function useMappings() {
     toggleFieldEnabled,
     updateFieldAlias,
     resetMappings,
+    setMappingsFromData,
     selectFieldMappings,
   } as const;
 }

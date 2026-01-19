@@ -10,17 +10,15 @@ interface FieldInfo {
   name: string;
 }
 
+// defaultTablesByExternalDb está indexado por el valor numérico del enum como string
+type DbMapType = Record<string, ITablexParamsSuggestions[]>;
+
 export function useTablesFromShared(selectedProvider?: number) {
   const tablesFromShared = useMemo<ITablexParamsSuggestions[]>(() => {
     if (selectedProvider == null) return [];
 
-    const dbMap = defaultTablesByExternalDb as unknown as Record<
-      string,
-      ITablexParamsSuggestions[]
-    >;
-
-    const numericKey = String(selectedProvider);
-    return dbMap[numericKey] ?? [];
+    const dbMap = defaultTablesByExternalDb as DbMapType;
+    return dbMap[String(selectedProvider)] ?? [];
   }, [selectedProvider]);
 
   const tables = useMemo<TableItem[]>(() => {

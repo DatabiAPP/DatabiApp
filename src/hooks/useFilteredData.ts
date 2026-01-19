@@ -5,6 +5,7 @@ interface FilterConfig<T> {
   allLabel: string;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function useFilteredData<T extends Record<string, any>>(
   data: T[],
   filterConfigs: FilterConfig<T>[],

@@ -1,0 +1,64 @@
+import { apiFetch } from './apiClient';
+import { EXTERNAL_DBS_PATH } from '@/config/api';
+import type { IExternalDbClient, ITable } from '@ikxvxn/databi-sharedtypes';
+
+export interface CreateExternalDbPayload {
+  name: string;
+  typeOfOrigin: string;
+  endpointUrl: string;
+  syncMode?: number;
+  automaticSyncMode?: number;
+  tables: ITable[];
+  companyId: string;
+}
+
+/**
+ * Crea una base de datos externa con todas sus tablas en una sola operación atómica.
+ */
+export async function createExternalDbFull(
+  payload: CreateExternalDbPayload
+): Promise<IExternalDbClient> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/full`;
+  return apiFetch(endpoint, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Ping a una base de datos externa para verificar conexión.
+ */
+export async function pingExternalDb(
+  endpointUrl: string,
+  typeOfOrigin: string,
+  token?: string
+): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams({
+    endpointUrl,
+    typeOfOrigin,
+    ...(token && { token }),
+  });
+  const endpoint = `${EXTERNAL_DBS_PATH}/pingByDbURL?${params.toString()}`;
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+export interface UpdateExternalDbPayload {
+  name?: string;
+  syncMode?: number;
+  automaticSyncMode?: number;
+  tables?: ITable[];
+}
+
+/**
+ * Actualiza una base de datos externa existente.
+ */
+export async function updateExternalDb(
+  id: string,
+  payload: UpdateExternalDbPayload
+): Promise<IExternalDbClient> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${id}`;
+  return apiFetch(endpoint, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}

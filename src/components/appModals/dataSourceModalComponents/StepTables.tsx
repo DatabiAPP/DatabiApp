@@ -14,15 +14,21 @@ interface TableItem {
 
 interface Props {
   isActive?: boolean;
+  readOnly?: boolean;
   tables: TableItem[];
   selectedTables: string[];
   handleTableToggle: (tableKey: string) => void;
 }
 
-const StepTables = ({ isActive = true, tables, selectedTables, handleTableToggle }: Props) => {
+const StepTables = ({
+  isActive = true,
+  readOnly = false,
+  tables,
+  selectedTables,
+  handleTableToggle,
+}: Props) => {
   const locale = getLocaleTexts();
-  const modal = locale.pages.dataSources.modal || ({} as any);
-  const ui = modal.ui || ({} as any);
+  const ui = locale.pages.dataSources.modal.ui;
 
   const validationError = useMemo(
     () => validateTableSelection(selectedTables, tables.length > 0),
@@ -42,6 +48,7 @@ const StepTables = ({ isActive = true, tables, selectedTables, handleTableToggle
               label={table.label}
               isSelected={selectedTables.includes(table.key)}
               onToggle={handleTableToggle}
+              readOnly={readOnly}
             />
           ))}
         </div>

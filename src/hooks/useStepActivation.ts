@@ -3,9 +3,15 @@ import { DataSourceStatusEnum } from '@ikxvxn/databi-sharedtypes';
 
 export function useStepActivation(
   connectionStatus: DataSourceStatusEnum,
-  selectedTables: string[]
+  selectedTables: string[],
+  isEditMode: boolean = false
 ) {
   return useMemo(() => {
+    // En modo edición, todos los steps están activos
+    if (isEditMode) {
+      return [true, true, true, true, true];
+    }
+
     const INVALID: DataSourceStatusEnum[] = [
       DataSourceStatusEnum.error,
       DataSourceStatusEnum.inactive,
@@ -16,5 +22,5 @@ export function useStepActivation(
 
     const hasTables = selectedTables.length > 0;
     return [true, true, hasTables, hasTables, true];
-  }, [connectionStatus, selectedTables]);
+  }, [connectionStatus, selectedTables, isEditMode]);
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { Spinner } from './spinner';
 import { cn } from '@/lib/utils';
 
 interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -44,10 +43,10 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
       shape === 'circle'
         ? 'h-14 w-14 p-0'
         : hasText && hasIcon
-        ? 'h-9 px-4 gap-2'
-        : hasText
-        ? 'h-9 px-4'
-        : 'h-9 w-9 p-0';
+          ? 'h-9 px-4 gap-2'
+          : hasText
+            ? 'h-9 px-4'
+            : 'h-9 w-9 p-0';
 
     // Variant and color classes
     let variantClasses = '';
@@ -85,12 +84,12 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
       >
         {icon && React.isValidElement(icon) && (
           <span className="flex-shrink-0 flex items-center" aria-hidden="true">
-            {React.cloneElement(icon, {
+            {React.cloneElement(icon as React.ReactElement<React.SVGAttributes<SVGElement>>, {
               className: cn(
                 shape === 'circle' ? 'h-6 w-6' : 'icon-sm',
-                (icon.props as any).className
+                (icon.props as React.SVGAttributes<SVGElement>).className
               ),
-            } as React.SVGAttributes<SVGElement>)}
+            })}
           </span>
         )}
         {children}

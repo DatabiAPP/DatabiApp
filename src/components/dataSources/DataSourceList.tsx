@@ -1,21 +1,23 @@
-import { Suspense } from 'react';
-import { useSelector } from 'react-redux';
-import { selectOriginTypeMap } from '@/store/dataSourceSlice';
+import { useAppSelector } from '@/hooks/useStore';
+import { selectOriginTypeMap, type NormalizedDataSource } from '@/store/dataSourceSlice';
 import { DataSourceCard } from '@/components/dataSourceCard';
-import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { DataSourceCardSkeleton } from '@/components/dataSourceCardSkeleton';
 import { EmptyState } from '@/components/emptyState';
-import { Database, SearchX } from 'lucide-react';
-import { ServerOff } from 'lucide-react';
+import { Database, SearchX, ServerOff } from 'lucide-react';
+import type { getLocaleTexts } from '@/i18n';
+import type { StatusConfig } from '@/config/pagesSchema';
+import type { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
+
+type LocaleDataSources = ReturnType<typeof getLocaleTexts>['pages']['dataSources'];
 
 interface DataSourceListProps {
   itemsPerPage: number;
-  currentItems: any[];
+  currentItems: NormalizedDataSource[];
   noData: boolean;
   noFilteredData: boolean;
-  pageDataSources: any;
-  statusConfig: any;
-  loading?: boolean;
+  pageDataSources: LocaleDataSources;
+  statusConfig: Record<DataSourceStatus, StatusConfig>;
+  onCardClick?: (dataSourceId: string) => void;
 }
 
 export function DataSourceList({
@@ -25,11 +27,11 @@ export function DataSourceList({
   noFilteredData,
   pageDataSources,
   statusConfig,
-  loading,
+  onCardClick,
 }: DataSourceListProps) {
-  const originTypeMap = useSelector(selectOriginTypeMap);
-  const error = useSelector((state: any) => state.dataSources.error);
-  const isLoading = useSelector((state: any) => state.dataSources.loading);
+  const originTypeMap = useAppSelector(selectOriginTypeMap);
+  const error = useAppSelector((state) => state.dataSources.error);
+  const isLoading = useAppSelector((state) => state.dataSources.loading);
 
   return (
     <div className="flex flex-col gap-2 min-h-[405px]">
@@ -47,28 +49,14 @@ export function DataSourceList({
         <EmptyState text={pageDataSources.noResults} icon={<SearchX />} />
       ) : (
         currentItems.map((source) => {
-          // derive formatted origin label from originTypeMap
-          let formatted: string | undefined;
-          if (typeof source.typeOfOrigin === 'number') {
-            formatted = originTypeMap.get(source.typeOfOrigin as number);
-          } else if (typeof source.typeOfOrigin === 'string') {
-            // try to resolve enum key -> numeric value, then lookup map
-            const enumObj = TypeOfOriginEnum as unknown as Record<string, string | number>;
-            if (enumObj[source.typeOfOrigin] !== undefined) {
-              const num = Number(enumObj[source.typeOfOrigin]);
-              formatted = originTypeMap.get(num);
-            } else {
-              // fallback: use the raw string (could already be formatted)
-              formatted = source.typeOfOrigin;
-            }
-          }
-
+          const formatted = originTypeMap.get(source.typeOfOrigin);
           return (
             <DataSourceCard
               key={source.id}
               source={{ ...source, typeOfOriginFormatted: formatted }}
-              statusConfig={statusConfig[source.status]}
+              statusConfig={statusConfig[source.status as DataSourceStatus] ?? statusConfig.unknown}
               ariaLabels={pageDataSources.ariaLabels}
+              onClick={() => onCardClick?.(source.id)}
             />
           );
         })

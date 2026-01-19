@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import type { getLocaleTexts } from '@/i18n';
 
-export function buildConnectionValidator(locale: any) {
+type LocaleTexts = ReturnType<typeof getLocaleTexts>;
+
+export function buildConnectionValidator(locale: LocaleTexts) {
   const ui = locale.pages.dataSources.modal.ui;
 
   const schema = z
@@ -10,6 +13,7 @@ export function buildConnectionValidator(locale: any) {
         .string()
         .min(1, { message: ui.urlRequired })
         .refine((v) => /^https?:\/\//i.test(v), { message: ui.urlInvalid }),
+      name: z.string().min(1, { message: ui.dataSourceNameRequired }),
     })
     .superRefine((val, ctx) => {
       if (val.provider == null) {
@@ -21,7 +25,7 @@ export function buildConnectionValidator(locale: any) {
       }
     });
 
-  function validate(values: { provider?: number; url?: string }) {
+  function validate(values: { provider?: number; url?: string; name?: string }) {
     const result = schema.safeParse(values);
     if (result.success) return { success: true, fieldErrors: {} as Record<string, string | null> };
 

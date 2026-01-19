@@ -1,10 +1,10 @@
 import { Card, CardContent } from '@/components/ui/card';
 import { Box, ClockArrowDown } from 'lucide-react';
 import { StatusConfig } from '@/config/pagesSchema';
-import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import type { NormalizedDataSource } from '@/store/dataSourceSlice';
 
 interface DataSourceCardProps {
-  source: IExternalDbClient & { typeOfOriginFormatted?: string };
+  source: NormalizedDataSource & { typeOfOriginFormatted?: string };
   statusConfig: StatusConfig;
   ariaLabels: {
     dataSource: string;

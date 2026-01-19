@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TableMapping } from '@/store/externalTablesMappingStore/mappingsReducer';
+import type { TableMapping } from '@/store/mappingsSlice';
 import { getLocaleTexts } from '@/i18n';
 
 export type MappingValidationResult = { message: string; indices?: number[] } | null;
@@ -16,7 +16,7 @@ export function validateTableMappings(
 
   const itemSchema = z.object({
     enabled: z.boolean().optional(),
-    alias: z.any().optional(),
+    alias: z.string().optional(),
   });
 
   const schema = z.array(itemSchema).superRefine((list, ctx) => {

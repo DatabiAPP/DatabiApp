@@ -6,32 +6,34 @@ import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { mockDataSources } from '@/mockups/dataSources';
 import { COMPANY_PATH, COMPANY_ID, EXTERNAL_DBS_PATH } from '@/config/api';
 import { formatOrigin } from '@/utils/formatOrigin';
+import { toEnumValue, toEnumKey } from '@/lib/utils';
 
-// Selector
-export const selectOriginTypeMap = createSelector(
+// Tipo normalizado con typeOfOrigin siempre como número
+export type NormalizedDataSource = Omit<IExternalDbClient, 'typeOfOrigin'> & {
+  typeOfOrigin: number;
+};
+
+// Selector: items con typeOfOrigin normalizado a número
+export const selectNormalizedDataSources = createSelector(
   [(state: RootState) => state.dataSources.items],
-  (items: IExternalDbClient[]) => {
+  (items: IExternalDbClient[]): NormalizedDataSource[] =>
+    items.map((ds) => ({
+      ...ds,
+      typeOfOrigin: toEnumValue(TypeOfOriginEnum, ds.typeOfOrigin, -1),
+    }))
+);
+
+// Selector: mapa de orígenes únicos
+export const selectOriginTypeMap = createSelector(
+  [selectNormalizedDataSources],
+  (items: NormalizedDataSource[]) => {
     const map = new Map<number, string>();
-    const enumObj = TypeOfOriginEnum as unknown as Record<string, string | number>;
     for (const ds of items) {
-      let keyNum: number | undefined;
-      let label = '';
+      if (ds.typeOfOrigin < 0 || map.has(ds.typeOfOrigin)) continue;
 
-      if (typeof ds.typeOfOrigin === 'string' && enumObj[ds.typeOfOrigin] !== undefined) {
-        keyNum = Number(enumObj[ds.typeOfOrigin]);
-        label = formatOrigin(ds.typeOfOrigin);
-      } else {
-        const foundKey = (Object.keys(enumObj) as string[]).find(
-          (k) => String(enumObj[k]) === String(ds.typeOfOrigin)
-        );
-        if (foundKey) {
-          keyNum = Number(enumObj[foundKey]);
-          label = formatOrigin(foundKey);
-        }
-      }
-
-      if (keyNum !== undefined && !Number.isNaN(keyNum) && !map.has(keyNum)) {
-        map.set(keyNum, label);
+      const enumKey = toEnumKey(TypeOfOriginEnum, ds.typeOfOrigin);
+      if (enumKey) {
+        map.set(ds.typeOfOrigin, formatOrigin(enumKey));
       }
     }
     return map;
@@ -46,8 +48,9 @@ export const fetchDataSources = createAsyncThunk(
       const endpoint = `${COMPANY_PATH}/${COMPANY_ID}${EXTERNAL_DBS_PATH}`;
       const data = await apiFetch(endpoint);
       return [...data, ...mockDataSources] as IExternalDbClient[];
-    } catch (error: any) {
-      return rejectWithValue(error.message || 'Error fetching data sources');
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Error fetching data sources';
+      return rejectWithValue(message);
     }
   }
 );
@@ -63,6 +66,12 @@ const dataSourceSlice = createSlice({
   reducers: {
     addDataSource(state, action) {
       state.items.push(action.payload);
+    },
+    updateDataSource(state, action) {
+      const index = state.items.findIndex((ds) => ds.id === action.payload.id);
+      if (index !== -1) {
+        state.items[index] = { ...state.items[index], ...action.payload };
+      }
     },
   },
   extraReducers: (builder) => {
@@ -82,5 +91,5 @@ const dataSourceSlice = createSlice({
   },
 });
 
-export const { addDataSource } = dataSourceSlice.actions;
+export const { addDataSource, updateDataSource } = dataSourceSlice.actions;
 export default dataSourceSlice.reducer;

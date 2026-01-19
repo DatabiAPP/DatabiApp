@@ -1,7 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { DataSourceStatusEnum, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import { apiFetch } from '@/api/apiClient';
+import { pingExternalDb } from '@/api/externalDbService';
 import { getLocaleTexts } from '@/i18n';
+import { toEnumKey } from '@/lib/utils';
 
 type OnStatus = (s: DataSourceStatusEnum) => void;
 
@@ -12,13 +13,13 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
   const [isChecking, setIsChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const controllerRef = useRef<AbortController | null>(null);
+  const abortedRef = useRef(false);
   const timeoutRef = useRef<number | null>(null);
 
-  // cleanup on unmount
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
-      controllerRef.current?.abort();
+      abortedRef.current = true;
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
@@ -27,78 +28,71 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
   }, []);
 
   const verify = useCallback(
-    async (connectionName: string, selectedProvider?: number) => {
+    async (connectionUrl: string, selectedProvider?: number) => {
       const locale = getLocaleTexts();
       const texts = locale.pages?.dataSources?.modal?.verifyErrors;
 
-      // abort previous pending call (if any)
-      try {
-        if (controllerRef.current) {
-          controllerRef.current.abort();
-          controllerRef.current = null;
-        }
-        if (timeoutRef.current) {
-          clearTimeout(timeoutRef.current);
-          timeoutRef.current = null;
-        }
-      } catch (e) {
-        // ignore
+      // Reset state
+      abortedRef.current = false;
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
       }
 
       setError(null);
-      const controller = new AbortController();
-      controllerRef.current = controller;
-      timeoutRef.current = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
       setIsChecking(true);
 
+      // Setup timeout
+      timeoutRef.current = window.setTimeout(() => {
+        abortedRef.current = true;
+        setError(texts?.aborted ?? 'Timeout');
+        setIsChecking(false);
+        onStatusChange?.(DataSourceStatusEnum.error);
+      }, TIMEOUT_MS);
+
       try {
-        const providerString = (() => {
-          if (selectedProvider == null) return '';
-          // numeric enum -> get the key name (reverse mapping exists for numeric enums)
-          const key = (TypeOfOriginEnum as unknown as Record<number, string>)[selectedProvider];
-          return key ?? String(selectedProvider);
-        })();
+        // Convert provider enum to string using toEnumKey
+        const providerString =
+          selectedProvider != null
+            ? (toEnumKey(TypeOfOriginEnum, selectedProvider) ?? String(selectedProvider))
+            : '';
 
-        const endpoint = `/external-dbs/pingByDbURL?endpointUrl=${encodeURIComponent(
-          connectionName
-        )}&typeOfOrigin=${encodeURIComponent(providerString)}`;
-
+        // Minimum delay for UX
         const minDelay = new Promise((res) => setTimeout(res, MIN_SPINNER_MS));
-        const fetchPromise = apiFetch(endpoint, { method: 'GET', signal: controller.signal });
+        const fetchPromise = pingExternalDb(connectionUrl, providerString);
         const [data] = await Promise.all([fetchPromise, minDelay]);
 
-        if (data && (data as { ok?: boolean }).ok === true) {
-          Promise.resolve().then(() => onStatusChange?.(DataSourceStatusEnum.incomplete));
+        // Check if aborted during request
+        if (abortedRef.current) return;
+
+        if (data?.ok === true) {
+          onStatusChange?.(DataSourceStatusEnum.incomplete);
           setError(null);
         } else {
-          Promise.resolve().then(() => onStatusChange?.(DataSourceStatusEnum.error));
-          setError(texts!.cannotVerify);
+          onStatusChange?.(DataSourceStatusEnum.error);
+          setError(texts?.cannotVerify ?? 'Cannot verify');
         }
       } catch (err: unknown) {
-        const name = (err as any)?.name;
-        if (name === 'AbortError') {
-          setError(texts!.aborted);
-        } else {
-          setError(texts!.general);
-        }
-        Promise.resolve().then(() => onStatusChange?.(DataSourceStatusEnum.error));
+        if (abortedRef.current) return;
+
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        setError(isAbort ? texts?.aborted : (texts?.general ?? 'Error'));
+        onStatusChange?.(DataSourceStatusEnum.error);
       } finally {
         if (timeoutRef.current) {
           clearTimeout(timeoutRef.current);
           timeoutRef.current = null;
         }
-        controllerRef.current = null;
-        setIsChecking(false);
+        if (!abortedRef.current) {
+          setIsChecking(false);
+        }
       }
     },
     [onStatusChange]
   );
 
   const cancel = useCallback(() => {
-    if (controllerRef.current) {
-      controllerRef.current.abort();
-      controllerRef.current = null;
-    }
+    abortedRef.current = true;
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;

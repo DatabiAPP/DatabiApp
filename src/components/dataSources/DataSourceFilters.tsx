@@ -1,26 +1,29 @@
-import { useSelector } from 'react-redux';
-import { selectOriginTypeMap } from '@/store/dataSourceSlice';
+import { originTypeMap } from '@/config/origins';
 import { SearchBar } from './filters/SearchBar';
 import { StatusFilter } from './filters/StatusFilter';
 import { OriginFilter } from './filters/OriginFilter';
 import { ActionButton } from '@/components/ui/action-button';
 import { FunnelPlus, FilterX } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { getLocaleTexts } from '@/i18n';
+import type { Dispatch, SetStateAction } from 'react';
+
+type LocaleTexts = ReturnType<typeof getLocaleTexts>;
+type LocaleDataSources = LocaleTexts['pages']['dataSources'];
 
 interface DataSourceFiltersProps {
-  filters: any;
-  filterOptions: any;
+  filters: Record<string, string>;
+  filterOptions: Record<string, string[]>;
   searchQuery: string;
   setSearchQuery: (v: string) => void;
-  setFilters: (cb: any) => void;
+  setFilters: Dispatch<SetStateAction<Record<string, string>>>;
   setCurrentPage: (n: number) => void;
   showFilters: boolean;
   setShowFilters: (v: boolean) => void;
   hasActiveFilters: boolean;
   resetFilters: () => void;
   isDisabled: boolean;
-  pageDataSources: any;
-  common: any;
+  pageDataSources: LocaleDataSources;
 }
 
 export function DataSourceFilters({
@@ -36,10 +39,7 @@ export function DataSourceFilters({
   resetFilters,
   isDisabled,
   pageDataSources,
-  common,
 }: DataSourceFiltersProps) {
-  const originTypeMap = useSelector(selectOriginTypeMap);
-
   return (
     <div className="flex flex-row gap-3">
       <div className="flex flex-1 items-center gap-2">
@@ -59,7 +59,7 @@ export function DataSourceFilters({
           value={filters.status || ''}
           options={filterOptions.status}
           onChange={(value) => {
-            setFilters((prev: any) => ({ ...prev, status: value }));
+            setFilters((prev) => ({ ...prev, status: value }));
             setCurrentPage(1);
           }}
           disabled={isDisabled}
@@ -69,10 +69,13 @@ export function DataSourceFilters({
       </div>
       <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
         <OriginFilter
-          value={filters.typeOfOrigin}
+          value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}
           options={originTypeMap}
           onChange={(value) => {
-            setFilters((prev: any) => ({ ...prev, typeOfOrigin: value }));
+            setFilters((prev) => ({
+              ...prev,
+              typeOfOrigin: value !== undefined ? String(value) : '',
+            }));
             setCurrentPage(1);
           }}
           disabled={isDisabled}

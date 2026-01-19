@@ -14,16 +14,17 @@ import {
 } from '@/components/ui/select';
 import FieldMappingRow from './FieldMappingRow';
 
+import type { TableMapping } from '@/store/mappingsSlice';
+import { validateTableMappings } from '@/app/validators/mappingValidation';
+
 interface TableItem {
   key: string;
   label: string;
 }
 
-import type { TableMapping } from '@/store/externalTablesMappingStore/mappingsReducer';
-import { validateTableMappings } from '@/app/validators/mappingValidation';
-
 interface Props {
   isActive?: boolean;
+  readOnly?: boolean;
   selectedTableForMapping: string;
   setSelectedTableForMapping: (v: string) => void;
   selectedTables: string[];
@@ -35,6 +36,7 @@ interface Props {
 
 const StepMapping = ({
   isActive = true,
+  readOnly = false,
   selectedTableForMapping,
   setSelectedTableForMapping,
   selectedTables,
@@ -115,17 +117,19 @@ const StepMapping = ({
                 <div className="w-9"></div>
               </div>
 
-              {fieldMappings.map((mapping, idx) => (
-                <FieldMappingRow
-                  key={mapping.originalField}
-                  mapping={mapping}
-                  index={idx}
-                  showError={Boolean(mappingError?.indices?.includes(idx))}
-                  onToggle={onToggle}
-                  onAliasChange={onAliasChange}
-                  ui={ui}
-                />
-              ))}
+              {fieldMappings
+                .filter((mapping) => !readOnly || mapping.enabled !== false)
+                .map((mapping, idx) => (
+                  <FieldMappingRow
+                    key={mapping.originalField}
+                    mapping={mapping}
+                    showError={Boolean(mappingError?.indices?.includes(idx))}
+                    readOnly={readOnly}
+                    onToggle={onToggle}
+                    onAliasChange={onAliasChange}
+                    ui={ui}
+                  />
+                ))}
 
               {mappingError && <p className="hint-error-text">{mappingError.message}</p>}
             </div>

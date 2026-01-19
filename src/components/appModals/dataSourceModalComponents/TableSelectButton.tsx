@@ -8,6 +8,7 @@ interface TableSelectButtonProps {
   label: string;
   isSelected: boolean;
   onToggle: (tableKey: string) => void;
+  readOnly?: boolean;
 }
 
 const TableSelectButton = React.memo(function TableSelectButton({
@@ -15,16 +16,19 @@ const TableSelectButton = React.memo(function TableSelectButton({
   label,
   isSelected,
   onToggle,
+  readOnly = false,
 }: TableSelectButtonProps) {
   return (
     <Button
       type="button"
       variant="outline"
-      onClick={() => onToggle(tableKey)}
+      onClick={() => !readOnly && onToggle(tableKey)}
       aria-pressed={isSelected}
-      className={`justify-start gap-2 h-auto py-2 bg-card hover:bg-[var(--databi-primary)]/10 hover:border-[var(--databi-primary)]/30 font-normal text-sm ${
+      disabled={readOnly}
+      className={`justify-start gap-2 h-auto py-2 bg-card font-normal text-sm ${
         isSelected ? 'border-[var(--databi-primary)]' : ''
-      }`}
+      }
+     `}
     >
       <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center">
         <div
@@ -33,7 +37,7 @@ const TableSelectButton = React.memo(function TableSelectButton({
               ? 'bg-[var(--databi-primary)] border-2 border-[var(--databi-primary)] text-primary-foreground'
               : 'border-2 border-border bg-card'
           } rounded-sm`}
-        />
+        ></div>
       </div>
       <span className="text-left flex-1">{label}</span>
     </Button>

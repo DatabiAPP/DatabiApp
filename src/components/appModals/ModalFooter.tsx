@@ -10,6 +10,7 @@ interface Props {
   onPrimary: () => void;
   onSecondary: () => void;
   primaryDisabled?: boolean;
+  primaryLoading?: boolean;
 }
 
 const ModalFooter = ({
@@ -18,13 +19,14 @@ const ModalFooter = ({
   onPrimary,
   onSecondary,
   primaryDisabled = false,
+  primaryLoading = false,
 }: Props) => {
   return (
     <DialogFooter className="gap-2 pt-4">
       <ActionButton variant="outline" color="danger" onClick={onSecondary} type="button">
         {secondaryText}
       </ActionButton>
-      <ActionButton variant="primary" onClick={onPrimary} disabled={primaryDisabled}>
+      <ActionButton variant="primary" onClick={onPrimary} disabled={primaryDisabled} loading={primaryLoading}>
         {primaryText}
       </ActionButton>
     </DialogFooter>

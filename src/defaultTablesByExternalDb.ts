@@ -1122,30 +1122,6 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'RefNumber', type: 'string' },
 			],
-		},
-		{
-			table: 'UnitOfMeasureSet',
-			alias: 'Conjunto de unidades de medida',
-			progressiveSyncField: 'TimeModified',
-			fields: [],
-		},
-		{
-			table: 'UnitOfMeasureSetDefaultUnit',
-			alias: 'Unidad por defecto',
-			progressiveSyncField: 'TimeModified',
-			fields: [],
-		},
-		{
-			table: 'UnitOfMeasureSetRelatedUnit',
-			alias: 'Unidad relacionada',
-			progressiveSyncField: 'TimeModified',
-			fields: [],
-		},
-		{
-			table: 'Vendor',
-			alias: 'Proveedor',
-			progressiveSyncField: 'TimeModified',
-			fields: [],
-		},
+		}
 	],
 };

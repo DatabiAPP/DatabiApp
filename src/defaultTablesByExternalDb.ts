@@ -78,7 +78,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'ExpenseLineSeqNo', type: 'number', isKey: true },
+				{ name: 'ExpenseLineSeqNo', type: 'number'},
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -114,7 +114,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'ExpenseLineSeqNo', type: 'number', isKey: true },
+				{ name: 'ExpenseLineSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -180,7 +180,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'ComponentItemLineSeqNo', type: 'number', isKey: true },
+				{ name: 'ComponentItemLineSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -338,7 +338,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'EstimateLineSeqNo', type: 'number', isKey: true },
+				{ name: 'EstimateLineSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -368,7 +368,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'LinkedTxnSeqNo', type: 'number', isKey: true },
+				{ name: 'LinkedTxnSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -415,7 +415,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'InventoryAdjustmentSeqNo', type: 'number', isKey: true },
+				{ name: 'InventoryAdjustmentSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -535,7 +535,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'ListID', type: 'string', isKey: true },
-				{ name: 'PriceLevelPerItemSeqNo', type: 'number', isKey: true },
+				{ name: 'PriceLevelPerItemSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -644,7 +644,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'SalesLineSeqNo', type: 'number', isKey: true },
+				{ name: 'SalesLineSeqNo', type: 'number' },
 				{ name: 'SalesLineType', type: 'string' },
 				{ name: 'SalesLineGroupTxnLineID', type: 'string' },
 				{ name: 'SalesLineGroupItemGroupRefListID', type: 'string' },
@@ -769,7 +769,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'SalesOrderLineSeqNo', type: 'number', isKey: true },
+				{ name: 'SalesOrderLineSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
@@ -902,7 +902,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			progressiveSyncField: 'TimeModified',
 			fields: [
 				{ name: 'TxnID', type: 'string', isKey: true },
-				{ name: 'LinkedTxnSeqNo', type: 'number', isKey: true },
+				{ name: 'LinkedTxnSeqNo', type: 'number' },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },

@@ -1,11 +1,15 @@
 import { configureStore } from '@reduxjs/toolkit';
-import counterReducer from './counterSlice';
 import invoiceReducer from './invoiceSlice';
+import dataSourceReducer from './dataSourceSlice';
+import mappingsReducer from './mappingsSlice';
+import tableViewerReducer from './tableViewerSlice';
 
 export const store = configureStore({
   reducer: {
-    counter: counterReducer,
     invoice: invoiceReducer,
+    dataSources: dataSourceReducer,
+    mappings: mappingsReducer,
+    tableViewer: tableViewerReducer,
   },
 });
 

@@ -10,13 +10,12 @@ import {
 import { Card } from '@/components/ui/card';
 import { Skeleton } from './ui/skeleton';
 import React, { useEffect } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import { getInvoices } from '@/store/invoiceSlice';
-import type { RootState, AppDispatch } from '@/store/store';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { getInvoices, type Invoice } from '@/store/invoiceSlice';
 
 export function TableDemo() {
-  const dispatch = useDispatch<AppDispatch>();
-  const { invoices, loading, error } = useSelector((state: RootState) => state.invoice);
+  const dispatch = useAppDispatch();
+  const { invoices, loading, error } = useAppSelector((state) => state.invoice);
 
   useEffect(() => {
     dispatch(getInvoices());
@@ -65,7 +64,7 @@ export function TableDemo() {
           )}
           {invoices &&
             invoices.length > 0 &&
-            invoices.map((invoice: any) => (
+            invoices.map((invoice: Invoice) => (
               <TableRow key={invoice.Id}>
                 <TableCell className="font-medium">{invoice.RefNumber}</TableCell>
                 <TableCell>{invoice.TxnDate}</TableCell>
@@ -75,9 +74,9 @@ export function TableDemo() {
                 <TableCell>{invoice.CurrencyName}</TableCell>
               </TableRow>
             ))}
-          {!loading && !invoices && invoices.length === 0 && (
+          {!loading && invoices && invoices.length === 0 && (
             <TableRow>
-              <TableCell colSpan={7}>"No hay datos por mostrar"</TableCell>
+              <TableCell colSpan={7}>No hay datos por mostrar</TableCell>
             </TableRow>
           )}
         </TableBody>

@@ -1,8 +1,8 @@
 'use client';
 
 import { CircleUserRound, EllipsisVertical } from 'lucide-react';
-import { SIDEBAR_USER_MENU } from './sidebarConfig';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { type NavbarLocaleItem, type NavbarConfigItem, type User } from '@/config/navbarSchema';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,35 +18,34 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { navbarSchema } from '@/config/navbarSchema';
 
-type User = {
-  name: string;
-  email: string;
-  avatar: string;
-};
+const UserAvatar = ({ user }: { user: User }) => (
+  <Avatar className="h-8 w-8 rounded-lg">
+    <AvatarImage src={user.avatar} alt={user.name} />
+    <AvatarFallback className="rounded-lg">
+      <CircleUserRound />
+    </AvatarFallback>
+  </Avatar>
+);
 
-function UserAvatar({ user }: { user: User }) {
-  return (
-    <Avatar className="h-8 w-8 rounded-lg">
-      <AvatarImage src={user.avatar} alt={user.name} />
-      <AvatarFallback className="rounded-lg">
-        <CircleUserRound />
-      </AvatarFallback>
-    </Avatar>
-  );
-}
+const UserInfo = ({ user }: { user: User }) => (
+  <div className="grid flex-1 text-left text-sm leading-tight">
+    <span className="truncate font-medium">{user.name}</span>
+    <span className="truncate text-xs">{user.email}</span>
+  </div>
+);
 
-function UserInfo({ user }: { user: User }) {
-  return (
-    <div className="grid flex-1 text-left text-sm leading-tight">
-      <span className="truncate font-medium">{user.name}</span>
-      <span className="truncate text-xs">{user.email}</span>
-    </div>
-  );
-}
-
-export function AppSidebarUser({ user }: { user: User }) {
+export function AppNavbarUserInfo({
+  user,
+  localeItems,
+}: {
+  user: User;
+  localeItems: NavbarLocaleItem[];
+}) {
   const { isMobile } = useSidebar();
+  const configItems = navbarSchema.userMenu;
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -61,6 +60,7 @@ export function AppSidebarUser({ user }: { user: User }) {
               <EllipsisVertical className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
+
           <DropdownMenuContent
             className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
             side={isMobile ? 'bottom' : 'right'}
@@ -73,13 +73,22 @@ export function AppSidebarUser({ user }: { user: User }) {
                 <UserInfo user={user} />
               </div>
             </DropdownMenuLabel>
+
             <DropdownMenuSeparator />
+
             <DropdownMenuGroup>
-              {SIDEBAR_USER_MENU.map((item) => (
-                <DropdownMenuItem key={item.label}>
-                  <item.icon /> {item.label}
-                </DropdownMenuItem>
-              ))}
+              {(configItems ?? []).map((item, i) => {
+                const localeItem = localeItems[i];
+                if (!localeItem) return null;
+
+                return (
+                  <DropdownMenuItem key={item.key} asChild>
+                    <div>
+                      {item.icon && <item.icon />} {localeItem.label}
+                    </div>
+                  </DropdownMenuItem>
+                );
+              })}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>

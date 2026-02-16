@@ -4,3 +4,86 @@ import { twMerge } from 'tailwind-merge';
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
+
+/**
+ * Convierte un valor (string o número) a su correspondiente valor de enum numérico.
+ * @param enumObj - El objeto enum (ej: DataSourceStatusEnum)
+ * @param value - El valor a convertir (puede ser string o número)
+ * @param fallback - Valor por defecto si no se encuentra
+ * @returns El valor numérico del enum
+ */
+export function toEnumValue<T extends Record<string, string | number>>(
+  enumObj: T,
+  value: string | number | undefined | null,
+  fallback: number
+): number {
+  if (value === undefined || value === null) return fallback;
+
+  if (typeof value === 'number') {
+    // Verificar que el número existe en el enum
+    const key = enumObj[value as keyof T];
+    return key !== undefined ? value : fallback;
+  }
+
+  if (typeof value === 'string') {
+    const enumValue = enumObj[value as keyof T];
+    return typeof enumValue === 'number' ? enumValue : fallback;
+  }
+
+  return fallback;
+}
+
+/**
+ * Convierte un valor numérico de enum a su clave string.
+ * @param enumObj - El objeto enum (ej: TypeOfOriginEnum)
+ * @param value - El valor numérico a convertir
+ * @returns La clave string del enum o undefined si no existe
+ */
+export function toEnumKey<T extends Record<string, string | number>>(
+  enumObj: T,
+  value: number | undefined | null
+): Extract<keyof T, string> | undefined {
+  if (value === undefined || value === null) return undefined;
+
+  for (const key of Object.keys(enumObj)) {
+    if (Number.isNaN(Number(key)) && enumObj[key] === value) {
+      return key as Extract<keyof T, string>;
+    }
+  }
+  return undefined;
+}
+
+export function createEnumMap(
+  enumObj: Record<string, string | number>,
+  labels: Record<string, string>
+): Map<number, string> {
+  const result = new Map<number, string>();
+
+  Object.keys(enumObj).forEach((key) => {
+    if (!Number.isNaN(Number(key))) return;
+
+    const enumValue = enumObj[key];
+    if (typeof enumValue !== 'number') return;
+
+    const label = labels[key];
+    if (label !== undefined) {
+      result.set(enumValue, label);
+    }
+  });
+
+  return result;
+}
+
+/**
+ * Construye un query string a partir de un objeto de parámetros.
+ * Ignora valores undefined, null y strings vacíos.
+ */
+export function buildQueryString(params: Record<string, unknown>): string {
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      searchParams.set(key, String(value));
+    }
+  });
+  return searchParams.toString();
+}

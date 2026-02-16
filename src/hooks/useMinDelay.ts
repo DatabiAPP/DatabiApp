@@ -1,6 +1,11 @@
 'use client';
 
-export async function withMinDelay<T>(promise: Promise<T>, minMs = 700): Promise<T> {
+import { TIMING } from '@/config/timing';
+
+export async function withMinDelay<T>(
+  promise: Promise<T>,
+  minMs = TIMING.MIN_ACTION_DELAY_MS
+): Promise<T> {
   const start = Date.now();
   try {
     const result = await promise;

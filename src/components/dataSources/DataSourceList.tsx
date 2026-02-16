@@ -1,44 +1,58 @@
 import { useAppSelector } from '@/hooks/useStore';
 import { selectOriginTypeMap, type NormalizedDataSource } from '@/store/dataSourceSlice';
 import { DataSourceCard } from '@/components/dataSourceCard';
-import { DataSourceCardSkeleton } from '@/components/dataSourceCardSkeleton';
 import { EmptyState } from '@/components/emptyState';
 import { Database, SearchX, ServerOff } from 'lucide-react';
-import type { getLocaleTexts } from '@/i18n';
+import { getLocaleTexts } from '@/i18n';
 import type { StatusConfig } from '@/config/pagesSchema';
 import type { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 
 type LocaleDataSources = ReturnType<typeof getLocaleTexts>['pages']['dataSources'];
+type LocaleCommon = ReturnType<typeof getLocaleTexts>['common'];
 
 interface DataSourceListProps {
   itemsPerPage: number;
   currentItems: NormalizedDataSource[];
+  isLoading?: boolean;
   noData: boolean;
   noFilteredData: boolean;
   pageDataSources: LocaleDataSources;
+  commonTexts: LocaleCommon;
   statusConfig: Record<DataSourceStatus, StatusConfig>;
   onCardClick?: (dataSourceId: string) => void;
+  onEdit?: (dataSourceId: string) => void;
+  onDelete?: (dataSourceId: string) => void;
 }
 
 export function DataSourceList({
   itemsPerPage,
   currentItems,
+  isLoading,
   noData,
   noFilteredData,
   pageDataSources,
+  commonTexts,
   statusConfig,
   onCardClick,
+  onEdit,
+  onDelete,
 }: DataSourceListProps) {
   const originTypeMap = useAppSelector(selectOriginTypeMap);
   const error = useAppSelector((state) => state.dataSources.error);
-  const isLoading = useAppSelector((state) => state.dataSources.loading);
+
+  const cardAriaLabels = {
+    dataSource: pageDataSources.ariaLabels.dataSource,
+    status: pageDataSources.ariaLabels.status,
+    edit: commonTexts.ariaLabels.edit,
+    delete: commonTexts.ariaLabels.delete,
+  };
 
   return (
-    <div className="flex flex-col gap-2 min-h-[405px]">
+    <div className="flex flex-col flex-1 gap-2">
       {isLoading ? (
         <>
           {Array.from({ length: itemsPerPage }).map((_, i) => (
-            <DataSourceCardSkeleton key={i} />
+            <DataSourceCard key={i} loading ariaLabels={cardAriaLabels} />
           ))}
         </>
       ) : error ? (
@@ -55,8 +69,10 @@ export function DataSourceList({
               key={source.id}
               source={{ ...source, typeOfOriginFormatted: formatted }}
               statusConfig={statusConfig[source.status as DataSourceStatus] ?? statusConfig.unknown}
-              ariaLabels={pageDataSources.ariaLabels}
+              ariaLabels={cardAriaLabels}
               onClick={() => onCardClick?.(source.id)}
+              onEdit={() => onEdit?.(source.id)}
+              onDelete={() => onDelete?.(source.id)}
             />
           );
         })

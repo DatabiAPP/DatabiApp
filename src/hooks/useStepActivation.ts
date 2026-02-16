@@ -1,3 +1,4 @@
+// TODO: Volver este hook más genérico para usarlo en otros flujos (edición, otros procesos con steps similares)
 import { useMemo } from 'react';
 import { DataSourceStatusEnum } from '@ikxvxn/databi-sharedtypes';
 

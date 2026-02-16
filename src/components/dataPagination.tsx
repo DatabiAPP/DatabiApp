@@ -5,6 +5,7 @@ import {
   PaginationLink,
   PaginationPrevious,
   PaginationNext,
+  PaginationEllipsis,
 } from '@/components/ui/pagination';
 
 interface DataPaginationProps {
@@ -18,6 +19,46 @@ interface DataPaginationProps {
   disabled?: boolean;
 }
 
+/**
+ * Calcula qué números de página mostrar con ellipsis.
+ * Siempre muestra: primera, última, y un rango alrededor de la página actual.
+ * Ejemplo con current=5, total=20: [1, '...', 4, 5, 6, '...', 20]
+ */
+function getPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+
+  const pages: (number | 'ellipsis')[] = [];
+  const siblings = 1; // páginas a cada lado de la actual
+
+  const rangeStart = Math.max(2, current - siblings);
+  const rangeEnd = Math.min(total - 1, current + siblings);
+
+  // Siempre primera página
+  pages.push(1);
+
+  // Ellipsis izquierdo si el rango no empieza en 2
+  if (rangeStart > 2) {
+    pages.push('ellipsis');
+  }
+
+  // Rango central
+  for (let i = rangeStart; i <= rangeEnd; i++) {
+    pages.push(i);
+  }
+
+  // Ellipsis derecho si el rango no termina en total-1
+  if (rangeEnd < total - 1) {
+    pages.push('ellipsis');
+  }
+
+  // Siempre última página
+  pages.push(total);
+
+  return pages;
+}
+
 export function DataPagination({
   currentPage,
   totalPages,
@@ -28,6 +69,8 @@ export function DataPagination({
   goToPageText,
   disabled = false,
 }: DataPaginationProps) {
+  const pageNumbers = getPageNumbers(currentPage, totalPages);
+
   return (
     <div className="flex items-center justify-center gap-3">
       <Pagination aria-label={ariaLabel} className="mx-0">
@@ -46,23 +89,29 @@ export function DataPagination({
             </PaginationPrevious>
           </PaginationItem>
 
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <PaginationItem key={page}>
-              <PaginationLink
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (!disabled) onPageChange(page);
-                }}
-                isActive={currentPage === page}
-                aria-label={`${goToPageText} ${page}`}
-                aria-current={currentPage === page ? 'page' : undefined}
-                aria-disabled={disabled}
-              >
-                {page}
-              </PaginationLink>
-            </PaginationItem>
-          ))}
+          {pageNumbers.map((item, idx) =>
+            item === 'ellipsis' ? (
+              <PaginationItem key={`ellipsis-${idx}`}>
+                <PaginationEllipsis />
+              </PaginationItem>
+            ) : (
+              <PaginationItem key={item}>
+                <PaginationLink
+                  href="#"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    if (!disabled) onPageChange(item);
+                  }}
+                  isActive={currentPage === item}
+                  aria-label={`${goToPageText} ${item}`}
+                  aria-current={currentPage === item ? 'page' : undefined}
+                  aria-disabled={disabled}
+                >
+                  {item}
+                </PaginationLink>
+              </PaginationItem>
+            )
+          )}
 
           <PaginationItem>
             <PaginationNext

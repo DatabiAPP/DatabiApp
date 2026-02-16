@@ -1,5 +1,5 @@
 import { originTypeMap } from '@/config/origins';
-import { SearchBar } from './filters/SearchBar';
+import { SearchInput } from '@/components/searchInput';
 import { StatusFilter } from './filters/StatusFilter';
 import { OriginFilter } from './filters/OriginFilter';
 import { ActionButton } from '@/components/ui/action-button';
@@ -24,6 +24,7 @@ interface DataSourceFiltersProps {
   resetFilters: () => void;
   isDisabled: boolean;
   pageDataSources: LocaleDataSources;
+  clearAriaLabel: string;
 }
 
 export function DataSourceFilters({
@@ -39,11 +40,12 @@ export function DataSourceFilters({
   resetFilters,
   isDisabled,
   pageDataSources,
+  clearAriaLabel,
 }: DataSourceFiltersProps) {
   return (
     <div className="flex flex-row gap-3">
       <div className="flex flex-1 items-center gap-2">
-        <SearchBar
+        <SearchInput
           value={searchQuery}
           onChange={(v) => {
             setSearchQuery(v);
@@ -51,7 +53,9 @@ export function DataSourceFilters({
           }}
           placeholder={pageDataSources.searchPlaceholder}
           ariaLabel={pageDataSources.ariaLabels.search}
+          clearAriaLabel={clearAriaLabel}
           disabled={isDisabled}
+          className="w-full"
         />
       </div>
       <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">

@@ -7,11 +7,13 @@ import {
   UserPen,
   Bell,
   LogOut,
+  Database,
   type LucideIcon,
 } from 'lucide-react';
 import { use } from 'react';
 
 export const CONFIGURATION_CENTER_BASE_PATH = '/centro-de-ajustes';
+export const DATA_VIEWER_PATH = '/visor-datos';
 
 export type NavbarLocaleItem = {
   key: string;
@@ -34,6 +36,11 @@ export type User = {
 
 export const navbarSchema = {
   main: [
+    {
+      key: 'dataViewer',
+      icon: Database,
+      href: DATA_VIEWER_PATH,
+    },
     {
       key: 'reports',
       icon: NotepadText,

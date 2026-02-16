@@ -396,7 +396,8 @@ function DataSourceModal({
       return {
         name: tableKey,
         params,
-        initiallySynced: existingDataSource?.tables?.find((t) => t.name === tableKey)?.initiallySynced ?? false,
+        initiallySynced:
+          existingDataSource?.tables?.find((t) => t.name === tableKey)?.initiallySynced ?? false,
         progressiveSyncField: tableInfo?.progressiveSyncField,
       };
     });
@@ -502,7 +503,7 @@ function DataSourceModal({
           <div className="flex flex-col gap-4">
             <StepConnection
               isActive={stepActive[0]}
-              readOnly={isEditMode}
+              readOnly={isReadOnly}
               selectedProvider={selectedProvider}
               setSelectedProvider={setSelectedProvider}
               originTypeMap={originTypeMap}
@@ -517,7 +518,7 @@ function DataSourceModal({
             />
             <StepTables
               isActive={stepActive[1]}
-              readOnly={isEditMode}
+              readOnly={isReadOnly}
               tables={tables}
               selectedTables={selectedTables}
               handleTableToggle={handleTableToggle}

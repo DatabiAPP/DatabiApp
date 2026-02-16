@@ -1,4 +1,4 @@
-const DATA_SOURCES_COMMMON_TITLE = 'Fuentes de Datos';
+const DATA_SOURCES_COMMMON_TITLE = 'Fuentes de datos';
 const DATA_SOURCES_COMMON_DESCRIPTION =
   'Administra las conexiones a las bases de datos y otras fuentes de datos externas.';
 
@@ -15,11 +15,37 @@ export const es = {
     ariaLabels: {
       clearSearch: 'Limpiar búsqueda',
       goToPage: 'Ir a página',
+      edit: 'Editar',
+      delete: 'Eliminar',
+      loading: 'Cargando',
+    },
+    confirmModal: {
+      title: 'Confirmar',
+      description: '¿Estás seguro de que deseas continuar?',
+      confirm: 'Confirmar',
+      cancel: 'Cancelar',
+      deleteTitle: 'Eliminar elemento',
+      deleteDescription:
+        '¿Estás seguro de que deseas eliminar este elemento? Esta acción no se puede deshacer.',
+      deleteConfirm: 'Eliminar',
+      deleteDataSourceTitle: 'Eliminar fuente de datos',
+      deleteDataSourceDescription:
+        'Esta acción eliminará la fuente de datos de manera irreversible. ¿Deseas continuar?',
+    },
+    errors: {
+      unknown: 'Error desconocido',
+      loadData: 'Error al cargar los datos',
+      loadSchema: 'Error al cargar el esquema',
+      loadDataSources: 'Error al cargar las fuentes de datos',
     },
   },
 
   navbar: {
     main: [
+      {
+        key: 'dataViewer',
+        label: 'Visor de Datos',
+      },
       {
         key: 'reports',
         label: 'Reportes',
@@ -32,7 +58,7 @@ export const es = {
       },
       {
         key: 'graphics',
-        label: 'Análisis Gráfico',
+        label: 'Análisis gráfico',
         submenu: [
           { key: 'sales', label: 'Ventas' },
           { key: 'purchases', label: 'Compras' },
@@ -64,20 +90,20 @@ export const es = {
     },
     {
       key: 'parameters',
-      title: 'Parámetros Enriquecidos',
+      title: 'Parámetros enriquecidos',
       description:
         'Configura los parámetros enriquecidos para personalizar los reportes y análisis.',
       actionLabel: 'Editar',
     },
     {
       key: 'userManagement',
-      title: 'Gestión de Usuarios',
+      title: 'Gestión de usuarios',
       description: 'Crea, edita y gestiona los usuarios del sistema y sus permisos.',
       actionLabel: 'Administrar',
     },
     {
       key: 'userRoles',
-      title: 'Roles de Usuario',
+      title: 'Roles de usuario',
       description:
         'Define y asigna roles a los usuarios para controlar el acceso y las funcionalidades disponibles.',
       actionLabel: 'Configurar',
@@ -91,7 +117,7 @@ export const es = {
     },
     {
       key: 'reportTemplates',
-      title: 'Plantillas de Reportes',
+      title: 'Plantillas de reportes',
       description: 'Crea y personaliza plantillas para los reportes generados por el sistema.',
       actionLabel: 'Personalizar',
     },
@@ -99,7 +125,7 @@ export const es = {
 
   pages: {
     configurationCenter: {
-      title: 'Centro de Ajustes',
+      title: 'Centro de ajustes',
       description: 'Administra la configuración de tu sistema.',
     },
     dataSources: {
@@ -131,7 +157,7 @@ export const es = {
       },
 
       modal: {
-        title: 'Agregar conexión de Base de Datos',
+        title: 'Agregar conexión de base de datos',
         description:
           'Vincula una conexión a una base de datos externa para sincronizar información automáticamente',
         statusLabels: {
@@ -162,30 +188,30 @@ export const es = {
           selectTableDisabledPlaceholder: 'Primero seleccione tablas en la sección anterior',
           selectModePlaceholder: 'Definir modo de actualización',
           selectFrequencyPlaceholder: 'Definir frecuencia de actualización',
-          syncTitle: 'Configuración de Sincronización',
+          syncTitle: 'Configuración de sincronización',
           syncDescription: 'Defina cómo y cuándo se actualizarán los datos',
-          syncModeLabel: 'Modo de Actualización',
+          syncModeLabel: 'Modo de actualización',
           syncFrequencyLabel: 'Periodicidad',
-          tablesTitle: 'Selección de Tablas a Cargar',
+          tablesTitle: 'Selección de tablas a cargar',
           tablesDescription: 'Seleccione las tablas que desea sincronizar desde su base de datos',
-          mappingTitle: 'Mapeos de Campos',
+          mappingTitle: 'Mapeos de campos',
           mappingDescription: 'Personalice los nombres de los campos según sus necesidades',
-          noMappings: 'No hay mapeos configurados. Haga clic en "Agregar Mapeo" para comenzar.',
+          noMappings: 'No hay mapeos configurados. Haga clic en "Agregar mapeo" para comenzar.',
           aliasPlaceholder: 'Nombre a mostrar...',
-          originalFieldLabel: 'Campo Original',
+          originalFieldLabel: 'Campo original',
           aliasLabel: 'Alias',
           deactivateFieldLabel: 'Desactivar campo',
           reactivateFieldLabel: 'Reactivar campo',
-          connectionTitle: 'URL de conexión de Base de Datos',
+          connectionTitle: 'URL de conexión de base de datos',
           connectionDescription: 'Configure la conexión a su base de datos externa',
-          providerLabel: 'Fuente de Origen de Datos',
+          providerLabel: 'Fuente de origen de datos',
           connectionUrlPlaceholder: 'https://api.ejemplo.com/entrypoint',
           verifyButton: 'Verificar',
           selectProviderError: 'Debe seleccionar una fuente de origen de datos',
           urlRequired: 'La URL es obligatoria',
           urlInvalid: 'Debe comenzar con http o https (ej: https://api.ejemplo.com/entrypoint)',
-          dataSourceNameLabel: 'Nombre de la Fuente',
-          dataSourceNamePlaceholder: 'Mi Fuente de Datos',
+          dataSourceNameLabel: 'Nombre de la fuente',
+          dataSourceNamePlaceholder: 'Mi fuente de datos',
           dataSourceNameRequired: 'El nombre es obligatorio',
         },
         syncModes: {
@@ -206,10 +232,10 @@ export const es = {
           updateSuccess: 'Base de datos actualizada correctamente',
           updateError: 'Error al actualizar la base de datos',
         },
-        editTitle: 'Editar conexión de Base de Datos',
+        editTitle: 'Editar conexión de base de datos',
         editDescription: 'Modifica la configuración de tu fuente de datos',
         readOnlyNotice: 'Esta fuente no está activa. Solo puedes visualizar su configuración.',
-        logTitle: 'Historial de Actividad',
+        logTitle: 'Historial de actividad',
         logDescription: 'Registro de eventos y sincronizaciones',
         noLogs: 'No hay registros de actividad',
         logEvents: {
@@ -231,8 +257,33 @@ export const es = {
         search: 'Buscar fuentes de datos',
         dataSource: 'Fuente de datos',
         status: 'Estado',
+        loadingDataSource: 'Cargando fuente de datos',
       },
       serverError: 'Error de servidor al cargar las fuentes de datos.',
+    },
+    dataViewer: {
+      title: 'Visor de Datos',
+      description: 'Consulta los datos importados de tus bases de datos externas',
+      selectDb: 'Seleccione base de datos',
+      selectTable: 'Seleccione tabla',
+      dbPlaceholder: 'Seleccionar base de datos...',
+      tablePlaceholder: 'Seleccionar tabla...',
+      searchPlaceholder: 'Buscar en los datos...',
+      noSelection: 'Selecciona una base de datos y tabla para ver los datos',
+      noData: 'No hay datos para mostrar',
+      loadingText: 'Cargando datos...',
+      refreshButton: 'Refrescar datos',
+      showingResults: 'Mostrando {count} de {total} registros',
+      notSyncedTooltip: 'Esta tabla aún no ha sido sincronizada',
+      boolTrue: 'Sí',
+      boolFalse: 'No',
+      pagination: {
+        ariaLabel: 'Paginación de datos de tabla',
+      },
+      errors: {
+        loadError: 'Error al cargar los datos',
+        schemaError: 'Error al cargar el esquema de la tabla',
+      },
     },
   },
 };

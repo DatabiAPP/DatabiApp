@@ -1,9 +1,8 @@
-import { useState, useMemo, useEffect } from 'react';
-
-interface FilterConfig<T> {
-  attribute: keyof T;
-  allLabel: string;
-}
+import { useMemo, useCallback } from 'react';
+import { useFilters, type FilterConfig } from './useFilters';
+import { useDebouncedSearch } from './useDebouncedSearch';
+import { usePagination } from './usePagination';
+import { useFilterOptions } from './useFilterOptions';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function useFilteredData<T extends Record<string, any>>(
@@ -13,30 +12,16 @@ export function useFilteredData<T extends Record<string, any>>(
   initialSearch?: string,
   itemsPerPage: number = 5
 ) {
-  // Estado de filtros y búsqueda
-  const [filters, setFilters] = useState<Record<string, string>>(initialFilters || {});
-  const [searchQuery, setSearchQuery] = useState(initialSearch || '');
-  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
-
-  // Debounce para searchQuery
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-    }, 300);
-    return () => clearTimeout(handler);
-  }, [searchQuery]);
-  const [currentPage, setCurrentPage] = useState(1);
-
-  // Opciones únicas para cada filtro
-  const filterOptions = useMemo(() => {
-    const options: Record<string, string[]> = {};
-    filterConfigs.forEach(({ attribute }) => {
-      options[String(attribute)] = Array.from(
-        new Set(data.map((item) => String(item[attribute as keyof T])))
-      );
-    });
-    return options;
-  }, [data, filterConfigs]);
+  const {
+    filters,
+    setFilters,
+    resetFilters: resetFiltersOnly,
+  } = useFilters(filterConfigs, initialFilters);
+  const { searchQuery, setSearchQuery, debouncedSearch, resetSearch } = useDebouncedSearch(
+    initialSearch || '',
+    300
+  );
+  const filterOptions = useFilterOptions(data, filterConfigs);
 
   // Filtrado y búsqueda
   const filteredData = useMemo(() => {
@@ -60,19 +45,20 @@ export function useFilteredData<T extends Record<string, any>>(
   }, [data, filters, debouncedSearch]);
 
   // Paginación
-  const totalItems = filteredData.length;
-  const totalPages = Math.ceil(totalItems / itemsPerPage);
-  const currentItems = filteredData.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+  const { currentPage, setCurrentPage, totalPages, pageSlice, resetPage } = usePagination(
+    filteredData.length,
+    itemsPerPage
   );
 
-  // Reset
-  function resetFilters() {
-    setFilters(Object.fromEntries(filterConfigs.map(({ attribute }) => [String(attribute), ''])));
-    setSearchQuery('');
-    setCurrentPage(1);
-  }
+  const currentItems = filteredData.slice(pageSlice.start, pageSlice.end);
+  const totalItems = filteredData.length;
+
+  // Reset compuesto
+  const resetFilters = useCallback(() => {
+    resetFiltersOnly();
+    resetSearch();
+    resetPage();
+  }, [resetFiltersOnly, resetSearch, resetPage]);
 
   return {
     filters,

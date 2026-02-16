@@ -62,3 +62,16 @@ export async function updateExternalDb(
     body: JSON.stringify(payload),
   });
 }
+
+/**
+ * Elimina una base de datos externa por id.
+ */
+export async function deleteExternalDb(id: string): Promise<{ ok: boolean } | null> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${id}`;
+  try {
+    return apiFetch(endpoint, { method: 'DELETE' });
+  } catch (err) {
+    // Let the caller handle errors; return null on failure
+    return null;
+  }
+}

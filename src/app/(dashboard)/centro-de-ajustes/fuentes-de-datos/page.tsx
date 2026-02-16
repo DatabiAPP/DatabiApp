@@ -2,6 +2,7 @@
 import { DatabaseZap } from 'lucide-react';
 import { useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
+import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -16,6 +17,8 @@ import {
   type NormalizedDataSource,
 } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
+import ConfirmModal from '@/components/appModals/ConfirmModal';
+import { useDeleteDataSource } from '@/hooks/useDeleteDataSource';
 import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
 import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
@@ -25,6 +28,7 @@ const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSour
 
 export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
+  const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
   const dispatch = useAppDispatch();
 
@@ -43,8 +47,17 @@ export default function DataSourcesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<DataSourceModalMode>(DataSourceModalMode.Create);
   const [selectedDataSourceId, setSelectedDataSourceId] = useState<string | undefined>(undefined);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [toDeleteId, setToDeleteId] = useState<string | undefined>(undefined);
+
+  const { remove: removeDataSource } = useDeleteDataSource();
   const [showFilters, setShowFilters] = useState(false);
-  const itemsPerPage = 5;
+
+  // Calcular pageSize dinámicamente según espacio vertical disponible
+  // - Total per card slot: 86px
+  const { pageSize, containerRef } = useDynamicPageSize({
+    rowHeight: 86,
+  });
 
   // Cargar fuentes al montar la página
   React.useEffect(() => {
@@ -63,13 +76,7 @@ export default function DataSourcesPage() {
     currentItems,
     totalPages,
     resetFilters,
-  } = useFilteredData(
-    dataSources,
-    filterConfigs,
-    { status: '', typeOfOrigin: '' },
-    '',
-    itemsPerPage
-  );
+  } = useFilteredData(dataSources, filterConfigs, { status: '', typeOfOrigin: '' }, '', pageSize);
 
   // Configuración de estados y helpers
   const statusConfig = getStatusConfig(pageDataSources.status);
@@ -94,11 +101,24 @@ export default function DataSourcesPage() {
     setIsModalOpen(true);
   };
 
+  const handleDeleteClick = (dataSourceId: string) => {
+    setToDeleteId(dataSourceId);
+    setIsDeleteConfirmOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!toDeleteId) return;
+    // Revisar en servidor
+    await removeDataSource(toDeleteId);
+    setIsDeleteConfirmOpen(false);
+    setToDeleteId(undefined);
+  };
+
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
       <SeccionTitleGroup title={pageDataSources.title} description={pageDataSources.description} />
 
-      <Card className="flex flex-col gap-4 p-4">
+      <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
         <DataSourceHeader
           subtitle={pageDataSources.subtitle}
           addButtonShort={pageDataSources.addButtonShort}
@@ -120,6 +140,7 @@ export default function DataSourcesPage() {
             resetFilters={resetFilters}
             isDisabled={isDisabled}
             pageDataSources={pageDataSources}
+            clearAriaLabel={common.ariaLabels.clearSearch}
           />
 
           <div
@@ -138,15 +159,19 @@ export default function DataSourcesPage() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 min-h-[405px]">
+        <div ref={containerRef} className="flex flex-1 flex-col min-h-0 overflow-auto ">
           <DataSourceList
-            itemsPerPage={itemsPerPage}
+            itemsPerPage={pageSize}
             currentItems={currentItems}
+            isLoading={dataSourcesLoading}
             noData={noData}
             noFilteredData={noFilteredData}
             pageDataSources={pageDataSources}
+            commonTexts={common}
             statusConfig={statusConfig}
             onCardClick={handleEditDataSource}
+            onEdit={handleEditDataSource}
+            onDelete={handleDeleteClick}
           />
         </div>
 
@@ -179,6 +204,16 @@ export default function DataSourcesPage() {
           onOpenChange={setIsModalOpen}
         />
       </Suspense>
+
+      <ConfirmModal
+        open={isDeleteConfirmOpen}
+        onOpenChange={setIsDeleteConfirmOpen}
+        title={common.confirmModal.deleteDataSourceTitle}
+        description={common.confirmModal.deleteDataSourceDescription}
+        confirmText={common.delete}
+        cancelText={common.cancel}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

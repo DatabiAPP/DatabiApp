@@ -67,7 +67,7 @@ function PaginationPrevious({
       {...props}
     >
       <ChevronLeftIcon className="h-4 w-4" />
-      <span>{children || 'Previous'}</span>
+      <span className="hidden sm:inline">{children || 'Previous'}</span>
     </PaginationLink>
   );
 }
@@ -84,7 +84,7 @@ function PaginationNext({
       className={cn('gap-1 px-2.5 sm:pr-2.5', className)}
       {...props}
     >
-      <span>{children || 'Next'}</span>
+      <span className="hidden sm:inline">{children || 'Next'}</span>
       <ChevronRightIcon className="h-4 w-4" />
     </PaginationLink>
   );

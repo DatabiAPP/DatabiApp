@@ -39,7 +39,9 @@ const TableSelectButton = React.memo(function TableSelectButton({
           } rounded-sm`}
         ></div>
       </div>
-      <span className="text-left flex-1">{label}</span>
+      <span className="text-left flex-1 min-w-0 truncate" title={label}>
+        {label}
+      </span>
     </Button>
   );
 });

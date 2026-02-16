@@ -25,6 +25,32 @@ src/
 └── types/            # Definiciones de tipos
 ```
 
+### Archivos de Configuración (`src/config/`)
+
+| Archivo          | Propósito                                         |
+| ---------------- | ------------------------------------------------- |
+| `api.ts`         | URLs, paths de API y variables de entorno         |
+| `timing.ts`      | Constantes de tiempo (timeouts, delays, debounce) |
+| `pagesSchema.ts` | Configuración de páginas y estados                |
+| `origins.ts`     | Mapas y utilidades de tipos de origen             |
+
+### Utilidades compartidas (`src/lib/utils.ts`)
+
+| Función              | Propósito                                                      |
+| -------------------- | -------------------------------------------------------------- |
+| `cn()`               | Merge de clases CSS (clsx + tailwind-merge)                    |
+| `buildQueryString()` | Construye query string ignorando valores vacíos/null/undefined |
+| `toEnumValue()`      | Convierte string/número a valor numérico de enum               |
+| `toEnumKey()`        | Convierte valor numérico a key string del enum                 |
+
+### Clases CSS reutilizables (`globals.css`)
+
+| Clase                   | Propósito                        |
+| ----------------------- | -------------------------------- |
+| `.icon-impact-animate`  | Animación de entrada para iconos |
+| `.animate-spin`         | Rotación continua (spinners)     |
+| `.animate-databi-cards` | Animación de entrada para cards  |
+
 ---
 
 ## 1. Arquitectura y Estado Global
@@ -324,6 +350,18 @@ useEffect(() => {
 | Validadores | `{name}Validation.ts`    | `connectionValidation.ts`  |
 | Config      | `{name}.ts` en `/config` | `origins.ts`               |
 
+### Imports
+
+Preferir imports directos al archivo. **No usar barrel exports** (`index.ts`):
+
+```tsx
+// ✅ Correcto
+import DataTable from '@/components/tableViewer/DataTable';
+
+// ❌ Evitar — barrel exports
+import { DataTable } from '@/components/tableViewer';
+```
+
 ---
 
 ## 10. Performance
@@ -369,13 +407,13 @@ const handlers = useMemo(
   text={locale.pages.dataSources.emptyState}
 />
 
-// Skeletons durante carga
+// Skeletons: integrar via prop `loading`, no crear componente skeleton separado
 {isLoading ? (
   Array.from({ length: itemsPerPage }).map((_, i) => (
-    <DataSourceCardSkeleton key={i} />
+    <DataSourceCard key={i} loading />
   ))
 ) : (
-  items.map(item => <DataSourceCard key={item.id} {...item} />)
+  items.map(item => <DataSourceCard key={item.id} source={item} />)
 )}
 
 // Badges para estados visuales
@@ -437,6 +475,7 @@ Antes de hacer merge, verificar:
 - [ ] No hay imports no usados
 - [ ] No hay código comentado
 - [ ] No hay `// @ts-ignore` sin justificación
+- [ ] Comentarios pendientes usan formato estándar: `// TODO:` o `// FIXME:`
 
 ---
 

@@ -5,6 +5,7 @@ import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { mockDataSources } from '@/mockups/dataSources';
 import { COMPANY_PATH, COMPANY_ID, EXTERNAL_DBS_PATH } from '@/config/api';
+import { getLocaleTexts } from '@/i18n';
 import { formatOrigin } from '@/utils/formatOrigin';
 import { toEnumValue, toEnumKey } from '@/lib/utils';
 
@@ -49,7 +50,8 @@ export const fetchDataSources = createAsyncThunk(
       const data = await apiFetch(endpoint);
       return [...data, ...mockDataSources] as IExternalDbClient[];
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error fetching data sources';
+      const message =
+        error instanceof Error ? error.message : getLocaleTexts().common.errors.loadDataSources;
       return rejectWithValue(message);
     }
   }
@@ -73,6 +75,10 @@ const dataSourceSlice = createSlice({
         state.items[index] = { ...state.items[index], ...action.payload };
       }
     },
+    removeDataSource(state, action) {
+      const id = action.payload as string;
+      state.items = state.items.filter((ds) => ds.id !== id);
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -86,10 +92,11 @@ const dataSourceSlice = createSlice({
       })
       .addCase(fetchDataSources.rejected, (state, action) => {
         state.loading = false;
-        state.error = action.error.message || 'Error';
+        state.error = (action.payload as string) ?? getLocaleTexts().common.errors.unknown;
       });
   },
 });
 
 export const { addDataSource, updateDataSource } = dataSourceSlice.actions;
 export default dataSourceSlice.reducer;
+export const { removeDataSource } = dataSourceSlice.actions;

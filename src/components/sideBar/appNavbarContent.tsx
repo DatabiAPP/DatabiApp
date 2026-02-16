@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react';
+import Link from 'next/link';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { type NavbarLocaleItem, type NavbarConfigItem } from '@/config/navbarSchema';
 import {
@@ -25,6 +26,21 @@ export function AppNavbarContent({
           const localeItem = localeItems[i];
           if (!localeItem) return null;
 
+          // Item sin submenu - enlace directo
+          if (!item.submenu || item.submenu.length === 0) {
+            return (
+              <SidebarMenuItem key={item.key}>
+                <SidebarMenuButton asChild className="font-semibold" tooltip={localeItem.label}>
+                  <Link href={item.href || '/'}>
+                    {item.icon && <item.icon />}
+                    <span>{localeItem.label}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          }
+
+          // Item con submenu - collapsible
           return (
             <Collapsible key={item.key} asChild defaultOpen className="group/collapsible">
               <SidebarMenuItem>
@@ -32,13 +48,11 @@ export function AppNavbarContent({
                   <SidebarMenuButton className="font-semibold" tooltip={localeItem.label}>
                     {item.icon && <item.icon />}
                     <span>{localeItem.label}</span>
-                    {item.submenu && item.submenu.length > 0 && (
-                      <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-                    )}
+                    <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
 
-                {item.submenu && localeItem.submenu && (
+                {localeItem.submenu && (
                   <CollapsibleContent>
                     <SidebarMenuSub>
                       {item.submenu.map((subItem, j) => {
@@ -48,9 +62,9 @@ export function AppNavbarContent({
                         return (
                           <SidebarMenuSubItem key={subItem.key}>
                             <SidebarMenuSubButton asChild>
-                              <a href={subItem.href}>
+                              <Link href={subItem.href || '/'}>
                                 <span>{subLocale.label}</span>
-                              </a>
+                              </Link>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         );

@@ -73,3 +73,17 @@ export function createEnumMap(
 
   return result;
 }
+
+/**
+ * Construye un query string a partir de un objeto de parámetros.
+ * Ignora valores undefined, null y strings vacíos.
+ */
+export function buildQueryString(params: Record<string, unknown>): string {
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      searchParams.set(key, String(value));
+    }
+  });
+  return searchParams.toString();
+}

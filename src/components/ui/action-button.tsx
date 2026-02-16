@@ -51,7 +51,11 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
     // Variant and color classes
     let variantClasses = '';
     if (variant === 'primary') {
-      variantClasses = shape === 'circle' ? 'btn-fab' : 'btn-primary';
+      if (color === 'danger') {
+        variantClasses = shape === 'circle' ? 'btn-fab-danger' : 'btn-danger';
+      } else {
+        variantClasses = shape === 'circle' ? 'btn-fab' : 'btn-primary';
+      }
     } else {
       // outline variant
       if (color === 'danger') {

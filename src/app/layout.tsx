@@ -1,20 +1,15 @@
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
-
 import './globals.css';
 
 import ReduxProvider from './ReduxProvider';
 import { Toaster } from '@/components/ui/sonner';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-});
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
-});
+// Use system font fallbacks instead of remote Google fonts to avoid
+// Next.js attempting to download fonts at build/dev time.
+const fontCssVars = {
+  '--font-geist-sans': "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial",
+  '--font-geist-mono': "ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', 'Courier New', monospace",
+} as React.CSSProperties;
 
 export const metadata: Metadata = {
   title: 'Create Next App',
@@ -27,8 +22,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+    <html lang="en" style={fontCssVars}>
+      <body className={`antialiased`}>
         <ReduxProvider>{children}</ReduxProvider>
         <Toaster position="top-center" theme="light" />
       </body>

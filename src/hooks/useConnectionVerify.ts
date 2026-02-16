@@ -3,11 +3,12 @@ import { DataSourceStatusEnum, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtyp
 import { pingExternalDb } from '@/api/externalDbService';
 import { getLocaleTexts } from '@/i18n';
 import { toEnumKey } from '@/lib/utils';
+import { TIMING } from '@/config/timing';
 
 type OnStatus = (s: DataSourceStatusEnum) => void;
 
-const TIMEOUT_MS = 10000;
-const MIN_SPINNER_MS = 1500;
+const TIMEOUT_MS = TIMING.CONNECTION_TIMEOUT_MS;
+const MIN_SPINNER_MS = TIMING.MIN_SPINNER_MS;
 
 export function useConnectionVerify(onStatusChange?: OnStatus) {
   const [isChecking, setIsChecking] = useState(false);

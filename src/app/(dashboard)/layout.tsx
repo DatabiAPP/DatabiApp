@@ -4,12 +4,12 @@ import { AppHeader } from '@/components/appHeader';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="[--header-height:calc(--spacing(14))]">
-      <SidebarProvider className="flex flex-col">
+    <div className="h-svh overflow-hidden [--header-height:calc(--spacing(14))]">
+      <SidebarProvider className="flex h-full flex-col">
         <AppHeader />
-        <div className="flex flex-1">
+        <div className="flex flex-1 overflow-hidden">
           <AppNavbar />
-          <SidebarInset>{children}</SidebarInset>
+          <SidebarInset className="overflow-auto">{children}</SidebarInset>
         </div>
       </SidebarProvider>
     </div>

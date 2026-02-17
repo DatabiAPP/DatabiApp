@@ -52,11 +52,12 @@ export function computePageMaxTs(
 ): Date | undefined {
   if (!timestampField || data.length === 0) return undefined;
   const firstRowWithValue = (data[0] as Record<string, unknown>)[timestampField];
+  const t = getServerTexts();
 
   assertOrThrow(
     !firstRowWithValue || !(firstRowWithValue instanceof Date),
     500,
-    `El campo "${timestampField}" debe ser de tipo Date para la sincronización`
+    t.ERR_FIELD_NOT_DATE(timestampField)
   );
 
   const millis = data

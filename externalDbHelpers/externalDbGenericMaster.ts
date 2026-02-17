@@ -5,6 +5,7 @@ import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-s
 import { getOriginHandler } from './originStrategyHandlers.ts';
 import type { OriginHandler } from './originStrategyHandlers.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
+import { getServerTexts } from '../i18n/index.ts';
 import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.ts';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
 import SyncLockManager from '../utils/syncLockManager.ts';
@@ -19,12 +20,8 @@ export async function syncSingleDB(db: IExternalDb) {
   const lockManager = SyncLockManager.getInstance();
   const deletionQueue = DeletionQueue.getInstance();
 
-  assertOrThrow(
-    lockManager.tryLock(dbId),
-    409,
-    `${db.name} - Sincronización ya en progreso, omitiendo...`
-  );
-
+  assertOrThrow(lockManager.tryLock(dbId), 409, getServerTexts().ERR_SYNC_IN_PROGRESS(db.name));
+  //Tengo que revisar todo esto del delete... porque siguen habiendo errores.
   // If deletion was requested while acquiring lock, perform deletion and stop
   if (deletionQueue.isQueued(dbId)) {
     console.log(`${db.name} - Deletion queued, aborting sync and deleting entry`);
@@ -53,7 +50,7 @@ export async function syncSingleDB(db: IExternalDb) {
 
     async function startRequiredSession(): Promise<mongoose.ClientSession> {
       const session = await mongoose.startSession();
-      assertOrThrow(session, 503, 'No se pudo iniciar sesión de base de datos DATABI');
+      assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
       return session;
     }
 

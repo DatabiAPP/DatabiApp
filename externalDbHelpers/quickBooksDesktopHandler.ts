@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { generateSQL, isQueryResult } from '../utils/dbUtils.ts';
+import { decrypt } from '../utils/encryptationUtils.ts';
 
 async function executeGet<T>(url: string, token?: string): Promise<T> {
   const response = await axios.get<T>(url, {
@@ -21,15 +22,19 @@ async function executeQuery(
   const body: { sql: string; nextPageToken?: string; pageSize: number } = { sql, pageSize: 1000 };
   if (pageToken) body.nextPageToken = pageToken;
 
+  const decodedEndpoint = decrypt(db.endpointUrl || '');
+
   const response = await axios.post<{
     data?: Record<string, unknown>[];
     nextPageToken?: string | null;
-  }>(`${db.endpointUrl}/execute`, body, {
+  }>(`${decodedEndpoint}/execute`, body, {
     headers: {
       ...(db.auth?.token ? { Authorization: `Bearer ${db.auth.token}` } : {}),
       'Content-Type': 'application/json',
     },
   });
+
+  console.log('Response from QuickBooks Desktop:', response);
 
   const res = response.data || {};
   return {
@@ -53,7 +58,6 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
     const { db, sql, nextPageToken } = arg1;
     return await executeQuery(db as IExternalDb, sql as string, nextPageToken || undefined);
   }
-
   const db = arg1 as IExternalDb;
   const table = arg2 as ITable;
 

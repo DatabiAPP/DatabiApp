@@ -53,8 +53,10 @@ export const deleteExternalDb = asyncHandler(async (req: Request, res: Response)
   const { id } = req.params;
   assertOrThrow(id, 400, 'ID de base externa requerido');
 
-  const deleted = await externalDbService.deleteExternalDb(id);
-  res.json(deleted);
+  const result = await externalDbService.requestDeleteExternalDb(id);
+
+  result.queued ? res.status(202).json({ queued: true, message: 'Deletion queued while sync active' })
+  : res.json(result.deleted);
 });
 
 export const addTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {

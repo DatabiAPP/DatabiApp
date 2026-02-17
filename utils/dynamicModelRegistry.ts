@@ -21,6 +21,10 @@ export default class DynamicModelRegistry {
     return `${sanitized}_${dbId}`;
   }
 
+  private getModelKey(collectionName: string): string {
+    return `Dyn_${collectionName}`;
+  }
+
   private mapFieldTypeToMongoose(typeName?: string) {
     if (!typeName) return mongoose.Schema.Types.Mixed;
     switch (typeName.toLowerCase()) {
@@ -65,7 +69,7 @@ export default class DynamicModelRegistry {
     collectionName: string,
     params?: IParam[]
   ): mongoose.Model<Record<string, unknown>> {
-    const modelKey = `Dyn_${collectionName}`;
+    const modelKey = this.getModelKey(collectionName);
     if (this.dynamicModels.has(modelKey)) return this.dynamicModels.get(modelKey)!;
 
     const schema = this.buildSchemaFromParams(params);
@@ -78,5 +82,41 @@ export default class DynamicModelRegistry {
     this.dynamicModels.set(modelKey, model);
 
     return model;
+  }
+
+  /**
+   * Elimina un modelo del registro y de mongoose
+   */
+  removeModel(collectionName: string): void {
+    const modelKey = this.getModelKey(collectionName);
+    this.dynamicModels.delete(modelKey);
+
+    // Usar cast para evitar errores de readonly en mongoose.models
+    const models = mongoose.models as Record<string, unknown>;
+    delete models[modelKey];
+  }
+
+  /**
+   * Elimina todas las colecciones dinámicas asociadas a una fuente de datos externa
+   */
+  async dropCollectionsForDb(dbId: string, tables: { name: string }[]): Promise<void> {
+    const db = mongoose.connection.db!;
+
+    for (const table of tables) {
+      const collectionName = this.getCollectionName(table.name, dbId);
+
+      try {
+        const exists = await db.listCollections({ name: collectionName }).hasNext();
+
+        if (exists) {
+          await db.dropCollection(collectionName);
+          console.log(`Colección eliminada: ${collectionName}`);
+        }
+
+        this.removeModel(collectionName);
+      } catch (err) {
+        console.warn(`No se pudo eliminar colección ${collectionName}:`, (err as Error).message);
+      }
+    }
   }
 }

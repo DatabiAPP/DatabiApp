@@ -6,6 +6,9 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
 import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.ts';
+import SyncLockManager from '../utils/syncLockManager.ts';
+import DeletionQueue from '../utils/deletionQueue.ts';
+import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.ts';
 
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
@@ -39,9 +42,9 @@ async function atomicTableUpdate(
   const query = ExternalDb.findOneAndUpdate({ _id: oid(externalDbId), ...filter }, update, {
     new: true,
   });
-  
+
   if (session) query.session(session);
-  
+
   const updated = await query.exec();
 
   if (updated) return updated;
@@ -83,9 +86,33 @@ export const updateExternalDb = async (id: string, updates: ExternalDbPayload) =
 };
 
 export const deleteExternalDb = async (id: string) => {
-  const deleted = await ExternalDb.findByIdAndDelete(id).exec();
-  assertOrThrow(deleted, 404, 'Base externa no encontrada');
-  return deleted;
+  const db = await ExternalDb.findById(id).exec();
+  assertOrThrow(db, 404, 'Base externa no encontrada');
+
+  // Eliminar colecciones dinámicas asociadas antes de borrar el documento
+  const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry.ts');
+  await DynamicModelRegistry.getInstance().dropCollectionsForDb(id, db.tables);
+
+  await ExternalDb.findByIdAndDelete(id).exec();
+  return db;
+};
+
+export interface DeleteResult {
+  queued: boolean;
+  deleted?: IExternalDb;
+}
+
+export const requestDeleteExternalDb = async (id: string): Promise<DeleteResult> => {
+  const lockManager = SyncLockManager.getInstance();
+  const deletionQueue = DeletionQueue.getInstance();
+
+  if (lockManager.isLocked(id)) {
+    deletionQueue.enqueue(id);
+    return { queued: true };
+  }
+
+  const deleted = await deleteExternalDb(id);
+  return { queued: false, deleted };
 };
 
 // Operaciones sobre tablas --------------------------------------
@@ -139,10 +166,7 @@ export const removeTableFromExternalDb = async (externalDbId: string, tableName:
 };
 
 // Crear base externa con tablas en una sola operación atómica
-export const createExternalDbWithTables = async (
-  payload: ExternalDbPayload,
-  companyId: string
-) => {
+export const createExternalDbWithTables = async (payload: ExternalDbPayload, companyId: string) => {
   const { tables } = payload;
 
   const session = await mongoose.startSession();
@@ -175,6 +199,8 @@ export const createExternalDbWithTables = async (
       // Obtener el documento final
       createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
     });
+
+    syncSingleDB(createdDb as unknown as IExternalDb);
 
     return createdDb;
   } finally {

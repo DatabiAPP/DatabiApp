@@ -2,6 +2,7 @@ import express from 'express';
 import data from '../data.js'
 import companyRoutes from './companyRoutes.ts';
 import externalDbRoutes from './externalDbRoutes.ts';
+import tableDataRoutes from './tableDataRoutes.ts';
 
 const router = express.Router();
 
@@ -10,6 +11,9 @@ router.use('/companies', companyRoutes);
 
 // Montar rutas de external DBs en /external-dbs
 router.use('/external-dbs', externalDbRoutes);
+
+// Montar rutas de consulta de datos de tablas en /table-data
+router.use('/table-data', tableDataRoutes);
 
 // Ruta base
 router.get('/', (req, res) => {

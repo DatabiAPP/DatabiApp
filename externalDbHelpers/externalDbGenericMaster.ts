@@ -8,19 +8,39 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.ts';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
 import SyncLockManager from '../utils/syncLockManager.ts';
+import DeletionQueue from '../utils/deletionQueue.ts';
+import * as externalDbService from '../services/externalDbService.ts';
 
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);
 
-async function syncSingleDB(db: IExternalDb) {
+export async function syncSingleDB(db: IExternalDb) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
+  const deletionQueue = DeletionQueue.getInstance();
 
   assertOrThrow(
     lockManager.tryLock(dbId),
     409,
     `${db.name} - Sincronización ya en progreso, omitiendo...`
   );
+
+  // If deletion was requested while acquiring lock, perform deletion and stop
+  if (deletionQueue.isQueued(dbId)) {
+    console.log(`${db.name} - Deletion queued, aborting sync and deleting entry`);
+    try {
+      await externalDbService.deleteExternalDb(dbId);
+      try {
+        deletionQueue.remove(dbId);
+      } catch (e) {
+        // non-fatal
+      }
+    } catch (err) {
+      console.error(`${db.name} - Error deleting while queued:`, (err as Error).message);
+    }
+    lockManager.unlock(dbId);
+    return;
+  }
 
   try {
     console.log(`${db.name} - Paso [1/3]: iniciando sincronización de tablas...`);
@@ -52,6 +72,12 @@ async function syncSingleDB(db: IExternalDb) {
 
         const pageMaxTs = computePageMaxTs(data, table.progressiveSyncField);
 
+        // If deletion was requested, abort before writing
+        if (deletionQueue.isQueued(dbId)) {
+          console.log(`${db.name} - Deletion requested, aborting before DB write`);
+          assertOrThrow(false, 409, 'Deletion requested');
+        }
+
         await session.withTransaction(async () => {
           !table.initiallySynced
             ? await DynModel.insertMany(data, { ordered: false, session })
@@ -68,10 +94,22 @@ async function syncSingleDB(db: IExternalDb) {
       } while (pageToken);
 
       // Marcar como sincronizada inicialmente cuando pageToken sea null
-      await session.withTransaction(async () => {
-        table.initiallySynced = true;
-        await db.save({ session });
-      });
+      try {
+        if (deletionQueue.isQueued(dbId)) {
+          console.log(`${db.name} - Deletion queued, stopping sync before final mark`);
+          assertOrThrow(false, 409, 'Deletion requested');
+        }
+
+        await session.withTransaction(async () => {
+          table.initiallySynced = true;
+          await db.save({ session });
+        });
+      } catch (err) {
+        if ((err as Error).message === 'Deletion requested') {
+          return;
+        }
+        throw err;
+      }
     }
 
     async function processTable(

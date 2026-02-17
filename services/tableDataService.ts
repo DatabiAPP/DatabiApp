@@ -2,69 +2,86 @@ import { Types } from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
 import ExternalDb from '../models/externalDbModel.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import type { ITable, IParam } from '@ikxvxn/databi-sharedtypes';
+import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.ts';
+import type {
+  ITable,
+  IParam,
+  IPaginatedRequest,
+  IPaginationInfo,
+  IPaginatedResponse,
+  ITableDataRequest,
+} from '@ikxvxn/databi-sharedtypes';
+import {
+  MAX_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE,
+} from '@ikxvxn/databi-sharedtypes';
 
-// Tipos de paginación (definidos en DATABI-SharedTypes/src/pagination.ts)
-// Una vez reconstruido el paquete, importar desde @ikxvxn/databi-sharedtypes
-export interface IPaginatedRequest {
-  page?: number | undefined;
-  limit?: number | undefined;
-  sortBy?: string | undefined;
-  sortOrder?: 'asc' | 'desc' | undefined;
-  search?: string | undefined;
-}
-
-export interface IPaginationInfo {
-  page: number;
-  limit: number;
-  totalItems: number;
-  totalPages: number;
-  hasNextPage: boolean;
-  hasPrevPage: boolean;
-}
-
-export interface IPaginatedResponse<T> {
-  data: T[];
-  pagination: IPaginationInfo;
-}
-
-export interface TableDataQuery extends IPaginatedRequest {
-  externalDbId: string;
-  tableName: string;
+export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
 }
 
-const oid = (id: string) => new Types.ObjectId(id);
+/**
+ * Construye un filtro $or de MongoDB para búsqueda multi-tipo.
+ * Dado un término de búsqueda y los parámetros de la tabla,
+ * genera condiciones para cada tipo de campo soportado.
+ */
+function buildSearchFilter(
+  search: string,
+  params: IParam[],
+  searchColumns?: string[]
+): Record<string, unknown> {
+  // Si searchColumns viene definido, filtrar solo esas columnas
+  const targetParams = searchColumns?.length
+    ? params.filter(p => searchColumns.includes(p.name))
+    : params;
+
+  const conditions: Record<string, unknown>[] = [];
+  const searchTrimmed = search.trim();
+  const searchAsNumber = Number(searchTrimmed);
+  const isNumericSearch = !isNaN(searchAsNumber) && searchTrimmed !== '';
+
+  for (const param of targetParams) {
+    const type = param.type.toLowerCase();
+
+    if (type === 'string') {
+      conditions.push({ [param.name]: { $regex: searchTrimmed, $options: 'i' } });
+    } else if ((type === 'number' || type === 'int' || type === 'float') && isNumericSearch) {
+      conditions.push({ [param.name]: searchAsNumber });
+    }
+    // Nota: se puede expandir para date y boolean en el futuro
+  }
+
+  if (conditions.length === 0) return {};
+  return { $or: conditions };
+}
 
 /**
  * Obtiene los datos paginados de una tabla dinámica.
  */
 export async function getTableData(
-  query: TableDataQuery
+  query: TableDataQuery,
+  lang?: string
 ): Promise<IPaginatedResponse<Record<string, unknown>>> {
   const {
     externalDbId,
     tableName,
     page = 1,
-    limit = 20,
+    limit = DEFAULT_PAGE_SIZE,
     sortBy,
     sortOrder = 'asc',
     search,
+    searchColumns,
     filters,
   } = query;
 
   // Validar y limitar parámetros
   const safePage = Math.max(1, page);
-  const safeLimit = Math.min(Math.max(1, limit), 100);
+  const safeLimit = Math.min(Math.max(1, limit), MAX_PAGE_SIZE);
   const skip = (safePage - 1) * safeLimit;
 
   // Obtener la BD externa y validar
-  const externalDb = await ExternalDb.findById(oid(externalDbId)).exec();
-  assertOrThrow(externalDb, 404, 'Base de datos externa no encontrada');
-
-  // Buscar la tabla dentro de la BD externa
-  const table = externalDb.tables.find((t: ITable) => t.name === tableName);
-  assertOrThrow(table, 404, `Tabla "${tableName}" no encontrada en la base de datos`);
+  const externalDb = await getExternalDbOrThrow(externalDbId, lang);
+  const table = getTableOrThrow(externalDb, tableName, lang);
 
   // Obtener modelo dinámico de la colección
   const registry = DynamicModelRegistry.getInstance();
@@ -74,17 +91,10 @@ export async function getTableData(
   // Construir query de MongoDB
   const mongoQuery: Record<string, unknown> = {};
 
-  // Búsqueda en campos de texto
+  // Búsqueda en campos (multi-tipo con nueva función)
   if (search && table.params) {
-    const searchableFields = table.params
-      .filter((p: IParam) => p.type.toLowerCase() === 'string')
-      .map((p: IParam) => p.name);
-
-    if (searchableFields.length > 0) {
-      mongoQuery.$or = searchableFields.map((field: string) => ({
-        [field]: { $regex: search, $options: 'i' },
-      }));
-    }
+    const searchFilter = buildSearchFilter(search, table.params, searchColumns);
+    Object.assign(mongoQuery, searchFilter);
   }
 
   // Filtros adicionales
@@ -129,15 +139,11 @@ export async function getTableData(
  */
 export async function getTableSchema(
   externalDbId: string,
-  tableName: string
+  tableName: string,
+  lang?: string
 ): Promise<ITable> {
-  const externalDb = await ExternalDb.findById(oid(externalDbId)).exec();
-  assertOrThrow(externalDb, 404, 'Base de datos externa no encontrada');
-
-  const table = externalDb.tables.find((t: ITable) => t.name === tableName);
-  assertOrThrow(table, 404, `Tabla "${tableName}" no encontrada en la base de datos`);
-
-  return table;
+  const externalDb = await getExternalDbOrThrow(externalDbId, lang);
+  return getTableOrThrow(externalDb, tableName, lang);
 }
 
 /**
@@ -145,9 +151,10 @@ export async function getTableSchema(
  */
 export async function getTableColumns(
   externalDbId: string,
-  tableName: string
+  tableName: string,
+  lang?: string
 ): Promise<{ name: string; alias: string | undefined; type: string }[]> {
-  const table = await getTableSchema(externalDbId, tableName);
+  const table = await getTableSchema(externalDbId, tableName, lang);
 
   if (!table.params || table.params.length === 0) {
     return [];

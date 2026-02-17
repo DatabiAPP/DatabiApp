@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.ts';
 import { Company } from '../models/companyModel.ts';
 import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
+import { getServerTexts } from '../i18n/index.ts';
 import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
 import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.ts';
@@ -16,10 +17,33 @@ type TablePayload = Partial<ITable>;
 // Convertir id a ObjectId
 const oid = (id: string) => new Types.ObjectId(id);
 
-// Verificar existencia de DB
-async function ensureDbExists(externalDbId: string) {
+/**
+ * Obtiene la BD externa o lanza 404. Devuelve el documento completo.
+ * Reutilizable por cualquier servicio que necesite acceder a una BD externa.
+ */
+export async function getExternalDbOrThrow(externalDbId: string, lang?: string): Promise<IExternalDb> {
+  const t = getServerTexts(lang);
+  const db = await ExternalDb.findById(oid(externalDbId)).exec();
+  assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
+  return db;
+}
+
+/**
+ * Obtiene una tabla específica dentro de una BD externa, o lanza 404.
+ * Reutilizable por cualquier servicio que necesite acceder a una tabla.
+ */
+export function getTableOrThrow(db: IExternalDb, tableName: string, lang?: string): ITable {
+  const t = getServerTexts(lang);
+  const table = db.tables.find((t: ITable) => t.name === tableName);
+  assertOrThrow(table, 404, t.ERR_TABLE_NOT_FOUND(tableName));
+  return table;
+}
+
+// Verificar existencia de DB (helper privado interno)
+async function ensureDbExists(externalDbId: string, lang?: string) {
+  const t = getServerTexts(lang);
   const exists = await ExternalDb.exists({ _id: oid(externalDbId) });
-  assertOrThrow(exists, 404, 'Base externa no encontrada');
+  assertOrThrow(exists, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
 }
 
 // Ping a external DB by its URL
@@ -56,9 +80,7 @@ async function atomicTableUpdate(
 // CRUD ExternalDb ---------------------------------------------
 
 export const getExternalDbById = async (id: string) => {
-  const found = await ExternalDb.findById(id).exec();
-  assertOrThrow(found, 404, 'Base externa no encontrada');
-  return found;
+  return getExternalDbOrThrow(id);
 };
 
 export const createExternalDb = async (

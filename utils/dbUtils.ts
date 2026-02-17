@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import DynamicModelRegistry from './dynamicModelRegistry.ts';
 import type { ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from './errorHandlerUtils.ts';
+import { getServerTexts } from '../i18n/index.ts';
 
 export function generateSelectClause(params?: string[]): string {
   if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';
@@ -67,11 +68,13 @@ export function computePageMaxTs(
   return millis.length ? new Date(Math.max(...millis)) : undefined;
 }
 
-export function validateAndGetUniqueKey(table: ITable): string {
+export function validateAndGetUniqueKey(table: ITable, lang?: string): string {
+  const t = getServerTexts(lang);
+  
   assertOrThrow(
     table.params?.length,
     400,
-    `La tabla "${table.name}" no tiene parámetros definidos`
+    t.ERR_TABLE_NO_PARAMS(table.name)
   );
 
   const keyParams = table.params!.filter(p => p.isKey === true);
@@ -79,7 +82,7 @@ export function validateAndGetUniqueKey(table: ITable): string {
   assertOrThrow(
     keyParams.length === 1,
     400,
-    `La tabla "${table.name}" debe tener exactamente un campo marcado como clave única (isKey: true). Encontrados: ${keyParams.length}`
+    t.ERR_TABLE_UNIQUE_KEY(table.name, keyParams.length)
   );
 
   return keyParams[0]!.name;

@@ -2,33 +2,37 @@ import { type Request, type Response } from 'express';
 import * as tableDataService from '../services/tableDataService.ts';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { extractParams } from '../utils/paramUtils.ts';
+import { getServerTexts } from '../i18n/index.ts';
 
 /**
  * GET /table-data/:externalDbId/:tableName
  * Obtiene los datos paginados de una tabla.
  */
 export const getTableData = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
   const { externalDbId, tableName } = req.params;
-  const { page, limit, sortBy, sortOrder, search } = extractParams(req, [
+  const { page, limit, sortBy, sortOrder, search, searchColumns } = extractParams(req, [
     'page',
     'limit',
     'sortBy',
     'sortOrder',
     'search',
+    'searchColumns',
   ]);
 
-  assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
-  assertOrThrow(tableName, 400, 'Nombre de tabla requerido');
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
 
   const result = await tableDataService.getTableData({
     externalDbId,
     tableName,
     page: page ? parseInt(page, 10) : 1,
     limit: limit ? parseInt(limit, 10) : 20,
-    sortBy: sortBy || undefined,
-    sortOrder: (sortOrder as 'asc' | 'desc') || undefined,
-    search: search || undefined,
-  });
+    ...(sortBy && { sortBy }),
+    ...(sortOrder && { sortOrder: sortOrder as 'asc' | 'desc' }),
+    ...(search && { search }),
+    ...(searchColumns && { searchColumns: searchColumns.split(',').map(c => c.trim()) }),
+  }, res.locals.lang);
 
   res.json(result);
 });
@@ -38,12 +42,13 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
  * Obtiene el esquema (campos) de una tabla.
  */
 export const getTableSchema = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
   const { externalDbId, tableName } = req.params;
 
-  assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
-  assertOrThrow(tableName, 400, 'Nombre de tabla requerido');
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
 
-  const table = await tableDataService.getTableSchema(externalDbId, tableName);
+  const table = await tableDataService.getTableSchema(externalDbId, tableName, res.locals.lang);
   res.json(table);
 });
 
@@ -52,11 +57,12 @@ export const getTableSchema = asyncHandler(async (req: Request, res: Response) =
  * Obtiene solo las columnas disponibles de una tabla.
  */
 export const getTableColumns = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
   const { externalDbId, tableName } = req.params;
 
-  assertOrThrow(externalDbId, 400, 'ID de base externa requerido');
-  assertOrThrow(tableName, 400, 'Nombre de tabla requerido');
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
 
-  const columns = await tableDataService.getTableColumns(externalDbId, tableName);
+  const columns = await tableDataService.getTableColumns(externalDbId, tableName, res.locals.lang);
   res.json(columns);
 });

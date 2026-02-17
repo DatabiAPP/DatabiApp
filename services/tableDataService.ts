@@ -1,0 +1,168 @@
+import { Types } from 'mongoose';
+import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
+import ExternalDb from '../models/externalDbModel.ts';
+import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
+import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.ts';
+import type {
+  ITable,
+  IParam,
+  IPaginatedRequest,
+  IPaginationInfo,
+  IPaginatedResponse,
+  ITableDataRequest,
+} from '@ikxvxn/databi-sharedtypes';
+import {
+  MAX_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE,
+} from '@ikxvxn/databi-sharedtypes';
+
+export interface TableDataQuery extends ITableDataRequest {
+  filters?: Record<string, unknown>;
+}
+
+/**
+ * Construye un filtro $or de MongoDB para búsqueda multi-tipo.
+ * Dado un término de búsqueda y los parámetros de la tabla,
+ * genera condiciones para cada tipo de campo soportado.
+ */
+function buildSearchFilter(
+  search: string,
+  params: IParam[],
+  searchColumns?: string[]
+): Record<string, unknown> {
+  // Si searchColumns viene definido, filtrar solo esas columnas
+  const targetParams = searchColumns?.length
+    ? params.filter(p => searchColumns.includes(p.name))
+    : params;
+
+  const conditions: Record<string, unknown>[] = [];
+  const searchTrimmed = search.trim();
+  const searchAsNumber = Number(searchTrimmed);
+  const isNumericSearch = !isNaN(searchAsNumber) && searchTrimmed !== '';
+
+  for (const param of targetParams) {
+    const type = param.type.toLowerCase();
+
+    if (type === 'string') {
+      conditions.push({ [param.name]: { $regex: searchTrimmed, $options: 'i' } });
+    } else if ((type === 'number' || type === 'int' || type === 'float') && isNumericSearch) {
+      conditions.push({ [param.name]: searchAsNumber });
+    }
+    // Nota: se puede expandir para date y boolean en el futuro
+  }
+
+  if (conditions.length === 0) return {};
+  return { $or: conditions };
+}
+
+/**
+ * Obtiene los datos paginados de una tabla dinámica.
+ */
+export async function getTableData(
+  query: TableDataQuery,
+  lang?: string
+): Promise<IPaginatedResponse<Record<string, unknown>>> {
+  const {
+    externalDbId,
+    tableName,
+    page = 1,
+    limit = DEFAULT_PAGE_SIZE,
+    sortBy,
+    sortOrder = 'asc',
+    search,
+    searchColumns,
+    filters,
+  } = query;
+
+  // Validar y limitar parámetros
+  const safePage = Math.max(1, page);
+  const safeLimit = Math.min(Math.max(1, limit), MAX_PAGE_SIZE);
+  const skip = (safePage - 1) * safeLimit;
+
+  // Obtener la BD externa y validar
+  const externalDb = await getExternalDbOrThrow(externalDbId, lang);
+  const table = getTableOrThrow(externalDb, tableName, lang);
+
+  // Obtener modelo dinámico de la colección
+  const registry = DynamicModelRegistry.getInstance();
+  const collectionName = registry.getCollectionName(tableName, externalDbId);
+  const DynModel = registry.getDynamicModel(collectionName, table.params);
+
+  // Construir query de MongoDB
+  const mongoQuery: Record<string, unknown> = {};
+
+  // Búsqueda en campos (multi-tipo con nueva función)
+  if (search && table.params) {
+    const searchFilter = buildSearchFilter(search, table.params, searchColumns);
+    Object.assign(mongoQuery, searchFilter);
+  }
+
+  // Filtros adicionales
+  if (filters) {
+    Object.assign(mongoQuery, filters);
+  }
+
+  // Construir ordenamiento
+  const sortOptions: Record<string, 1 | -1> = {};
+  if (sortBy) {
+    sortOptions[sortBy] = sortOrder === 'asc' ? 1 : -1;
+  }
+
+  // Ejecutar consulta paginada en paralelo con count
+  const [data, totalItems] = await Promise.all([
+    DynModel.find(mongoQuery)
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(safeLimit)
+      .lean()
+      .exec(),
+    DynModel.countDocuments(mongoQuery).exec(),
+  ]);
+
+  const totalPages = Math.ceil(totalItems / safeLimit);
+
+  return {
+    data: data as Record<string, unknown>[],
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      totalItems,
+      totalPages,
+      hasNextPage: safePage < totalPages,
+      hasPrevPage: safePage > 1,
+    },
+  };
+}
+
+/**
+ * Obtiene el esquema (params) de una tabla específica.
+ */
+export async function getTableSchema(
+  externalDbId: string,
+  tableName: string,
+  lang?: string
+): Promise<ITable> {
+  const externalDb = await getExternalDbOrThrow(externalDbId, lang);
+  return getTableOrThrow(externalDb, tableName, lang);
+}
+
+/**
+ * Obtiene los nombres de las columnas disponibles para una tabla.
+ */
+export async function getTableColumns(
+  externalDbId: string,
+  tableName: string,
+  lang?: string
+): Promise<{ name: string; alias: string | undefined; type: string }[]> {
+  const table = await getTableSchema(externalDbId, tableName, lang);
+
+  if (!table.params || table.params.length === 0) {
+    return [];
+  }
+
+  return table.params.map((p: IParam) => ({
+    name: p.name,
+    alias: p.alias,
+    type: p.type,
+  }));
+}

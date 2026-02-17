@@ -1,5 +1,4 @@
 const { Schema, model, Types } = require('mongoose');
-const bcrypt = require('bcrypt');
 
 // número de rondas de salting para bcrypt
 const SALT_ROUNDS = 12; 

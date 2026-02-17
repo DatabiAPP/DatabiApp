@@ -1,4 +1,5 @@
-const User = require('../models/users'); 
+// @ts-nocheck
+const User = require('../models/users.js'); 
 const bcrypt = require('bcrypt');
 
 User.methods.setPassword = async function (plain) {

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "Soluciones Águila",
+    "businesses": [
+      { "name": "Aguila Tech" },
+      { "name": "Aguila Retail" }
+    ]
+  },
+  {
+    "name": "Inversiones Norte S.A.",
+    "businesses": [
+      { "name": "Taller Norte" }
+    ]
+  }
+]

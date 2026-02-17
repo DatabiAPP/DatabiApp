@@ -1,4 +1,4 @@
-companyTest = {
+const companyTest = {
   name: "Empresa Test",
   businessesId: [
     {

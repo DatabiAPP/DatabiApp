@@ -1,68 +1,81 @@
 import axios from 'axios';
-import type {IExternalDB, ITable} from '../interfaces/externalDB.ts';
-import type {QueryResult} from '../interfaces/queryResult.ts';
+import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
+import { generateSQL, isQueryResult } from '../utils/dbUtils.ts';
+import { decrypt } from '../utils/encryptationUtils.ts';
 
+async function executeGet<T>(url: string, token?: string): Promise<T> {
+  const response = await axios.get<T>(url, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json',
+    },
+  });
 
-function generateSelectClause(params? : string[]): string {
-  if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';
-  return params.join(', ');
+  return response.data;
 }
 
-function generateSQL(params : string[], table : ITable): string {
-  const selectClause = generateSelectClause(params);
-  let sql = `SELECT ${selectClause} FROM ${table.name}`;
-
-  if (table.lastSync && table.syncField) {
-    const lastSyncISO = table.lastSync.toISOString();
-    sql += ` WHERE ${table.syncField} >= '${lastSyncISO}'`;
-  }
-
-  return sql;
-}
-
-async function executeQuery(db: IExternalDB, sql: string, pageToken?: string ): Promise<QueryResult> {
-  
-  const body: any  = { sql };
-  
+async function executeQuery(
+  db: IExternalDb,
+  sql: string,
+  pageToken?: string
+): Promise<IQueryResult> {
+  const body: { sql: string; nextPageToken?: string; pageSize: number } = { sql, pageSize: 1000 };
   if (pageToken) body.nextPageToken = pageToken;
 
-  const response = await axios.post(`${db.endpointUrl}/execute`, body, {
+  const decodedEndpoint = decrypt(db.endpointUrl || '');
+
+  const response = await axios.post<{
+    data?: Record<string, unknown>[];
+    nextPageToken?: string | null;
+  }>(`${decodedEndpoint}/execute`, body, {
     headers: {
       ...(db.auth?.token ? { Authorization: `Bearer ${db.auth.token}` } : {}),
       'Content-Type': 'application/json',
     },
   });
 
+  console.log('Response from QuickBooks Desktop:', response);
+
   const res = response.data || {};
   return {
     data: Array.isArray(res.data) ? res.data : [],
-    nextPageToken: res.nextPageToken ?? null,
+    db,
+    sql,
+    nextPageToken: res.nextPageToken ?? undefined,
   };
 }
 
-/**
- * Sincroniza una tabla de QuickBooks Desktop.
- * No usa "since" porque es más lento que traer todo y filtrar en servidor.
- */
-async function syncTable(db : IExternalDB, table : ITable) : Promise<any> {
+/*
+Sincroniza una tabla de QuickBooks Desktop. Usando sobrecarga de funciones
+Si viene un IExternalDb y un ITable, se ejecuta una consulta SQL para sincronizar la tabla.
+Si viene un IQueryResult, se reutiliza la información de la consulta anterior.
+*/
+async function syncTable(db: IExternalDb, table: ITable): Promise<IQueryResult>;
+async function syncTable(previousRes: IQueryResult): Promise<IQueryResult>;
+
+async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promise<IQueryResult> {
+  if (isQueryResult(arg1)) {
+    const { db, sql, nextPageToken } = arg1;
+    return await executeQuery(db as IExternalDb, sql as string, nextPageToken || undefined);
+  }
+  const db = arg1 as IExternalDb;
+  const table = arg2 as ITable;
+
   const paramsToFetch = (table.params || [])
-    .filter(p => !p.sourceRef)
-    .map(p => p.name);
+    .filter((p: IParam) => !p.sourceRef)
+    .map((p: IParam) => p.name);
 
   const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];
   const sql = generateSQL(finalParams, table);
 
-  let allData: any[] = [];
-  let nextPageToken: string | null = null;
-
-  do {
-    const result: QueryResult = await executeQuery(db, sql, nextPageToken || undefined);
-    allData.push(...result.data);
-    nextPageToken = result.nextPageToken || null;
-    break; // 1 iteracion por ahora para testing
-  } while (nextPageToken);
-
-  return allData;
+  return await executeQuery(db, sql);
 }
 
-export default { syncTable };
+async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
+  return executeGet<{ ok?: boolean }>(`${url}/ping`, token).then(
+    () => true,
+    () => false
+  );
+}
+
+export default { syncTable, pingDbByUrl };

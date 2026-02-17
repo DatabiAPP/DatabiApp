@@ -4,7 +4,8 @@ import mongoose from 'mongoose';
 import express from 'express';
 import cors from 'cors';
 import routes from './routes/routes.js';
-import { syncAllDatabases } from './externalDbHelpers/externalDBGenericMaster.ts';
+import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
+import { getServerTexts } from './i18n/index.ts';
 
 const app = express();
 const port = process.env.PORT || 3001;
@@ -17,6 +18,16 @@ if (!mongoUri) {
 // Middlewares
 app.use(cors());
 app.use(express.json());
+
+// Middleware de idioma - extrae el idioma del header Accept-Language
+app.use((req, res, next) => {
+  const acceptLang = req.headers['accept-language'];
+  // Extraer primer idioma (ej: "es-ES,es;q=0.9,en;q=0.8" → "es")
+  const lang = acceptLang?.split(',')[0]?.split('-')[0]?.toLowerCase() ?? 'es';
+  res.locals.lang = lang;
+  next();
+});
+
 app.use('/', routes);
 
 // Middleware de logging
@@ -25,7 +36,24 @@ app.use((req, res, next) => {
   next();
 });
 
-mongoose.connect(mongoUri)
+// Error handler (último middleware)
+app.use((err: any, req: any, res: any, next: any) => {
+  const t = getServerTexts(res.locals?.lang);
+  
+  let status = err && err.status ? err.status : 500;
+  let message = err && err.message ? err.message : t.ERR_INTERNAL;
+
+  if (err && err.code === 11000) {
+    status = 409;
+    message = t.ERR_DUPLICATE_ENTITY;
+  }
+
+  console.error('Unhandled error:', err);
+  res.status(status).json({ error: message });
+});
+
+mongoose
+  .connect(mongoUri)
   .then(() => console.log('Conexión a MongoDB exitosa'))
   .catch(err => console.error('No se logró conexión a MongoDB', err));
 
@@ -34,4 +62,3 @@ app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
   syncAllDatabases();
 });
-

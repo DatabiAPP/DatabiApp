@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MAX_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
 
 interface UseDynamicPageSizeOptions {
   rowHeight?: number;
@@ -28,7 +29,7 @@ export function useDynamicPageSize(
     rowHeight = 37,
     headerHeight = 40,
     minPageSize = 0,
-    maxPageSize = 100,
+    maxPageSize = MAX_PAGE_SIZE,
     paddingBuffer = 10,
   } = options;
 
@@ -46,7 +47,7 @@ export function useDynamicPageSize(
     const available = h - headerHeight - paddingBuffer;
     const size = Math.max(minPageSize, Math.min(maxPageSize, Math.floor(available / rowHeight)));
 
-    setPageSize(size);
+    setPageSize((prev) => (prev !== size ? size : prev));
     initializedRef.current = true;
   }, [rowHeight, headerHeight, minPageSize, maxPageSize, paddingBuffer]);
 

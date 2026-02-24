@@ -6,7 +6,7 @@ export type { IPaginationInfo };
  * Estado del visor de tablas en Redux.
  */
 export interface TableViewerState {
-  // Cache por tabla: Map<`${dbId}:${tableName}:${page}`, datos>
+  // Cache por tabla: Map<`${dbId}:${tableName}:${page}` o `${dbId}:${tableName}:${page}:${search}`, datos>
   tableCache: Record<
     string,
     {
@@ -22,19 +22,6 @@ export interface TableViewerState {
   currentTableName: string | null;
   loading: boolean;
   error: string | null;
-}
-
-/**
- * Payload para cargar datos de una tabla.
- */
-export interface FetchTableDataPayload {
-  externalDbId: string;
-  tableName: string;
-  page?: number;
-  limit?: number;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-  search?: string;
 }
 
 /**

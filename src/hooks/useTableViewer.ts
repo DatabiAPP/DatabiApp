@@ -6,12 +6,14 @@ import {
   setCurrentTable,
   clearCurrentTable,
   invalidateCache,
+  invalidateSearchCache,
   selectTableViewerLoading,
   selectTableViewerError,
   type IPaginationInfo,
 } from '@/store/tableViewerSlice';
 import type { TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
+import { DEFAULT_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
 
 export interface UseTableViewerOptions {
   externalDbId: string;
@@ -21,13 +23,21 @@ export interface UseTableViewerOptions {
 }
 
 // Cache key helpers (duplicados del slice para consistencia)
-const getCacheKey = (dbId: string, tableName: string, page: number) =>
-  `${dbId}:${tableName}:${page}`;
+const getCacheKey = (
+  dbId: string,
+  tableName: string,
+  page: number,
+  limit: number,
+  search?: string
+) =>
+  search
+    ? `${dbId}:${tableName}:${page}:${limit}:${search}`
+    : `${dbId}:${tableName}:${page}:${limit}`;
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
 
 export function useTableViewer(options: UseTableViewerOptions): UseTableViewerResult {
-  const { externalDbId, tableName, initialPage = 1, limit = 20 } = options;
+  const { externalDbId, tableName, initialPage = 1, limit = DEFAULT_PAGE_SIZE } = options;
 
   const dispatch = useAppDispatch();
   const loading = useAppSelector(selectTableViewerLoading);
@@ -39,9 +49,18 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const [page, setPage] = useState(initialPage);
   const [searchQuery, setSearchQuery] = useState('');
   const lastPaginationRef = useRef<IPaginationInfo | null>(null);
+  const lastLimitRef = useRef(limit);
+
+  // Resetear a página 1 cuando cambia el límite (resize de ventana)
+  useEffect(() => {
+    if (lastLimitRef.current !== limit && limit > 0) {
+      lastLimitRef.current = limit;
+      setPage(1);
+    }
+  }, [limit]);
 
   // Datos cacheados actuales
-  const cacheKey = getCacheKey(externalDbId, tableName, page);
+  const cacheKey = getCacheKey(externalDbId, tableName, page, limit, searchQuery || undefined);
   const schemaKey = getSchemaKey(externalDbId, tableName);
   const tableData = tableCache[cacheKey] ?? null;
   const schema = schemaCache[schemaKey] ?? [];
@@ -67,8 +86,9 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   }, [dispatch, externalDbId, tableName]);
 
   // Cargar datos cuando cambia la página o búsqueda
+  // Esperar a que limit > 0 (useDynamicPageSize inicia en 0 antes de medir el contenedor)
   useEffect(() => {
-    if (!externalDbId || !tableName) return;
+    if (!externalDbId || !tableName || limit <= 0) return;
 
     dispatch(
       loadTableData({
@@ -139,7 +159,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const refresh = useCallback(() => {
     if (!externalDbId || !tableName) return;
 
-    dispatch(invalidateCache({ dbId: externalDbId, tableName }));
+    // No invalidar cache - solo forzar refetch que actualizará el cache
     dispatch(
       loadTableData({
         externalDbId,
@@ -151,10 +171,17 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     );
   }, [dispatch, externalDbId, tableName, page, limit, searchQuery]);
 
-  const search = useCallback((query: string) => {
-    setSearchQuery(query);
-    setPage(1); // Reset a primera página al buscar
-  }, []);
+  const search = useCallback(
+    (query: string) => {
+      // Si estábamos buscando y ahora limpiamos, invalidar cache de búsquedas
+      if (searchQuery && !query) {
+        dispatch(invalidateSearchCache({ dbId: externalDbId, tableName }));
+      }
+      setSearchQuery(query);
+      setPage(1); // Reset a primera página al buscar
+    },
+    [searchQuery, dispatch, externalDbId, tableName]
+  );
 
   return {
     data,

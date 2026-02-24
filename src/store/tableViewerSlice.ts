@@ -1,11 +1,7 @@
 import { createSlice, createAsyncThunk, createSelector, PayloadAction } from '@reduxjs/toolkit';
 import type { RootState } from './store';
-import {
-  fetchTableData,
-  fetchTableSchema,
-  type FetchTableDataParams,
-} from '@/api/tableDataService';
-import type { IParam, IPaginationInfo } from '@ikxvxn/databi-sharedtypes';
+import { fetchTableData, fetchTableSchema } from '@/api/tableDataService';
+import type { IParam, IPaginationInfo, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 
 export type { IPaginationInfo };
@@ -14,8 +10,18 @@ export type { IPaginationInfo };
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 // Helpers para cache keys
-const getCacheKey = (dbId: string, tableName: string, page: number) =>
-  `${dbId}:${tableName}:${page}`;
+// Los cache keys incluyen limit para evitar conflictos cuando cambia pageSize
+// Formato: dbId:tableName:page:limit o dbId:tableName:page:limit:search
+const getCacheKey = (
+  dbId: string,
+  tableName: string,
+  page: number,
+  limit: number,
+  search?: string
+) =>
+  search
+    ? `${dbId}:${tableName}:${page}:${limit}:${search}`
+    : `${dbId}:${tableName}:${page}:${limit}`;
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
 
@@ -55,12 +61,18 @@ interface LoadTableDataResult {
 
 export const loadTableData = createAsyncThunk<
   LoadTableDataResult,
-  FetchTableDataParams,
+  ITableDataRequest,
   { state: RootState; rejectValue: string }
 >('tableViewer/loadTableData', async (params, { getState, rejectWithValue }) => {
   try {
     const state = getState();
-    const cacheKey = getCacheKey(params.externalDbId, params.tableName, params.page ?? 1);
+    const cacheKey = getCacheKey(
+      params.externalDbId,
+      params.tableName,
+      params.page ?? 1,
+      params.limit ?? 20,
+      params.search
+    );
     const cached = state.tableViewer.tableCache[cacheKey];
 
     // Verificar cache válido
@@ -152,6 +164,17 @@ const tableViewerSlice = createSlice({
         });
       }
     },
+    invalidateSearchCache(state, action: PayloadAction<{ dbId: string; tableName: string }>) {
+      const { dbId, tableName } = action.payload;
+      const prefix = `${dbId}:${tableName}:`;
+
+      // Eliminar solo cache keys con 4 segmentos (búsquedas)
+      Object.keys(state.tableCache).forEach((key) => {
+        if (key.startsWith(prefix) && key.split(':').length === 4) {
+          delete state.tableCache[key];
+        }
+      });
+    },
     clearError(state) {
       state.error = null;
     },
@@ -195,8 +218,13 @@ const tableViewerSlice = createSlice({
 });
 
 // Actions
-export const { setCurrentTable, clearCurrentTable, invalidateCache, clearError } =
-  tableViewerSlice.actions;
+export const {
+  setCurrentTable,
+  clearCurrentTable,
+  invalidateCache,
+  invalidateSearchCache,
+  clearError,
+} = tableViewerSlice.actions;
 
 // Selectors memoizados
 export const selectTableViewerLoading = (state: RootState) => state.tableViewer.loading;
@@ -208,10 +236,12 @@ export const selectCurrentTableData = createSelector(
     (state: RootState) => state.tableViewer.currentDbId,
     (state: RootState) => state.tableViewer.currentTableName,
     (_state: RootState, page: number) => page,
+    (_state: RootState, _page: number, limit: number) => limit,
+    (_state: RootState, _page: number, _limit: number, search?: string) => search,
   ],
-  (cache, dbId, tableName, page) => {
+  (cache, dbId, tableName, page, limit, search) => {
     if (!dbId || !tableName) return null;
-    const key = getCacheKey(dbId, tableName, page);
+    const key = getCacheKey(dbId, tableName, page, limit, search);
     return cache[key] ?? null;
   }
 );

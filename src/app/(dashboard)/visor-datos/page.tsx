@@ -154,15 +154,14 @@ export default function DataViewerPage() {
                 clearAriaLabel={common.ariaLabels.clearSearch}
               />
             </div>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleRefresh}
-              disabled={viewerResult.loading}
-              aria-label={pageTexts.refreshButton}
+            <div
+              className="flex items-center justify-center size-10 border rounded-md bg-background"
+              role="status"
             >
-              <RefreshCw className={viewerResult.loading ? 'animate-spin' : ''} />
-            </Button>
+              <RefreshCw
+                className={`size-4 ${viewerResult.loading ? 'animate-spin text-primary' : 'text-muted-foreground'}`}
+              />
+            </div>
           </div>
         )}
 

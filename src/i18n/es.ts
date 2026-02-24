@@ -44,7 +44,7 @@ export const es = {
     main: [
       {
         key: 'dataViewer',
-        label: 'Visor de Datos',
+        label: 'Visor de datos',
       },
       {
         key: 'reports',
@@ -262,7 +262,7 @@ export const es = {
       serverError: 'Error de servidor al cargar las fuentes de datos.',
     },
     dataViewer: {
-      title: 'Visor de Datos',
+      title: 'Visor de datos',
       description: 'Consulta los datos importados de tus bases de datos externas',
       selectDb: 'Seleccione base de datos',
       selectTable: 'Seleccione tabla',

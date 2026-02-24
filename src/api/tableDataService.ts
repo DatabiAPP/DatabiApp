@@ -1,28 +1,18 @@
 import { apiFetch } from './apiClient';
 import { TABLE_DATA_PATH } from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
-import type { ITable, IPaginationInfo } from '@ikxvxn/databi-sharedtypes';
-
-interface IPaginatedResponse<T> {
-  data: T[];
-  pagination: IPaginationInfo;
-}
-
-export interface FetchTableDataParams {
-  externalDbId: string;
-  tableName: string;
-  page?: number;
-  limit?: number;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-  search?: string;
-}
+import type {
+  ITable,
+  IPaginationInfo,
+  IPaginatedResponse,
+  ITableDataRequest,
+} from '@ikxvxn/databi-sharedtypes';
 
 /**
  * Obtiene los datos paginados de una tabla específica.
  */
 export async function fetchTableData(
-  params: FetchTableDataParams
+  params: ITableDataRequest
 ): Promise<IPaginatedResponse<Record<string, unknown>>> {
   const { externalDbId, tableName, ...queryParams } = params;
   const queryString = buildQueryString(queryParams);

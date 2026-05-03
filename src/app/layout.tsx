@@ -7,8 +7,10 @@ import { Toaster } from '@/components/ui/sonner';
 // Use system font fallbacks instead of remote Google fonts to avoid
 // Next.js attempting to download fonts at build/dev time.
 const fontCssVars = {
-  '--font-geist-sans': "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial",
-  '--font-geist-mono': "ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', 'Courier New', monospace",
+  '--font-geist-sans':
+    "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial",
+  '--font-geist-mono':
+    "ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', 'Courier New', monospace",
 } as React.CSSProperties;
 
 export const metadata: Metadata = {
@@ -23,7 +25,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" style={fontCssVars}>
-      <body className={`antialiased`}>
+      <body className={`antialiased databi-default`}>
         <ReduxProvider>{children}</ReduxProvider>
         <Toaster position="top-center" theme="light" />
       </body>

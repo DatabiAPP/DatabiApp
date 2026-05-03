@@ -3,3 +3,10 @@ export const COMPANY_ID = process.env.NEXT_PUBLIC_COMPANY_ID || '691a633ffb8f965
 export const COMPANY_PATH = process.env.NEXT_PUBLIC_COMPANY_PATH || '/companies';
 export const EXTERNAL_DBS_PATH = process.env.NEXT_PUBLIC_EXTERNAL_DBS_PATH || '/external-dbs';
 export const TABLE_DATA_PATH = process.env.NEXT_PUBLIC_TABLE_DATA_PATH || '/table-data';
+
+// Auth
+export const AUTH_PATH = '/auth';
+export const AUTH_GOOGLE_START_PATH = `${AUTH_PATH}/google/start`;
+export const AUTH_GOOGLE_CALLBACK_PATH = `${AUTH_PATH}/google/callback`;
+export const AUTH_SESSION_PATH = `${AUTH_PATH}/session`;
+export const AUTH_LOGOUT_PATH = `${AUTH_PATH}/logout`;

@@ -285,6 +285,48 @@ export const es = {
         schemaError: 'Error al cargar el esquema de la tabla',
       },
     },
+
+    register: {
+      title: 'Crea tu empresa',
+      subtitle:
+        'Para completar tu perfil, ayúdanos a identificar tus empresas. Vas a poder revisar cada una de manera separada y ordenada.',
+      back: 'Volver',
+      next: 'Continuar',
+      finish: 'Finalizar',
+      step1: {
+        question: '¿Qué tipo de empresa tienes?',
+        juridica: 'Persona jurídica (Cédula jurídica)',
+        fisica: 'Persona física (Cédula de identidad)',
+      },
+      step2: {
+        name: 'Nombre empresa/persona',
+        phone: 'Teléfono',
+        province: 'Provincia',
+        canton: 'Cantón',
+        district: 'Distrito',
+        idNumber: 'Número de identificación',
+        email: 'Correo electrónico',
+        economicActivity: 'Descripción de la actividad económica...',
+      },
+    },
+
+    login: {
+      title: 'Ingrese a su cuenta',
+      subtitle: 'Ingrese su email para entrar a su cuenta',
+      emailLabel: 'Email',
+      passwordLabel: 'Contraseña',
+      forgotPassword: 'Olvidé mi contraseña',
+      submitButton: 'Ingresar',
+      submittingButton: 'Ingresando...',
+      googleButton: 'Ingresar con Google',
+      googleConnecting: 'Conectando...',
+      noAccount: '¿No tienes cuenta de Databi?',
+      createAccount: 'Crea una',
+      errors: {
+        generic: 'Error al iniciar sesión',
+        google: 'Error al iniciar sesión con Google',
+      },
+    },
   },
 };
 

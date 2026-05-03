@@ -10,7 +10,7 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.31",
+    "@ikxvxn/databi-sharedtypes": "^0.0.34",
     "@radix-ui/react-avatar": "^1.1.10",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",
@@ -30,6 +30,7 @@
     "next-themes": "^0.4.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
+    "react-icons": "^5.6.0",
     "react-redux": "^9.2.0",
     "recharts": "^2.15.4",
     "simple-icons": "^16.0.0",

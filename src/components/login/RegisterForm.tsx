@@ -1,15 +1,26 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { getLocaleTexts } from '@/i18n';
 import Stepper from '@/components/databi/Stepper';
+import { Textarea } from '@/components/ui/textarea';
+import NumericInput from '@/components/login/NumericInput';
+import type { RegisterStep2Values } from '@/app/validators/fieldValidation';
+import { validateEmail } from '@/app/validators/fieldValidation';
 
 const locale = getLocaleTexts();
 const t = locale.pages.register;
 
-// TODO: reemplazar con fetch a la API
+// TODO: reemplazar con fetch a la API (mover a useLocations hook cuando esté disponible)
 const MOCK_PROVINCES = [
   { value: 'sj', label: 'San José' },
   { value: 'al', label: 'Alajuela' },
@@ -81,18 +92,7 @@ interface RegisterFormProps {
   onBack: () => void;
 }
 
-interface Step2FormState {
-  name: string;
-  phone: string;
-  province: string;
-  canton: string;
-  district: string;
-  idNumber: string;
-  email: string;
-  economicActivity: string;
-}
-
-const INITIAL_STEP2: Step2FormState = {
+const INITIAL_STEP2: RegisterStep2Values = {
   name: '',
   phone: '',
   province: '',
@@ -106,36 +106,46 @@ const INITIAL_STEP2: Step2FormState = {
 export default function RegisterForm({ onBack }: RegisterFormProps) {
   const [step, setStep] = useState(1);
   const [idType, setIdType] = useState<CompanyType>(null);
-  const [form, setForm] = useState<Step2FormState>(INITIAL_STEP2);
+  const [form, setForm] = useState<RegisterStep2Values>(INITIAL_STEP2);
+  const [error, setError] = useState<string | null>(null);
 
-  function handleChange(
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
-  ) {
-    const { name, value } = e.target;
-    setForm((prev) => {
-      const next = { ...prev, [name]: value };
-      if (name === 'province') {
-        next.canton = '';
-        next.district = '';
-      }
-      if (name === 'canton') {
-        next.district = '';
-      }
-      return next;
-    });
-  }
+  const setField = useCallback(
+    <K extends keyof RegisterStep2Values>(name: K, value: RegisterStep2Values[K]) => {
+      setForm((prev) => {
+        const next = { ...prev, [name]: value };
+        if (name === 'province') {
+          next.canton = '';
+          next.district = '';
+        }
+        if (name === 'canton') next.district = '';
+        return next;
+      });
+      if (name === 'email') setError(null);
+    },
+    []
+  );
 
-  function handleNext() {
+  const handleEmailBlur = useCallback(() => {
+    setError(validateEmail(form.email));
+  }, [form.email]);
+
+  const handleNext = useCallback(() => {
     if (idType) setStep(2);
-  }
+  }, [idType]);
 
-  function handleBack() {
+  const handleBack = useCallback(() => {
     if (step === 2) {
       setStep(1);
     } else {
       onBack();
     }
-  }
+  }, [step, onBack]);
+
+  const handleFinish = useCallback(() => {
+    // TODO: submit
+  }, []);
+
+  const isStep2Complete = Object.values(form).every((v) => v.trim() !== '') && !error;
 
   const cantons = form.province ? (MOCK_CANTONS[form.province] ?? []) : [];
   const districts = form.canton ? (MOCK_DISTRICTS[form.canton] ?? []) : [];
@@ -152,7 +162,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
 
         {/* Paso 1 */}
         {step === 1 && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 min-h-[255px]">
             <p className="text-white text-2xl font-semibold mb-2">{t.step1.question}</p>
             {(
               [
@@ -174,94 +184,119 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
 
         {/* Paso 2 */}
         {step === 2 && (
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                name="name"
-                placeholder={t.step2.name}
-                className="auth-input"
-                value={form.name}
-                onChange={handleChange}
-              />
-              <Input
-                name="phone"
-                placeholder={t.step2.phone}
-                className="auth-input"
-                value={form.phone}
-                onChange={handleChange}
-              />
+          <div className="flex flex-col gap-3 min-h-[255px]">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <Input
+                  name="name"
+                  placeholder={t.step2.name}
+                  className="auth-input"
+                  value={form.name}
+                  onChange={(e) => setField('name', e.target.value)}
+                />
+              </div>
+              <div>
+                <NumericInput
+                  name="phone"
+                  placeholder={t.step2.phone}
+                  className="auth-input"
+                  value={form.phone}
+                  onValueChange={(_, v) => setField('phone', v)}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
-              <select
-                name="province"
-                className="auth-input auth-select"
-                value={form.province}
-                onChange={handleChange}
-              >
-                <option value="">{t.step2.province}</option>
-                {MOCK_PROVINCES.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                name="canton"
-                className="auth-input auth-select"
-                value={form.canton}
-                onChange={handleChange}
-                disabled={!form.province}
-              >
-                <option value="">{t.step2.canton}</option>
-                {cantons.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                name="district"
-                className="auth-input auth-select"
-                value={form.district}
-                onChange={handleChange}
-                disabled={!form.canton}
-              >
-                <option value="">{t.step2.district}</option>
-                {districts.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <Select value={form.province} onValueChange={(v) => setField('province', v)}>
+                  <SelectTrigger className="auth-select w-full">
+                    <SelectValue placeholder={t.step2.province} />
+                  </SelectTrigger>
+                  <SelectContent className="auth-select-content">
+                    {MOCK_PROVINCES.map((p) => (
+                      <SelectItem key={p.value} value={p.value} className="auth-select-item">
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Select
+                  value={form.canton}
+                  onValueChange={(v) => setField('canton', v)}
+                  disabled={!form.province}
+                >
+                  <SelectTrigger className="auth-select w-full">
+                    <SelectValue placeholder={t.step2.canton} />
+                  </SelectTrigger>
+                  <SelectContent className="auth-select-content">
+                    {cantons.map((c) => (
+                      <SelectItem key={c.value} value={c.value} className="auth-select-item">
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Select
+                  value={form.district}
+                  onValueChange={(v) => setField('district', v)}
+                  disabled={!form.canton}
+                >
+                  <SelectTrigger className="auth-select w-full">
+                    <SelectValue placeholder={t.step2.district} />
+                  </SelectTrigger>
+                  <SelectContent className="auth-select-content">
+                    {districts.map((d) => (
+                      <SelectItem key={d.value} value={d.value} className="auth-select-item">
+                        {d.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <Input
-                name="idNumber"
-                placeholder={t.step2.idNumber}
-                className="auth-input"
-                value={form.idNumber}
-                onChange={handleChange}
-              />
-              <Input
-                name="email"
-                type="email"
-                placeholder={t.step2.email}
-                className="auth-input"
-                value={form.email}
-                onChange={handleChange}
+              <div>
+                <NumericInput
+                  name="idNumber"
+                  placeholder={t.step2.idNumber}
+                  className="auth-input"
+                  value={form.idNumber}
+                  onValueChange={(_, v) => setField('idNumber', v)}
+                />
+              </div>
+              <div>
+                <Input
+                  name="email"
+                  type="email"
+                  placeholder={t.step2.email}
+                  className="auth-input"
+                  value={form.email}
+                  onChange={(e) => setField('email', e.target.value)}
+                  onBlur={handleEmailBlur}
+                />
+              </div>
+            </div>
+
+            <div>
+              <Textarea
+                name="economicActivity"
+                placeholder={t.step2.economicActivity}
+                className="auth-textarea min-h-[4.5rem]"
+                value={form.economicActivity}
+                onChange={(e) => setField('economicActivity', e.target.value)}
               />
             </div>
 
-            <textarea
-              name="economicActivity"
-              placeholder={t.step2.economicActivity}
-              className="auth-textarea"
-              value={form.economicActivity}
-              onChange={handleChange}
-              rows={3}
-            />
+            {error && (
+              <p className="auth-hint-error-text text-xs font-medium mt-[-0.6rem]" role="alert">
+                {error}
+              </p>
+            )}
           </div>
         )}
 
@@ -273,8 +308,8 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
           <button
             type="button"
             className="btn-primary px-8"
-            onClick={step === 2 ? () => {} : handleNext}
-            disabled={step === 1 && !idType}
+            onClick={step === 2 ? handleFinish : handleNext}
+            disabled={step === 1 ? !idType : !isStep2Complete}
           >
             {step === 2 ? t.finish : t.next}
           </button>

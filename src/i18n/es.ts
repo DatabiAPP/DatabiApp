@@ -308,6 +308,9 @@ export const es = {
         email: 'Correo electrónico',
         economicActivity: 'Descripción de la actividad económica...',
       },
+      errors: {
+        emailInvalid: 'Correo electrónico inválido',
+      },
     },
 
     login: {

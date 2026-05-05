@@ -372,7 +372,6 @@
 /* 1. Variables de contexto */
 .databi-default {
   --background: 7 21 40;
-  --input-background-rgb: 7 21 40;
   --accent-color: #5dc2ff;
   --default-border-color: rgba(255, 255, 255, 0.15);
 }
@@ -389,16 +388,26 @@
 }
 
 /* 3. Inputs */
-.auth-input {
-  background-color: rgb(var(--input-background-rgb));
+.auth-input,
+.auth-select,
+.auth-textarea {
+  background-color: rgb(var(--background));
   border-color: var(--default-border-color);
   color: white;
   height: 2.5rem;
 }
 
-.auth-input:focus-visible {
+.auth-input:focus-visible,
+.auth-textarea:focus-visible,
+.auth-textarea:focus {
   border-color: var(--accent-color);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 30%, transparent);
+}
+
+.auth-input::placeholder,
+.auth-textarea::placeholder {
+  color: white;
+  opacity: 0.5;
 }
 
 /* 4. Botones — base compartida */
@@ -462,9 +471,8 @@
   border: 1px solid var(--default-border-color);
   color: white;
   text-align: left;
-  font-size: 0.9375rem;
   cursor: pointer;
-  background-color: rgb(var(--input-background-rgb) / 0.5);
+  background-color: rgb(var(--background) / 0.5);
   transition:
     border-color var(--transition-normal),
     background-color var(--transition-normal);
@@ -524,21 +532,23 @@
 }
 
 /* 8. Select y Textarea (registro) */
-.auth-select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-repeat: no-repeat;
-  background-position: right 0.75rem center;
-  padding-right: 2rem;
+.auth-select,
+.auth-select-item {
   cursor: pointer;
-  width: 100%;
-  font-size: 0.875rem;
-  border-radius: calc(var(--radius) - 2px);
 }
 
-.auth-select option {
-  background-color: #071528;
+.auth-select-content {
+  background-color: rgb(var(--background));
+  border-color: var(--default-border-color);
   color: white;
+  margin-top: -0.4rem;
+}
+
+.auth-select-item:hover,
+.auth-select-item:focus,
+.auth-select-item[data-state='checked'] {
+  background: var(--accent-color);
+  color: rgb(var(--background));
 }
 
 .auth-select:disabled {
@@ -546,25 +556,8 @@
   cursor: not-allowed;
 }
 
-.auth-textarea {
-  background-color: var(--input-background);
-  border: 1px solid var(--default-border-color);
-  color: white;
-  border-radius: calc(var(--radius) - 2px);
-  padding: 0.625rem 0.75rem;
-  resize: none;
-  font-size: 0.875rem;
-  width: 100%;
-  outline: none;
-  transition:
-    border-color var(--transition-normal),
-    box-shadow var(--transition-normal);
-}
-
-.auth-textarea:focus-visible,
-.auth-textarea:focus {
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 30%, transparent);
+.auth-hint-error-text {
+  color: var(--color-error);
 }
 
 ::selection,

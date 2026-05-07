@@ -47,4 +47,20 @@ export const es = {
   ERR_INTERNAL: 'Error interno del servidor',
   ERR_DELETION_QUEUED: 'Eliminación en cola mientras la sincronización está activa',
   ERR_FIELD_NOT_DATE: (field: string) => `El campo "${field}" debe ser de tipo Date para la sincronización`,
+
+  // Geo
+  GEO_INVALID_PROVINCIA_ID: 'ID de provincia inválido',
+  GEO_INVALID_CANTON_ID: 'ID de cantón inválido',
+  GEO_PROVINCIA_NOT_FOUND: 'Provincia no encontrada',
+  GEO_CANTON_NOT_FOUND: 'Cantón no encontrado',
+  GEO_ALREADY_SYNCED: 'Los datos geográficos ya fueron cargados',
+
+  // Auth
+  AUTH_INVALID_TOKEN: 'Token de autenticación inválido o expirado',
+  AUTH_INVALID_CREDENTIALS: 'Email o contraseña incorrectos',
+  AUTH_EMAIL_REQUIRED: 'Email requerido',
+  AUTH_PASSWORD_REQUIRED: 'Contraseña requerida',
+  AUTH_CODE_REQUIRED: 'Código de autorización requerido',
+  AUTH_DOMAIN_NOT_ALLOWED: 'El dominio de tu cuenta no está autorizado para acceder a Databi',
+  AUTH_USER_NOT_PROVISIONED: 'Tu cuenta no ha sido habilitada. Contacta al administrador.',
 } as const;

@@ -3,8 +3,10 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import express from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import routes from './routes/routes.js';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
+import { initGeoDb } from './models/Geographic.ts';
 import { getServerTexts } from './i18n/index.ts';
 
 const app = express();
@@ -16,8 +18,12 @@ if (!mongoUri) {
 }
 
 // Middlewares
-app.use(cors());
+app.use(cors({
+  origin: process.env.FRONTEND_BASE_URL ?? 'http://localhost:3000',
+  credentials: true,
+}));
 app.use(express.json());
+app.use(cookieParser());
 
 // Middleware de idioma - extrae el idioma del header Accept-Language
 app.use((req, res, next) => {
@@ -60,5 +66,10 @@ mongoose
 // Servidor escuchando
 app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
+  try {
+    initGeoDb();
+  } catch (error) {
+    console.error('[initGeoDb] Error:', error);
+  }
   syncAllDatabases();
 });

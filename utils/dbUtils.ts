@@ -71,20 +71,12 @@ export function computePageMaxTs(
 
 export function validateAndGetUniqueKey(table: ITable, lang?: string): string {
   const t = getServerTexts(lang);
-  
-  assertOrThrow(
-    table.params?.length,
-    400,
-    t.ERR_TABLE_NO_PARAMS(table.name)
-  );
+
+  assertOrThrow(table.params?.length, 400, t.ERR_TABLE_NO_PARAMS(table.name));
 
   const keyParams = table.params!.filter(p => p.isKey === true);
 
-  assertOrThrow(
-    keyParams.length === 1,
-    400,
-    t.ERR_TABLE_UNIQUE_KEY(table.name, keyParams.length)
-  );
+  assertOrThrow(keyParams.length === 1, 400, t.ERR_TABLE_UNIQUE_KEY(table.name, keyParams.length));
 
   return keyParams[0]!.name;
 }

@@ -14,13 +14,16 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.31",
+    "@ikxvxn/databi-sharedtypes": "^0.0.34",
+    "@types/cookie-parser": "^1.4.10",
     "axios": "^1.12.2",
     "bcrypt": "^6.0.0",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "cron": "^4.3.3",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "google-auth-library": "^10.6.2",
     "mongoose": "^8.19.0",
     "p-limit": "^7.1.1"
   },

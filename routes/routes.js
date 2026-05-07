@@ -1,10 +1,18 @@
 import express from 'express';
-import data from '../data.js'
+import data from '../data.js';
 import companyRoutes from './companyRoutes.ts';
 import externalDbRoutes from './externalDbRoutes.ts';
 import tableDataRoutes from './tableDataRoutes.ts';
+import authRoutes from './authRoutes.ts';
+import geoRoutes from './geoRoutes.ts';
 
 const router = express.Router();
+
+// Montar rutas de autenticación en /auth
+router.use('/auth', authRoutes);
+
+// Montar rutas de datos geográficos en /geo
+router.use('/geo', geoRoutes);
 
 // Montar rutas de compañías en /companies
 router.use('/companies', companyRoutes);
@@ -14,11 +22,6 @@ router.use('/external-dbs', externalDbRoutes);
 
 // Montar rutas de consulta de datos de tablas en /table-data
 router.use('/table-data', tableDataRoutes);
-
-// Ruta base
-router.get('/', (req, res) => {
-  res.send('Hello World!');
-});
 
 // GET para devolver toda la lista
 router.get('/items', (req, res) => {

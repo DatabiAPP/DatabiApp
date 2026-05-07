@@ -74,7 +74,7 @@ async function atomicTableUpdate(
   if (updated) return updated;
 
   await ensureDbExists(externalDbId);
-  assertOrThrow(false, 404, getServerTexts().ERR_TABLE_NOT_FOUND_GENERIC);
+  assertOrThrow(false, 404, 'Tabla no encontrada');
 }
 
 // CRUD ExternalDb ---------------------------------------------
@@ -103,13 +103,13 @@ export const updateExternalDb = async (id: string, updates: ExternalDbPayload) =
     runValidators: true,
   }).exec();
 
-  assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+  assertOrThrow(updated, 404, 'Base externa no encontrada');
   return updated;
 };
 
 export const deleteExternalDb = async (id: string) => {
   const db = await ExternalDb.findById(id).exec();
-  assertOrThrow(db, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+  assertOrThrow(db, 404, 'Base externa no encontrada');
 
   // Eliminar colecciones dinámicas asociadas antes de borrar el documento
   const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry.ts');
@@ -192,7 +192,7 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
   const { tables } = payload;
 
   const session = await mongoose.startSession();
-  assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
+  assertOrThrow(session, 503, 'No se pudo iniciar sesión de base de datos');
 
   try {
     let createdDb: IExternalDb | null = null;
@@ -200,7 +200,7 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
     await session.withTransaction(async () => {
       // Paso 1: Crear la base externa sin tablas
       const newDb = await createExternalDb(payload, session);
-      assertOrThrow(newDb, 500, getServerTexts().ERR_EXTERNAL_DB_CREATION_FAILED);
+      assertOrThrow(newDb, 500, 'Error al crear la base externa');
 
       const dbId = String(newDb._id);
 

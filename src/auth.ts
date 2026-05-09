@@ -1,3 +1,5 @@
+import type { CompanyType } from './company';
+
 /**
  * Contratos compartidos de autenticación.
  * Usados tanto por el servidor (Express) como por el cliente (Next.js).
@@ -60,4 +62,24 @@ export interface LocalLoginPayload {
 export interface LoginResponse {
   ok: boolean;
   session: AuthSession;
+}
+
+// ─── Registro de dueño ───────────────────────────────────────────────────────────────────
+
+export interface RegisterPayload {
+  companyName: string;
+  companyType: CompanyType;
+  phone: string;
+  idNumber: string;
+  economicActivity: string;
+  provinceId: number;
+  cantonId: number;
+  districtId: number;
+  email: string;
+  password: string;
+}
+
+export interface RegisterResponse {
+  ok: boolean;
+  session: AuthSession; // login automático tras registro
 }

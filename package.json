@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "release": "npm install && npm run build && npm version patch && npm publish"
+    "release": "npm install && npm run build && npm version patch && npm publish --access public"
   },
   "devDependencies": {
     "@types/mongoose": "^5.11.96",

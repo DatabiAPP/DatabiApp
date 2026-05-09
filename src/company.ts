@@ -1,5 +1,12 @@
 import { Types, Document } from 'mongoose';
 
+export enum CompanyTypeEnum {
+  juridica = 'juridica',
+  fisica = 'fisica',
+}
+
+export type CompanyType = keyof typeof CompanyTypeEnum;
+
 export interface IPermission {
   name: string; 
 }
@@ -28,6 +35,8 @@ export interface IBusiness {
 export interface ICompany extends Document {
   _id: Types.ObjectId;
   name: string;
+  companyType: CompanyType;
+  economicActivity: string;
   businesses: IBusiness[]; 
   externalDbs: Types.ObjectId[]; 
   createdAt: Date;

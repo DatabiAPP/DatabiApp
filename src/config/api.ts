@@ -10,3 +10,9 @@ export const AUTH_GOOGLE_START_PATH = `${AUTH_PATH}/google/start`;
 export const AUTH_GOOGLE_CALLBACK_PATH = `${AUTH_PATH}/google/callback`;
 export const AUTH_SESSION_PATH = `${AUTH_PATH}/session`;
 export const AUTH_LOGOUT_PATH = `${AUTH_PATH}/logout`;
+
+// Geographic data
+export const GEO_PATH = '/geo';
+export const GEO_PROVINCIAS_PATH = `${GEO_PATH}/provincias`;
+export const GEO_CANTONES_PATH = (idProvincia: number) => `${GEO_PATH}/provincias/${idProvincia}/cantones`;
+export const GEO_DISTRITOS_PATH = (idCanton: number) => `${GEO_PATH}/cantones/${idCanton}/distritos`;

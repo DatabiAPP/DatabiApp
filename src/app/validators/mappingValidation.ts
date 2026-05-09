@@ -61,7 +61,7 @@ export function validateTableMappings(
         for (const idx of indices) {
           ctx.addIssue({
             code: 'custom' as const,
-            message: texts?.duplicateAlias ?? 'Duplicate alias found',
+            message: texts?.duplicateAlias,
             path: [idx, 'alias'],
           });
         }

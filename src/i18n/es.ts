@@ -308,8 +308,18 @@ export const es = {
         email: 'Correo electrónico',
         economicActivity: 'Descripción de la actividad económica...',
       },
+      step3: {
+        subtitle: 'Último paso, crea tus credenciales de inicio de sesión para acceder a tu cuenta y completar tu registro.',
+        email: 'Correo electrónico',
+        password: 'Contraseña',
+        confirmPassword: 'Confirmar contraseña',
+      },
       errors: {
         emailInvalid: 'Correo electrónico inválido',
+        idNumberInvalid: 'Debe ser exactamente 8 dígitos',
+        passwordTooShort: 'La contraseña debe tener al menos 8 caracteres',
+        passwordMismatch: 'Las contraseñas no coinciden',
+        geoConnectionError: 'No se pudo conectar con el servicio en el servidor. Revisa tu conexión a internet e intenta más tarde.',
       },
     },
 

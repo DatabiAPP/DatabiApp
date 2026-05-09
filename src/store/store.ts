@@ -3,6 +3,7 @@ import invoiceReducer from './invoiceSlice';
 import dataSourceReducer from './dataSourceSlice';
 import mappingsReducer from './mappingsSlice';
 import tableViewerReducer from './tableViewerSlice';
+import geoReducer from './geoSlice';
 
 export const store = configureStore({
   reducer: {
@@ -10,6 +11,7 @@ export const store = configureStore({
     dataSources: dataSourceReducer,
     mappings: mappingsReducer,
     tableViewer: tableViewerReducer,
+    geo: geoReducer,
   },
 });
 

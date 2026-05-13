@@ -12,23 +12,6 @@ interface GeoApiResponse<T> {
   data: T[];
 }
 
-interface ApiProvincia {
-  idProvincia: number;
-  descripcion: string;
-}
-
-interface ApiCanton {
-  idCanton: number;
-  idProvincia: number;
-  descripcion: string;
-}
-
-interface ApiDistrito {
-  idDistrito: number;
-  idCanton: number;
-  descripcion: string;
-}
-
 // ── Sync ───────────────────────────────────────────────────────────────────────
 
 export async function syncGeoData(): Promise<{
@@ -46,7 +29,7 @@ export async function syncGeoData(): Promise<{
   await Provincia.deleteMany({});
 
   // 1. Provincias
-  const provinciasRes = await axios.get<GeoApiResponse<ApiProvincia>>(`${GEO_API}/provincias`);
+  const provinciasRes = await axios.get<GeoApiResponse<IProvincia>>(`${GEO_API}/provincias`);
   const provincias = provinciasRes.data.data;
 
   await Provincia.insertMany(
@@ -56,7 +39,7 @@ export async function syncGeoData(): Promise<{
   console.log(`[GeoSync] ${provincias.length} provincias cargadas`);
 
   // 2. Cantones (todos de una sola llamada)
-  const cantonesRes = await axios.get<GeoApiResponse<ApiCanton>>(
+  const cantonesRes = await axios.get<GeoApiResponse<ICanton>>(
     `${GEO_API}/cantones?limit=81&page=1`
   );
   const allCantones = cantonesRes.data.data.map(
@@ -72,7 +55,7 @@ export async function syncGeoData(): Promise<{
   console.log(`[GeoSync] ${allCantones.length} cantones cargados`);
 
   // 3. Distritos (todos de una sola llamada)
-  const distritosRes = await axios.get<GeoApiResponse<ApiDistrito>>(
+  const distritosRes = await axios.get<GeoApiResponse<IDistrito>>(
     `${GEO_API}/distritos?limit=474&page=1`
   );
   const allDistritos = distritosRes.data.data.map(
@@ -87,7 +70,7 @@ export async function syncGeoData(): Promise<{
   await Distrito.insertMany(allDistritos, { ordered: false });
   console.log(`[GeoSync] ${allDistritos.length} distritos cargados`);
 
-  console.log('[GeoSync] ✅ Carga completada');
+  console.log('[GeoSync] Carga completada');
 
   return {
     synced: {

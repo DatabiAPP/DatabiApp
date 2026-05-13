@@ -1,5 +1,5 @@
 import { Schema, model, Types } from 'mongoose';
-import { type ICompany } from '@ikxvxn/databi-sharedtypes';
+import { type ICompany, CompanyTypeEnum } from '@ikxvxn/databi-sharedtypes';
 import { externalBdTransformer } from '../utils/modelUtils.ts';
 
 const PermissionSchema = new Schema(
@@ -33,8 +33,10 @@ const BusinessesSchema = new Schema({
 const CompanySchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true, index: true },
-  businesses: { type: [BusinessesSchema], default: [] }, // empresas bajo su cargo
-  externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }], // bases de datos externas asociadas
+  companyType: { type: String, enum: Object.values(CompanyTypeEnum), required: true },
+  economicActivity: { type: String, required: true },
+  businesses: { type: [BusinessesSchema], default: [] },
+  externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }],
   createdAt: { type: Date, default: Date.now },
 });
 

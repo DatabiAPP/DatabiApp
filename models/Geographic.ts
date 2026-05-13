@@ -1,77 +1,64 @@
-import mongoose, { Schema } from 'mongoose';
-import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
+import mongoose from 'mongoose';
 import { MultiDbManager } from '../utils/multiDbManager.ts';
-import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
+import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
 
 const GEO_DB_NAME = 'GEO_CR';
 
-// ── Schemas ────────────────────────────────────────────────────────────────────
-const provinciaSchema = new Schema<IProvincia>(
-  {
-    _id: { type: Number, required: true },
-    nombre: { type: String, required: true },
-  },
-  { timestamps: false, versionKey: false }
-);
-provinciaSchema.virtual('idProvincia').get(function () {
-  return this._id;
-});
+// ── Schemas ───────────────────────────────────────────────────────────────────
 
-const cantonSchema = new Schema<ICanton>(
+const ProvinciaSchema = new mongoose.Schema(
+  { _id: Number, nombre: { type: String, required: true } },
+  { versionKey: false }
+);
+
+const CantonSchema = new mongoose.Schema(
   {
-    _id: { type: Number, required: true },
+    _id: Number,
     idProvincia: { type: Number, required: true, index: true },
     nombre: { type: String, required: true },
   },
-  { timestamps: false, versionKey: false }
+  { versionKey: false }
 );
-cantonSchema.virtual('idCanton').get(function () {
-  return this._id;
-});
 
-const distritoSchema = new Schema<IDistrito>(
+const DistritoSchema = new mongoose.Schema(
   {
-    _id: { type: Number, required: true },
+    _id: Number,
     idCanton: { type: Number, required: true, index: true },
     nombre: { type: String, required: true },
   },
-  { timestamps: false, versionKey: false }
+  { versionKey: false }
 );
-distritoSchema.virtual('idDistrito').get(function () {
-  return this._id;
-});
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+// ── Init ──────────────────────────────────────────────────────────────────────
 
-function getGeoConnection(): mongoose.Connection {
+/**
+ * Inicializa la conexión a la BD GEO_CR y registra los modelos.
+ * Llamar una vez al arrancar el servidor (app.ts).
+ */
+export function initGeoDb(): void {
   const uri = process.env.GEO_MONGO_URI;
-  assertOrThrow(uri, 500, 'GEO_MONGO_URI no está definida en el environment');
-  return MultiDbManager.getInstance().getConnection(uri, GEO_DB_NAME);
+  if (!uri) {
+    console.error('[Geographic] GEO_MONGO_URI no está definida — módulo geo deshabilitado');
+    return;
+  }
+  MultiDbManager.getInstance().getConnection(uri, GEO_DB_NAME);
+  console.log('[Geographic] Conexión a GEO_CR inicializada');
 }
+
+// ── Factory functions ─────────────────────────────────────────────────────────
 
 export function getProvinciaModel(): mongoose.Model<IProvincia> {
   return MultiDbManager.getInstance().getModel<IProvincia>(
     GEO_DB_NAME,
     'Provincia',
-    provinciaSchema
+    ProvinciaSchema
   );
 }
 
 export function getCantonModel(): mongoose.Model<ICanton> {
-  return MultiDbManager.getInstance().getModel<ICanton>(GEO_DB_NAME, 'Canton', cantonSchema);
+  return MultiDbManager.getInstance().getModel<ICanton>(GEO_DB_NAME, 'Canton', CantonSchema);
 }
 
 export function getDistritoModel(): mongoose.Model<IDistrito> {
-  return MultiDbManager.getInstance().getModel<IDistrito>(GEO_DB_NAME, 'Distrito', distritoSchema);
-}
-
-/**
- * Inicializa la conexión a GEO_CR y registra los modelos.
- * Llamar una vez al arrancar el servidor.
- */
-export function initGeoDb(): void {
-  getGeoConnection();
-  getProvinciaModel();
-  getCantonModel();
-  getDistritoModel();
+  return MultiDbManager.getInstance().getModel<IDistrito>(GEO_DB_NAME, 'Distrito', DistritoSchema);
 }

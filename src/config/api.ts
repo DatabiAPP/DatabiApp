@@ -6,6 +6,8 @@ export const TABLE_DATA_PATH = process.env.NEXT_PUBLIC_TABLE_DATA_PATH || '/tabl
 
 // Auth
 export const AUTH_PATH = '/auth';
+export const AUTH_LOGIN_PATH = `${AUTH_PATH}/login`;
+export const AUTH_REGISTER_PATH = `${AUTH_PATH}/register`;
 export const AUTH_GOOGLE_START_PATH = `${AUTH_PATH}/google/start`;
 export const AUTH_GOOGLE_CALLBACK_PATH = `${AUTH_PATH}/google/callback`;
 export const AUTH_SESSION_PATH = `${AUTH_PATH}/session`;

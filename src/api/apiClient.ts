@@ -11,6 +11,15 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
     },
     ...options,
   });
-  if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
+  if (!res.ok) {
+    let message: string;
+    try {
+      const body = await res.json();
+      message = body?.error ?? body?.message ?? `${res.status}: ${res.statusText}`;
+    } catch {
+      message = `${res.status}: ${res.statusText}`;
+    }
+    throw new Error(message);
+  }
   return res.json();
 }

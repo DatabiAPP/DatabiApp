@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { useAppSelector } from '@/hooks/useStore';
+import { useRouter } from 'next/navigation';
+import { useAppSelector, useAppDispatch } from '@/hooks/useStore';
 import { useFieldBlur } from '@/hooks/useFieldBlur';
 import { Input } from '@/components/ui/input';
 import { Eye, EyeOff } from 'lucide-react';
@@ -26,6 +27,9 @@ import {
   validateIDNumber,
 } from '@/app/validators/fieldValidation';
 import { useGeoData } from '@/hooks/useGeoData';
+import { register as registerAccount } from '@/api/authService';
+import { setSession } from '@/store/authSlice';
+import type { CompanyType } from '@ikxvxn/databi-sharedtypes';
 import {
   selectProvincias,
   selectCantones,
@@ -37,7 +41,7 @@ import {
 const locale = getLocaleTexts();
 const t = locale.pages.register;
 
-type CompanyType = 'juridica' | 'fisica' | null;
+type CompanyTypeSelection = CompanyType | null;
 
 interface RegisterFormProps {
   onBack: () => void;
@@ -65,6 +69,8 @@ interface FormState {
 }
 
 export default function RegisterForm({ onBack }: RegisterFormProps) {
+  const dispatch = useAppDispatch();
+  const router = useRouter();
   const provincias = useAppSelector(selectProvincias);
   const cantones = useAppSelector(selectCantones);
   const distritos = useAppSelector(selectDistritos);
@@ -72,7 +78,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
   const errorPointer = useAppSelector(selectGeoErrorPointer);
 
   const [step, setStep] = useState(1);
-  const [idType, setIdType] = useState<CompanyType>(null);
+  const [idType, setIdType] = useState<CompanyTypeSelection>(null);
   const [form, setForm] = useState<FormState>({
     step2: INITIAL_STEP2,
     step3: INITIAL_STEP3,
@@ -81,6 +87,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
   const [errorFields, setErrorFields] = useState<Set<string>>(new Set());
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // Hook que maneja la carga en cascada de datos geográficos
   const { loadingCantones, loadingDistritos } = useGeoData({
@@ -176,10 +183,32 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
     }
   }, [step, onBack, errorFields]);
 
-  const handleFinish = useCallback(() => {
-    // TODO: submit
-    console.log('Form data:', form);
-  }, [form]);
+  const handleFinish = useCallback(async () => {
+    if (!idType) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { session } = await registerAccount({
+        companyName: form.step2.name,
+        companyType: idType,
+        phone: form.step2.phone,
+        idNumber: form.step2.idNumber,
+        economicActivity: form.step2.economicActivity,
+        provinceId: Number(form.step2.province),
+        cantonId: Number(form.step2.canton),
+        districtId: Number(form.step2.district),
+        email: form.step3.email,
+        password: form.step3.password,
+      });
+      dispatch(setSession(session));
+      router.push('/inicio');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : locale.common.errors.unknown;
+      setError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [form, idType, dispatch, router]);
 
   const isStep2Complete =
     Object.values(form.step2).every((v) => v.trim() !== '') &&
@@ -214,8 +243,8 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
               <p className="text-white text-2xl font-semibold mb-2">{t.step1.question}</p>
               {(
                 [
-                  { value: 'juridica' as const, label: t.step1.juridica },
-                  { value: 'fisica' as const, label: t.step1.fisica },
+                  { value: 'juridica' as CompanyType, label: t.step1.juridica },
+                  { value: 'fisica' as CompanyType, label: t.step1.fisica },
                 ] as const
               ).map((opt) => (
                 <button
@@ -442,10 +471,10 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                 ? !idType
                 : step === 2
                   ? !isStep2Complete
-                  : !isStep3Complete
+                  : !isStep3Complete || submitting
             }
           >
-            {step === 3 ? t.finish : t.next}
+            {step === 3 && submitting ? <Spinner className="size-4" /> : step === 3 ? t.finish : t.next}
           </button>
         </div>
       </div>

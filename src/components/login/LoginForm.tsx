@@ -5,10 +5,12 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import Image from 'next/image';
 import { SiGoogle } from 'react-icons/si';
 import { loginLocal, startGoogleLogin } from '@/api/authService';
 import { getLocaleTexts } from '@/i18n';
-import Image from 'next/image';
+import { validateEmail } from '@/app/validators/fieldValidation';
+import { useFieldBlur } from '@/hooks/useFieldBlur';
 
 const locale = getLocaleTexts();
 const t = locale.pages.login;
@@ -24,27 +26,85 @@ interface LoginFormProps {
   onCreateAccount: () => void;
 }
 
+const validatePasswordLogin = (v: string): string | null => {
+  if (!v) return t.errors.passwordRequired;
+  return null;
+};
+
+// Helper to validate email format only (for general error area)
+const validateEmailFormat = (v: string): string | null => {
+  if (!v) return null;
+  const err = validateEmail(v);
+  return err ? t.errors.emailInvalid : null;
+};
+
 export default function LoginForm({ onCreateAccount }: LoginFormProps) {
   const router = useRouter();
   const [form, setForm] = useState<LoginFormState>(INITIAL_STATE);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Set<string>>(new Set());
+  const [fieldErrorMessages, setFieldErrorMessages] = useState<Record<string, string>>({});
+
+  const setFieldError = (field: string, message: string | null) => {
+    if (message) {
+      setError(message);
+    }
+  };
+
+  const { onBlur: emailBlur, onDebouncedChange: onEmailChange, validate: validateEmail_ } = useFieldBlur(
+    'email',
+    form.email,
+    validateEmail,
+    (msg) => setFieldError('email', msg),
+    setFieldErrors
+  );
+
+  const { onBlur: passwordBlur, onDebouncedChange: onPasswordChange, validate: validatePassword_ } = useFieldBlur(
+    'password',
+    form.password,
+    validatePasswordLogin,
+    (msg) => setFieldError('password', msg),
+    setFieldErrors
+  );
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setError(null);
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (isLoading || isGoogleLoading) return;
+
+    // Validate email format and show in general error area if invalid
+    const emailFormatError = validateEmailFormat(form.email);
+    if (emailFormatError) {
+      setError(emailFormatError);
+      return;
+    }
+
+    // Validate required fields (errors shown below inputs via hook)
+    validateEmail_(form.email);
+    validatePassword_(form.password);
+
+    // Check if there are field-level errors
+    if (fieldErrors.size > 0) return;
+
     setError(null);
     setIsLoading(true);
     try {
       await loginLocal({ email: form.email, password: form.password });
       router.push('/inicio');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t.errors.generic);
+      const errorMsg = err instanceof Error ? err.message : t.errors.generic;
+      if (errorMsg.includes('Failed to fetch') || errorMsg.includes('ERR_') || errorMsg.includes('ECONNREFUSED')) {
+        setError(t.errors.serverUnavailable);
+      } else {
+        setError(errorMsg);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -91,9 +151,11 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
             autoComplete="email"
             value={form.email}
             onChange={handleChange}
+            onBlur={emailBlur}
             className="auth-input"
             disabled={isDisabled}
             required
+            aria-invalid={fieldErrors.has('email')}
           />
         </div>
 
@@ -120,17 +182,21 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
             autoComplete="current-password"
             value={form.password}
             onChange={handleChange}
+            onBlur={passwordBlur}
             className="auth-input"
             disabled={isDisabled}
             required
+            aria-invalid={fieldErrors.has('password')}
           />
         </div>
 
-        {error && (
-          <p className="hint-error-text mb-4 text-sm" role="alert">
-            {error}
-          </p>
-        )}
+        <div className="h-6">
+          {error && (
+            <p className="hint-error-text text-sm font-semibold line-clamp-1" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
 
         <Button type="submit" className="btn-primary w-full mt-1 h-10" disabled={isDisabled}>
           {isLoading ? t.submittingButton : t.submitButton}

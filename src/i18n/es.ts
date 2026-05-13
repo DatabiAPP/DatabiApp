@@ -338,6 +338,10 @@ export const es = {
       errors: {
         generic: 'Error al iniciar sesión',
         google: 'Error al iniciar sesión con Google',
+        emailRequired: 'Correo electrónico requerido',
+        emailInvalid: 'Correo electrónico inválido',
+        passwordRequired: 'Contraseña requerida',
+        serverUnavailable: 'El servidor no está disponible. Por favor, intenta más tarde.',
       },
     },
   },

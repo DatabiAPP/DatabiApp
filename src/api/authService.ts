@@ -4,15 +4,17 @@ import type {
   LocalLoginPayload,
   LoginResponse,
   LogoutResponse,
+  RegisterPayload,
+  RegisterResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from './apiClient';
 import {
   AUTH_GOOGLE_START_PATH,
+  AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
+  AUTH_REGISTER_PATH,
   AUTH_SESSION_PATH,
 } from '@/config/api';
-
-const AUTH_LOGIN_PATH = '/auth/login';
 
 /**
  * Obtiene la sesión actual desde el servidor (silent refresh incluido).
@@ -20,9 +22,7 @@ const AUTH_LOGIN_PATH = '/auth/login';
  */
 export async function getSession(): Promise<GetSessionResponse | null> {
   try {
-    return await apiFetch<GetSessionResponse>(AUTH_SESSION_PATH, {
-      credentials: 'include',
-    });
+    return await apiFetch<GetSessionResponse>(AUTH_SESSION_PATH);
   } catch {
     return null;
   }
@@ -35,7 +35,6 @@ export async function getSession(): Promise<GetSessionResponse | null> {
 export async function loginLocal(payload: LocalLoginPayload): Promise<LoginResponse> {
   return apiFetch<LoginResponse>(AUTH_LOGIN_PATH, {
     method: 'POST',
-    credentials: 'include',
     body: JSON.stringify(payload),
   });
 }
@@ -45,10 +44,19 @@ export async function loginLocal(payload: LocalLoginPayload): Promise<LoginRespo
  * El navegador debe navegar a esa URL (no es un fetch normal).
  */
 export async function startGoogleLogin(): Promise<void> {
-  const { redirectUrl } = await apiFetch<GoogleAuthStartResponse>(AUTH_GOOGLE_START_PATH, {
-    credentials: 'include',
-  });
+  const { redirectUrl } = await apiFetch<GoogleAuthStartResponse>(AUTH_GOOGLE_START_PATH);
   window.location.href = redirectUrl;
+}
+
+/**
+ * Registra una nueva cuenta con empresa y usuario propietario.
+ * El servidor establece la cookie HttpOnly de sesión.
+ */
+export async function register(payload: RegisterPayload): Promise<RegisterResponse> {
+  return apiFetch<RegisterResponse>(AUTH_REGISTER_PATH, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 /**
@@ -57,6 +65,5 @@ export async function startGoogleLogin(): Promise<void> {
 export async function logout(): Promise<LogoutResponse> {
   return apiFetch<LogoutResponse>(AUTH_LOGOUT_PATH, {
     method: 'POST',
-    credentials: 'include',
   });
 }

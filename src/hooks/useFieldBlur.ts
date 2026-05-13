@@ -5,6 +5,7 @@ import { TIMING } from '@/config/timing';
  * Hook genérico para validar un campo:
  * - onBlur: valida inmediatamente al perder foco
  * - onDebouncedChange: valida tras VALIDATION_DEBOUNCE_MS ms sin escribir
+ * - validate: función para validar manualmente
  */
 export function useFieldBlur(
   field: string,
@@ -17,6 +18,17 @@ export function useFieldBlur(
 
   const validate = useCallback(
     (v: string) => {
+      // Don't validate if field is empty (let fieldValidation handle that)
+      if (!v) {
+        setError(null);
+        setErrorFields((prev) => {
+          const next = new Set(prev);
+          next.delete(field);
+          return next;
+        });
+        return;
+      }
+      
       const err = validator(v);
       setError(err);
       setErrorFields((prev) => {
@@ -48,5 +60,5 @@ export function useFieldBlur(
   // Limpiar timer al desmontar
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
-  return { onBlur, onDebouncedChange };
+  return { onBlur, onDebouncedChange, validate };
 }

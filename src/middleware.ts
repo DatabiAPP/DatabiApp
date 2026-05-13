@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
  */
 
 const PUBLIC_PATHS = ['/login', '/auth'];
-const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_sid';
+const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

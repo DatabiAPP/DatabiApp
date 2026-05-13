@@ -4,9 +4,11 @@ import dataSourceReducer from './dataSourceSlice';
 import mappingsReducer from './mappingsSlice';
 import tableViewerReducer from './tableViewerSlice';
 import geoReducer from './geoSlice';
+import authReducer from './authSlice';
 
 export const store = configureStore({
   reducer: {
+    auth: authReducer,
     invoice: invoiceReducer,
     dataSources: dataSourceReducer,
     mappings: mappingsReducer,

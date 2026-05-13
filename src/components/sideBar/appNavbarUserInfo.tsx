@@ -1,6 +1,7 @@
 'use client';
 
 import { CircleUserRound, EllipsisVertical } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { type NavbarLocaleItem, type NavbarConfigItem, type User } from '@/config/navbarSchema';
 import {
@@ -19,6 +20,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { navbarSchema } from '@/config/navbarSchema';
+import { logout } from '@/api/authService';
 
 const UserAvatar = ({ user }: { user: User }) => (
   <Avatar className="h-8 w-8 rounded-lg">
@@ -44,7 +46,15 @@ export function AppNavbarUserInfo({
   localeItems: NavbarLocaleItem[];
 }) {
   const { isMobile } = useSidebar();
+  const router = useRouter();
   const configItems = navbarSchema.userMenu;
+
+  async function handleItemClick(key: string) {
+    if (key === 'logout') {
+      try { await logout(); } catch { /* ignorar */ }
+      router.push('/login');
+    }
+  }
 
   return (
     <SidebarMenu>
@@ -82,10 +92,8 @@ export function AppNavbarUserInfo({
                 if (!localeItem) return null;
 
                 return (
-                  <DropdownMenuItem key={item.key} asChild>
-                    <div>
-                      {item.icon && <item.icon />} {localeItem.label}
-                    </div>
+                  <DropdownMenuItem key={item.key} onClick={() => handleItemClick(item.key)}>
+                    {item.icon && <item.icon />} {localeItem.label}
                   </DropdownMenuItem>
                 );
               })}

@@ -1,3 +1,9 @@
+export interface IGeoRef {
+  provinceId: number;
+  cantonId: number;
+  districtId: number;
+}
+
 export interface IDistrito {
   idDistrito: number;
   idCanton: number;

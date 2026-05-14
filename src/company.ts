@@ -1,8 +1,9 @@
 import { Types, Document } from 'mongoose';
+import type { IGeoRef } from './geographic';
 
 export enum CompanyTypeEnum {
-  juridica = 'juridica',
-  fisica = 'fisica',
+  fisica = 0,
+  juridica = 1,
 }
 
 export type CompanyType = keyof typeof CompanyTypeEnum;
@@ -37,6 +38,9 @@ export interface ICompany extends Document {
   name: string;
   companyType: CompanyType;
   economicActivity: string;
+  phone: string;
+  idNumber: string;
+  geo: IGeoRef;
   businesses: IBusiness[]; 
   externalDbs: Types.ObjectId[]; 
   createdAt: Date;

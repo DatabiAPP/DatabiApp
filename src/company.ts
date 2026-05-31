@@ -27,6 +27,11 @@ export interface IRecipe {
 export interface IBusiness {
   _id: Types.ObjectId;
   name: string;
+  companyType?: CompanyType;
+  economicActivity?: string;
+  phone?: string;
+  idNumber?: string;
+  geo?: IGeoRef;
   roles: IRole[];
   accessibleTables: Types.ObjectId[]; // referencias a ExternalDb
   recipes: IRecipe[];
@@ -36,12 +41,7 @@ export interface IBusiness {
 export interface ICompany extends Document {
   _id: Types.ObjectId;
   name: string;
-  companyType: CompanyType;
-  economicActivity: string;
-  phone: string;
-  idNumber: string;
-  geo: IGeoRef;
-  businesses: IBusiness[]; 
-  externalDbs: Types.ObjectId[]; 
+  businesses: IBusiness[];
+  externalDbs: Types.ObjectId[];
   createdAt: Date;
 }

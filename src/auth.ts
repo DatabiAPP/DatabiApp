@@ -22,7 +22,7 @@ export interface AuthenticatedUser {
   email: string;
   name: string;
   avatarUrl?: string;
-  companyId: string;
+  companyIds: string[];
   roles: string[];
   provider: AuthProvider;
 }
@@ -67,7 +67,7 @@ export interface LoginResponse {
 // ─── Registro de dueño ───────────────────────────────────────────────────────────────────
 
 export interface RegisterPayload {
-  companyName: string;
+  businessName: string;
   companyType: CompanyType;
   phone: string;
   idNumber: string;

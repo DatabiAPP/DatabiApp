@@ -13,6 +13,10 @@ export const AUTH_GOOGLE_CALLBACK_PATH = `${AUTH_PATH}/google/callback`;
 export const AUTH_SESSION_PATH = `${AUTH_PATH}/session`;
 export const AUTH_LOGOUT_PATH = `${AUTH_PATH}/logout`;
 
+// Companies
+export const COMPANIES_BY_IDS_PATH = `${COMPANY_PATH}/by-ids`;
+export const COMPANY_BUSINESSES_PATH = (companyId: string) => `${COMPANY_PATH}/${companyId}/businesses`;
+
 // Geographic data
 export const GEO_PATH = '/geo';
 export const GEO_PROVINCIAS_PATH = `${GEO_PATH}/provincias`;

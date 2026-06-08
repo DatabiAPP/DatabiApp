@@ -11,6 +11,9 @@ import { loginLocal, startGoogleLogin } from '@/api/authService';
 import { getLocaleTexts } from '@/i18n';
 import { validateEmail } from '@/app/validators/fieldValidation';
 import { useFieldBlur } from '@/hooks/useFieldBlur';
+import { useAppDispatch } from '@/hooks/useStore';
+import { setSession, setSelectedCompany } from '@/store/authSlice';
+import { getCompanies } from '@/api/companyService';
 
 const locale = getLocaleTexts();
 const t = locale.pages.login;
@@ -40,6 +43,7 @@ const validateEmailFormat = (v: string): string | null => {
 
 export default function LoginForm({ onCreateAccount }: LoginFormProps) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const [form, setForm] = useState<LoginFormState>(INITIAL_STATE);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -96,8 +100,15 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     setError(null);
     setIsLoading(true);
     try {
-      await loginLocal({ email: form.email, password: form.password });
-      router.push('/inicio');
+      const { session } = await loginLocal({ email: form.email, password: form.password });
+      dispatch(setSession(session));
+      const companies = await getCompanies(session.user.companyIds);
+      if (companies.length === 1) {
+        dispatch(setSelectedCompany(String(companies[0]._id)));
+        router.push('/inicio');
+      } else {
+        router.push('/login/select-business');
+      }
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : t.errors.generic;
       if (errorMsg.includes('Failed to fetch') || errorMsg.includes('ERR_') || errorMsg.includes('ECONNREFUSED')) {

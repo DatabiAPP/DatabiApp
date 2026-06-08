@@ -28,8 +28,9 @@ import {
 } from '@/app/validators/fieldValidation';
 import { useGeoData } from '@/hooks/useGeoData';
 import { register as registerAccount } from '@/api/authService';
-import { setSession } from '@/store/authSlice';
+import { setSession, setSelectedCompany } from '@/store/authSlice';
 import type { CompanyType } from '@ikxvxn/databi-sharedtypes';
+import CompanyCreatedModal from '@/components/login/CompanyCreatedModal';
 import {
   selectProvincias,
   selectCantones,
@@ -88,6 +89,8 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [createdCompanyName, setCreatedCompanyName] = useState('');
 
   // Hook que maneja la carga en cascada de datos geográficos
   const { loadingCantones, loadingDistritos } = useGeoData({
@@ -189,7 +192,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
     setSubmitting(true);
     try {
       const { session } = await registerAccount({
-        companyName: form.step2.name,
+        businessName: form.step2.name,
         companyType: idType,
         phone: form.step2.phone,
         idNumber: form.step2.idNumber,
@@ -201,7 +204,11 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
         password: form.step3.password,
       });
       dispatch(setSession(session));
-      router.push('/inicio');
+      if (session.user.companyIds?.[0]) {
+        dispatch(setSelectedCompany(session.user.companyIds[0]));
+      }
+      setCreatedCompanyName(form.step2.name);
+      setShowSuccessModal(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : locale.common.errors.unknown;
       setError(msg);
@@ -226,6 +233,11 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
   return (
     <div className="flex flex-1 flex-col justify-center m-4">
       <div className="w-full max-w-lg mx-auto min-h-[530px] flex flex-col">
+        <CompanyCreatedModal
+          open={showSuccessModal}
+          companyName={createdCompanyName}
+          onConfirm={() => router.push('/inicio')}
+        />
         <div className="mb-6">
           <h1 className="text-white text-3xl font-semibold">{t.title}</h1>
           <p className="text-white text-sm mt-3 leading-relaxed min-h-[3rem]">

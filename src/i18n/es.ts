@@ -344,6 +344,19 @@ export const es = {
         serverUnavailable: 'El servidor no está disponible. Por favor, intenta más tarde.',
       },
     },
+
+    companyCreated: {
+      title: '¡Tu empresa ha sido creada exitosamente!',
+      confirm: 'Continuar',
+    },
+
+    businessSelector: {
+      title: 'Selecciona tu negocio',
+      subtitle: 'Selecciona el negocio con el que deseas trabajar o crea uno nuevo.',
+      empty: 'Aún no tienes negocios registrados.',
+      createBusiness: '¿Cómo se llama tu negocio?',
+      continue: 'Continuar',
+    },
   },
 };
 

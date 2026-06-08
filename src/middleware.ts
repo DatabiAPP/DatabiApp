@@ -12,11 +12,13 @@ import { NextRequest, NextResponse } from 'next/server';
  * de contenido privado en el cliente.
  */
 
-const PUBLIC_PATHS = ['/login', '/auth'];
+const PUBLIC_EXACT = ['/login'];
+const PUBLIC_PREFIXES = ['/auth'];
 const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 
 function isPublic(pathname: string): boolean {
-  return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  if (PUBLIC_EXACT.includes(pathname)) return true;
+  return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 export function middleware(req: NextRequest) {

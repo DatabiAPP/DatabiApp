@@ -4,6 +4,7 @@ import {
   DataSourceStatusEnum,
   SyncModeEnum,
   AutomaticSyncModeEnum,
+  CompanyTypeEnum,
 } from '@ikxvxn/databi-sharedtypes';
 
 // Convierte valor numérico de enum a su key string
@@ -113,6 +114,9 @@ export function externalBdTransformer(schema: Schema) {
       }
       if (ret && typeof ret.automaticSyncMode === 'number') {
         ret.automaticSyncMode = enumNumToKey(AutomaticSyncModeEnum, ret.automaticSyncMode);
+      }
+      if (ret && typeof ret.companyType === 'number') {
+        ret.companyType = enumNumToKey(CompanyTypeEnum, ret.companyType);
       }
       
       // Sanitizar tablas y params (eliminar alias redundantes)

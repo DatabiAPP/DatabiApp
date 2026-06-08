@@ -60,6 +60,7 @@ export const es = {
   AUTH_INVALID_CREDENTIALS: 'Email o contraseña incorrectos',
   AUTH_EMAIL_ALREADY_EXISTS: 'El correo electrónico ya está registrado',
   AUTH_REGISTER_FAILED: 'Error al crear la cuenta',
+  AUTH_BUSINESS_NAME_REQUIRED: 'El nombre del negocio es requerido',
   AUTH_COMPANY_NAME_REQUIRED: 'El nombre de la compañía es requerido',
   AUTH_COMPANY_TYPE_REQUIRED: 'El tipo de compañía es requerido',
   AUTH_EMAIL_REQUIRED: 'Email requerido',

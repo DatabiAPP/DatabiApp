@@ -57,8 +57,7 @@ export const getExternalDbsByCompanyId = async (companyId: string) => {
 };
 
 export const createCompany = async (payload: CompanyPayload) => {
-  const { businesses, ...clean } = payload;
-  return await new Company(clean).save();
+  return await new Company(payload).save();
 };
 
 export const updateCompany = async (id: string, updates: CompanyPayload) => {
@@ -75,6 +74,17 @@ export const deleteCompany = async (id: string) => {
   const deleted = await Company.findByIdAndDelete(id).exec();
   assertOrThrow(deleted, 404, t.ERR_COMPANY_NOT_FOUND);
   return deleted;
+};
+
+export const getCompaniesByIds = async (ids: string[]) => {
+  if (!ids.length) return [];
+  return await Company.find({ _id: { $in: ids.map(oid) } }).exec();
+};
+
+export const getBusinessesByCompanyId = async (companyId: string) => {
+  const company = await Company.findById(oid(companyId)).select('businesses').lean().exec();
+  assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
+  return company.businesses ?? [];
 };
 
 // Business ops --------------------------------------------------

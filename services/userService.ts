@@ -31,8 +31,8 @@ export async function createOwner(
   const user = await User.create(
     [
       {
-        companyId,
-        name: payload.companyName,
+        companyIds: [companyId],
+        name: payload.businessName,
         email: payload.email.toLowerCase(),
         passwordHash,
         provider: 'local', // Indica cómo se autenticará el usuario (local vs google). De momento solo local.
@@ -43,6 +43,10 @@ export async function createOwner(
   );
 
   return user[0];
+}
+
+export async function addCompanyToUser(userId: string, companyId: string): Promise<void> {
+  await User.findByIdAndUpdate(userId, { $addToSet: { companyIds: companyId } }).exec();
 }
 
 // ─── Actualización de usuarios ──────────────────────────────────────────────

@@ -14,7 +14,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.46",
+    "@ikxvxn/databi-sharedtypes": "^0.0.52",
     "@types/cookie-parser": "^1.4.10",
     "axios": "^1.12.2",
     "bcrypt": "^6.0.0",

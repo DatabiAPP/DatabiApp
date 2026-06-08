@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
+import { Types } from 'mongoose';
 import { OAuth2Client } from 'google-auth-library';
 import {
   type AuthenticatedUser,
@@ -10,6 +11,7 @@ import {
   type GoogleAuthStartResponse,
   type RegisterPayload,
   type RegisterResponse,
+  CompanyTypeEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { User, SALT_ROUNDS } from '../models/userModel.ts';
 import { Company } from '../models/companyModel.ts';
@@ -36,7 +38,7 @@ function buildSession(user: InstanceType<typeof User>): AuthSession {
       email: user.email,
       name: user.name,
       ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
-      companyId: String(user.companyId),
+      companyIds: (user.companyIds ?? []).map(String),
       roles: user.roles,
       provider: user.provider,
     } satisfies AuthenticatedUser,
@@ -150,11 +152,28 @@ export async function registerOwnerFlow(
   session.startTransaction();
 
   try {
-    // 1. Crear compañía
+    // 1. Crear compañía (grupo de negocio) con el negocio inicial embebido
     const company = await companyService.createCompany({
-      name: payload.companyName,
-      companyType: payload.companyType,
-      economicActivity: payload.economicActivity,
+      name: `Grupo de negocio ${payload.businessName}`,
+      businesses: [
+        {
+          _id: new Types.ObjectId(),
+          name: payload.businessName,
+          companyType: CompanyTypeEnum[payload.companyType] as any,
+          economicActivity: payload.economicActivity,
+          phone: payload.phone,
+          idNumber: payload.idNumber,
+          geo: {
+            provinceId: payload.provinceId,
+            cantonId: payload.cantonId,
+            districtId: payload.districtId,
+          },
+          roles: [],
+          accessibleTables: [],
+          recipes: [],
+          createdAt: new Date(),
+        },
+      ],
     } as any);
 
     // 2. Crear usuario propietario vinculado a la compañía

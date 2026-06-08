@@ -4,7 +4,7 @@ import { type AuthProvider } from '@ikxvxn/databi-sharedtypes';
 const SALT_ROUNDS = 12;
 
 export interface IUser extends Document {
-  companyId: MongooseTypes.ObjectId;
+  companyIds: MongooseTypes.ObjectId[];
   name: string;
   email: string;
   passwordHash: string | null;  // null para usuarios OAuth-only
@@ -18,11 +18,12 @@ export interface IUser extends Document {
 }
 
 const UserSchema = new Schema<IUser>({
-  companyId:    { type: Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
+  companyIds:   [{ type: Schema.Types.ObjectId, ref: 'Company', index: true }],
   name:         { type: String, required: true },
   email:        {
     type: String,
     required: true,
+    unique: true,
     lowercase: true,
     index: true,
     match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Formato de email inválido'],
@@ -36,8 +37,6 @@ const UserSchema = new Schema<IUser>({
   lastLogin:    { type: Date, default: null },
   loginTries:   { type: Number, default: 0 },
 });
-
-UserSchema.index({ companyId: 1, email: 1 }, { unique: true });
 
 UserSchema.set('toJSON', {
   virtuals: true,

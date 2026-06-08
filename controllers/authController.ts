@@ -85,7 +85,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
   const payload = req.body as Partial<RegisterPayload>;
 
-  assertOrThrow(payload.companyName, 400, t.AUTH_COMPANY_NAME_REQUIRED);
+  assertOrThrow(payload.businessName, 400, t.AUTH_BUSINESS_NAME_REQUIRED);
   assertOrThrow(payload.companyType, 400, t.AUTH_COMPANY_TYPE_REQUIRED);
   assertOrThrow(payload.email, 400, t.AUTH_EMAIL_REQUIRED);
   assertOrThrow(payload.password, 400, t.AUTH_PASSWORD_REQUIRED);

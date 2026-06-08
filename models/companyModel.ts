@@ -24,6 +24,18 @@ const RecipeSchema = new Schema({
 const BusinessesSchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true, index: true },
+  companyType: {
+    type: Number,
+    enum: Object.values(CompanyTypeEnum).filter(v => typeof v === 'number'),
+  },
+  economicActivity: { type: String },
+  phone: { type: String },
+  idNumber: { type: String },
+  geo: {
+    provinceId: { type: Number },
+    cantonId: { type: Number },
+    districtId: { type: Number },
+  },
   roles: { type: [RoleSchema], default: [] },
   accessibleTables: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }],
   recipes: { type: [RecipeSchema], default: [] },
@@ -33,8 +45,6 @@ const BusinessesSchema = new Schema({
 const CompanySchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
   name: { type: String, required: true, index: true },
-  companyType: { type: String, enum: Object.values(CompanyTypeEnum), required: true },
-  economicActivity: { type: String, required: true },
   businesses: { type: [BusinessesSchema], default: [] },
   externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }],
   createdAt: { type: Date, default: Date.now },

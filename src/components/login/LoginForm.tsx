@@ -102,7 +102,8 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     try {
       const { session } = await loginLocal({ email: form.email, password: form.password });
       dispatch(setSession(session));
-      const companies = await getCompanies(session.user.companyIds);
+      const companyIds = session.user.companyIds ?? [];
+      const companies = companyIds.length > 0 ? await getCompanies(companyIds) : [];
       if (companies.length === 1) {
         dispatch(setSelectedCompany(String(companies[0]._id)));
         router.push('/inicio');

@@ -9,7 +9,7 @@ export type ParameterType = keyof typeof ParameterTypeEnum;
 
 export enum PopulationMethodEnum {
   manual = 0,
-  csv = 1,
+  excel = 1,
   logical_rule = 2,
 }
 export type PopulationMethod = keyof typeof PopulationMethodEnum;

@@ -20,3 +20,13 @@ export enum SyncMethodEnum {
   automatic_rule = 2,
 }
 export type SyncMethod = keyof typeof SyncMethodEnum;
+
+// Estados del ciclo de vida del parámetro
+export enum ParameterStatusEnum {
+  configuring = 0,
+  initializing = 1,
+  running = 2,
+  error = 3,
+  deleting = 4,
+}
+export type ParameterStatus = keyof typeof ParameterStatusEnum;

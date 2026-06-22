@@ -42,6 +42,7 @@ export interface CreateVirtualParamPayload {
   categories?: string[];
   discreteCount?: number;
   syncMethod?: SyncMethod;
+  defaultValue?: unknown;
 }
 
 export interface UpdateVirtualParamPayload {
@@ -53,4 +54,23 @@ export interface UpdateVirtualParamPayload {
   discreteCount?: number;
   syncMethod?: SyncMethod;
   errorMessage?: string;
+  defaultValue?: unknown;
+}
+
+// Entidad de parámetro virtual (único modelo compartido)
+export interface VirtualParam {
+  id: string;
+  externalDbId: string;
+  tableName: string;
+  name: string;
+  parameterType: ParameterType;
+  populationMethod: PopulationMethod;
+  syncMethod?: SyncMethod;
+  discreteCount?: number;
+  categories?: string[];
+  defaultValue?: unknown;
+  status: ParameterStatus;
+  errorMessage?: string;
+  createdAt: Date | string;
+  updatedAt: Date | string;
 }

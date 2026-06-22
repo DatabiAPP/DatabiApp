@@ -30,3 +30,27 @@ export enum ParameterStatusEnum {
   deleting = 4,
 }
 export type ParameterStatus = keyof typeof ParameterStatusEnum;
+
+// Payloads para API de VirtualParams
+export interface CreateVirtualParamPayload {
+  externalDbId: string;
+  tableName: string;
+  name: string;
+  parameterType: ParameterType;
+  populationMethod: PopulationMethod;
+  status?: ParameterStatus;
+  categories?: string[];
+  discreteCount?: number;
+  syncMethod?: SyncMethod;
+}
+
+export interface UpdateVirtualParamPayload {
+  name?: string;
+  parameterType?: ParameterType;
+  populationMethod?: PopulationMethod;
+  status?: ParameterStatus;
+  categories?: string[];
+  discreteCount?: number;
+  syncMethod?: SyncMethod;
+  errorMessage?: string;
+}

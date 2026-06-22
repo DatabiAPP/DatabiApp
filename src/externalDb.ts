@@ -54,23 +54,6 @@ export interface IParam {
   isKey?: boolean;
 }
 
-// Parámetro enriquecido creado desde la funcionalidad (entidad dedicada en colección VirtualParam)
-export interface VirtualParam {
-  id?: string; // ObjectId como string (cliente)
-  externalDbId: string; // Referencia a la base de datos
-  tableName: string; // Nombre de la tabla asociada
-  name: string; // Nombre de la columna física
-  parameterType: string; // ParameterTypeEnum key (numeric_continuous/discrete/category/geolocation/text)
-  populationMethod: string; // PopulationMethodEnum key (manual/excel/logical_rule)
-  syncMethod?: string; // SyncMethodEnum key (default_value/empty/automatic_rule)
-  categories?: string[]; // Categorías para tipo 'category'
-  discreteCount?: number; // Cantidad de valores para 'numeric_discrete'
-  status: string; // ParameterStatusEnum key (configuring/initializing/running/error/deleting)
-  errorMessage?: string; // Mensaje de error si status es error
-  createdAt?: Date | string;
-  updatedAt?: Date | string;
-}
-
 export interface ITable {
   name: string;
   alias?: string;

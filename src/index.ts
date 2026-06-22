@@ -5,4 +5,4 @@ export * from './pagination';
 export * from './defaultTablesByExternalDb';
 export * from './auth';
 export * from './geographic';
-export * from './parameter';
+export * from './virtualparam';

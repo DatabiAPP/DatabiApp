@@ -12,7 +12,7 @@ export interface IPaginatedRequest {
   page?: number; // Página actual (1-indexed)
   limit?: number; // Items por página (default: 20, max: 100)
   sortBy?: string; // Campo para ordenar
-  sortOrder?: 'asc' | 'desc';
+  sortOrder?: "asc" | "desc";
   search?: string; // Búsqueda general
 }
 

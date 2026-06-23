@@ -1,4 +1,4 @@
-//HK: este archivo contiene los tipos relacioandos a virtualparam. 
+//HK: este archivo contiene los tipos relacioandos a virtualparam.
 //HK: IParam es el parámetro físico que viene de la base de datos externa, y VirtualParam es el parámetro enriquecido
 
 export enum VirtualParameterTypeEnum {

@@ -47,7 +47,7 @@ export const fetchDataSources = createAsyncThunk(
   async (companyId: string, { rejectWithValue }) => {
     try {
       const endpoint = `${COMPANY_PATH}/${COMPANY_ID}${EXTERNAL_DBS_PATH}`;
-      const data = await apiFetch(endpoint);
+      const data = await apiFetch<IExternalDbClient[]>(endpoint);
       return [...data, ...mockDataSources] as IExternalDbClient[];
     } catch (error: unknown) {
       const message =

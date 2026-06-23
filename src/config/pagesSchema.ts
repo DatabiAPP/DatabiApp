@@ -6,8 +6,17 @@ import {
   MonitorDown,
   Monitor,
   MonitorCog,
+  Settings2,
+  RotateCw,
+  CircleCheck,
+  CircleX,
+  Trash2,
 } from 'lucide-react';
-import { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
+import {
+  DataSourceStatus,
+  VirtualParameterStatusEnum,
+  type VirtualParameterStatus,
+} from '@ikxvxn/databi-sharedtypes';
 
 export type StatusConfig = {
   label: string;
@@ -71,3 +80,43 @@ export type Pages = {
     subtitle: string;
   };
 };
+
+export const getParameterStatusConfig = (
+  statusLabels: Record<VirtualParameterStatus, string>
+): Record<VirtualParameterStatus, StatusConfig> => ({
+  configuring: {
+    label: statusLabels.configuring,
+    variant: 'outline',
+    bgColor: 'bg-[var(--color-info)]',
+    iconColor: 'text-white',
+    icon: Settings2,
+  },
+  initializing: {
+    label: statusLabels.initializing,
+    variant: 'outline',
+    bgColor: 'bg-[var(--color-warning)]',
+    iconColor: 'text-white',
+    icon: RotateCw,
+  },
+  running: {
+    label: statusLabels.running,
+    variant: 'default',
+    bgColor: 'bg-[var(--color-ok)]',
+    iconColor: 'text-white',
+    icon: CircleCheck,
+  },
+  error: {
+    label: statusLabels.error,
+    variant: 'destructive',
+    bgColor: 'bg-[var(--color-error)]',
+    iconColor: 'text-white',
+    icon: CircleX,
+  },
+  deleting: {
+    label: statusLabels.deleting,
+    variant: 'secondary',
+    bgColor: 'bg-[var(--color-inactive)]',
+    iconColor: 'text-white',
+    icon: Trash2,
+  },
+});

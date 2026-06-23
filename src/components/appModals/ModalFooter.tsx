@@ -30,7 +30,13 @@ const ModalFooter = ({
       <ActionButton variant="outline" color={secondaryColor} onClick={onSecondary} type="button">
         {secondaryText}
       </ActionButton>
-      <ActionButton variant="primary" color={primaryColor} onClick={onPrimary} disabled={primaryDisabled} loading={primaryLoading}>
+      <ActionButton
+        variant="primary"
+        color={primaryColor}
+        onClick={onPrimary}
+        disabled={primaryDisabled}
+        loading={primaryLoading}
+      >
         {primaryText}
       </ActionButton>
     </DialogFooter>

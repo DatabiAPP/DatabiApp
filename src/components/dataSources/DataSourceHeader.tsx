@@ -18,15 +18,16 @@ export function DataSourceHeader({
   return (
     <div className="header-row">
       <SeccionSubtitleTitleGroup title={subtitle} Icon={Database} />
-      <ActionButton
-        variant="primary"
-        icon={<DatabaseZap />}
-        onClick={onAdd}
-        className="hidden sm:flex"
-        aria-label={addButtonAria}
-      >
-        {addButtonShort}
-      </ActionButton>
+      <div className="hidden sm:flex">
+        <ActionButton
+          variant="primary"
+          icon={<DatabaseZap />}
+          onClick={onAdd}
+          aria-label={addButtonAria}
+        >
+          {addButtonShort}
+        </ActionButton>
+      </div>
     </div>
   );
 }

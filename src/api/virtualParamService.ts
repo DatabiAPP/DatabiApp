@@ -1,0 +1,88 @@
+import { apiFetch } from './apiClient';
+import {
+  VIRTUAL_PARAMS_PATH,
+  VIRTUAL_PARAM_BY_ID_PATH,
+  VIRTUAL_PARAMS_BY_DB_PATH,
+  VIRTUAL_PARAMS_BY_TABLE_PATH,
+} from '@/config/api';
+import type {
+  VirtualParam,
+  CreateVirtualParameterPayload,
+  UpdateVirtualParameterPayload,
+} from '@ikxvxn/databi-sharedtypes';
+
+/**
+ * Crea un nuevo VirtualParam
+ */
+export async function createVirtualParam(
+  payload: CreateVirtualParameterPayload
+): Promise<VirtualParam> {
+  return apiFetch(VIRTUAL_PARAMS_PATH, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Obtiene un VirtualParam por ID
+ */
+export async function getVirtualParamById(id: string): Promise<VirtualParam> {
+  const endpoint = VIRTUAL_PARAM_BY_ID_PATH(id);
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+/**
+ * Lista VirtualParams por tabla específica
+ */
+export async function getVirtualParamsByExternalDb(externalDbId: string): Promise<VirtualParam[]> {
+  return apiFetch(VIRTUAL_PARAMS_BY_DB_PATH(externalDbId), { method: 'GET' });
+}
+
+export async function getVirtualParamsByTable(
+  externalDbId: string,
+  tableName: string
+): Promise<VirtualParam[]> {
+  const endpoint = VIRTUAL_PARAMS_BY_TABLE_PATH(externalDbId, tableName);
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+/**
+ * Actualiza un VirtualParam (excepto externalDbId y tableName)
+ */
+export async function updateVirtualParam(
+  id: string,
+  updates: UpdateVirtualParameterPayload
+): Promise<VirtualParam> {
+  const endpoint = VIRTUAL_PARAM_BY_ID_PATH(id);
+  return apiFetch(endpoint, {
+    method: 'PUT',
+    body: JSON.stringify(updates),
+  });
+}
+
+/**
+ * Elimina un VirtualParam (transaccional con $unset)
+ */
+export async function deleteVirtualParam(id: string): Promise<any> {
+  const endpoint = VIRTUAL_PARAM_BY_ID_PATH(id);
+  return apiFetch(endpoint, { method: 'DELETE' });
+}
+
+/**
+ * Inicia la subida de un Excel para poblar un VirtualParam
+ * Envía el archivo como binary/octet-stream
+ * El servidor responde con 202 (Accepted) porque el procesamiento es asincrónico
+ */
+export async function uploadVirtualParamExcel(
+  virtualParamId: string,
+  excelBuffer: ArrayBuffer
+): Promise<VirtualParam> {
+  const endpoint = `${VIRTUAL_PARAMS_PATH}/${virtualParamId}/upload`;
+  return apiFetch(endpoint, {
+    method: 'POST',
+    body: excelBuffer,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+    },
+  });
+}

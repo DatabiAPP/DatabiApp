@@ -44,7 +44,7 @@ export default function ConfirmModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md w-[95vw] sm:w-full">
+      <DialogContent className="max-w-md w-[95vw] sm:w-full general-modal-container">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

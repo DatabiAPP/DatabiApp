@@ -16,7 +16,7 @@ export const configurationCenterSchema: ConfigurationCenterItem[] = [
   {
     key: 'parameters',
     icon: Sliders,
-    href: 'parametros',
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/parametros`,
   },
   {
     key: 'userManagement',

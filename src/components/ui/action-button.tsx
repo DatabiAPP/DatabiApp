@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { cn } from '@/lib/utils';
+import { Spinner } from '@/components/ui/spinner';
 
 interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'outline';
@@ -86,7 +87,11 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
         )}
         {...props}
       >
-        {icon && React.isValidElement(icon) && (
+        {loading ? (
+          <span className="flex-shrink-0 flex items-center" aria-hidden="true">
+            <Spinner className={shape === 'circle' ? 'h-6 w-6' : 'icon-sm'} />
+          </span>
+        ) : icon && React.isValidElement(icon) ? (
           <span className="flex-shrink-0 flex items-center" aria-hidden="true">
             {React.cloneElement(icon as React.ReactElement<React.SVGAttributes<SVGElement>>, {
               className: cn(
@@ -95,7 +100,7 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
               ),
             })}
           </span>
-        )}
+        ) : null}
         {children}
       </button>
     );

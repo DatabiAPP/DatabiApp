@@ -276,7 +276,7 @@
 }
 
 .hint-error-text {
-  @apply text-xs mt-1;
+  @apply text-xs mt-1 font-medium;
   color: var(--color-error);
 }
 
@@ -367,13 +367,17 @@
   animation: icon-impact-fade-in-scale 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.fade-in{-webkit-animation:fade-in 1s cubic-bezier(.6,.04,.98,.335) both;animation:fade-in 1s cubic-bezier(.6,.04,.98,.335) both}
+.fade-in {
+  -webkit-animation: fade-in 1s cubic-bezier(0.6, 0.04, 0.98, 0.335) both;
+  animation: fade-in 1s cubic-bezier(0.6, 0.04, 0.98, 0.335) both;
+}
 
 /* ── Databi styles ────────────────────────────────────────────────────────── */
 
 /* 1. Variables de contexto */
 .databi-default {
   --background: 7 21 40;
+  --general-modal-background: white;
   --accent-color: #5dc2ff;
   --default-border-color: rgba(255, 255, 255, 0.15);
 }
@@ -387,6 +391,10 @@
   border: 1px solid white;
   padding: 1.5rem;
   background-color: rgb(var(--background) / 0.5);
+}
+
+.common-tag {
+  @apply gap-2 border rounded-md px-3 py-1 bg-muted/20;
 }
 
 /* 3. Inputs */
@@ -569,11 +577,32 @@
   color: HighlightText;
 }
 
+/* 8. Entity cards (fuentes de datos, parámetros, etc.) */
+.entity-card {
+  @apply w-full rounded-r-none flex flex-col shadow-none p-4 m-0 cursor-pointer overflow-hidden;
+  transition:
+    background-color 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.entity-card:hover {
+  @apply bg-muted/50;
+}
+
+.entity-card:active {
+  transform: scale(0.99);
+}
+
 /*9. Modals*/
+
 .glass-modal-container {
   @apply backdrop-blur-md flex flex-col items-center gap-6 text-center px-4 w-[calc(100vw-2rem)];
   border-radius: 0.75rem;
   padding: 2rem;
   background-color: rgb(var(--background) / 0.8);
   color: white;
+}
+
+.general-modal-container {
+  background-color: var(--general-modal-background);
 }

@@ -3,7 +3,7 @@ export enum DataSourceModalMode {
   Create = 'create',
   Edit = 'edit',
 }
-
+//HK: ver si esto no debería estar en sharedtypes también o si se pueden usar interfaces que ya existen.
 /** Tipos de eventos del log de actividad */
 export enum LogEventType {
   ConnectionCreated = 'connectionCreated',

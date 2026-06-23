@@ -193,6 +193,7 @@ export default function DataSourcesPage() {
         onClick={handleAddDataSource}
         icon={DatabaseZap}
         ariaLabel={pageDataSources.addButton}
+        className="sm:hidden"
       />
 
       <Suspense fallback={null}>

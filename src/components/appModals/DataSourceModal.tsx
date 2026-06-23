@@ -479,7 +479,7 @@ function DataSourceModal({
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleClose()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden w-[95vw] sm:w-full">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden w-[95vw] sm:w-full general-modal-container">
         <div className="w-full overflow-x-hidden">
           <DialogHeader>
             <DialogTitle id="ds-modal-title" className="sr-only">

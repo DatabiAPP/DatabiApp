@@ -5,6 +5,7 @@ import mappingsReducer from './mappingsSlice';
 import tableViewerReducer from './tableViewerSlice';
 import geoReducer from './geoSlice';
 import authReducer from './authSlice';
+import parameterReducer from './parameterSlice';
 
 export const store = configureStore({
   reducer: {
@@ -14,6 +15,7 @@ export const store = configureStore({
     mappings: mappingsReducer,
     tableViewer: tableViewerReducer,
     geo: geoReducer,
+    parameter: parameterReducer,
   },
 });
 

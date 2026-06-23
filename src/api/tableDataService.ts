@@ -1,12 +1,22 @@
 import { apiFetch } from './apiClient';
-import { TABLE_DATA_PATH } from '@/config/api';
+import { TABLE_DATA_PATH, TABLE_PARAMETER_TEMPLATE_PATH, API_BASE_URL } from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
+import { getLocaleTexts } from '@/i18n';
 import type {
   ITable,
   IPaginationInfo,
   IPaginatedResponse,
   ITableDataRequest,
 } from '@ikxvxn/databi-sharedtypes';
+
+export interface ParameterTemplateRequest {
+  externalDbId: string;
+  tableName: string;
+  parameterName: string;
+  parameterType: string;
+  categories?: string[];
+  discreteCount?: number;
+}
 
 /**
  * Obtiene los datos paginados de una tabla específica.
@@ -39,4 +49,53 @@ export async function fetchTableColumns(
 ): Promise<{ name: string; alias?: string; type: string }[]> {
   const endpoint = `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/columns`;
   return apiFetch(endpoint);
+}
+
+/**
+ * Descarga un archivo blob en el navegador.
+ * Reutilizable para cualquier tipo de descarga de archivo.
+ */
+function downloadBlobAsFile(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * Descarga la plantilla Excel para un parámetro dado.
+ * Usa fetch directo (no apiFetch) porque la respuesta es un blob binario.
+ */
+export async function downloadTemplateFileForParamters(
+  params: ParameterTemplateRequest
+): Promise<void> {
+  const locale = getLocaleTexts();
+  const errorMessage =
+    locale.pages.parameters.modal.ui?.downloadTemplateError ?? 'Error al descargar la plantilla';
+
+  const { externalDbId, tableName, parameterName, parameterType, categories, discreteCount } =
+    params;
+  const query = buildQueryString({
+    parameterName,
+    parameterType,
+    ...(categories && categories.length > 0 ? { categories: categories.join(',') } : {}),
+    ...(discreteCount !== undefined ? { discreteCount: String(discreteCount) } : {}),
+  });
+
+  const url = `${TABLE_PARAMETER_TEMPLATE_PATH(externalDbId, tableName)}${query ? `?${query}` : ''}`;
+  const response = await fetch(`${API_BASE_URL}${url}`, { credentials: 'include' });
+
+  if (!response.ok) {
+    throw new Error(errorMessage);
+  }
+
+  const blob = await response.blob();
+  downloadBlobAsFile(blob, `${parameterName}_template.xlsx`);
 }

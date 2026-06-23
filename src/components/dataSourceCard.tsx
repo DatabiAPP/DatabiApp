@@ -79,7 +79,7 @@ export function DataSourceCard({
 
   return (
     <Card
-      className="group w-full h-22 rounded-r-none flex flex-col shadow-none p-4 m-0 transition-all duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-muted/50 group-[.no-scale]:active:scale-100 active:scale-[0.99] cursor-pointer overflow-hidden"
+      className="entity-card group h-22"
       role="article"
       aria-label={
         loading ? ariaLabels?.dataSource : `${ariaLabels?.dataSource}: ${source?.typeOfOrigin}`

@@ -32,7 +32,7 @@ const invoiceSlice = createSlice({
       })
       .addCase(getInvoices.fulfilled, (state, action) => {
         state.loading = false;
-        state.invoices = action.payload;
+        state.invoices = action.payload as typeof state.invoices;
       })
       .addCase(getInvoices.rejected, (state, action) => {
         state.loading = false;

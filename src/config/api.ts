@@ -4,6 +4,17 @@ export const COMPANY_PATH = process.env.NEXT_PUBLIC_COMPANY_PATH || '/companies'
 export const EXTERNAL_DBS_PATH = process.env.NEXT_PUBLIC_EXTERNAL_DBS_PATH || '/external-dbs';
 export const TABLE_DATA_PATH = process.env.NEXT_PUBLIC_TABLE_DATA_PATH || '/table-data';
 
+// File upload constraints
+export const MAX_FILE_SIZE_MB = Number(process.env.NEXT_PUBLIC_MAX_FILE_SIZE_MB) || 50;
+export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+export const VALID_FILE_TYPES = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'text/csv',
+];
+export const TABLE_PARAMETER_TEMPLATE_PATH = (externalDbId: string, tableName: string) =>
+  `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/parameter-template`;
+
 // Auth
 export const AUTH_PATH = '/auth';
 export const AUTH_LOGIN_PATH = `${AUTH_PATH}/login`;
@@ -15,10 +26,21 @@ export const AUTH_LOGOUT_PATH = `${AUTH_PATH}/logout`;
 
 // Companies
 export const COMPANIES_BY_IDS_PATH = `${COMPANY_PATH}/by-ids`;
-export const COMPANY_BUSINESSES_PATH = (companyId: string) => `${COMPANY_PATH}/${companyId}/businesses`;
+export const COMPANY_BUSINESSES_PATH = (companyId: string) =>
+  `${COMPANY_PATH}/${companyId}/businesses`;
 
 // Geographic data
 export const GEO_PATH = '/geo';
 export const GEO_PROVINCIAS_PATH = `${GEO_PATH}/provincias`;
-export const GEO_CANTONES_PATH = (idProvincia: number) => `${GEO_PATH}/provincias/${idProvincia}/cantones`;
-export const GEO_DISTRITOS_PATH = (idCanton: number) => `${GEO_PATH}/cantones/${idCanton}/distritos`;
+export const GEO_CANTONES_PATH = (idProvincia: number) =>
+  `${GEO_PATH}/provincias/${idProvincia}/cantones`;
+export const GEO_DISTRITOS_PATH = (idCanton: number) =>
+  `${GEO_PATH}/cantones/${idCanton}/distritos`;
+
+// Virtual Parameters
+export const VIRTUAL_PARAMS_PATH = process.env.NEXT_PUBLIC_VIRTUAL_PARAMS_PATH || '/virtual-params';
+export const VIRTUAL_PARAM_BY_ID_PATH = (id: string) => `${VIRTUAL_PARAMS_PATH}/${id}`;
+export const VIRTUAL_PARAMS_BY_DB_PATH = (externalDbId: string) =>
+  `${VIRTUAL_PARAMS_PATH}?externalDbId=${externalDbId}`;
+export const VIRTUAL_PARAMS_BY_TABLE_PATH = (externalDbId: string, tableName: string) =>
+  `${VIRTUAL_PARAMS_PATH}?externalDbId=${externalDbId}&tableName=${encodeURIComponent(tableName)}`;

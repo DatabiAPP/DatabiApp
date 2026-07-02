@@ -2,8 +2,8 @@ import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
-import { getOriginHandler } from './originStrategyHandlers';
-import type { OriginHandler } from './originStrategyHandlers';
+import { getOriginHandler } from './originStrategyHandlers.js';
+import type { OriginHandler } from './originStrategyHandlers.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils';
 import { getServerTexts } from '../i18n/index';
 import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils';
@@ -187,5 +187,3 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
 
   return ops;
 }
-
-

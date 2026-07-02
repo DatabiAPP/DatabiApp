@@ -3,7 +3,7 @@
     // Módulos y resolución
     "module": "esnext",
     "target": "es2020",
-    "moduleResolution": "node",
+    "moduleResolution": "NodeNext",
     "allowJs": true,
     "checkJs": false,
 

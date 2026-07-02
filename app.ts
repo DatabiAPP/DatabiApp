@@ -111,7 +111,9 @@ app.use((err: any, req: any, res: any, next: any) => {
 async function startServer() {
   try {
     console.log('Attempting to connect to:', mongoUri.replace(/:[^:]*@/, ':****@'));
-    const clientOptions = { serverApi: { version: '1', strict: true, deprecationErrors: true } };
+    const clientOptions = {
+      serverApi: { version: '1' as const, strict: true, deprecationErrors: true },
+    };
     await mongoose.connect(mongoUri, clientOptions);
     console.log('Conexión a MongoDB exitosa');
 

@@ -3,7 +3,10 @@ import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes'
 
 export async function getProvincias(): Promise<IProvincia[]> {
   const Provincia = getProvinciaModel();
-  const docs = await Provincia.find().select('nombre').sort({ _id: 1 }).lean<{ _id: number; nombre: string }[]>();
+  const docs = await Provincia.find()
+    .select('nombre')
+    .sort({ _id: 1 })
+    .lean<{ _id: number; nombre: string }[]>();
   return docs.map(d => ({ idProvincia: d._id, nombre: d.nombre }));
 }
 

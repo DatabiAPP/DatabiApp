@@ -5,7 +5,7 @@ export default defineConfig({
   entry: ['server/index.ts'],
 
   // Single file bundle
-  format: ['cjs'],
+  format: ['esm'],
   target: 'node20',
   outDir: 'dist',
   outExtension: () => ({ js: '.js' }),
@@ -18,9 +18,10 @@ export default defineConfig({
   shims: true,
   dts: false,
 
-  // CRÍTICO: Incluir TODO el código local (controllers, services, routes, models, utils)
-  // SOLO excluir node_modules (dependencias externas)
-  noExternal: [/.*/],
+  // Incluir TODO el código local (controllers, services, routes, models, utils)
+  // Las dependencias npm se cargan en tiempo de ejecución (NO se bundlearn)
+  // Esto evita conflictos con require() dinámico en librerías como mongoose, dotenv, express, etc.
+  // Comportamiento por defecto de tsup: excluye node_modules automáticamente
 
   // Minificación opcional (mejorar tamaño en Vercel)
   minify: false,

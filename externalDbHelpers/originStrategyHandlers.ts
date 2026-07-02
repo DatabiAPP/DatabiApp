@@ -1,5 +1,5 @@
 import type { IExternalDb, ITable, IQueryResult, TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
-import quickBooksDesktopHandler from './quickBooksDesktopHandler.ts';
+import quickBooksDesktopHandler from './quickBooksDesktopHandler';
 
 // Todos los handlers deben exponer esta interfaz. La implementación puede
 // devolver una sola página (QueryResult) cuando se le pasa pageToken, o bien
@@ -23,3 +23,5 @@ export function getOriginHandler(typeOfOrigin: TypeOfOrigin) {
   }
   return handler;
 }
+
+

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { getProvinciaModel, getCantonModel, getDistritoModel } from '../models/Geographic.ts';
+import { getProvinciaModel, getCantonModel, getDistritoModel } from '../models/Geographic';
 import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
 
 const GEO_API = 'https://api-geo-cr.vercel.app';
@@ -91,3 +91,5 @@ export async function isGeoDataLoaded(): Promise<boolean> {
   const count = await Provincia.countDocuments();
   return count > 0;
 }
+
+

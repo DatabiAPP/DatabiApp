@@ -1,5 +1,5 @@
 import { Schema } from 'mongoose';
-import { decrypt } from './encryptationUtils.ts';
+import { decrypt } from './encryptationUtils';
 import {
   DataSourceStatusEnum,
   SyncModeEnum,
@@ -128,3 +128,5 @@ export function externalBdTransformer(schema: Schema) {
     },
   });
 }
+
+

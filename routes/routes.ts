@@ -1,10 +1,10 @@
 import express from 'express';
 import data from '../data.js';
-import companyRoutes from './companyRoutes.ts';
-import externalDbRoutes from './externalDbRoutes.ts';
-import tableDataRoutes from './tableDataRoutes.ts';
-import authRoutes from './authRoutes.ts';
-import geoRoutes from './geoRoutes.ts';
+import companyRoutes from './companyRoutes';
+import externalDbRoutes from './externalDbRoutes';
+import tableDataRoutes from './tableDataRoutes';
+import authRoutes from './authRoutes';
+import geoRoutes from './geoRoutes';
 
 const router = express.Router();
 
@@ -46,3 +46,5 @@ router.post('/demo-object', (req, res) => {
 });
 
 export default router;
+
+

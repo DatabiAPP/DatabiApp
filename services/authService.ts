@@ -13,12 +13,12 @@ import {
   type RegisterResponse,
   CompanyTypeEnum,
 } from '@ikxvxn/databi-sharedtypes';
-import { User, SALT_ROUNDS } from '../models/userModel.ts';
-import { Company } from '../models/companyModel.ts';
-import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
-import * as companyService from './companyService.ts';
-import * as userService from './userService.ts';
+import { User, SALT_ROUNDS } from '../models/userModel';
+import { Company } from '../models/companyModel';
+import { assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
+import * as companyService from './companyService';
+import * as userService from './userService';
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
@@ -203,3 +203,5 @@ export function buildGetSessionResponse(
     session,
   };
 }
+
+

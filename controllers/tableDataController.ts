@@ -1,8 +1,8 @@
 import { type Request, type Response } from 'express';
-import * as tableDataService from '../services/tableDataService.ts';
-import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { extractParams, getParamAsString } from '../utils/paramUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
+import * as tableDataService from '../services/tableDataService';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils';
+import { extractParams, getParamAsString } from '../utils/paramUtils';
+import { getServerTexts } from '../i18n/index';
 
 /**
  * GET /table-data/:externalDbId/:tableName
@@ -72,3 +72,5 @@ export const getTableColumns = asyncHandler(async (req: Request, res: Response) 
   const columns = await tableDataService.getTableColumns(externalDbId, tableName, res.locals.lang);
   res.json(columns);
 });
+
+

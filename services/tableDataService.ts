@@ -1,8 +1,8 @@
 import { Types } from 'mongoose';
-import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
-import ExternalDb from '../models/externalDbModel.ts';
-import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.ts';
+import DynamicModelRegistry from '../utils/dynamicModelRegistry';
+import ExternalDb from '../models/externalDbModel';
+import { assertOrThrow } from '../utils/errorHandlerUtils';
+import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService';
 import type {
   ITable,
   IParam,
@@ -166,3 +166,5 @@ export async function getTableColumns(
     type: p.type,
   }));
 }
+
+

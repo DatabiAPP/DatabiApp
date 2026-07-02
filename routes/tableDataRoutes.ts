@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import * as tableDataController from '../controllers/tableDataController.ts';
+import * as tableDataController from '../controllers/tableDataController';
 
 const router = Router();
 
@@ -13,3 +13,5 @@ router.get('/:externalDbId/:tableName/schema', tableDataController.getTableSchem
 router.get('/:externalDbId/:tableName/columns', tableDataController.getTableColumns);
 
 export default router;
+
+

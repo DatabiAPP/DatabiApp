@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
-import { generateSQL, isQueryResult } from '../utils/dbUtils.ts';
-import { decrypt } from '../utils/encryptationUtils.ts';
+import { generateSQL, isQueryResult } from '../utils/dbUtils';
+import { decrypt } from '../utils/encryptationUtils';
 
 async function executeGet<T>(url: string, token?: string): Promise<T> {
   const response = await axios.get<T>(url, {
@@ -80,3 +80,5 @@ async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
 }
 
 export default { syncTable, pingDbByUrl };
+
+

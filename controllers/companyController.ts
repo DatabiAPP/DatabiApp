@@ -1,10 +1,10 @@
 import { type Request, type Response } from 'express';
 import { Types } from 'mongoose';
-import * as companyService from '../services/companyService.ts';
-import * as userService from '../services/userService.ts';
-import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
-import { getParamAsString } from '../utils/paramUtils.ts';
+import * as companyService from '../services/companyService';
+import * as userService from '../services/userService';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
+import { getParamAsString } from '../utils/paramUtils';
 import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
@@ -122,3 +122,5 @@ export const getBusinessesForCompany = asyncHandler(async (req: Request, res: Re
   const businesses = await companyService.getBusinessesByCompanyId(companyId);
   res.json(businesses);
 });
+
+

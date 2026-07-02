@@ -1,7 +1,7 @@
 import { type Request, type Response } from 'express';
-import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import * as authService from '../services/authService.ts';
-import { getServerTexts } from '../i18n/index.ts';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils';
+import * as authService from '../services/authService';
+import { getServerTexts } from '../i18n/index';
 import { type LocalLoginPayload, type AuthSession, type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
@@ -110,3 +110,5 @@ export const logout = asyncHandler(async (_req: Request, res: Response) => {
   clearSessionCookie(res);
   res.json({ ok: true });
 });
+
+

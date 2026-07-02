@@ -1,4 +1,4 @@
-import { getProvinciaModel, getCantonModel, getDistritoModel } from '../models/Geographic.ts';
+import { getProvinciaModel, getCantonModel, getDistritoModel } from '../models/Geographic';
 import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
 
 export async function getProvincias(): Promise<IProvincia[]> {
@@ -27,3 +27,5 @@ export async function getDistritosDelCanton(idCanton: number): Promise<IDistrito
     .lean<{ _id: number; idCanton: number; nombre: string }[]>();
   return docs.map(d => ({ idDistrito: d._id, idCanton: d.idCanton, nombre: d.nombre }));
 }
+
+

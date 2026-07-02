@@ -9,6 +9,7 @@ export default defineConfig({
   splitting: false,
   sourcemap: false,
   shims: true,
+  dts: true, // Generar archivos .d.ts para verificar tipos
   // Mantener extensiones de archivos en imports
   esbuildOptions(options) {
     options.outExtension = {

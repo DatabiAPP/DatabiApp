@@ -5,10 +5,20 @@
   "env": {
     "NODE_ENV": "production"
   },
+  "builds": [
+    {
+      "src": "dist/index.js",
+      "use": "@vercel/node@3.x",
+      "config": {
+        "includeFiles": "dist/**"
+      }
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",
       "destination": "/dist/index.js"
     }
-  ]
+  ],
+  "public": false
 }

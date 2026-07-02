@@ -1,17 +1,27 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['api/index.ts'],
+  // Punto de entrada: server/index.ts
+  entry: ['server/index.ts'],
+
+  // Single file bundle
   format: ['cjs'],
   target: 'node20',
   outDir: 'dist',
   outExtension: () => ({ js: '.js' }),
+
+  // Limpieza y bundling completo
   clean: true,
   bundle: true,
   splitting: false,
   sourcemap: false,
   shims: true,
   dts: false,
-  // Incluir TODO el código local en el bundle, excluyendo solo node_modules
-  noExternal: [/^(?!node_modules)/],
+
+  // CRÍTICO: Incluir TODO el código local (controllers, services, routes, models, utils)
+  // SOLO excluir node_modules (dependencias externas)
+  noExternal: [/.*/],
+
+  // Minificación opcional (mejorar tamaño en Vercel)
+  minify: false,
 });

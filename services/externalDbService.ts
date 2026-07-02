@@ -1,15 +1,15 @@
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import mongoose from 'mongoose';
-import ExternalDb from '../models/externalDbModel.ts';
-import { Company } from '../models/companyModel.ts';
-import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
+import ExternalDb from '../models/externalDbModel';
+import { Company } from '../models/companyModel';
+import { assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
 import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
-import { validateAndGetUniqueKey } from '../utils/dbUtils.ts';
-import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.ts';
-import SyncLockManager from '../utils/syncLockManager.ts';
-import DeletionQueue from '../utils/deletionQueue.ts';
-import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.ts';
+import { validateAndGetUniqueKey } from '../utils/dbUtils';
+import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers';
+import SyncLockManager from '../utils/syncLockManager';
+import DeletionQueue from '../utils/deletionQueue';
+import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster';
 
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
@@ -21,7 +21,10 @@ const oid = (id: string) => new Types.ObjectId(id);
  * Obtiene la BD externa o lanza 404. Devuelve el documento completo.
  * Reutilizable por cualquier servicio que necesite acceder a una BD externa.
  */
-export async function getExternalDbOrThrow(externalDbId: string, lang?: string): Promise<IExternalDb> {
+export async function getExternalDbOrThrow(
+  externalDbId: string,
+  lang?: string
+): Promise<IExternalDb> {
   const t = getServerTexts(lang);
   const db = await ExternalDb.findById(oid(externalDbId)).exec();
   assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
@@ -112,7 +115,7 @@ export const deleteExternalDb = async (id: string) => {
   assertOrThrow(db, 404, 'Base externa no encontrada');
 
   // Eliminar colecciones dinámicas asociadas antes de borrar el documento
-  const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry.ts');
+  const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry');
   await DynamicModelRegistry.getInstance().dropCollectionsForDb(id, db.tables);
 
   await ExternalDb.findByIdAndDelete(id).exec();

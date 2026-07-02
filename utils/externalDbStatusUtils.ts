@@ -1,4 +1,4 @@
-import SyncLockManager from './syncLockManager.ts';
+import SyncLockManager from './syncLockManager';
 import { DataSourceStatusEnum, type ITable } from '@ikxvxn/databi-sharedtypes';
 
 export function getExternalDbStatusText(db: {
@@ -16,3 +16,5 @@ export function getExternalDbStatusText(db: {
 
   return DataSourceStatusEnum[db.status] as keyof typeof DataSourceStatusEnum;
 }
+
+

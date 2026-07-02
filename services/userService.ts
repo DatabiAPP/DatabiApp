@@ -1,9 +1,9 @@
 import bcrypt from 'bcrypt';
 import { type ClientSession } from 'mongoose';
-import { User, SALT_ROUNDS } from '../models/userModel.ts';
+import { User, SALT_ROUNDS } from '../models/userModel';
 import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
-import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
+import { assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
 
 const t = getServerTexts();
 
@@ -96,3 +96,5 @@ export async function getUserByEmail(email: string) {
 export async function getUserByGoogleId(googleId: string) {
   return await User.findOne({ googleId });
 }
+
+

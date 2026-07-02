@@ -1,8 +1,8 @@
 import type { Request, Response } from 'express';
-import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
-import * as geoQueryService from '../services/geoQueryService.ts';
-import { syncGeoData, isGeoDataLoaded } from '../services/geoSyncService.ts';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
+import * as geoQueryService from '../services/geoQueryService';
+import { syncGeoData, isGeoDataLoaded } from '../services/geoSyncService';
 
 // GET /geo/provincias
 export const getProvincias = asyncHandler(async (_req: Request, res: Response) => {
@@ -48,3 +48,5 @@ export const syncGeo = asyncHandler(async (req: Request, res: Response) => {
   const result = await syncGeoData();
   res.status(201).json(result);
 });
+
+

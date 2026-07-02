@@ -1,16 +1,16 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
-import ExternalDb from '../models/externalDbModel.ts';
+import ExternalDb from '../models/externalDbModel';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
-import { getOriginHandler } from './originStrategyHandlers.ts';
-import type { OriginHandler } from './originStrategyHandlers.ts';
-import { assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
-import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.ts';
-import DynamicModelRegistry from '../utils/dynamicModelRegistry.ts';
-import SyncLockManager from '../utils/syncLockManager.ts';
-import DeletionQueue from '../utils/deletionQueue.ts';
-import * as externalDbService from '../services/externalDbService.ts';
+import { getOriginHandler } from './originStrategyHandlers';
+import type { OriginHandler } from './originStrategyHandlers';
+import { assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
+import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils';
+import DynamicModelRegistry from '../utils/dynamicModelRegistry';
+import SyncLockManager from '../utils/syncLockManager';
+import DeletionQueue from '../utils/deletionQueue';
+import * as externalDbService from '../services/externalDbService';
 
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);
@@ -187,3 +187,5 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
 
   return ops;
 }
+
+

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import * as geoController from '../controllers/geoController.ts';
+import * as geoController from '../controllers/geoController';
 
 const router = Router();
 
@@ -14,3 +14,5 @@ router.get('/cantones/:idCanton/distritos', geoController.getDistritosByCanton);
 router.post('/sync', geoController.syncGeo);
 
 export default router;
+
+

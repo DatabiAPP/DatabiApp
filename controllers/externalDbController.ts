@@ -1,7 +1,7 @@
 import { type Request, type Response } from 'express';
-import * as externalDbService from '../services/externalDbService.ts';
-import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { getServerTexts } from '../i18n/index.ts';
+import * as externalDbService from '../services/externalDbService';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils';
+import { getServerTexts } from '../i18n/index';
 import {
   type IExternalDb,
   type ITable,
@@ -9,7 +9,7 @@ import {
   TypeOfOriginEnum,
   DataSourceStatusEnum,
 } from '@ikxvxn/databi-sharedtypes';
-import { extractParams, getParamAsString } from '../utils/paramUtils.ts';
+import { extractParams, getParamAsString } from '../utils/paramUtils';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
@@ -129,3 +129,5 @@ export const pingExternalDbByDbURL = asyncHandler(async (req: Request, res: Resp
 
   res.json({ ok: result });
 });
+
+

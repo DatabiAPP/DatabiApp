@@ -6,10 +6,10 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import * as helmetLib from 'helmet';
 import * as rateLimitLib from 'express-rate-limit';
-import routes from './routes/routes.js';
-import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
-import { initGeoDb } from './models/Geographic.ts';
-import { getServerTexts } from './i18n/index.ts';
+import routes from './routes/routes';
+import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster';
+import { initGeoDb } from './models/Geographic';
+import { getServerTexts } from './i18n/index';
 import dns from 'node:dns';
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
@@ -140,3 +140,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
 export default app;
 export { startServer };
+
+

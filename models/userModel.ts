@@ -57,3 +57,5 @@ export { SALT_ROUNDS };
 export const User = (mongoose.models.User ?? model<IUser>('User', UserSchema)) as Model<IUser>;
 
 // Necesario para el import de mongoose en ESM
+
+

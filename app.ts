@@ -90,7 +90,7 @@ app.use(cookieParser());
 // Rate limiting para rutas de autenticación
 const authLimiter = (rateLimitLib.default as any)({
   windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 5, // 5 intentos por IP
+  max: 20, // 20 intentos por IP
   message: 'Demasiados intentos de autenticación, intenta más tarde',
   standardHeaders: true, // Retornar info en `RateLimit-*` headers
   legacyHeaders: false,

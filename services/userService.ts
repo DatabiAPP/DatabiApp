@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { type ClientSession } from 'mongoose';
 import { User, SALT_ROUNDS } from '../models/userModel';
 import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
@@ -63,7 +63,11 @@ export async function updateUserLogin(userId: string) {
   return user;
 }
 
-export async function updateUserGoogleProfile(userId: string, googleId: string, avatarUrl?: string) {
+export async function updateUserGoogleProfile(
+  userId: string,
+  googleId: string,
+  avatarUrl?: string
+) {
   const updates: Record<string, any> = { googleId, provider: 'google' };
   if (avatarUrl) updates.avatarUrl = avatarUrl;
 
@@ -96,5 +100,3 @@ export async function getUserByEmail(email: string) {
 export async function getUserByGoogleId(googleId: string) {
   return await User.findOne({ googleId });
 }
-
-

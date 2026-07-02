@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { Types } from 'mongoose';
 import { OAuth2Client } from 'google-auth-library';
 import {
@@ -60,9 +60,7 @@ export function getGoogleAuthUrl(): GoogleAuthStartResponse {
   return { redirectUrl: url };
 }
 
-export async function handleGoogleCallback(
-  code: string
-): Promise<LoginResponse> {
+export async function handleGoogleCallback(code: string): Promise<LoginResponse> {
   const t = getServerTexts();
 
   // Intercambiar código por tokens
@@ -82,11 +80,7 @@ export async function handleGoogleCallback(
 
   // Validar dominio corporativo único
   const domain = email.split('@')[1];
-  assertOrThrow(
-    domain === ALLOWED_DOMAIN,
-    403,
-    t.AUTH_DOMAIN_NOT_ALLOWED
-  );
+  assertOrThrow(domain === ALLOWED_DOMAIN, 403, t.AUTH_DOMAIN_NOT_ALLOWED);
 
   // Buscar o crear usuario
   let user = await User.findOne({ email });
@@ -115,9 +109,7 @@ export async function handleGoogleCallback(
 
 // ─── Login local ─────────────────────────────────────────────────────────────
 
-export async function loginWithPassword(
-  payload: LocalLoginPayload
-): Promise<LoginResponse> {
+export async function loginWithPassword(payload: LocalLoginPayload): Promise<LoginResponse> {
   const t = getServerTexts();
   const { email, password } = payload;
 
@@ -141,9 +133,7 @@ export async function loginWithPassword(
   return { ok: true, session: buildSession(user) };
 }
 // Flujo atómico de registro del propietario de una nueva compañía
-export async function registerOwnerFlow(
-  payload: RegisterPayload
-): Promise<RegisterResponse> {
+export async function registerOwnerFlow(payload: RegisterPayload): Promise<RegisterResponse> {
   const t = getServerTexts();
 
   await userService.validateEmailAvailable(payload.email);
@@ -177,11 +167,7 @@ export async function registerOwnerFlow(
     } as any);
 
     // 2. Crear usuario propietario vinculado a la compañía
-    const users = await userService.createOwner(
-      String(company._id),
-      payload,
-      session
-    );
+    const users = await userService.createOwner(String(company._id), payload, session);
 
     await session.commitTransaction();
 
@@ -195,13 +181,9 @@ export async function registerOwnerFlow(
 }
 // ─── Sesión ───────────────────────────────────────────────────────────────────
 
-export function buildGetSessionResponse(
-  session: AuthSession | null
-): GetSessionResponse {
+export function buildGetSessionResponse(session: AuthSession | null): GetSessionResponse {
   return {
     authenticated: session !== null,
     session,
   };
 }
-
-

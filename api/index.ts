@@ -1,8 +1,19 @@
 import app from '../app.js';
 import { startServer } from '../app.js';
+import { syncAllDatabases } from '../externalDbHelpers/externalDbGenericMaster.js';
+import { initGeoDb } from '../models/Geographic.js';
 
-// Iniciar servidor en Vercel
-// En Vercel, este es el entry point para la Serverless Function
+// Inicializar datos geográficos en Vercel Serverless
+try {
+  initGeoDb();
+} catch (error) {
+  console.error('[initGeoDb] Error:', error);
+}
+
+// Sincronizar bases de datos externas
+syncAllDatabases();
+
+// Iniciar servidor (si está disponible en el contexto)
 startServer().catch(error => {
   console.error('Failed to start server:', error);
   process.exit(1);

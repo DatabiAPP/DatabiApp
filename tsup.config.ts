@@ -1,28 +1,52 @@
 import { defineConfig } from 'tsup';
+import type { Plugin } from 'esbuild';
+import fs from 'fs';
+import path from 'path';
+
+/**
+ * Plugin esbuild personalizado que reescribe imports de .ts a .js
+ * Esto es necesario para Serverless Functions en Vercel (ESM nativo)
+ */
+const extRewriterPlugin: Plugin = {
+  name: 'ext-rewriter',
+  setup(build) {
+    build.onLoad({ filter: /\.[tj]s$/ }, async args => {
+      let contents = await fs.promises.readFile(args.path, 'utf8');
+
+      // Reescribir: import X from './path' -> import X from './path.js'
+      // Solo si no terminan ya en .js o .json
+      contents = contents.replace(
+        /from\s+['"`](\.\.?\/[^'"`.]+)(?<!\.js)(?<!\.json)(['"`])/g,
+        "from '$1.js'$2"
+      );
+
+      return { contents, loader: 'ts' };
+    });
+  },
+};
 
 export default defineConfig({
-  // Punto de entrada: server/index.ts
-  entry: ['server/index.ts'],
+  // Procesar archivos individuales de api/
+  entry: ['api/index.ts'],
 
-  // Single file bundle
+  // Sin bundling - cada archivo se transpila independientemente
   format: ['esm'],
   target: 'node20',
-  outDir: 'dist',
+  outDir: 'dist/api',
   outExtension: () => ({ js: '.js' }),
 
-  // Limpieza y bundling completo
+  // Configuración para Serverless Functions
   clean: true,
-  bundle: true,
+  bundle: false,
   splitting: false,
   sourcemap: false,
   shims: true,
   dts: false,
 
-  // Incluir TODO el código local (controllers, services, routes, models, utils)
-  // Las dependencias npm se cargan en tiempo de ejecución (NO se bundlearn)
-  // Esto evita conflictos con require() dinámico en librerías como mongoose, dotenv, express, etc.
-  // Comportamiento por defecto de tsup: excluye node_modules automáticamente
+  // Procesar con plugin de reescritura de extensiones
+  esbuildOptions(options) {
+    options.plugins = [extRewriterPlugin];
+  },
 
-  // Minificación opcional (mejorar tamaño en Vercel)
   minify: false,
 });

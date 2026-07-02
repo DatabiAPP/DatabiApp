@@ -31,6 +31,6 @@
     "noEmit": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["server/**/*.ts", "*.ts"],
+  "include": ["api/**/*.ts", "*.ts"],
   "exclude": ["dist", "node_modules", "**/*.test.ts"]
 }

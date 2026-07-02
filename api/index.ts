@@ -1,5 +1,5 @@
-import app from '../app.js';
-import { startServer } from '../app.js';
+import app from '../app';
+import { startServer } from '../app';
 
 // Iniciar servidor en Vercel
 // En Vercel, este es el entry point para la Serverless Function
@@ -15,5 +15,3 @@ export const config = {
   runtime: 'nodejs',
   maxDuration: 60,
 };
-
-

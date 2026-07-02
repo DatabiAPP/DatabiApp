@@ -109,10 +109,17 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     setError(null);
     setIsLoading(true);
     try {
+      // 1. Login y obtener sesión del servidor
       const { session } = await loginLocal({ email: form.email, password: form.password });
+
+      // 2. Sincronizar sesión en Redux (PRIMERO, sin esperar getCompanies)
       dispatch(setSession(session));
+
+      // 3. Obtener empresas del usuario
       const companyIds = session.user.companyIds ?? [];
       const companies = companyIds.length > 0 ? await getCompanies(companyIds) : [];
+
+      // 4. Si hay 1 empresa, seleccionarla y redirigir. Si hay múltiples, elegir.
       if (companies.length === 1) {
         dispatch(setSelectedCompany(String(companies[0]._id)));
         router.push('/inicio');
@@ -126,9 +133,9 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
       if (type === 'server_unavailable') {
         setError(t.errors.serverUnavailable);
       } else if (type === 'auth') {
-        setError(message || t.errors.generic);
+        setError(t.errors.invalidCredentials ?? message);
       } else if (type === 'validation') {
-        setError(message || t.errors.generic);
+        setError(t.errors.validationError ?? message);
       } else {
         setError(message || t.errors.generic);
       }

@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry';
 import ExternalDb from '../models/externalDbModel';
 import { assertOrThrow } from '../utils/errorHandlerUtils';
-import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService';
+import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import type {
   ITable,
   IParam,
@@ -11,10 +11,7 @@ import type {
   IPaginatedResponse,
   ITableDataRequest,
 } from '@ikxvxn/databi-sharedtypes';
-import {
-  MAX_PAGE_SIZE,
-  DEFAULT_PAGE_SIZE,
-} from '@ikxvxn/databi-sharedtypes';
+import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
 
 export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
@@ -110,12 +107,7 @@ export async function getTableData(
 
   // Ejecutar consulta paginada en paralelo con count
   const [data, totalItems] = await Promise.all([
-    DynModel.find(mongoQuery)
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(safeLimit)
-      .lean()
-      .exec(),
+    DynModel.find(mongoQuery).sort(sortOptions).skip(skip).limit(safeLimit).lean().exec(),
     DynModel.countDocuments(mongoQuery).exec(),
   ]);
 
@@ -166,5 +158,3 @@ export async function getTableColumns(
     type: p.type,
   }));
 }
-
-

@@ -17,8 +17,8 @@ import { User, SALT_ROUNDS } from '../models/userModel';
 import { Company } from '../models/companyModel';
 import { assertOrThrow } from '../utils/errorHandlerUtils';
 import { getServerTexts } from '../i18n/index';
-import * as companyService from './companyService';
-import * as userService from './userService';
+import * as companyService from './companyService.js';
+import * as userService from './userService.js';
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,

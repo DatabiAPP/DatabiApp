@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
-import { sanitizeName } from './sanitizeUtils';
+import { sanitizeName } from './sanitizeUtils.js';
 
 export default class DynamicModelRegistry {
   private static _instance: DynamicModelRegistry | undefined;
@@ -120,5 +120,3 @@ export default class DynamicModelRegistry {
     }
   }
 }
-
-

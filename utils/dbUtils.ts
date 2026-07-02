@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
-import DynamicModelRegistry from './dynamicModelRegistry';
+import DynamicModelRegistry from './dynamicModelRegistry.js';
 import type { ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
-import { assertOrThrow } from './errorHandlerUtils';
-import { getServerTexts } from '../i18n/index';
+import { assertOrThrow } from './errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 
 export function generateSelectClause(params?: string[]): string {
   if (!params || params.length === 0 || (params.length === 1 && params[0] === '*')) return '*';
@@ -85,5 +85,3 @@ export function getUniqueKeyField(table: ITable): string {
   const keyParam = table.params!.find(p => p.isKey === true);
   return keyParam!.name;
 }
-
-

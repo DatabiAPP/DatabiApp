@@ -1,4 +1,4 @@
-import { es } from './es';
+import { es } from './es.js';
 
 // Idiomas soportados
 const langs = { es } as const;
@@ -16,5 +16,3 @@ export function getServerTexts(lang?: string) {
 }
 
 export type ServerTexts = typeof es;
-
-

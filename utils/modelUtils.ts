@@ -1,5 +1,5 @@
 import { Schema } from 'mongoose';
-import { decrypt } from './encryptationUtils';
+import { decrypt } from './encryptationUtils.js';
 import {
   DataSourceStatusEnum,
   SyncModeEnum,
@@ -25,7 +25,7 @@ function enumNumToKey<T extends Record<string, string | number>>(
 // Sanitiza params: elimina alias si es igual al name
 function sanitizeParams(params: any[] | undefined): any[] | undefined {
   if (!params) return params;
-  return params.map((param) => {
+  return params.map(param => {
     if (param.alias && param.alias === param.name) {
       const { alias, ...rest } = param;
       return rest;
@@ -37,7 +37,7 @@ function sanitizeParams(params: any[] | undefined): any[] | undefined {
 // Sanitiza tablas: aplica sanitizeParams a cada tabla
 function sanitizeTables(tables: any[] | undefined): any[] | undefined {
   if (!tables) return tables;
-  return tables.map((table) => ({
+  return tables.map(table => ({
     ...table,
     params: sanitizeParams(table.params),
   }));
@@ -57,7 +57,7 @@ export function externalDbInputSanitizer(schema: Schema) {
   // Pre-findOneAndUpdate: sanitizar tablas en updates
   schema.pre('findOneAndUpdate', function (next) {
     const update: any = this.getUpdate();
-    
+
     // Sanitizar $push de tablas
     if (update?.$push?.tables) {
       const table = update.$push.tables;
@@ -68,12 +68,12 @@ export function externalDbInputSanitizer(schema: Schema) {
         };
       }
     }
-    
+
     // Sanitizar $set de params en tablas
     if (update?.$set?.['tables.$.params']) {
       update.$set['tables.$.params'] = sanitizeParams(update.$set['tables.$.params']);
     }
-    
+
     this.setUpdate(update);
     next();
   });
@@ -98,13 +98,13 @@ export function externalBdTransformer(schema: Schema) {
       if (ret && ret.endpointUrl) {
         ret.endpointUrl = decrypt(ret.endpointUrl);
       }
-      
+
       // Transformar _id a id (como string)
       if (ret && ret._id) {
         ret.id = String(ret._id);
         delete ret._id;
       }
-      
+
       // Convertir enums numéricos a strings para el cliente
       if (ret && typeof ret.status === 'number') {
         ret.status = enumNumToKey(DataSourceStatusEnum, ret.status);
@@ -118,15 +118,13 @@ export function externalBdTransformer(schema: Schema) {
       if (ret && typeof ret.companyType === 'number') {
         ret.companyType = enumNumToKey(CompanyTypeEnum, ret.companyType);
       }
-      
+
       // Sanitizar tablas y params (eliminar alias redundantes)
       if (ret && ret.tables) {
         ret.tables = sanitizeTables(ret.tables);
       }
-      
+
       return ret;
     },
   });
 }
-
-

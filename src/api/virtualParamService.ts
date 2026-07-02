@@ -63,9 +63,9 @@ export async function updateVirtualParam(
 /**
  * Elimina un VirtualParam (transaccional con $unset)
  */
-export async function deleteVirtualParam(id: string): Promise<any> {
+export async function deleteVirtualParam(id: string): Promise<void> {
   const endpoint = VIRTUAL_PARAM_BY_ID_PATH(id);
-  return apiFetch(endpoint, { method: 'DELETE' });
+  await apiFetch(endpoint, { method: 'DELETE' });
 }
 
 /**

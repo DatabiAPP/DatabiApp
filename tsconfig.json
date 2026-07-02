@@ -1,47 +1,36 @@
 {
-  // Visit https://aka.ms/tsconfig to read more about this file
   "compilerOptions": {
-    // File Layout
-    // "rootDir": "./src",
-    // "outDir": "./dist",
-
-    // Environment Settings
-    // See also https://aka.ms/tsconfig/module
-    "module": "preserve",
-    "target": "esnext",
-    "moduleResolution": "bundler",
+    // Módulos y resolución
+    "module": "esnext",
+    "target": "es2020",
+    "moduleResolution": "node",
     "allowJs": true,
-    "checkJs": true,
-    // For nodejs:
-    // "lib": ["esnext"],
+    "checkJs": false,
+
+    // Librerías
+    "lib": ["es2020"],
     "types": ["node"],
-    // and npm install -D @types/node
 
-    // Other Outputs
-    "sourceMap": true,
-    "declaration": true,
-    "declarationMap": true,
+    // Salida
+    "sourceMap": false,
+    "declaration": false,
+    "declarationMap": false,
 
-    // Stricter Typechecking Options
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
+    // Rutas y directorios
+    "baseUrl": ".",
+    "rootDir": ".",
+    "outDir": "./dist",
 
-    // Style Options
-    // "noImplicitReturns": true,
-    // "noImplicitOverride": true,
-    // "noUnusedLocals": true,
-    // "noUnusedParameters": true,
-    // "noFallthroughCasesInSwitch": true,
-    // "noPropertyAccessFromIndexSignature": true,
-
-    // Recommended Options
+    // Strictness
     "strict": true,
-    "jsx": "react-jsx",
-    "verbatimModuleSyntax": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
     "isolatedModules": true,
-    "noUncheckedSideEffectImports": true,
-    "moduleDetection": "force",
-    "skipLibCheck": true
+    "noEmit": true,
+    "verbatimModuleSyntax": true
   },
-  "exclude": ["dist", "node_modules"]
+  "include": ["server/**/*.ts", "*.ts"],
+  "exclude": ["dist", "node_modules", "**/*.test.ts"]
 }

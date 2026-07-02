@@ -14,6 +14,7 @@ import { useFieldBlur } from '@/hooks/useFieldBlur';
 import { useAppDispatch } from '@/hooks/useStore';
 import { setSession, setSelectedCompany } from '@/store/authSlice';
 import { getCompanies } from '@/api/companyService';
+import { normalizeError } from '@/utils/errorNormalizer';
 
 const locale = getLocaleTexts();
 const t = locale.pages.login;
@@ -57,7 +58,11 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     }
   };
 
-  const { onBlur: emailBlur, onDebouncedChange: onEmailChange, validate: validateEmail_ } = useFieldBlur(
+  const {
+    onBlur: emailBlur,
+    onDebouncedChange: onEmailChange,
+    validate: validateEmail_,
+  } = useFieldBlur(
     'email',
     form.email,
     validateEmail,
@@ -65,7 +70,11 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     setFieldErrors
   );
 
-  const { onBlur: passwordBlur, onDebouncedChange: onPasswordChange, validate: validatePassword_ } = useFieldBlur(
+  const {
+    onBlur: passwordBlur,
+    onDebouncedChange: onPasswordChange,
+    validate: validatePassword_,
+  } = useFieldBlur(
     'password',
     form.password,
     validatePasswordLogin,
@@ -111,11 +120,17 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
         router.push('/login/select-business');
       }
     } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : t.errors.generic;
-      if (errorMsg.includes('Failed to fetch') || errorMsg.includes('ERR_') || errorMsg.includes('ECONNREFUSED')) {
+      const { type, message } = normalizeError(err);
+
+      // Mostrar mensaje amigable según el tipo de error
+      if (type === 'server_unavailable') {
         setError(t.errors.serverUnavailable);
+      } else if (type === 'auth') {
+        setError(t.errors.invalidCredentials ?? message);
+      } else if (type === 'validation') {
+        setError(t.errors.validationError ?? message);
       } else {
-        setError(errorMsg);
+        setError(message || t.errors.generic);
       }
     } finally {
       setIsLoading(false);
@@ -128,7 +143,13 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     try {
       await startGoogleLogin();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t.errors.google);
+      const { message, type } = normalizeError(err);
+
+      if (type === 'server_unavailable') {
+        setError(t.errors.serverUnavailable);
+      } else {
+        setError(message || t.errors.google);
+      }
       setIsGoogleLoading(false);
     }
   }

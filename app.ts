@@ -46,11 +46,13 @@ const corsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 200,
 };
 
 // Middlewares de seguridad
 app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
 app.use(cors(corsOptions));
+app.options('*', cors(corsOptions)); // Manejar preflights de CORS para todas las rutas
 app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload
 app.use(cookieParser());
 

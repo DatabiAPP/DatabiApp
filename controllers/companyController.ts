@@ -8,6 +8,12 @@ import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 
+// Helper para extraer un string único de params (Express tipea como string | string[])
+function getParamAsString(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0];
+  return value || '';
+}
+
 function getUserIdFromCookie(req: Request): string | null {
   const raw = req.cookies?.[COOKIE_NAME];
   if (!raw) return null;
@@ -22,7 +28,7 @@ function getUserIdFromCookie(req: Request): string | null {
 
 export const getCompanyById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { id } = req.params;
+  const id = getParamAsString(req.params.id);
   assertOrThrow(id, 400, t.ERR_COMPANY_ID_REQUIRED);
 
   const company = await companyService.getCompanyById(id);
@@ -54,7 +60,7 @@ export const getCompaniesByIds = asyncHandler(async (req: Request, res: Response
 
 export const updateCompany = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { id } = req.params;
+  const id = getParamAsString(req.params.id);
   const updates = req.body as Partial<ICompany>;
 
   assertOrThrow(id, 400, t.ERR_COMPANY_ID_REQUIRED);
@@ -66,7 +72,7 @@ export const updateCompany = asyncHandler(async (req: Request, res: Response) =>
 
 export const deleteCompany = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { id } = req.params;
+  const id = getParamAsString(req.params.id);
   assertOrThrow(id, 400, t.ERR_COMPANY_ID_REQUIRED);
 
   const deletedCompany = await companyService.deleteCompany(id);
@@ -75,7 +81,7 @@ export const deleteCompany = asyncHandler(async (req: Request, res: Response) =>
 
 export const addBusinessToCompany = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { companyId } = req.params;
+  const companyId = getParamAsString(req.params.companyId);
   const { name } = req.body as { name: string };
 
   assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
@@ -96,7 +102,8 @@ export const addBusinessToCompany = asyncHandler(async (req: Request, res: Respo
 
 export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { companyId, businessId } = req.params;
+  const companyId = getParamAsString(req.params.companyId);
+  const businessId = getParamAsString(req.params.businessId);
 
   assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
   assertOrThrow(businessId, 400, t.ERR_BUSINESS_ID_REQUIRED);
@@ -107,7 +114,7 @@ export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: 
 
 export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { companyId } = req.params;
+  const companyId = getParamAsString(req.params.companyId);
   assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
   const externalDbs = await companyService.getExternalDbsByCompanyId(companyId);
   res.json(externalDbs);
@@ -115,7 +122,7 @@ export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: R
 
 export const getBusinessesForCompany = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { companyId } = req.params;
+  const companyId = getParamAsString(req.params.companyId);
   assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
   const businesses = await companyService.getBusinessesByCompanyId(companyId);
   res.json(businesses);

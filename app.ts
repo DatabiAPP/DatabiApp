@@ -57,6 +57,11 @@ const authLimiter = (rateLimitLib.default as any)({
   message: 'Demasiados intentos de autenticación, intenta más tarde',
   standardHeaders: true, // Retornar info en `RateLimit-*` headers
   legacyHeaders: false,
+  // Deshabilitar validaciones de headers de proxy — Express ya maneja esto con trust proxy: 1
+  validate: {
+    xForwardedForHeader: false,
+    forwardedHeader: false,
+  },
 });
 
 app.use('/auth/login', authLimiter);

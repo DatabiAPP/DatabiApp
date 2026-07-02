@@ -26,23 +26,9 @@ function getMongoUri(): string {
 }
 const mongoUri = getMongoUri();
 
-// Configuración de CORS
-const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localhost:3000'];
-
+// Configuración de CORS - PERMISIVO TEMPORALMENTE PARA DEBUGGEAR
 const corsOptions = {
-  origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-    // Permitir peticiones sin origin (ej: peticiones desde localhost sin CORS, requests desde scripts locales)
-    if (!origin) {
-      return callback(null, true);
-    }
-
-    // Solo permitir orígenes en la lista blanca
-    if (allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-
-    callback(new Error('CORS no permitido'));
-  },
+  origin: true, // ✅ Permitir TODOS los orígenes (temporal)
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -51,44 +37,11 @@ const corsOptions = {
 
 // Middlewares de seguridad
 app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
-app.use(cors(corsOptions));
+app.use(cors(corsOptions)); // Usar el middleware cors de forma simple
 
-// Middleware explícito para interceptar y responder a preflights OPTIONS
+// Middleware para debuggear requests
 app.use((req, res, next) => {
-  const incomingOrigin = req.headers.origin || 'sin-origin';
-  console.log(`[CORS DEBUG] Method: ${req.method}, Origin: ${incomingOrigin}, URL: ${req.url}`);
-
-  if (req.method === 'OPTIONS') {
-    const origin = req.headers.origin || '';
-
-    // Verificar si el origen está en la whitelist
-    const isAllowed = !origin || allowedOrigins.includes(origin);
-
-    console.log(
-      `[CORS DEBUG] Preflight request. Origin: "${origin}", Allowed: ${isAllowed}, Whitelist: ${allowedOrigins.join(
-        ', '
-      )}`
-    );
-
-    if (isAllowed) {
-      // Inyectar manualmente headers CORS para satisfacer el preflight
-      res.setHeader('Access-Control-Allow-Origin', origin || '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Access-Control-Max-Age', '86400'); // 24 horas
-
-      console.log(`[CORS DEBUG] ✅ Preflight PERMITIDO. Headers inyectados.`);
-
-      // Responder inmediatamente con 200 OK
-      return res.sendStatus(200);
-    }
-
-    // Si origen no está permitido, rechazar
-    console.log(`[CORS DEBUG] ❌ Preflight RECHAZADO. Origen no en whitelist.`);
-    return res.status(403).json({ error: 'CORS no permitido' });
-  }
-
+  console.log(`[REQUEST] ${req.method} ${req.url} | Origin: ${req.headers.origin || 'sin-origin'}`);
   next();
 });
 

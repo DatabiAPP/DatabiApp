@@ -1,28 +1,22 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  // Punto de entrada: server/index.ts
-  entry: ['server/index.ts'],
+  // Procesar archivos individuales de api/ sin bundling
+  entry: ['api/index.ts'],
 
-  // Single file bundle
+  // Sin bundling - cada archivo se transpila independientemente
   format: ['esm'],
   target: 'node20',
-  outDir: 'dist',
+  outDir: 'dist/api',
   outExtension: () => ({ js: '.js' }),
 
-  // Limpieza y bundling completo
+  // Configuración para Serverless Functions de Vercel
   clean: true,
-  bundle: true,
+  bundle: false,
   splitting: false,
   sourcemap: false,
   shims: true,
   dts: false,
 
-  // Incluir TODO el código local (controllers, services, routes, models, utils)
-  // Las dependencias npm se cargan en tiempo de ejecución (NO se bundlearn)
-  // Esto evita conflictos con require() dinámico en librerías como mongoose, dotenv, express, etc.
-  // Comportamiento por defecto de tsup: excluye node_modules automáticamente
-
-  // Minificación opcional (mejorar tamaño en Vercel)
   minify: false,
 });

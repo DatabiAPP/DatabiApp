@@ -31,14 +31,14 @@ export function useGeoData({ province, canton }: UseGeoDataParams) {
 
   // Cargar provincias al montar el componente
   useEffect(() => {
-    dispatch(fetchProvinciasList() as any);
+    void dispatch(fetchProvinciasList());
   }, [dispatch]);
 
   // Retry periódico si provincias fallaron (errorPointer === 1)
   useEffect(() => {
     if (errorPointer !== 1) return;
     const interval = setInterval(() => {
-      dispatch(fetchProvinciasList() as any);
+      void dispatch(fetchProvinciasList());
     }, RETRY_PROVINCIAS_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [errorPointer, dispatch]);
@@ -50,7 +50,7 @@ export function useGeoData({ province, canton }: UseGeoDataParams) {
       if (!isNaN(provinciaNum)) {
         dispatch(setSelectedProvincia(provinciaNum));
         if (!cantonsByProvincia[provinciaNum]) {
-          dispatch(fetchCantonsByProvincia(provinciaNum) as any);
+          void dispatch(fetchCantonsByProvincia(provinciaNum));
         }
       }
     }
@@ -63,7 +63,7 @@ export function useGeoData({ province, canton }: UseGeoDataParams) {
       if (!isNaN(cantonNum)) {
         dispatch(setSelectedCanton(cantonNum));
         if (!distritosByCanton[cantonNum]) {
-          dispatch(fetchDistritosByCanton(cantonNum) as any);
+          void dispatch(fetchDistritosByCanton(cantonNum));
         }
       }
     }

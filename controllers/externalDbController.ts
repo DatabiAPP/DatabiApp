@@ -9,11 +9,11 @@ import {
   TypeOfOriginEnum,
   DataSourceStatusEnum,
 } from '@ikxvxn/databi-sharedtypes';
-import { extractParams } from '../utils/paramUtils.ts';
+import { extractParams, getParamAsString } from '../utils/paramUtils.ts';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { id } = req.params;
+  const id = getParamAsString(req.params.id);
   assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
 
   const found = await externalDbService.getExternalDbById(id);
@@ -44,7 +44,7 @@ export const createExternalDbWithTables = asyncHandler(async (req: Request, res:
 
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { id } = req.params;
+  const id = getParamAsString(req.params.id);
   const updates = req.body as Partial<IExternalDb>;
 
   assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
@@ -56,18 +56,19 @@ export const updateExternalDb = asyncHandler(async (req: Request, res: Response)
 
 export const deleteExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { id } = req.params;
+  const id = getParamAsString(req.params.id);
   assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
 
   const result = await externalDbService.requestDeleteExternalDb(id);
 
-  result.queued ? res.status(202).json({ queued: true, message: t.ERR_DELETION_QUEUED })
-  : res.json(result.deleted);
+  result.queued
+    ? res.status(202).json({ queued: true, message: t.ERR_DELETION_QUEUED })
+    : res.json(result.deleted);
 });
 
 export const addTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId } = req.params;
+  const externalDbId = getParamAsString(req.params.externalDbId);
   const table = req.body as ITable;
 
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
@@ -80,7 +81,8 @@ export const addTableToExternalDb = asyncHandler(async (req: Request, res: Respo
 
 export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId, tableName } = req.params;
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
   const tableUpdates = req.body as Partial<ITable>;
 
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
@@ -98,7 +100,8 @@ export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Re
 
 export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId, tableName } = req.params;
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
 
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
   assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);

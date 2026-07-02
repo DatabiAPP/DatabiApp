@@ -4,15 +4,10 @@ import * as companyService from '../services/companyService.ts';
 import * as userService from '../services/userService.ts';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
 import { getServerTexts } from '../i18n/index.ts';
+import { getParamAsString } from '../utils/paramUtils.ts';
 import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
-
-// Helper para extraer un string único de params (Express tipea como string | string[])
-function getParamAsString(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value[0] || '';
-  return value || '';
-}
 
 function getUserIdFromCookie(req: Request): string | null {
   const raw = req.cookies?.[COOKIE_NAME];

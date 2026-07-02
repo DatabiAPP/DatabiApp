@@ -16,3 +16,12 @@ export function extractParams<T extends string = string>(req: Request, keys: T[]
 
   return out;
 }
+
+/**
+ * Extrae un string único de un parámetro que puede ser string | string[]
+ * Express puede devolver array en algunos casos, este helper asegura un string.
+ */
+export function getParamAsString(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] || '';
+  return value || '';
+}

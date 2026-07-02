@@ -1,7 +1,7 @@
 import { type Request, type Response } from 'express';
 import * as tableDataService from '../services/tableDataService.ts';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.ts';
-import { extractParams } from '../utils/paramUtils.ts';
+import { extractParams, getParamAsString } from '../utils/paramUtils.ts';
 import { getServerTexts } from '../i18n/index.ts';
 
 /**
@@ -10,7 +10,8 @@ import { getServerTexts } from '../i18n/index.ts';
  */
 export const getTableData = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId, tableName } = req.params;
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
   const { page, limit, sortBy, sortOrder, search, searchColumns } = extractParams(req, [
     'page',
     'limit',
@@ -23,16 +24,19 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
   assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
 
-  const result = await tableDataService.getTableData({
-    externalDbId,
-    tableName,
-    page: page ? parseInt(page, 10) : 1,
-    limit: limit ? parseInt(limit, 10) : 20,
-    ...(sortBy && { sortBy }),
-    ...(sortOrder && { sortOrder: sortOrder as 'asc' | 'desc' }),
-    ...(search && { search }),
-    ...(searchColumns && { searchColumns: searchColumns.split(',').map(c => c.trim()) }),
-  }, res.locals.lang);
+  const result = await tableDataService.getTableData(
+    {
+      externalDbId,
+      tableName,
+      page: page ? parseInt(Array.isArray(page) ? page[0] : page, 10) : 1,
+      limit: limit ? parseInt(Array.isArray(limit) ? limit[0] : limit, 10) : 20,
+      ...(sortBy && { sortBy }),
+      ...(sortOrder && { sortOrder: sortOrder as 'asc' | 'desc' }),
+      ...(search && { search }),
+      ...(searchColumns && { searchColumns: searchColumns.split(',').map(c => c.trim()) }),
+    },
+    res.locals.lang
+  );
 
   res.json(result);
 });
@@ -43,7 +47,8 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
  */
 export const getTableSchema = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId, tableName } = req.params;
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
 
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
   assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
@@ -58,7 +63,8 @@ export const getTableSchema = asyncHandler(async (req: Request, res: Response) =
  */
 export const getTableColumns = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId, tableName } = req.params;
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
 
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
   assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);

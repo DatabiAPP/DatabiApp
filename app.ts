@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import routes from './routes/routes.js';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
 import { initGeoDb } from './models/Geographic.ts';
@@ -19,15 +21,45 @@ if (!mongoUri) {
   throw new Error('MONGO_URI no está definida en el environment');
 }
 
-// Middlewares
-app.use(
-  cors({
-    origin: process.env.FRONTEND_BASE_URL ?? 'http://localhost:3000',
-    credentials: true,
-  })
-);
-app.use(express.json());
+// Configuración de CORS
+const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localhost:3000'];
+
+const corsOptions = {
+  origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    // Rechazar si no hay origin
+    if (!origin) {
+      return callback(new Error('CORS: Origin requerido'));
+    }
+
+    // Solo permitir orígenes en la lista blanca
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    callback(new Error('CORS no permitido'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+// Middlewares de seguridad
+app.use(helmet()); // Headers de seguridad HTTP
+app.use(cors(corsOptions));
+app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload
 app.use(cookieParser());
+
+// Rate limiting para rutas de autenticación
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutos
+  max: 5, // 5 intentos por IP
+  message: 'Demasiados intentos de autenticación, intenta más tarde',
+  standardHeaders: true, // Retornar info en `RateLimit-*` headers
+  legacyHeaders: false,
+});
+
+app.use('/auth/login', authLimiter);
+app.use('/auth/register', authLimiter);
 
 // Middleware de idioma - extrae el idioma del header Accept-Language
 app.use((req, res, next) => {
@@ -49,6 +81,7 @@ app.use((req, res, next) => {
 // Error handler (último middleware)
 app.use((err: any, req: any, res: any, next: any) => {
   const t = getServerTexts(res.locals?.lang);
+  const isProduction = process.env.NODE_ENV === 'production';
 
   let status = err && err.status ? err.status : 500;
   let message = err && err.message ? err.message : t.ERR_INTERNAL;
@@ -58,7 +91,14 @@ app.use((err: any, req: any, res: any, next: any) => {
     message = t.ERR_DUPLICATE_ENTITY;
   }
 
+  // Log del error en servidor (sin exponer detalles al cliente)
   console.error('Unhandled error:', err);
+
+  // En producción, ocultar detalles técnicos
+  if (isProduction && status === 500) {
+    message = t.ERR_INTERNAL;
+  }
+
   res.status(status).json({ error: message });
 });
 

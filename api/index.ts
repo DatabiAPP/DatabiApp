@@ -10,8 +10,13 @@ try {
   console.error('[initGeoDb] Error:', error);
 }
 
-// Sincronizar bases de datos externas
-syncAllDatabases();
+// Sincronizar bases de datos externas (esperando a que termine)
+try {
+  await syncAllDatabases();
+  console.log('[API] Sincronización de BD externas completada');
+} catch (error) {
+  console.error('[API] Error sincronizando bases de datos:', error);
+}
 
 // Iniciar servidor (si está disponible en el contexto)
 startServer().catch(error => {

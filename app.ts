@@ -126,4 +126,10 @@ async function startServer() {
   }
 }
 
-startServer();
+// Solo iniciar si se ejecuta directamente (no es importado)
+if (import.meta.url === `file://${process.argv[1]}`) {
+  startServer();
+}
+
+export default app;
+export { startServer };

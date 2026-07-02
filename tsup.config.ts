@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['app.ts'],
+  entry: ['app.ts', 'api/index.ts'],
   format: ['esm'],
   target: 'node20',
   outDir: 'dist',

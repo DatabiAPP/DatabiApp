@@ -4,9 +4,9 @@ import mongoose from 'mongoose';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
-import routes from './routes/routes.js';
+import * as helmetLib from 'helmet';
+import * as rateLimitLib from 'express-rate-limit';
+import routes from './routes/routes.ts';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
 import { initGeoDb } from './models/Geographic.ts';
 import { getServerTexts } from './i18n/index.ts';
@@ -44,13 +44,13 @@ const corsOptions = {
 };
 
 // Middlewares de seguridad
-app.use(helmet()); // Headers de seguridad HTTP
+app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload
 app.use(cookieParser());
 
 // Rate limiting para rutas de autenticación
-const authLimiter = rateLimit({
+const authLimiter = (rateLimitLib.default as any)({
   windowMs: 15 * 60 * 1000, // 15 minutos
   max: 5, // 5 intentos por IP
   message: 'Demasiados intentos de autenticación, intenta más tarde',

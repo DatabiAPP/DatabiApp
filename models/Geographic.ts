@@ -35,13 +35,13 @@ const DistritoSchema = new mongoose.Schema(
  * Inicializa la conexión a la BD GEO_CR y registra los modelos.
  * Llamar una vez al arrancar el servidor (app.ts).
  */
-export function initGeoDb(): void {
+export async function initGeoDb(): Promise<void> {
   const uri = process.env.GEO_MONGO_URI;
   if (!uri) {
-    console.error('[Geographic] GEO_MONGO_URI no está definida — módulo geo deshabilitado');
-    return;
+    throw new Error('[Geographic] GEO_MONGO_URI no está definida — módulo geo deshabilitado');
   }
-  MultiDbManager.getInstance().getConnection(uri, GEO_DB_NAME);
+  const conn = MultiDbManager.getInstance().getConnection(uri, GEO_DB_NAME);
+  await conn.asPromise(); // Esperar a que la conexión esté lista
   console.log('[Geographic] Conexión a GEO_CR inicializada');
 }
 

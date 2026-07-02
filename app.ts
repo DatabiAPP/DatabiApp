@@ -124,11 +124,7 @@ async function startServer() {
     // Servidor escuchando
     app.listen(port, () => {
       console.log(`Server listening on port ${port}`);
-      try {
-        initGeoDb();
-      } catch (error) {
-        console.error('[initGeoDb] Error:', error);
-      }
+      initGeoDb().catch(error => console.error('[initGeoDb] Error:', error));
       syncAllDatabases();
     });
   } catch (err) {

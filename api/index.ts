@@ -5,7 +5,8 @@ import { initGeoDb } from '../models/Geographic.js';
 
 // Inicializar datos geográficos en Vercel Serverless
 try {
-  initGeoDb();
+  await initGeoDb();
+  console.log('[API] Conexión GEO_CR lista');
 } catch (error) {
   console.error('[initGeoDb] Error:', error);
 }

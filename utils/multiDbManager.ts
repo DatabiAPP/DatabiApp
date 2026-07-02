@@ -49,13 +49,15 @@ export class MultiDbManager {
       console.log(`[MultiDbManager] Conectado a BD: ${dbName}`);
     });
 
-    conn.on('error', (err) => {
+    conn.on('error', err => {
       console.error(`[MultiDbManager] Error en BD "${dbName}":`, err);
     });
 
     conn.on('disconnected', () => {
-      console.warn(`[MultiDbManager] Desconectado de BD: ${dbName}`);
-      this.connections.delete(dbName);
+      console.warn(
+        `[MultiDbManager] Desconectado de BD: ${dbName} — Mongoose reconectará automáticamente`
+      );
+      // No eliminamos del Map: Mongoose maneja la reconexión automáticamente
     });
 
     this.connections.set(dbName, conn);
@@ -70,11 +72,7 @@ export class MultiDbManager {
    * @param modelName Nombre del modelo/colección
    * @param schema    Schema de Mongoose
    */
-  getModel<T>(
-    dbName: string,
-    modelName: string,
-    schema: mongoose.Schema
-  ): mongoose.Model<T> {
+  getModel<T>(dbName: string, modelName: string, schema: mongoose.Schema): mongoose.Model<T> {
     const conn = this.connections.get(dbName);
 
     if (!conn) {
@@ -114,5 +112,3 @@ export class MultiDbManager {
     this.connections.clear();
   }
 }
-
-

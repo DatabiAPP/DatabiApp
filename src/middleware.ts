@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
  */
 
 const PUBLIC_EXACT = ['/login'];
-const PUBLIC_PREFIXES = ['/auth'];
+const PUBLIC_PREFIXES = ['/auth', '/api'];
 const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 
 function isPublic(pathname: string): boolean {

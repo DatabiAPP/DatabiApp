@@ -15,11 +15,16 @@ dns.setServers(['1.1.1.1', '1.0.0.1']);
 
 const app = express();
 const port = process.env.PORT || 3001;
-const mongoUri = process.env.MONGO_URI;
 
-if (!mongoUri) {
-  throw new Error('MONGO_URI no está definida en el environment');
+// Validar y obtener mongoUri de forma type-safe
+function getMongoUri(): string {
+  const uri = process.env.MONGO_URI;
+  if (!uri) {
+    throw new Error('MONGO_URI no está definida en el environment');
+  }
+  return uri;
 }
+const mongoUri = getMongoUri();
 
 // Configuración de CORS
 const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localhost:3000'];

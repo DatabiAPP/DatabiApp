@@ -75,6 +75,15 @@ app.use((req, res, next) => {
   next();
 });
 
+// Health check route
+app.get('/', (req, res) => {
+  res.status(200).json({
+    status: 'success',
+    message: 'DATABI Server is online',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.use('/', routes);
 
 // Middleware de logging

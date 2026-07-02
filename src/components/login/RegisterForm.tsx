@@ -175,7 +175,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
             setForm((prev) => {
               const newStep2: RegisterStep2Values = { ...prev.step2 };
               fieldsToDelete.forEach((f) => {
-                (newStep2 as Record<string, string>)[f] = '';
+                (newStep2 as unknown as Record<string, string>)[f] = '';
               });
               return { ...prev, step2: newStep2 };
             });
@@ -185,7 +185,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
           setForm((prev) => {
             const newStep3: RegisterStep3Values = { ...prev.step3 };
             fieldsToDelete.forEach((f) => {
-              (newStep3 as Record<string, string>)[f] = '';
+              (newStep3 as unknown as Record<string, string>)[f] = '';
             });
             return { ...prev, step3: newStep3 };
           });

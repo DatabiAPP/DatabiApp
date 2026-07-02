@@ -1,18 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiFetch } from '@/api/apiClient';
 import { AUTH_GOOGLE_CALLBACK_PATH } from '@/config/api';
 import type { LoginResponse } from '@ikxvxn/databi-sharedtypes';
 
 /**
- * Página de callback OAuth de Google.
- * Google redirige aquí con ?code=...&state=...
- * Esta página reenvía el code al servidor Express,
- * que valida, crea la cookie de sesión y responde.
+ * Componente que maneja la lógica de callback de Google
+ * Separado porque usa useSearchParams() que requiere Suspense Boundary
  */
-export default function GoogleCallbackPage() {
+function GoogleCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
@@ -61,5 +59,25 @@ export default function GoogleCallbackPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#071528]">
       <p className="text-white/60 text-sm animate-pulse">Autenticando con Google…</p>
     </div>
+  );
+}
+
+/**
+ * Página de callback OAuth de Google.
+ * Google redirige aquí con ?code=...&state=...
+ * Esta página reenvía el code al servidor Express,
+ * que valida, crea la cookie de sesión y responde.
+ */
+export default function GoogleCallbackPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#071528]">
+          <p className="text-white/60 text-sm animate-pulse">Cargando…</p>
+        </div>
+      }
+    >
+      <GoogleCallbackContent />
+    </Suspense>
   );
 }

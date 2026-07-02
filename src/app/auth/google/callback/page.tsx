@@ -31,7 +31,9 @@ function GoogleCallbackContent() {
     apiFetch<LoginResponse>(`${AUTH_GOOGLE_CALLBACK_PATH}?${params.toString()}`, {
       credentials: 'include',
     })
-      .then(() => {
+      .then(async () => {
+        // Setear cookie marker en el dominio del frontend para el middleware
+        await fetch('/api/auth/marker', { method: 'POST' });
         router.replace('/inicio');
       })
       .catch((err: unknown) => {

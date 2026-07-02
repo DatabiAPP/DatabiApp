@@ -30,13 +30,18 @@ export async function getSession(): Promise<GetSessionResponse | null> {
 
 /**
  * Inicia sesión con email y contraseña.
- * El servidor establece la cookie HttpOnly de sesión.
+ * El servidor establece la cookie HttpOnly de sesión en su dominio.
+ * Adicionalmente se setea una cookie marker en el dominio del frontend
+ * para que el middleware de Next.js pueda detectar la sesión activa.
  */
 export async function loginLocal(payload: LocalLoginPayload): Promise<LoginResponse> {
-  return apiFetch<LoginResponse>(AUTH_LOGIN_PATH, {
+  const result = await apiFetch<LoginResponse>(AUTH_LOGIN_PATH, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  // Setear cookie en dominio del frontend para el middleware
+  await fetch('/api/auth/marker', { method: 'POST' });
+  return result;
 }
 
 /**
@@ -61,9 +66,13 @@ export async function register(payload: RegisterPayload): Promise<RegisterRespon
 
 /**
  * Cierra sesión: el servidor limpia la cookie.
+ * También limpia la cookie marker del dominio del frontend.
  */
 export async function logout(): Promise<LogoutResponse> {
-  return apiFetch<LogoutResponse>(AUTH_LOGOUT_PATH, {
+  const result = await apiFetch<LogoutResponse>(AUTH_LOGOUT_PATH, {
     method: 'POST',
   });
+  // Limpiar cookie del dominio del frontend
+  await fetch('/api/auth/marker', { method: 'DELETE' });
+  return result;
 }

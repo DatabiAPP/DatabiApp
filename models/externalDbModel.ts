@@ -6,8 +6,8 @@ import {
   AutomaticSyncModeEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import mongoose from 'mongoose';
-import { encrypt } from '../utils/encryptationUtils';
-import { externalBdTransformer, externalDbInputSanitizer } from '../utils/modelUtils';
+import { encrypt } from '../utils/encryptationUtils.js';
+import { externalBdTransformer, externalDbInputSanitizer } from '../utils/modelUtils.js';
 
 const { Schema, model, Types } = mongoose;
 
@@ -95,5 +95,3 @@ externalBdTransformer(ExternalDbSchema);
 const ExternalDb = mongoose.models?.ExternalDb || model('ExternalDb', ExternalDbSchema as any);
 
 export default ExternalDb;
-
-

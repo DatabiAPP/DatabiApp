@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { MultiDbManager } from '../utils/multiDbManager';
+import { MultiDbManager } from '../utils/multiDbManager.js';
 import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
 
 const GEO_DB_NAME = 'GEO_CR';
@@ -62,5 +62,3 @@ export function getCantonModel(): mongoose.Model<ICanton> {
 export function getDistritoModel(): mongoose.Model<IDistrito> {
   return MultiDbManager.getInstance().getModel<IDistrito>(GEO_DB_NAME, 'Distrito', DistritoSchema);
 }
-
-

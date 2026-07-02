@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import * as companyController from '../controllers/companyController';
+import * as companyController from '../controllers/companyController.js';
 
 const router = Router();
 
@@ -17,5 +17,3 @@ router.get('/:companyId/businesses', companyController.getBusinessesForCompany);
 router.get('/:companyId/external-dbs', companyController.getExternalDbsForCompany);
 
 export default router;
-
-

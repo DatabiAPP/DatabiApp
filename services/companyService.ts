@@ -1,8 +1,8 @@
-import { Company } from '../models/companyModel';
-import { getExternalDbStatusText } from '../utils/externalDbStatusUtils';
+import { Company } from '../models/companyModel.js';
+import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.js';
 import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
-import { assertOrThrow } from '../utils/errorHandlerUtils';
-import { getServerTexts } from '../i18n/index';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 
 // Payload type aliases
@@ -117,5 +117,3 @@ export const removeBusinessFromCompany = async (companyId: string, businessId: s
     { $pull: { businesses: { _id: oid(businessId) } } }
   );
 };
-
-

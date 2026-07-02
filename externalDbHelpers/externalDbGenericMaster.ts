@@ -1,16 +1,16 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
-import ExternalDb from '../models/externalDbModel';
+import ExternalDb from '../models/externalDbModel.js';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { getOriginHandler } from './originStrategyHandlers.js';
 import type { OriginHandler } from './originStrategyHandlers.js';
-import { assertOrThrow } from '../utils/errorHandlerUtils';
-import { getServerTexts } from '../i18n/index';
-import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils';
-import DynamicModelRegistry from '../utils/dynamicModelRegistry';
-import SyncLockManager from '../utils/syncLockManager';
-import DeletionQueue from '../utils/deletionQueue';
-import * as externalDbService from '../services/externalDbService';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
+import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.js';
+import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
+import SyncLockManager from '../utils/syncLockManager.js';
+import DeletionQueue from '../utils/deletionQueue.js';
+import * as externalDbService from '../services/externalDbService.js';
 
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);

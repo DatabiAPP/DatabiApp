@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import * as externalDbController from '../controllers/externalDbController';
+import * as externalDbController from '../controllers/externalDbController.js';
 
 const router = Router();
 
@@ -19,5 +19,3 @@ router.put('/:externalDbId/tables/:tableName', externalDbController.updateTableT
 router.delete('/:externalDbId/tables/:tableName', externalDbController.removeTableFromExternalDb);
 
 export default router;
-
-

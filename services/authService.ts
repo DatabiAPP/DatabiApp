@@ -13,10 +13,10 @@ import {
   type RegisterResponse,
   CompanyTypeEnum,
 } from '@ikxvxn/databi-sharedtypes';
-import { User, SALT_ROUNDS } from '../models/userModel';
-import { Company } from '../models/companyModel';
-import { assertOrThrow } from '../utils/errorHandlerUtils';
-import { getServerTexts } from '../i18n/index';
+import { User, SALT_ROUNDS } from '../models/userModel.js';
+import { Company } from '../models/companyModel.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 import * as companyService from './companyService.js';
 import * as userService from './userService.js';
 

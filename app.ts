@@ -31,9 +31,9 @@ const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localh
 
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-    // Rechazar si no hay origin
+    // Permitir peticiones sin origin (ej: peticiones desde localhost sin CORS, requests desde scripts locales)
     if (!origin) {
-      return callback(new Error('CORS: Origin requerido'));
+      return callback(null, true);
     }
 
     // Solo permitir orígenes en la lista blanca

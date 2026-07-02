@@ -6,7 +6,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import * as helmetLib from 'helmet';
 import * as rateLimitLib from 'express-rate-limit';
-import routes from './routes/routes.ts';
+import routes from './routes/routes.js';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
 import { initGeoDb } from './models/Geographic.ts';
 import { getServerTexts } from './i18n/index.ts';

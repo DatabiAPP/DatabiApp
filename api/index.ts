@@ -12,6 +12,6 @@ export default app;
 
 // Configuración para Vercel
 export const config = {
-  runtime: 'nodejs20.x',
+  runtime: 'nodejs',
   maxDuration: 60,
 };

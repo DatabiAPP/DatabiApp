@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "main": "dist/app.js",
   "scripts": {
     "predev": "npm install @ikxvxn/databi-sharedtypes@latest",

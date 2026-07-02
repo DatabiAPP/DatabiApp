@@ -53,13 +53,31 @@ const corsOptions = {
 app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
 app.use(cors(corsOptions));
 
-// Middleware global para manejar preflights de CORS (OPTIONS)
+// Middleware explícito para interceptar y responder a preflights OPTIONS
 app.use((req, res, next) => {
   if (req.method === 'OPTIONS') {
-    cors(corsOptions)(req, res, next);
-  } else {
-    next();
+    const origin = req.headers.origin || '';
+
+    // Verificar si el origen está en la whitelist
+    const isAllowed = !origin || allowedOrigins.includes(origin);
+
+    if (isAllowed) {
+      // Inyectar manualmente headers CORS para satisfacer el preflight
+      res.setHeader('Access-Control-Allow-Origin', origin || '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Max-Age', '86400'); // 24 horas
+
+      // Responder inmediatamente con 200 OK
+      return res.sendStatus(200);
+    }
+
+    // Si origen no está permitido, rechazar
+    return res.status(403).json({ error: 'CORS no permitido' });
   }
+
+  next();
 });
 
 app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload

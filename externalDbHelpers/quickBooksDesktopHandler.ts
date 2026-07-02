@@ -62,9 +62,8 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
   const table = arg2 as ITable;
 
   // quitar cuando se publique el npm
-  // @ts-expect-error sourceRef puede no estar en IParam en versiones antiguas
   const paramsToFetch = (table.params || [])
-    .filter((p: IParam) => !p.sourceRef)
+    .filter((p: IParam) => '') //!p.sourceRef
     .map((p: IParam) => p.name);
 
   const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];

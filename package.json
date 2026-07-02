@@ -7,6 +7,7 @@
   "scripts": {
     "predev": "npm install @ikxvxn/databi-sharedtypes@latest",
     "dev": "tsx watch app.ts",
+    "prebuild": "npm install @ikxvxn/databi-sharedtypes@latest",
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "start": "node dist/app.js",

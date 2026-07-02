@@ -5,9 +5,10 @@
   "env": {
     "NODE_ENV": "production"
   },
-  "functions": {
-    "dist/index.js": {
-      "runtime": "nodejs20.x"
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/dist/index.js"
     }
-  }
+  ]
 }

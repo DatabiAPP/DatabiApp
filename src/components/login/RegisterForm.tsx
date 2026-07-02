@@ -123,17 +123,35 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
     []
   );
 
-  const { onBlur: handleEmailBlur, onDebouncedChange: onEmailChange } = useFieldBlur('email', form.step3.email, validateEmail, setError, setErrorFields);
-  const { onBlur: handlePasswordBlur, onDebouncedChange: onPasswordChange } = useFieldBlur('password', form.step3.password, validatePassword, setError, setErrorFields);
-  const { onBlur: handleConfirmPasswordBlur, onDebouncedChange: onConfirmPasswordChange } = useFieldBlur(
-    'confirmPassword',
-    form.step3.confirmPassword,
-    (v) => validatePasswordMatch(form.step3.password, v),
+  const { onBlur: handleEmailBlur, onDebouncedChange: onEmailChange } = useFieldBlur(
+    'email',
+    form.step3.email,
+    validateEmail,
     setError,
     setErrorFields
   );
-  const { onBlur: handlePhoneBlur, onDebouncedChange: onPhoneChange } = useFieldBlur('phone', form.step2.phone, validateIDNumber, setError, setErrorFields);
-
+  const { onBlur: handlePasswordBlur, onDebouncedChange: onPasswordChange } = useFieldBlur(
+    'password',
+    form.step3.password,
+    validatePassword,
+    setError,
+    setErrorFields
+  );
+  const { onBlur: handleConfirmPasswordBlur, onDebouncedChange: onConfirmPasswordChange } =
+    useFieldBlur(
+      'confirmPassword',
+      form.step3.confirmPassword,
+      (v) => validatePasswordMatch(form.step3.password, v),
+      setError,
+      setErrorFields
+    );
+  const { onBlur: handlePhoneBlur, onDebouncedChange: onPhoneChange } = useFieldBlur(
+    'phone',
+    form.step2.phone,
+    validateIDNumber,
+    setError,
+    setErrorFields
+  );
 
   const handleNext = useCallback(() => {
     if (step === 1 && idType) {
@@ -150,12 +168,14 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
     if (step > 1) {
       if (errorFields.size > 0) {
         if (step === 2) {
-          const fieldsToDelete = Array.from(errorFields).filter((f) => f === 'phone' || f === 'idNumber');
+          const fieldsToDelete = Array.from(errorFields).filter(
+            (f) => f === 'phone' || f === 'idNumber'
+          );
           if (fieldsToDelete.length > 0) {
             setForm((prev) => {
-              const newStep2 = { ...prev.step2 };
+              const newStep2: RegisterStep2Values = { ...prev.step2 };
               fieldsToDelete.forEach((f) => {
-                (newStep2 as any)[f] = '';
+                (newStep2 as unknown as Record<string, string>)[f] = '';
               });
               return { ...prev, step2: newStep2 };
             });
@@ -163,8 +183,10 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
         } else if (step === 3) {
           const fieldsToDelete = Array.from(errorFields).filter((f) => f === 'email');
           setForm((prev) => {
-            const newStep3 = { ...prev.step3 };
-            fieldsToDelete.forEach((f) => { (newStep3 as any)[f] = ''; });
+            const newStep3: RegisterStep3Values = { ...prev.step3 };
+            fieldsToDelete.forEach((f) => {
+              (newStep3 as unknown as Record<string, string>)[f] = '';
+            });
             return { ...prev, step3: newStep3 };
           });
         }
@@ -290,7 +312,10 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                     placeholder={t.step2.phone}
                     className="auth-input"
                     value={form.step2.phone}
-                    onValueChange={(_, v) => { setField('phone', v); onPhoneChange(v); }}
+                    onValueChange={(_, v) => {
+                      setField('phone', v);
+                      onPhoneChange(v);
+                    }}
                     onBlur={handlePhoneBlur}
                   />
                 </div>
@@ -411,7 +436,10 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                   placeholder={t.step3.email}
                   className="auth-input"
                   value={form.step3.email}
-                  onChange={(e) => { setFieldStep3('email', e.target.value); onEmailChange(e.target.value); }}
+                  onChange={(e) => {
+                    setFieldStep3('email', e.target.value);
+                    onEmailChange(e.target.value);
+                  }}
                   onBlur={handleEmailBlur}
                 />
               </div>
@@ -422,7 +450,10 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                   placeholder={t.step3.password}
                   className="auth-input pr-10"
                   value={form.step3.password}
-                  onChange={(e) => { setFieldStep3('password', e.target.value); onPasswordChange(e.target.value); }}
+                  onChange={(e) => {
+                    setFieldStep3('password', e.target.value);
+                    onPasswordChange(e.target.value);
+                  }}
                   onBlur={handlePasswordBlur}
                 />
                 <button
@@ -443,7 +474,10 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                   placeholder={t.step3.confirmPassword}
                   className="auth-input pr-10"
                   value={form.step3.confirmPassword}
-                  onChange={(e) => { setFieldStep3('confirmPassword', e.target.value); onConfirmPasswordChange(e.target.value); }}
+                  onChange={(e) => {
+                    setFieldStep3('confirmPassword', e.target.value);
+                    onConfirmPasswordChange(e.target.value);
+                  }}
                   onBlur={handleConfirmPasswordBlur}
                 />
                 <button
@@ -479,14 +513,16 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
             className="btn-primary px-8"
             onClick={step === 3 ? handleFinish : handleNext}
             disabled={
-              step === 1
-                ? !idType
-                : step === 2
-                  ? !isStep2Complete
-                  : !isStep3Complete || submitting
+              step === 1 ? !idType : step === 2 ? !isStep2Complete : !isStep3Complete || submitting
             }
           >
-            {step === 3 && submitting ? <Spinner className="size-4" /> : step === 3 ? t.finish : t.next}
+            {step === 3 && submitting ? (
+              <Spinner className="size-4" />
+            ) : step === 3 ? (
+              t.finish
+            ) : (
+              t.next
+            )}
           </button>
         </div>
       </div>

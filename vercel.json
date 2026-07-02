@@ -19,6 +19,5 @@
       "source": "/(.*)",
       "destination": "/dist/index.js"
     }
-  ],
-  "public": false
+  ]
 }

@@ -37,6 +37,7 @@ import type {
   VirtualPopulationMethod,
   VirtualSyncMethod,
   VirtualParameterStatus,
+  UpdateVirtualParameterPayload,
 } from '@ikxvxn/databi-sharedtypes';
 import { toEnumKey } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -274,15 +275,11 @@ function ParameterModal({
       if (isEditMode && parameterId) {
         // Actualizar parámetro existente
         // Opcionalmente subir archivo si está en paso 3 con excel
-        let updatePayload: any = {
+        const updatePayload: Partial<UpdateVirtualParameterPayload> = {
           syncMethod: syncMethodKey,
           ...(defaultValue !== undefined && { defaultValue }),
+          ...(!step2ReadOnly && populationMethod && { populationMethod: populationMethodKey }),
         };
-
-        // Si pasamos populationMethod, también se actualiza
-        if (!step2ReadOnly && populationMethod) {
-          updatePayload.populationMethod = populationMethodKey;
-        }
 
         const updated = await updateVirtualParam(parameterId, updatePayload);
         dispatch(updateParameter(updated));

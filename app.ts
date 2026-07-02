@@ -55,11 +55,20 @@ app.use(cors(corsOptions));
 
 // Middleware explícito para interceptar y responder a preflights OPTIONS
 app.use((req, res, next) => {
+  const incomingOrigin = req.headers.origin || 'sin-origin';
+  console.log(`[CORS DEBUG] Method: ${req.method}, Origin: ${incomingOrigin}, URL: ${req.url}`);
+
   if (req.method === 'OPTIONS') {
     const origin = req.headers.origin || '';
 
     // Verificar si el origen está en la whitelist
     const isAllowed = !origin || allowedOrigins.includes(origin);
+
+    console.log(
+      `[CORS DEBUG] Preflight request. Origin: "${origin}", Allowed: ${isAllowed}, Whitelist: ${allowedOrigins.join(
+        ', '
+      )}`
+    );
 
     if (isAllowed) {
       // Inyectar manualmente headers CORS para satisfacer el preflight
@@ -69,11 +78,14 @@ app.use((req, res, next) => {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Max-Age', '86400'); // 24 horas
 
+      console.log(`[CORS DEBUG] ✅ Preflight PERMITIDO. Headers inyectados.`);
+
       // Responder inmediatamente con 200 OK
       return res.sendStatus(200);
     }
 
     // Si origen no está permitido, rechazar
+    console.log(`[CORS DEBUG] ❌ Preflight RECHAZADO. Origen no en whitelist.`);
     return res.status(403).json({ error: 'CORS no permitido' });
   }
 

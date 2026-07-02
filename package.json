@@ -6,14 +6,15 @@
   "engines": {
     "node": ">=20.0.0"
   },
-  "main": "dist/app.js",
+  "main": "dist/index.js",
   "scripts": {
     "predev": "npm install @ikxvxn/databi-sharedtypes@latest",
     "dev": "tsx watch app.ts",
     "prebuild": "npm install @ikxvxn/databi-sharedtypes@latest",
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "start": "node dist/app.js",
+    "validate": "npm run typecheck && npm run build",
+    "start": "node dist/index.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "format": "prettier --write \"**/*.{ts,js,json,md}\""
   },

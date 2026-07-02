@@ -52,7 +52,16 @@ const corsOptions = {
 // Middlewares de seguridad
 app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
 app.use(cors(corsOptions));
-app.options('(.*)', cors(corsOptions)); // Manejar preflights de CORS para todas las rutas (regex moderno)
+
+// Middleware global para manejar preflights de CORS (OPTIONS)
+app.use((req, res, next) => {
+  if (req.method === 'OPTIONS') {
+    cors(corsOptions)(req, res, next);
+  } else {
+    next();
+  }
+});
+
 app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload
 app.use(cookieParser());
 

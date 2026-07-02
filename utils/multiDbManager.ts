@@ -30,6 +30,13 @@ export class MultiDbManager {
   }
 
   /**
+   * Verifica si ya existe una entrada en el Map para esta BD.
+   */
+  hasConnection(dbName: string): boolean {
+    return this.connections.has(dbName);
+  }
+
+  /**
    * Obtiene (o crea) una conexión a la BD especificada.
    * Reutiliza la conexión si ya existe y está abierta.
    *

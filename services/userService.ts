@@ -1,9 +1,9 @@
 import bcrypt from 'bcryptjs';
 import { type ClientSession } from 'mongoose';
-import { User, SALT_ROUNDS } from '../models/userModel';
+import { User, SALT_ROUNDS } from '../models/userModel.js';
 import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
-import { assertOrThrow } from '../utils/errorHandlerUtils';
-import { getServerTexts } from '../i18n/index';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 
 const t = getServerTexts();
 

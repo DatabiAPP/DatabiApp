@@ -6,7 +6,7 @@ import {
   register,
   getSession,
   logout,
-} from '../controllers/authController';
+} from '../controllers/authController.js';
 
 const router = express.Router();
 
@@ -20,5 +20,3 @@ router.post('/logout', logout);
 router.post('/register', register);
 
 export default router;
-
-

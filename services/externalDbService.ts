@@ -1,15 +1,15 @@
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import mongoose from 'mongoose';
-import ExternalDb from '../models/externalDbModel';
-import { Company } from '../models/companyModel';
-import { assertOrThrow } from '../utils/errorHandlerUtils';
-import { getServerTexts } from '../i18n/index';
+import ExternalDb from '../models/externalDbModel.js';
+import { Company } from '../models/companyModel.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
-import { validateAndGetUniqueKey } from '../utils/dbUtils';
-import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers';
-import SyncLockManager from '../utils/syncLockManager';
-import DeletionQueue from '../utils/deletionQueue';
-import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster';
+import { validateAndGetUniqueKey } from '../utils/dbUtils.js';
+import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.js';
+import SyncLockManager from '../utils/syncLockManager.js';
+import DeletionQueue from '../utils/deletionQueue.js';
+import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.js';
 
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;

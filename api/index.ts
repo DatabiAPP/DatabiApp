@@ -1,5 +1,5 @@
-import app from '../app';
-import { startServer } from '../app';
+import app from '../app.js';
+import { startServer } from '../app.js';
 
 // Iniciar servidor en Vercel
 // En Vercel, este es el entry point para la Serverless Function

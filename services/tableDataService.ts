@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
-import DynamicModelRegistry from '../utils/dynamicModelRegistry';
-import ExternalDb from '../models/externalDbModel';
-import { assertOrThrow } from '../utils/errorHandlerUtils';
+import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
+import ExternalDb from '../models/externalDbModel.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import type {
   ITable,

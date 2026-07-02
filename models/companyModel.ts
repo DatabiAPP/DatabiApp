@@ -1,6 +1,6 @@
 import { Schema, model, Types } from 'mongoose';
 import { type ICompany, CompanyTypeEnum } from '@ikxvxn/databi-sharedtypes';
-import { externalBdTransformer } from '../utils/modelUtils';
+import { externalBdTransformer } from '../utils/modelUtils.js';
 
 const PermissionSchema = new Schema(
   {
@@ -54,5 +54,3 @@ const CompanySchema = new Schema({
 externalBdTransformer(CompanySchema);
 
 export const Company = model<ICompany>('Company', CompanySchema);
-
-

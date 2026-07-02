@@ -10,7 +10,7 @@ const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 
 // Helper para extraer un string único de params (Express tipea como string | string[])
 function getParamAsString(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value[0];
+  if (Array.isArray(value)) return value[0] || '';
   return value || '';
 }
 

@@ -14,6 +14,7 @@ import dns from 'node:dns';
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
 const app = express();
+app.set('trust proxy', 1); // Confiar en el proxy de Vercel (necesario para rate-limit y IPs reales)
 const port = process.env.PORT || 3001;
 
 // Validar y obtener mongoUri de forma type-safe

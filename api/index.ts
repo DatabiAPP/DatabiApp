@@ -19,11 +19,14 @@ try {
   console.error('[API] Error sincronizando bases de datos:', error);
 }
 
-// Iniciar servidor (si está disponible en el contexto)
-startServer().catch(error => {
-  console.error('Failed to start server:', error);
+// Iniciar servidor y esperar a que MongoDB conecte antes de aceptar requests
+try {
+  await startServer();
+  console.log('[API] MongoDB conectado y servidor listo');
+} catch (error) {
+  console.error('[API] Error iniciando servidor:', error);
   process.exit(1);
-});
+}
 
 export default app;
 

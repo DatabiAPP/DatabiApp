@@ -167,8 +167,8 @@ assertOrThrow(typeOfOrigin in TypeOfOriginEnum, 422, 'Tipo de fuente no soportad
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "verbatimModuleSyntax": true,
-    "isolatedModules": true
-  }
+    "isolatedModules": true,
+  },
 }
 ```
 

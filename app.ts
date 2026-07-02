@@ -8,6 +8,8 @@ import routes from './routes/routes.js';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.ts';
 import { initGeoDb } from './models/Geographic.ts';
 import { getServerTexts } from './i18n/index.ts';
+import dns from 'node:dns';
+dns.setServers(['1.1.1.1', '1.0.0.1']);
 
 const app = express();
 const port = process.env.PORT || 3001;
@@ -18,10 +20,12 @@ if (!mongoUri) {
 }
 
 // Middlewares
-app.use(cors({
-  origin: process.env.FRONTEND_BASE_URL ?? 'http://localhost:3000',
-  credentials: true,
-}));
+app.use(
+  cors({
+    origin: process.env.FRONTEND_BASE_URL ?? 'http://localhost:3000',
+    credentials: true,
+  })
+);
 app.use(express.json());
 app.use(cookieParser());
 
@@ -45,7 +49,7 @@ app.use((req, res, next) => {
 // Error handler (último middleware)
 app.use((err: any, req: any, res: any, next: any) => {
   const t = getServerTexts(res.locals?.lang);
-  
+
   let status = err && err.status ? err.status : 500;
   let message = err && err.message ? err.message : t.ERR_INTERNAL;
 
@@ -58,18 +62,28 @@ app.use((err: any, req: any, res: any, next: any) => {
   res.status(status).json({ error: message });
 });
 
-mongoose
-  .connect(mongoUri)
-  .then(() => console.log('Conexión a MongoDB exitosa'))
-  .catch(err => console.error('No se logró conexión a MongoDB', err));
-
-// Servidor escuchando
-app.listen(port, () => {
-  console.log(`Server listening on port ${port}`);
+// Conectar a MongoDB y iniciar servidor
+async function startServer() {
   try {
-    initGeoDb();
-  } catch (error) {
-    console.error('[initGeoDb] Error:', error);
+    console.log('Attempting to connect to:', mongoUri.replace(/:[^:]*@/, ':****@'));
+    const clientOptions = { serverApi: { version: '1', strict: true, deprecationErrors: true } };
+    await mongoose.connect(mongoUri, clientOptions);
+    console.log('Conexión a MongoDB exitosa');
+
+    // Servidor escuchando
+    app.listen(port, () => {
+      console.log(`Server listening on port ${port}`);
+      try {
+        initGeoDb();
+      } catch (error) {
+        console.error('[initGeoDb] Error:', error);
+      }
+      syncAllDatabases();
+    });
+  } catch (err) {
+    console.error('No se logró conexión a MongoDB', err);
+    process.exit(1);
   }
-  syncAllDatabases();
-});
+}
+
+startServer();

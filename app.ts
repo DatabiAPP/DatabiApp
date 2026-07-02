@@ -26,9 +26,16 @@ function getMongoUri(): string {
 }
 const mongoUri = getMongoUri();
 
-// Configuración de CORS - PERMISIVO TEMPORALMENTE PARA DEBUGGEAR
+// Configuración de CORS
+const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localhost:3000'];
+
 const corsOptions = {
-  origin: true, // ✅ Permitir TODOS los orígenes (temporal)
+  origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    callback(new Error('CORS no permitido'));
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -37,13 +44,7 @@ const corsOptions = {
 
 // Middlewares de seguridad
 app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
-app.use(cors(corsOptions)); // Usar el middleware cors de forma simple
-
-// Middleware para debuggear requests
-app.use((req, res, next) => {
-  console.log(`[REQUEST] ${req.method} ${req.url} | Origin: ${req.headers.origin || 'sin-origin'}`);
-  next();
-});
+app.use(cors(corsOptions));
 
 app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload
 app.use(cookieParser());

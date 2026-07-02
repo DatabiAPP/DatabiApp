@@ -1,4 +1,4 @@
-import { createSlice, createAsyncThunk, createSelector } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import type { RootState } from './store';
 import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
 import { getProvinciasList, getCantonsByProvincia, getDistritosByCanton } from '@/api/geoService';

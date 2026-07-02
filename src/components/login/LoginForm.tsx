@@ -126,9 +126,9 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
       if (type === 'server_unavailable') {
         setError(t.errors.serverUnavailable);
       } else if (type === 'auth') {
-        setError(t.errors.invalidCredentials ?? message);
+        setError(message || t.errors.generic);
       } else if (type === 'validation') {
-        setError(t.errors.validationError ?? message);
+        setError(message || t.errors.generic);
       } else {
         setError(message || t.errors.generic);
       }

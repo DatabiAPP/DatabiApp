@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { RefreshCw, Table2, Database } from 'lucide-react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+
 import { Separator } from '@/components/ui/separator';
 import { DataPagination } from '@/components/dataPagination';
 import { SearchInput } from '@/components/searchInput';

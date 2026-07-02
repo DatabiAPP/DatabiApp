@@ -4,10 +4,6 @@ import { useCallback, useState } from 'react';
 import { normalizeError, type ErrorType } from '@/utils/errorNormalizer';
 import { getLocaleTexts } from '@/i18n';
 
-interface UseErrorHandlerOptions {
-  defaultErrorKey?: keyof typeof getLocaleTexts().common.errors;
-}
-
 /**
  * Hook para manejar y normalizar errores de forma consistente
  *
@@ -20,7 +16,7 @@ interface UseErrorHandlerOptions {
  *   handleError(err, 'custom_key');
  * }
  */
-export function useErrorHandler(options?: UseErrorHandlerOptions) {
+export function useErrorHandler() {
   const [error, setError] = useState<string | null>(null);
   const [errorType, setErrorType] = useState<ErrorType | null>(null);
   const t = getLocaleTexts();
@@ -34,11 +30,11 @@ export function useErrorHandler(options?: UseErrorHandlerOptions) {
     (type: ErrorType, customMessage?: string): string => {
       // Primero intenta obtener mensaje del tipo de error
       const errorMap: Record<ErrorType, string> = {
-        server_unavailable: t.common.errors.serverUnavailable || 'Servidor no disponible',
-        network: t.common.errors.networkError || 'Error de conexión',
-        auth: t.common.errors.unauthorized || 'No autorizado',
-        validation: t.common.errors.validationFailed || 'Validación fallida',
-        generic: t.common.errors.unknown || 'Error desconocido',
+        server_unavailable: t.common.errors.serverUnavailable,
+        network: t.common.errors.networkError,
+        auth: t.common.errors.unauthorized,
+        validation: t.common.errors.validationFailed,
+        generic: t.common.errors.unknown,
       };
 
       return customMessage || errorMap[type] || errorMap.generic;

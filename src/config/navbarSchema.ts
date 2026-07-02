@@ -10,7 +10,6 @@ import {
   Database,
   type LucideIcon,
 } from 'lucide-react';
-import { use } from 'react';
 
 export const CONFIGURATION_CENTER_BASE_PATH = '/centro-de-ajustes';
 export const DATA_VIEWER_PATH = '/visor-datos';

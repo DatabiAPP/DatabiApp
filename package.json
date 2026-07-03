@@ -22,7 +22,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.57",
+    "@ikxvxn/databi-sharedtypes": "^0.0.69",
     "@types/cookie-parser": "^1.4.10",
     "axios": "^1.12.2",
     "bcryptjs": "^3.0.3",

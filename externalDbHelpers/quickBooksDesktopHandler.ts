@@ -63,7 +63,7 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
 
   // quitar cuando se publique el npm
   const paramsToFetch = (table.params || [])
-    .filter((p: IParam) => '') //!p.sourceRef
+    .filter((p: IParam) => !p.sourceRef)
     .map((p: IParam) => p.name);
 
   const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];

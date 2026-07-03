@@ -14,6 +14,7 @@ import dns from 'node:dns';
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
 const app = express();
+app.set('trust proxy', 1); // Confiar en el proxy de Vercel (necesario para rate-limit y IPs reales)
 const port = process.env.PORT || 3001;
 
 // Validar y obtener mongoUri de forma type-safe
@@ -31,16 +32,9 @@ const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localh
 
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-    // Permitir peticiones sin origin (ej: peticiones desde localhost sin CORS, requests desde scripts locales)
-    if (!origin) {
+    if (!origin || allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
-
-    // Solo permitir orígenes en la lista blanca
-    if (allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-
     callback(new Error('CORS no permitido'));
   },
   credentials: true,
@@ -49,16 +43,44 @@ const corsOptions = {
   optionsSuccessStatus: 200,
 };
 
+// ── Conexión MongoDB resiliente para Serverless ──────────────────────────────
+// En Vercel Serverless las conexiones se pierden entre requests.
+// Este patrón garantiza que la conexión esté activa antes de cada request.
+const mongoClientOptions = {
+  serverApi: { version: '1' as const, strict: true, deprecationErrors: true },
+  serverSelectionTimeoutMS: 10000,
+};
+
+let mongoConnectionPromise: Promise<typeof mongoose> | null = null;
+
+async function ensureMongoConnection(): Promise<void> {
+  // readyState 1 = connected
+  if (mongoose.connection.readyState === 1) return;
+
+  // Reutilizar promesa si ya hay una conexión en progreso (evitar conexiones paralelas)
+  if (!mongoConnectionPromise) {
+    console.log('[MongoDB] Iniciando conexión...');
+    mongoConnectionPromise = mongoose.connect(mongoUri, mongoClientOptions).finally(() => {
+      mongoConnectionPromise = null;
+    });
+  }
+
+  await mongoConnectionPromise;
+  console.log('[MongoDB] Conexión activa');
+}
+
 // Middlewares de seguridad
 app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
 app.use(cors(corsOptions));
 
-// Middleware global para manejar preflights de CORS (OPTIONS)
-app.use((req, res, next) => {
-  if (req.method === 'OPTIONS') {
-    cors(corsOptions)(req, res, next);
-  } else {
+// Garantizar conexión MongoDB antes de procesar cualquier request
+app.use(async (req: any, res: any, next: any) => {
+  try {
+    await ensureMongoConnection();
     next();
+  } catch (err) {
+    console.error('[MongoDB] No se pudo establecer conexión:', err);
+    res.status(503).json({ error: 'Base de datos temporalmente no disponible' });
   }
 });
 
@@ -68,10 +90,15 @@ app.use(cookieParser());
 // Rate limiting para rutas de autenticación
 const authLimiter = (rateLimitLib.default as any)({
   windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 5, // 5 intentos por IP
+  max: 20, // 20 intentos por IP
   message: 'Demasiados intentos de autenticación, intenta más tarde',
   standardHeaders: true, // Retornar info en `RateLimit-*` headers
   legacyHeaders: false,
+  // Deshabilitar validaciones de headers de proxy — Express ya maneja esto con trust proxy: 1
+  validate: {
+    xForwardedForHeader: false,
+    forwardedHeader: false,
+  },
 });
 
 app.use('/auth/login', authLimiter);
@@ -127,24 +154,15 @@ app.use((err: any, req: any, res: any, next: any) => {
   res.status(status).json({ error: message });
 });
 
-// Conectar a MongoDB y iniciar servidor
+// Conectar a MongoDB e iniciar servidor (solo para entorno local)
 async function startServer() {
   try {
-    console.log('Attempting to connect to:', mongoUri.replace(/:[^:]*@/, ':****@'));
-    const clientOptions = {
-      serverApi: { version: '1' as const, strict: true, deprecationErrors: true },
-    };
-    await mongoose.connect(mongoUri, clientOptions);
-    console.log('Conexión a MongoDB exitosa');
+    await ensureMongoConnection();
 
-    // Servidor escuchando
+    // Servidor escuchando (solo localmente — en Vercel usa el middleware)
     app.listen(port, () => {
       console.log(`Server listening on port ${port}`);
-      try {
-        initGeoDb();
-      } catch (error) {
-        console.error('[initGeoDb] Error:', error);
-      }
+      initGeoDb().catch(error => console.error('[initGeoDb] Error:', error));
       syncAllDatabases();
     });
   } catch (err) {

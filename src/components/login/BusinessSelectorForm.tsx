@@ -66,13 +66,21 @@ export default function BusinessSelectorForm() {
     try {
       const created = await addCompany(newCompanyName.trim());
       setNewCompanyName('');
+
+      // Si era su primera empresa, seleccionarla y entrar al dashboard.
+      if (companies.length === 0) {
+        dispatch(setSelectedCompany(String(created._id)));
+        router.push('/inicio');
+        return;
+      }
+
       setCompanies((prev) => [...prev, created]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error al crear negocio');
     } finally {
       setCreating(false);
     }
-  }, [newCompanyName]);
+  }, [newCompanyName, companies.length, dispatch, router]);
 
   return (
     <div className="flex flex-1 flex-col justify-center m-4">
@@ -152,4 +160,3 @@ export default function BusinessSelectorForm() {
     </div>
   );
 }
-

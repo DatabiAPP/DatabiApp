@@ -29,10 +29,17 @@ const mongoUri = getMongoUri();
 
 // Configuración de CORS
 const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localhost:3000'];
+// En desarrollo, el frontend puede correr en cualquier puerto de localhost
+// (ej. cuando el 3000 está ocupado). En producción solo se permiten los
+// orígenes explícitos de la lista.
+const isLocalhostOrigin = (origin: string) => /^http:\/\/localhost:\d+$/.test(origin);
 
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    if (process.env.NODE_ENV !== 'production' && isLocalhostOrigin(origin)) {
       return callback(null, true);
     }
     callback(new Error('CORS no permitido'));
@@ -48,7 +55,9 @@ const corsOptions = {
 // Este patrón garantiza que la conexión esté activa antes de cada request.
 const mongoClientOptions = {
   serverApi: { version: '1' as const, strict: true, deprecationErrors: true },
-  serverSelectionTimeoutMS: 10000,
+  serverSelectionTimeoutMS: 30000, // Aumentado a 30s para Atlas
+  socketTimeoutMS: 45000,
+  connectTimeoutMS: 15000,
 };
 
 let mongoConnectionPromise: Promise<typeof mongoose> | null = null;
@@ -172,7 +181,10 @@ async function startServer() {
 }
 
 // Solo iniciar si se ejecuta directamente (no es importado)
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Normalizar para comparación multiplataforma (Windows usa backslashes, URLs usan forward slashes)
+const currentFileUrl = new URL(import.meta.url).href;
+const argPath = new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href;
+if (currentFileUrl === argPath) {
   startServer();
 }
 

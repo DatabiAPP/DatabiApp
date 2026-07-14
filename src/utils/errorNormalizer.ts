@@ -3,7 +3,7 @@
  * Reutilizable en toda la aplicación
  */
 
-export type ErrorType = 'server_unavailable' | 'network' | 'auth' | 'validation' | 'generic';
+export type ErrorType = 'server_unavailable' | 'network' | 'auth' | 'validation' | 'rate_limit' | 'generic';
 
 interface NormalizedError {
   type: ErrorType;
@@ -29,6 +29,11 @@ const NETWORK_ERROR_PATTERNS = [
  * Patrones que indican errores de autenticación
  */
 const AUTH_ERROR_PATTERNS = ['Unauthorized', '401', 'Invalid credentials', 'Token expired'];
+
+/**
+ * Patrones que indican rate limit
+ */
+const RATE_LIMIT_PATTERNS = ['429', 'too many', 'rate limit', 'demasiados intentos'];
 
 /**
  * Patrones que indican errores de validación
@@ -89,6 +94,10 @@ function classifyError(message: string): ErrorType {
 
   if (isNetworkErrorMessage(message)) {
     return 'server_unavailable';
+  }
+
+  if (RATE_LIMIT_PATTERNS.some((p) => lowerMessage.includes(p.toLowerCase()))) {
+    return 'rate_limit';
   }
 
   if (AUTH_ERROR_PATTERNS.some((p) => lowerMessage.includes(p.toLowerCase()))) {

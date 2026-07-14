@@ -173,9 +173,9 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
           );
           if (fieldsToDelete.length > 0) {
             setForm((prev) => {
-              const newStep2: RegisterStep2Values = { ...prev.step2 };
+              const newStep2 = { ...prev.step2 };
               fieldsToDelete.forEach((f) => {
-                (newStep2 as unknown as Record<string, string>)[f] = '';
+                (newStep2 as any)[f] = '';
               });
               return { ...prev, step2: newStep2 };
             });
@@ -183,9 +183,9 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
         } else if (step === 3) {
           const fieldsToDelete = Array.from(errorFields).filter((f) => f === 'email');
           setForm((prev) => {
-            const newStep3: RegisterStep3Values = { ...prev.step3 };
+            const newStep3 = { ...prev.step3 };
             fieldsToDelete.forEach((f) => {
-              (newStep3 as unknown as Record<string, string>)[f] = '';
+              (newStep3 as any)[f] = '';
             });
             return { ...prev, step3: newStep3 };
           });

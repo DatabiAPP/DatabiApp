@@ -1,4 +1,4 @@
-import { Document } from "mongoose";
+import { Document, Types } from "mongoose";
 
 export enum DataSourceStatusEnum {
   inactive = 0,
@@ -44,6 +44,7 @@ export interface ExternalDbShared {
   status?: DataSourceStatus;
   syncMode?: SyncMode;
   automaticSyncMode?: AutomaticSyncMode;
+  companyId?: Types.ObjectId;
   createdAt?: Date | string;
 }
 

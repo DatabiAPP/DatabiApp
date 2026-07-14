@@ -42,15 +42,24 @@ export class MultiDbManager {
    *
    * @param uri   URI completa de MongoDB ya construida (incluye nombre de BD)
    * @param dbName Identificador lógico para la conexión en el Map
+   * @param options Opciones adicionales de Mongoose (ej. maxPoolSize)
    */
-  getConnection(uri: string, dbName: string): mongoose.Connection {
+  getConnection(
+    uri: string,
+    dbName: string,
+    options?: mongoose.ConnectOptions
+  ): mongoose.Connection {
     const existing = this.connections.get(dbName);
 
-    if (existing && existing.readyState === 1) {
+    // readyState 1 = connected, 2 = connecting.
+    // En ambos casos reutilizamos: Mongoose buferea los queries hasta que
+    // la conexión esté lista, evitando conexiones duplicadas en Vercel
+    // cuando dos requests llegan antes de que la primera esté establecida.
+    if (existing && (existing.readyState === 1 || existing.readyState === 2)) {
       return existing;
     }
 
-    const conn = mongoose.createConnection(uri);
+    const conn = mongoose.createConnection(uri, options);
 
     conn.on('connected', () => {
       console.log(`[MultiDbManager] Conectado a BD: ${dbName}`);

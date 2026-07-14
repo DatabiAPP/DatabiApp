@@ -36,10 +36,11 @@ export const isQueryResult = (v: unknown): v is IQueryResult => {
 const dynamicRegistry = DynamicModelRegistry.getInstance();
 
 export function getDynamicModel(
+  conn: mongoose.Connection,
   collectionName: string,
   params?: IParam[]
 ): mongoose.Model<Record<string, unknown>> {
-  return dynamicRegistry.getDynamicModel(collectionName, params);
+  return dynamicRegistry.getDynamicModel(conn, collectionName, params);
 }
 
 export function buildSchemaFromParams(params?: IParam[]) {

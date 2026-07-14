@@ -1,9 +1,11 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.js';
+import { Company } from '../models/companyModel.js';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { getOriginHandler } from './originStrategyHandlers.js';
 import type { OriginHandler } from './originStrategyHandlers.js';
+import { getTenantConnection } from '../utils/tenantConnection.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.js';
@@ -39,6 +41,17 @@ export async function syncSingleDB(db: IExternalDb) {
     return;
   }
 
+  // Resolver la BD del tenant dueño de esta conexión.
+  // companyId se guarda en ExternalDb; las entradas viejas
+  // lo reciben vía backfill (Etapa 8). Sin él no se puede enrutar el sync.
+  const company = await Company.findById(db.companyId).select('dataDbName').lean();
+  if (!company?.dataDbName) {
+    console.error(`${db.name}: ExternalDb sin companyId/dataDbName — se omite el sync`);
+    lockManager.unlock(dbId);
+    return;
+  }
+  const tenantConn = getTenantConnection(company.dataDbName);
+
   try {
     console.log(`${db.name} - Paso [1/3]: iniciando sincronización de tablas...`);
 
@@ -48,8 +61,14 @@ export async function syncSingleDB(db: IExternalDb) {
       return;
     }
 
-    async function startRequiredSession(): Promise<mongoose.ClientSession> {
-      const session = await mongoose.startSession();
+    // La sesión se abre sobre la conexión del tenant para que las escrituras
+    // de datos (DynModel) sean transaccionales en esa BD.
+    // ExternalDb (BD central) no puede participar en esta misma sesión porque
+    // vive en una conexión distinta; sus updates se hacen fuera de la transacción.
+    async function startRequiredSession(
+      conn: mongoose.Connection
+    ): Promise<mongoose.ClientSession> {
+      const session = await conn.startSession();
       assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
       return session;
     }
@@ -75,6 +94,7 @@ export async function syncSingleDB(db: IExternalDb) {
           assertOrThrow(false, 409, 'Deletion requested');
         }
 
+        // Escribir datos del tenant dentro de la transacción del tenant.
         await session.withTransaction(async () => {
           !table.initiallySynced
             ? await DynModel.insertMany(data, { ordered: false, session })
@@ -82,10 +102,13 @@ export async function syncSingleDB(db: IExternalDb) {
                 ordered: false,
                 session,
               });
-
-          table.lastSync = pageMaxTs ?? new Date();
-          await db.save({ session });
         });
+
+        // Actualizar metadata del ExternalDb fuera de la sesión del tenant:
+        // ExternalDb vive en la BD central (distinta conexión de Mongoose) y
+        // no puede participar en la misma transacción que los datos del tenant.
+        table.lastSync = pageMaxTs ?? new Date();
+        await db.save();
 
         pageToken = result.nextPageToken;
       } while (pageToken);
@@ -97,10 +120,8 @@ export async function syncSingleDB(db: IExternalDb) {
           assertOrThrow(false, 409, 'Deletion requested');
         }
 
-        await session.withTransaction(async () => {
-          table.initiallySynced = true;
-          await db.save({ session });
-        });
+        table.initiallySynced = true;
+        await db.save();
       } catch (err) {
         if ((err as Error).message === 'Deletion requested') {
           return;
@@ -113,7 +134,8 @@ export async function syncSingleDB(db: IExternalDb) {
       handler: OriginHandler,
       db: IExternalDb,
       table: ITable,
-      index: number
+      index: number,
+      tenantConn: mongoose.Connection
     ) {
       console.log(
         `${db.name} - Paso [2/3]: sincronizando ${table.name} → tabla (${index + 1} de ${
@@ -128,9 +150,11 @@ export async function syncSingleDB(db: IExternalDb) {
         String(db._id)
       );
 
-      const DynModel = getDynamicModel(collectionName, table.params);
+      // getDynamicModel recibe la conexión del tenant — los datos se escriben
+      // en tenant_<companyId>, nunca en la BD central. (Strategy no se toca)
+      const DynModel = getDynamicModel(tenantConn, collectionName, table.params);
 
-      const session = await startRequiredSession();
+      const session = await startRequiredSession(tenantConn);
 
       try {
         await performSync(handler, db, table, DynModel, session);
@@ -146,7 +170,7 @@ export async function syncSingleDB(db: IExternalDb) {
     }
 
     const tasks = db.tables.map((table, index) =>
-      limit(() => processTable(handler, db, table, index))
+      limit(() => processTable(handler, db, table, index, tenantConn))
     );
 
     await Promise.allSettled(tasks);

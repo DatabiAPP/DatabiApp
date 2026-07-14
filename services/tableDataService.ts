@@ -1,8 +1,10 @@
 import { Types } from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import ExternalDb from '../models/externalDbModel.js';
+import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
+import { getTenantConnection } from '../utils/tenantConnection.js';
 import type {
   ITable,
   IParam,
@@ -80,10 +82,15 @@ export async function getTableData(
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
 
-  // Obtener modelo dinámico de la colección
+  // Resolver la conexión del tenant dueño de esta fuente de datos
+  const company = await Company.findById(externalDb.companyId).select('dataDbName').lean();
+  assertOrThrow(company?.dataDbName, 500, 'La empresa no tiene BD de datos configurada');
+  const tenantConn = getTenantConnection(company.dataDbName as string);
+
+  // Obtener modelo dinámico desde la BD del tenant
   const registry = DynamicModelRegistry.getInstance();
   const collectionName = registry.getCollectionName(tableName, externalDbId);
-  const DynModel = registry.getDynamicModel(collectionName, table.params);
+  const DynModel = registry.getDynamicModel(tenantConn, collectionName, table.params);
 
   // Construir query de MongoDB
   const mongoQuery: Record<string, unknown> = {};

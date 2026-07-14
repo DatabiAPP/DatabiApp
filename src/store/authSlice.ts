@@ -32,11 +32,21 @@ const authSlice = createSlice({
   },
 });
 
-export const { setSession, clearSession, setSelectedCompany, clearSelectedCompany } = authSlice.actions;
+export const { setSession, clearSession, setSelectedCompany, clearSelectedCompany } =
+  authSlice.actions;
 
 export const selectSession = (state: RootState) => state.auth.session;
 export const selectIsAuthenticated = (state: RootState) => state.auth.session !== null;
 export const selectCurrentUser = (state: RootState) => state.auth.session?.user ?? null;
-export const selectSelectedCompanyId = (state: RootState) => state.auth.selectedCompanyId;
+
+// Si no hay una empresa explícitamente seleccionada (p. ej. justo después de
+// un refresh, antes de que corra useInitialSessionSync), se deriva directamente
+// de companyIds en la sesión. Así el dato "sobrevive" al refresh porque la
+// sesión se restaura desde la cookie HttpOnly.
+export const selectSelectedCompanyId = (state: RootState): string | null => {
+  const { selectedCompanyId, session } = state.auth;
+  if (selectedCompanyId) return selectedCompanyId;
+  return session?.user?.companyIds?.[0] ?? null;
+};
 
 export default authSlice.reducer;

@@ -225,7 +225,11 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
       createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
     });
 
-    syncSingleDB(createdDb as unknown as IExternalDb);
+    // Se espera (await) a que la sincronización inicial termine antes de responder.
+    // En Vercel Serverless, disparar esto sin await ("fire-and-forget") provoca que
+    // la función se congele/termine apenas se envía la respuesta, cortando el sync
+    // a medias — por eso QuickBooks "no guardaba a la primera" en producción.
+    await syncSingleDB(createdDb as unknown as IExternalDb);
 
     return createdDb;
   } finally {

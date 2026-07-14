@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppSelector, useAppDispatch } from '@/hooks/useStore';
 import { useFieldBlur } from '@/hooks/useFieldBlur';
@@ -175,7 +175,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
             setForm((prev) => {
               const newStep2 = { ...prev.step2 };
               fieldsToDelete.forEach((f) => {
-                (newStep2 as any)[f] = '';
+                (newStep2 as Record<string, string>)[f] = '';
               });
               return { ...prev, step2: newStep2 };
             });
@@ -185,7 +185,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
           setForm((prev) => {
             const newStep3 = { ...prev.step3 };
             fieldsToDelete.forEach((f) => {
-              (newStep3 as any)[f] = '';
+              (newStep3 as Record<string, string>)[f] = '';
             });
             return { ...prev, step3: newStep3 };
           });

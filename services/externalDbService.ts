@@ -237,10 +237,13 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
       createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
     });
 
-    // Sync inicial en segundo plano: no bloquea la respuesta HTTP, pero se
-    // captura cualquier error para que no quede silenciado (antes, un fallo
-    // aquí dejaba las tablas vacías para siempre sin ningún registro).
-    syncSingleDB(createdDb as unknown as IExternalDb).catch(err => {
+    // Se espera (await) la sincronización inicial antes de responder.
+    // En Vercel Serverless, disparar esto sin await ("fire-and-forget") permite
+    // que la función se congele/termine apenas se envía la respuesta HTTP,
+    // cortando el sync a medias — por eso QuickBooks dejaba las tablas vacías
+    // en producción. syncSingleDB ya captura sus propios errores internamente
+    // y no lanza, así que await aquí es seguro.
+    await syncSingleDB(createdDb as unknown as IExternalDb).catch(err => {
       console.error(
         `[createExternalDbWithTables] Error en sync inicial de "${
           (createdDb as IExternalDb | null)?.name

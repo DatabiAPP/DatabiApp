@@ -38,6 +38,7 @@ export const es = {
       unauthorized: 'No autorizado. Por favor, inicia sesión nuevamente.',
       validationFailed: 'Validación fallida. Por favor, verifica los datos ingresados.',
       serverUnavailable: 'El servidor no está disponible. Por favor, intenta más tarde.',
+      rateLimit: 'Demasiadas solicitudes. Por favor, intenta de nuevo en unos minutos.',
       loadData: 'Error al cargar los datos',
       loadSchema: 'Error al cargar el esquema',
       loadDataSources: 'Error al cargar las fuentes de datos',

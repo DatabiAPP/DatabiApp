@@ -34,6 +34,7 @@ export function useErrorHandler() {
         network: t.common.errors.networkError,
         auth: t.common.errors.unauthorized,
         validation: t.common.errors.validationFailed,
+        rate_limit: t.common.errors.rateLimit,
         generic: t.common.errors.unknown,
       };
 

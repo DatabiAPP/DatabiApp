@@ -13,9 +13,12 @@ function getUserIdFromCookie(req: Request): string | null {
   const raw = req.cookies?.[COOKIE_NAME];
   if (!raw) return null;
   try {
-    const session = JSON.parse(raw);
-    if (new Date(session.expiresAt) < new Date()) return null;
-    return session?.user?.id ?? null;
+    const parsed: unknown = JSON.parse(raw);
+    // Descartar cookies corruptas/legacy que no tengan la forma esperada
+    if (!parsed || typeof parsed !== 'object') return null;
+    const session = parsed as { expiresAt?: string; user?: { id?: string } };
+    if (!session.expiresAt || new Date(session.expiresAt) < new Date()) return null;
+    return session.user?.id ?? null;
   } catch {
     return null;
   }

@@ -70,10 +70,22 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
 }
 
 async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
-  return executeGet<{ ok?: boolean }>(`${url}/ping`, token).then(
-    () => true,
-    () => false
-  );
+  try {
+    console.log(`[pingDbByUrl] Probando conexión a: ${url}/ping`);
+    const result = await executeGet<{ ok?: boolean }>(`${url}/ping`, token);
+    console.log(`[pingDbByUrl] ✓ Conexión exitosa`);
+    return true;
+  } catch (error: any) {
+    console.error(`[pingDbByUrl] ✗ Error de conexión:`, {
+      url: `${url}/ping`,
+      message: error?.message,
+      code: error?.code,
+      status: error?.response?.status,
+      statusText: error?.response?.statusText,
+      data: error?.response?.data,
+    });
+    return false;
+  }
 }
 
 export default { syncTable, pingDbByUrl };

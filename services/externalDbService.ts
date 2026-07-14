@@ -237,7 +237,17 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
       createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
     });
 
-    syncSingleDB(createdDb as unknown as IExternalDb);
+    // Sync inicial en segundo plano: no bloquea la respuesta HTTP, pero se
+    // captura cualquier error para que no quede silenciado (antes, un fallo
+    // aquí dejaba las tablas vacías para siempre sin ningún registro).
+    syncSingleDB(createdDb as unknown as IExternalDb).catch(err => {
+      console.error(
+        `[createExternalDbWithTables] Error en sync inicial de "${
+          (createdDb as IExternalDb | null)?.name
+        }":`,
+        err
+      );
+    });
 
     return createdDb;
   } finally {

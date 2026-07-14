@@ -35,14 +35,28 @@ function clearSessionCookie(res: Response) {
   });
 }
 
+function isValidAuthSession(value: unknown): value is AuthSession {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<AuthSession>;
+  return (
+    typeof candidate.expiresAt === 'string' &&
+    typeof candidate.provider === 'string' &&
+    !!candidate.user &&
+    typeof candidate.user === 'object' &&
+    typeof candidate.user.id === 'string'
+  );
+}
+
 function getSessionFromCookie(req: Request): AuthSession | null {
   const raw = req.cookies?.[COOKIE_NAME];
   if (!raw) return null;
   try {
-    const session = JSON.parse(raw) as AuthSession;
+    const parsed: unknown = JSON.parse(raw);
+    // Descartar cookies corruptas/legacy que no tengan la forma de AuthSession
+    if (!isValidAuthSession(parsed)) return null;
     // Verificar expiración
-    if (new Date(session.expiresAt) < new Date()) return null;
-    return session;
+    if (new Date(parsed.expiresAt) < new Date()) return null;
+    return parsed;
   } catch {
     return null;
   }

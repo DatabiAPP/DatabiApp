@@ -13,10 +13,10 @@ import ModalFooter from '@/components/appModals/ModalFooter';
 
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
-import { COMPANY_ID } from '@/config/api';
 import { useTablesFromShared } from '@/hooks/useTablesFromShared';
 import { originTypeMap } from '@/config/origins';
 import { useAppSelector } from '@/hooks/useStore';
+import { selectSelectedCompanyId } from '@/store/authSlice';
 import { useModalFormState } from '@/hooks/useModalFormState';
 
 import { DataSourceStatusEnum, SyncModeEnum, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
@@ -119,6 +119,8 @@ function DataSourceModal({
 
   // Guardar (Create)
   const { status: saveStatus, save, reset: resetSave } = useSaveDataSource();
+
+  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
 
   // Actualizar (Edit)
   const { status: updateStatus, update, reset: resetUpdate } = useUpdateDataSource();
@@ -427,7 +429,7 @@ function DataSourceModal({
       syncMode: syncType,
       automaticSyncMode: syncType === SyncModeEnum.automatic ? syncFrequency : undefined,
       tables: tablesToSave,
-      companyId: COMPANY_ID,
+      companyId: selectedCompanyId ?? '',
     };
 
     const result = await save(createPayload);

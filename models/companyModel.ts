@@ -47,6 +47,9 @@ const CompanySchema = new Schema({
   name: { type: String, required: true, index: true },
   businesses: { type: [BusinessesSchema], default: [] },
   externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }],
+  // Nombre de la BD física donde viven los datos (plano de datos) de esta empresa.
+  // Opcional: las empresas existentes lo reciben vía script de backfill.
+  dataDbName: { type: String, index: true },
   createdAt: { type: Date, default: Date.now },
 });
 

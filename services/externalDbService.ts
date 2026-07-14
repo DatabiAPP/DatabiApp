@@ -10,6 +10,7 @@ import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.js
 import SyncLockManager from '../utils/syncLockManager.js';
 import DeletionQueue from '../utils/deletionQueue.js';
 import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.js';
+import { getTenantConnection } from '../utils/tenantConnection.js';
 
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
@@ -114,9 +115,15 @@ export const deleteExternalDb = async (id: string) => {
   const db = await ExternalDb.findById(id).exec();
   assertOrThrow(db, 404, 'Base externa no encontrada');
 
-  // Eliminar colecciones dinámicas asociadas antes de borrar el documento
-  const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry');
-  await DynamicModelRegistry.getInstance().dropCollectionsForDb(id, db.tables);
+  // Eliminar colecciones dinámicas de la BD del tenant, no de la BD central.
+  // Si no hay companyId/dataDbName (entrada muy antigua sin backfill), se omite
+  // el drop de colecciones pero igual se borra el documento de ExternalDb.
+  const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry.js');
+  const company = await Company.findById(db.companyId).select('dataDbName').lean();
+  if (company?.dataDbName) {
+    const tenantConn = getTenantConnection(company.dataDbName);
+    await DynamicModelRegistry.getInstance().dropCollectionsForDb(tenantConn, id, db.tables);
+  }
 
   await ExternalDb.findByIdAndDelete(id).exec();
   return db;
@@ -194,6 +201,11 @@ export const removeTableFromExternalDb = async (externalDbId: string, tableName:
 export const createExternalDbWithTables = async (payload: ExternalDbPayload, companyId: string) => {
   const { tables } = payload;
 
+  // Incluir companyId en el documento para que sync y lecturas puedan
+  // enrutar a la BD correcta del tenant desde el primer momento.
+  // Convertir string → ObjectId porque IExternalDb.companyId es Types.ObjectId.
+  const payloadWithOwner: ExternalDbPayload = { ...payload, companyId: oid(companyId) };
+
   const session = await mongoose.startSession();
   assertOrThrow(session, 503, 'No se pudo iniciar sesión de base de datos');
 
@@ -201,8 +213,8 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
     let createdDb: IExternalDb | null = null;
 
     await session.withTransaction(async () => {
-      // Paso 1: Crear la base externa sin tablas
-      const newDb = await createExternalDb(payload, session);
+      // Paso 1: Crear la base externa sin tablas (con companyId)
+      const newDb = await createExternalDb(payloadWithOwner, session);
       assertOrThrow(newDb, 500, 'Error al crear la base externa');
 
       const dbId = String(newDb._id);

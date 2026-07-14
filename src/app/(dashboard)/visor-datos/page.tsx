@@ -11,6 +11,7 @@ import { SearchInput } from '@/components/searchInput';
 import { EmptyState } from '@/components/emptyState';
 import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { selectSelectedCompanyId } from '@/store/authSlice';
 import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
@@ -21,6 +22,7 @@ import { StatItem } from '@/components/statItem';
 
 export default function DataViewerPage() {
   const dispatch = useAppDispatch();
+  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const locale = getLocaleTexts();
@@ -34,8 +36,9 @@ export default function DataViewerPage() {
 
   // Cargar fuentes de datos
   useEffect(() => {
-    dispatch(fetchDataSources('default'));
-  }, [dispatch]);
+    if (!selectedCompanyId) return;
+    dispatch(fetchDataSources(selectedCompanyId));
+  }, [dispatch, selectedCompanyId]);
 
   // Determinar si hay selección válida
   const canLoadData = Boolean(selectedDbId && selectedTableName);

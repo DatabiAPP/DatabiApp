@@ -1,4 +1,5 @@
 import * as React from 'react';
+import Link from 'next/link';
 import { type NavbarLocaleItem, type NavbarConfigItem } from '@/config/navbarSchema';
 import {
   SidebarGroup,
@@ -26,10 +27,10 @@ export function AppNavbarContentSecondary({
             return (
               <SidebarMenuItem key={item.key}>
                 <SidebarMenuButton asChild size="sm">
-                  <a href={item.href} className="flex items-center gap-2 font-semibold">
+                  <Link href={item.href || '/'} className="flex items-center gap-2 font-semibold">
                     {item.icon && <item.icon />}
                     <span>{localeItem.label}</span>
-                  </a>
+                  </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );

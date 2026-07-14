@@ -4,7 +4,7 @@ import { apiFetch } from '@/api/apiClient';
 import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { mockDataSources } from '@/mockups/dataSources';
-import { COMPANY_PATH, COMPANY_ID, EXTERNAL_DBS_PATH } from '@/config/api';
+import { COMPANY_PATH, EXTERNAL_DBS_PATH } from '@/config/api';
 import { getLocaleTexts } from '@/i18n';
 import { formatOrigin } from '@/utils/formatOrigin';
 import { toEnumValue, toEnumKey } from '@/lib/utils';
@@ -46,7 +46,7 @@ export const fetchDataSources = createAsyncThunk(
   'dataSources/fetchDataSources',
   async (companyId: string, { rejectWithValue }) => {
     try {
-      const endpoint = `${COMPANY_PATH}/${COMPANY_ID}${EXTERNAL_DBS_PATH}`;
+      const endpoint = `${COMPANY_PATH}/${companyId}${EXTERNAL_DBS_PATH}`;
       const data = await apiFetch<IExternalDbClient[]>(endpoint);
       return [...data, ...mockDataSources] as IExternalDbClient[];
     } catch (error: unknown) {

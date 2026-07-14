@@ -21,8 +21,9 @@ export default class DynamicModelRegistry {
     return `${sanitized}_${dbId}`;
   }
 
-  private getModelKey(collectionName: string): string {
-    return `Dyn_${collectionName}`;
+  // La clave incluye el nombre de la conexión para no cruzar modelos entre tenants.
+  private getModelKey(conn: mongoose.Connection, collectionName: string): string {
+    return `${conn.name}__Dyn_${collectionName}`;
   }
 
   private mapFieldTypeToMongoose(typeName?: string) {
@@ -66,41 +67,44 @@ export default class DynamicModelRegistry {
   }
 
   getDynamicModel(
+    conn: mongoose.Connection,
     collectionName: string,
     params?: IParam[]
   ): mongoose.Model<Record<string, unknown>> {
-    const modelKey = this.getModelKey(collectionName);
+    const modelKey = this.getModelKey(conn, collectionName);
     if (this.dynamicModels.has(modelKey)) return this.dynamicModels.get(modelKey)!;
 
     const schema = this.buildSchemaFromParams(params);
 
-    const existing = (mongoose.models as Record<string, unknown>)[modelKey];
+    // Registrar el modelo en la conexión del tenant, no en la conexión global.
     const model =
-      (existing as mongoose.Model<Record<string, unknown>> | undefined) ||
-      mongoose.model<Record<string, unknown>>(modelKey, schema, collectionName);
+      (conn.models[collectionName] as mongoose.Model<Record<string, unknown>>) ??
+      conn.model<Record<string, unknown>>(collectionName, schema, collectionName);
 
     this.dynamicModels.set(modelKey, model);
-
     return model;
   }
 
   /**
-   * Elimina un modelo del registro y de mongoose
+   * Elimina un modelo del registro y de la conexión del tenant.
    */
-  removeModel(collectionName: string): void {
-    const modelKey = this.getModelKey(collectionName);
+  removeModel(conn: mongoose.Connection, collectionName: string): void {
+    const modelKey = this.getModelKey(conn, collectionName);
     this.dynamicModels.delete(modelKey);
-
-    // Usar cast para evitar errores de readonly en mongoose.models
-    const models = mongoose.models as Record<string, unknown>;
-    delete models[modelKey];
+    const models = conn.models as Record<string, unknown>;
+    delete models[collectionName];
   }
 
   /**
-   * Elimina todas las colecciones dinámicas asociadas a una fuente de datos externa
+   * Elimina todas las colecciones dinámicas asociadas a una fuente de datos externa.
+   * Opera sobre la BD del tenant, nunca sobre la BD central.
    */
-  async dropCollectionsForDb(dbId: string, tables: { name: string }[]): Promise<void> {
-    const db = mongoose.connection.db!;
+  async dropCollectionsForDb(
+    conn: mongoose.Connection,
+    dbId: string,
+    tables: { name: string }[]
+  ): Promise<void> {
+    const db = conn.db!;
 
     for (const table of tables) {
       const collectionName = this.getCollectionName(table.name, dbId);
@@ -113,7 +117,7 @@ export default class DynamicModelRegistry {
           console.log(`Colección eliminada: ${collectionName}`);
         }
 
-        this.removeModel(collectionName);
+        this.removeModel(conn, collectionName);
       } catch (err) {
         console.warn(`No se pudo eliminar colección ${collectionName}:`, (err as Error).message);
       }

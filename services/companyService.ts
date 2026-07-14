@@ -4,6 +4,7 @@ import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
+import { defaultTenantDbName } from '../utils/tenantConnection.js';
 
 // Payload type aliases
 export type CompanyPayload = Partial<ICompany>;
@@ -57,7 +58,11 @@ export const getExternalDbsByCompanyId = async (companyId: string) => {
 };
 
 export const createCompany = async (payload: CompanyPayload) => {
-  return await new Company(payload).save();
+  const company = new Company(payload);
+  // Mongoose genera el _id al instanciar, antes de guardar.
+  // Lo usamos para reservar el nombre de la BD de datos del tenant.
+  (company as any).dataDbName = defaultTenantDbName(String(company._id));
+  return await company.save();
 };
 
 export const updateCompany = async (id: string, updates: CompanyPayload) => {

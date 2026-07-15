@@ -32,11 +32,22 @@ const authSlice = createSlice({
   },
 });
 
-export const { setSession, clearSession, setSelectedCompany, clearSelectedCompany } = authSlice.actions;
+export const { setSession, clearSession, setSelectedCompany, clearSelectedCompany } =
+  authSlice.actions;
 
 export const selectSession = (state: RootState) => state.auth.session;
 export const selectIsAuthenticated = (state: RootState) => state.auth.session !== null;
 export const selectCurrentUser = (state: RootState) => state.auth.session?.user ?? null;
 export const selectSelectedCompanyId = (state: RootState) => state.auth.selectedCompanyId;
+/**
+ * Empresa activa para las operaciones que se limitan por tenant.
+ *
+ * `selectedCompanyId` solo representa una elección explícita en el cliente y
+ * se pierde al crear el store. El modelo de sesión ya entrega las empresas
+ * autorizadas, por lo que su primera empresa es el respaldo correcto mientras
+ * no exista una selección explícita.
+ */
+export const selectCurrentCompanyId = (state: RootState) =>
+  state.auth.selectedCompanyId ?? state.auth.session?.user.companyIds?.[0] ?? null;
 
 export default authSlice.reducer;

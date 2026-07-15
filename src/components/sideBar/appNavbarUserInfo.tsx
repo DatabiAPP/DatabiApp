@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/sidebar';
 import { navbarSchema } from '@/config/navbarSchema';
 import { logout } from '@/api/authService';
+import { clearStoredCurrentCompanyId } from '@/lib/utils';
 
 const UserAvatar = ({ user }: { user: User }) => (
   <Avatar className="h-8 w-8 rounded-lg">
@@ -51,7 +52,12 @@ export function AppNavbarUserInfo({
 
   async function handleItemClick(key: string) {
     if (key === 'logout') {
-      try { await logout(); } catch { /* ignorar */ }
+      try {
+        await logout();
+      } catch {
+        /* ignorar */
+      }
+      clearStoredCurrentCompanyId();
       router.push('/login');
     }
   }

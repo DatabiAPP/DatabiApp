@@ -29,6 +29,7 @@ import {
 import { useGeoData } from '@/hooks/useGeoData';
 import { register as registerAccount } from '@/api/authService';
 import { setSession, setSelectedCompany } from '@/store/authSlice';
+import { saveCurrentCompanyId } from '@/lib/utils';
 import type { CompanyType } from '@ikxvxn/databi-sharedtypes';
 import CompanyCreatedModal from '@/components/login/CompanyCreatedModal';
 import {
@@ -227,6 +228,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
       });
       dispatch(setSession(session));
       if (session.user.companyIds?.[0]) {
+        saveCurrentCompanyId(session.user.companyIds[0]);
         dispatch(setSelectedCompany(session.user.companyIds[0]));
       }
       setCreatedCompanyName(form.step2.name);

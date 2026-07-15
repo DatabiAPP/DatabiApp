@@ -87,3 +87,39 @@ export function buildQueryString(params: Record<string, unknown>): string {
   });
   return searchParams.toString();
 }
+
+/**
+ * Extrae el id de una entidad recibida del backend, tolerando que la
+ * respuesta serializada use `_id` (documento Mongoose crudo) o `id`
+ * (forma transformada). Evita el bug de guardar la cadena literal
+ * "undefined" cuando el campo esperado no existe en la respuesta real.
+ */
+export function getEntityId(entity: { _id?: unknown; id?: unknown } | null | undefined): string {
+  if (!entity) return '';
+  const raw = entity._id ?? entity.id;
+  return raw === undefined || raw === null ? '' : String(raw);
+}
+
+const CURRENT_COMPANY_STORAGE_KEY = 'databi.currentCompanyId';
+
+/**
+ * Persiste la empresa activa para que las llamadas por tenant sobrevivan a
+ * recargas de página, donde el estado de Redux vuelve a su valor inicial y la
+ * cookie de sesión no siempre está disponible en `localhost`.
+ */
+export function saveCurrentCompanyId(companyId: string): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(CURRENT_COMPANY_STORAGE_KEY, companyId);
+}
+
+/** Obtiene la empresa activa persistida (o null si no hay ninguna). */
+export function getStoredCurrentCompanyId(): string | null {
+  if (typeof window === 'undefined') return null;
+  return window.localStorage.getItem(CURRENT_COMPANY_STORAGE_KEY);
+}
+
+/** Elimina la empresa activa persistida al cerrar sesión. */
+export function clearStoredCurrentCompanyId(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(CURRENT_COMPANY_STORAGE_KEY);
+}

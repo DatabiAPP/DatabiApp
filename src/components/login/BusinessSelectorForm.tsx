@@ -9,7 +9,7 @@ import type { ICompany } from '@ikxvxn/databi-sharedtypes';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import { cn, getEntityId, saveCurrentCompanyId } from '@/lib/utils';
 import { getLocaleTexts } from '@/i18n';
 import { Briefcase, Plus } from 'lucide-react';
 import { CenteredMessage } from '@/components/databi/CenteredMessage';
@@ -34,13 +34,17 @@ export default function BusinessSelectorForm() {
       setLoading(false);
       return;
     }
+    // Si solo hay una empresa, usamos el id ya conocido (companyIds) directamente,
+    // sin depender del campo id/_id que devuelva getCompanies().
+    if (user.companyIds.length === 1) {
+      saveCurrentCompanyId(user.companyIds[0]);
+      dispatch(setSelectedCompany(user.companyIds[0]));
+      router.push('/inicio');
+      setLoading(false);
+      return;
+    }
     try {
       const data = await getCompanies(user.companyIds);
-      if (data.length === 1) {
-        dispatch(setSelectedCompany(String(data[0]._id)));
-        router.push('/inicio');
-        return;
-      }
       setCompanies(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error al cargar los negocios');
@@ -55,6 +59,7 @@ export default function BusinessSelectorForm() {
 
   const handleConfirm = useCallback(() => {
     if (!selectedId) return;
+    saveCurrentCompanyId(selectedId);
     dispatch(setSelectedCompany(selectedId));
     router.push('/inicio');
   }, [selectedId, dispatch, router]);
@@ -113,7 +118,7 @@ export default function BusinessSelectorForm() {
           ) : (
             <div className="flex flex-col gap-3">
               {companies.map((c) => {
-                const id = String(c._id);
+                const id = getEntityId(c);
                 return (
                   <button
                     key={id}
@@ -152,4 +157,3 @@ export default function BusinessSelectorForm() {
     </div>
   );
 }
-

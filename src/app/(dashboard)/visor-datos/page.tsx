@@ -34,7 +34,7 @@ export default function DataViewerPage() {
 
   // Cargar fuentes de datos
   useEffect(() => {
-    dispatch(fetchDataSources('default'));
+    dispatch(fetchDataSources());
   }, [dispatch]);
 
   // Determinar si hay selección válida

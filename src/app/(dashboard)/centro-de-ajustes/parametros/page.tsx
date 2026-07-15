@@ -60,7 +60,7 @@ export default function ParametrosPage() {
 
   // Cargar fuentes de datos al montar
   useEffect(() => {
-    dispatch(fetchDataSources('default'));
+    dispatch(fetchDataSources());
   }, [dispatch]);
 
   // Cargar parámetros cuando las fuentes estén disponibles

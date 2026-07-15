@@ -4,10 +4,11 @@ import { apiFetch } from '@/api/apiClient';
 import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { mockDataSources } from '@/mockups/dataSources';
-import { COMPANY_PATH, COMPANY_ID, EXTERNAL_DBS_PATH } from '@/config/api';
+import { COMPANY_PATH, EXTERNAL_DBS_PATH } from '@/config/api';
 import { getLocaleTexts } from '@/i18n';
 import { formatOrigin } from '@/utils/formatOrigin';
-import { toEnumValue, toEnumKey } from '@/lib/utils';
+import { toEnumValue, toEnumKey, getStoredCurrentCompanyId } from '@/lib/utils';
+import { selectCurrentCompanyId } from './authSlice';
 
 // Tipo normalizado con typeOfOrigin siempre como número
 export type NormalizedDataSource = Omit<IExternalDbClient, 'typeOfOrigin'> & {
@@ -44,9 +45,16 @@ export const selectOriginTypeMap = createSelector(
 // Async thunk
 export const fetchDataSources = createAsyncThunk(
   'dataSources/fetchDataSources',
-  async (companyId: string, { rejectWithValue }) => {
+  async (companyId: string | undefined, { getState, rejectWithValue }) => {
     try {
-      const endpoint = `${COMPANY_PATH}/${COMPANY_ID}${EXTERNAL_DBS_PATH}`;
+      const companyIdFromStore = selectCurrentCompanyId(getState() as RootState);
+      const resolvedCompanyId = companyId ?? companyIdFromStore ?? getStoredCurrentCompanyId();
+
+      if (!resolvedCompanyId) {
+        return rejectWithValue(getLocaleTexts().common.errors.loadDataSources);
+      }
+
+      const endpoint = `${COMPANY_PATH}/${resolvedCompanyId}${EXTERNAL_DBS_PATH}`;
       const data = await apiFetch<IExternalDbClient[]>(endpoint);
       return [...data, ...mockDataSources] as IExternalDbClient[];
     } catch (error: unknown) {

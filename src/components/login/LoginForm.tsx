@@ -13,8 +13,8 @@ import { validateEmail } from '@/app/validators/fieldValidation';
 import { useFieldBlur } from '@/hooks/useFieldBlur';
 import { useAppDispatch } from '@/hooks/useStore';
 import { setSession, setSelectedCompany } from '@/store/authSlice';
-import { getCompanies } from '@/api/companyService';
 import { normalizeError } from '@/utils/errorNormalizer';
+import { saveCurrentCompanyId } from '@/lib/utils';
 
 const locale = getLocaleTexts();
 const t = locale.pages.login;
@@ -115,13 +115,13 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
       // 2. Sincronizar sesión en Redux (PRIMERO, sin esperar getCompanies)
       dispatch(setSession(session));
 
-      // 3. Obtener empresas del usuario
+      // 3. Determinar empresa(s) del usuario (companyIds ya son los ids reales)
       const companyIds = session.user.companyIds ?? [];
-      const companies = companyIds.length > 0 ? await getCompanies(companyIds) : [];
 
-      // 4. Si hay 1 empresa, seleccionarla y redirigir. Si hay múltiples, elegir.
-      if (companies.length === 1) {
-        dispatch(setSelectedCompany(String(companies[0]._id)));
+      // 4. Si hay 1 empresa, seleccionarla directamente y redirigir. Si hay varias, elegir.
+      if (companyIds.length === 1) {
+        saveCurrentCompanyId(companyIds[0]);
+        dispatch(setSelectedCompany(companyIds[0]));
         router.push('/inicio');
       } else {
         router.push('/login/select-business');

@@ -61,7 +61,7 @@ export default function DataSourcesPage() {
 
   // Cargar fuentes al montar la página
   React.useEffect(() => {
-    dispatch(fetchDataSources('default'));
+    dispatch(fetchDataSources());
   }, [dispatch]);
 
   // Hook de filtros y paginación

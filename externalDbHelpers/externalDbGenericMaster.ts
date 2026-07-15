@@ -233,12 +233,10 @@ async function performFullOverwrite(
   DynModel: mongoose.Model<any>,
   session: mongoose.ClientSession,
   deletionQueue: DeletionQueue
-): Promise<Record<string, unknown> | undefined> {
+): Promise<void> {
   const dbId = String(db._id);
   let pageToken: string | undefined = undefined;
   let isFirstPage = true;
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-  let firstRow: Record<string, unknown> | undefined;
 
   // El overwrite completo debe traer TODO, no solo lo nuevo. generateSQL()
   // agrega un WHERE <progressiveSyncField> > lastSync cuando ambos existen
@@ -254,11 +252,6 @@ async function performFullOverwrite(
   do {
     const result = (await handler.syncTable(db, tableForQuery, pageToken)) as IQueryResult;
     const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
-
-    // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-    if (isFirstPage && data.length > 0) {
-      firstRow = data[0];
-    }
 
     if (deletionQueue.isQueued(dbId)) {
       console.log(`${db.name} - Deletion requested, aborting before overwrite write`);
@@ -294,13 +287,10 @@ async function performFullOverwrite(
     await db.save();
   } catch (err) {
     if ((err as Error).message === 'Deletion requested') {
-      return firstRow; // TEMP DEBUG — ELIMINAR DESPUÉS
+      return;
     }
     throw err;
   }
-
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-  return firstRow;
 }
 
 // Procesa (en paralelo, respetando `limit`) el overwrite de un subconjunto
@@ -317,14 +307,10 @@ async function overwriteTables(
 ): Promise<{
   succeeded: string[];
   failed: Record<string, string>;
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-  sampleFirstRows: Record<string, unknown>;
 }> {
   const dbId = String(db._id);
   const handler = getOriginHandler(db.typeOfOrigin || '');
 
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-  const sampleFirstRows: Record<string, unknown> = {};
   const succeeded: string[] = [];
   const failed: Record<string, string> = {};
 
@@ -341,9 +327,8 @@ async function overwriteTables(
     const session = await tenantConn.startSession();
     assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
 
-    let firstRow: Record<string, unknown> | undefined;
     try {
-      firstRow = await performFullOverwrite(handler, db, table, DynModel, session, deletionQueue);
+      await performFullOverwrite(handler, db, table, DynModel, session, deletionQueue);
       succeeded.push(table.name);
     } catch (err) {
       const message = (err as any)?.response?.data?.message || (err as Error).message;
@@ -354,19 +339,13 @@ async function overwriteTables(
       session.endSession();
     }
 
-    // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-    if (firstRow) {
-      sampleFirstRows[table.name] = firstRow;
-    }
-
     console.log(`${db.name} - Overwrite [2/3]: completado ${table.name}`);
   }
 
   const tasks = tablesToProcess.map((table, index) => limit(() => processTable(table, index)));
   await Promise.allSettled(tasks);
 
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS (sampleFirstRows).
-  return { succeeded, failed, sampleFirstRows };
+  return { succeeded, failed };
 }
 
 export async function fullOverwriteSingleDB(db: IExternalDb) {
@@ -456,8 +435,6 @@ export async function overwriteSpecificTables(
   processed: string[];
   skipped: string[];
   failed: Record<string, string>;
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-  sampleFirstRows?: Record<string, unknown>;
 }> {
   const t = getServerTexts();
 
@@ -500,18 +477,12 @@ export async function overwriteSpecificTables(
 
   let succeeded: string[] = [];
   let failed: Record<string, string> = {};
-  let sampleFirstRows: Record<string, unknown> = {};
   try {
     console.log(
       `${db.name} - Overwrite manual [1/3]: actualizando ${tablesToProcess.length} tabla(s) seleccionadas...`
     );
 
-    ({ succeeded, failed, sampleFirstRows } = await overwriteTables(
-      db,
-      tenantConn,
-      tablesToProcess,
-      deletionQueue
-    ));
+    ({ succeeded, failed } = await overwriteTables(db, tenantConn, tablesToProcess, deletionQueue));
 
     console.log(
       `${db.name} - Overwrite manual [3/3]: completado (${succeeded.length} ok, ${
@@ -522,11 +493,9 @@ export async function overwriteSpecificTables(
     lockManager.unlock(dbId);
   }
 
-  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS (sampleFirstRows).
   return {
     processed: succeeded,
     skipped,
     failed,
-    sampleFirstRows,
   };
 }

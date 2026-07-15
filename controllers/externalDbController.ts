@@ -133,8 +133,6 @@ export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res
   assertOrThrow(Array.isArray(tables) && tables.length > 0, 400, t.ERR_TABLE_NAME_REQUIRED);
 
   const result = await overwriteSpecificTables(externalDbId, companyId, tables as string[]);
-  // NOTA: result incluye temporalmente `sampleFirstRows` (TEMP DEBUG,
-  // ver externalDbGenericMaster.ts) — eliminar junto con ese bloque.
   res.json({ ok: true, ...result });
 });
 

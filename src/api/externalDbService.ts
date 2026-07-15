@@ -75,3 +75,31 @@ export async function deleteExternalDb(id: string): Promise<{ ok: boolean } | nu
     return null;
   }
 }
+
+export interface ManualSyncPayload {
+  companyId: string;
+  externalDbId: string;
+  tables: string[];
+}
+
+export interface ManualSyncResponse {
+  ok: true;
+  /** Nombres de tabla sobrescritas con éxito */
+  processed: string[];
+  /** Nombres pedidos que no existían en esa conexión (no es error) */
+  skipped: string[];
+}
+
+/**
+ * Fuerza una actualización manual de la definición de tablas de una conexión
+ * (por ejemplo, para refrescar los campos disponibles de QuickBooks).
+ */
+export async function manualSyncExternalDbTables(
+  payload: ManualSyncPayload
+): Promise<ManualSyncResponse> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/manual-sync`;
+  return apiFetch(endpoint, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

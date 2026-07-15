@@ -13,6 +13,13 @@ interface Props {
   primaryLoading?: boolean;
   primaryColor?: 'primary' | 'danger';
   secondaryColor?: 'primary' | 'danger';
+  /** Botón adicional opcional, renderizado antes de Cancelar/Guardar (ej: "Actualizar tablas") */
+  extraButton?: {
+    text: string;
+    onClick: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+  };
 }
 
 const ModalFooter = ({
@@ -24,9 +31,23 @@ const ModalFooter = ({
   primaryLoading = false,
   primaryColor = 'primary',
   secondaryColor = 'danger',
+  extraButton,
 }: Props) => {
   return (
     <DialogFooter className="gap-2 pt-4">
+      {extraButton && (
+        <ActionButton
+          variant="outline"
+          color="primary"
+          onClick={extraButton.onClick}
+          disabled={extraButton.disabled}
+          loading={extraButton.loading}
+          type="button"
+          className="sm:mr-auto"
+        >
+          {extraButton.text}
+        </ActionButton>
+      )}
       <ActionButton variant="outline" color={secondaryColor} onClick={onSecondary} type="button">
         {secondaryText}
       </ActionButton>

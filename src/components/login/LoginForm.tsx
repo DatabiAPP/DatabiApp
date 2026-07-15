@@ -14,6 +14,7 @@ import { useFieldBlur } from '@/hooks/useFieldBlur';
 import { useAppDispatch } from '@/hooks/useStore';
 import { setSession, setSelectedCompany } from '@/store/authSlice';
 import { normalizeError } from '@/utils/errorNormalizer';
+import { saveCurrentCompanyId } from '@/lib/utils';
 
 const locale = getLocaleTexts();
 const t = locale.pages.login;
@@ -114,11 +115,13 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
       // 2. Sincronizar sesión en Redux
       dispatch(setSession(session));
 
-      // 3. Un usuario siempre pertenece a una única empresa (companyIds[0]).
-      //    Si no tiene ninguna (usuario nuevo sin empresa), ir a crearla.
-      const companyId = session.user.companyIds?.[0];
-      if (companyId) {
-        dispatch(setSelectedCompany(companyId));
+      // 3. Determinar empresa(s) del usuario (companyIds ya son los ids reales)
+      const companyIds = session.user.companyIds ?? [];
+
+      // 4. Si hay 1 empresa, seleccionarla directamente y redirigir. Si hay varias, elegir.
+      if (companyIds.length === 1) {
+        saveCurrentCompanyId(companyIds[0]);
+        dispatch(setSelectedCompany(companyIds[0]));
         router.push('/inicio');
       } else {
         router.push('/login/select-business');

@@ -11,7 +11,6 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { selectSelectedCompanyId } from '@/store/authSlice';
 import {
   fetchDataSources,
   selectNormalizedDataSources,
@@ -32,7 +31,6 @@ export default function DataSourcesPage() {
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
   const dispatch = useAppDispatch();
-  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
 
   // Locale y textos
   const locale = getLocaleTexts();
@@ -63,9 +61,8 @@ export default function DataSourcesPage() {
 
   // Cargar fuentes al montar la página
   React.useEffect(() => {
-    if (!selectedCompanyId) return;
-    dispatch(fetchDataSources(selectedCompanyId));
-  }, [dispatch, selectedCompanyId]);
+    dispatch(fetchDataSources());
+  }, [dispatch]);
 
   // Hook de filtros y paginación
   const {

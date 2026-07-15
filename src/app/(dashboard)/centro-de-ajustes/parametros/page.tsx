@@ -10,7 +10,6 @@ import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { selectSelectedCompanyId } from '@/store/authSlice';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 import { useDeleteParameter } from '@/hooks/useDeleteParameter';
@@ -38,7 +37,6 @@ export default function ParametrosPage() {
   const page = locale.pages.parameters;
   const common = locale.common;
   const dispatch = useAppDispatch();
-  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
 
   const parameters = useAppSelector(selectAllParameters);
   const loading = useAppSelector(selectParametersLoading);
@@ -62,9 +60,8 @@ export default function ParametrosPage() {
 
   // Cargar fuentes de datos al montar
   useEffect(() => {
-    if (!selectedCompanyId) return;
-    dispatch(fetchDataSources(selectedCompanyId));
-  }, [dispatch, selectedCompanyId]);
+    dispatch(fetchDataSources());
+  }, [dispatch]);
 
   // Cargar parámetros cuando las fuentes estén disponibles
   useEffect(() => {

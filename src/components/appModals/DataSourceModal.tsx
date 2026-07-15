@@ -16,12 +16,12 @@ import { getStatusConfig } from '@/config/pagesSchema';
 import { useTablesFromShared } from '@/hooks/useTablesFromShared';
 import { originTypeMap } from '@/config/origins';
 import { useAppSelector } from '@/hooks/useStore';
-import { selectSelectedCompanyId } from '@/store/authSlice';
+import { selectCurrentCompanyId } from '@/store/authSlice';
 import { useModalFormState } from '@/hooks/useModalFormState';
 
 import { DataSourceStatusEnum, SyncModeEnum, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
-import { toEnumValue, toEnumKey } from '@/lib/utils';
+import { toEnumValue, toEnumKey, getStoredCurrentCompanyId } from '@/lib/utils';
 import { useMappings } from '@/hooks/useMappings';
 import { useStepActivation } from '@/hooks/useStepActivation';
 import { useEditDataPrefill } from '@/hooks/useEditDataPrefill';
@@ -29,6 +29,7 @@ import { anyTableHasErrors } from '@/app/validators/mappingValidation';
 import { useSaveDataSource } from '@/hooks/useSaveDataSource';
 import { useUpdateDataSource } from '@/hooks/useUpdateDataSource';
 import { useHasChanges } from '@/hooks/useHasChanges';
+import { useManualSyncTables, ManualSyncStatusEnum } from '@/hooks/useManualSyncTables';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
 
 import { DataSourceModalMode } from '@/types/dataSourceModal';
@@ -62,6 +63,12 @@ function DataSourceModal({
   }, [initialMode, initialDataSourceId]);
 
   const isEditMode = mode === DataSourceModalMode.Edit;
+
+  // Empresa seleccionada en la sesión actual (no un id hardcodeado).
+  // Si Redux aún no se ha rehidratado (p. ej. recarga de página sin cookie
+  // de sesión visible en localhost), se recurre a la empresa persistida.
+  const selectedCompanyIdFromStore = useAppSelector(selectCurrentCompanyId);
+  const selectedCompanyId = selectedCompanyIdFromStore ?? getStoredCurrentCompanyId();
 
   // Obtener datos existentes si estamos en modo Edit
   const existingDataSource = useAppSelector((state) =>
@@ -120,10 +127,11 @@ function DataSourceModal({
   // Guardar (Create)
   const { status: saveStatus, save, reset: resetSave } = useSaveDataSource();
 
-  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-
   // Actualizar (Edit)
   const { status: updateStatus, update, reset: resetUpdate } = useUpdateDataSource();
+
+  // Actualización manual de tablas (ej: refrescar tablas de QuickBooks)
+  const { status: manualSyncStatus, sync: manualSyncTables } = useManualSyncTables();
 
   // Estado editable para detectar cambios
   const editableState = useMemo(
@@ -364,6 +372,7 @@ function DataSourceModal({
   // Guardar o Actualizar
   const handleSave = useCallback(async () => {
     if (!canSave || selectedProvider === undefined) return;
+    if (!isEditMode && !selectedCompanyId) return;
 
     const typeOfOriginKey = toEnumKey(TypeOfOriginEnum, selectedProvider);
     if (!typeOfOriginKey) return;
@@ -429,7 +438,7 @@ function DataSourceModal({
       syncMode: syncType,
       automaticSyncMode: syncType === SyncModeEnum.automatic ? syncFrequency : undefined,
       tables: tablesToSave,
-      companyId: selectedCompanyId ?? '',
+      companyId: selectedCompanyId as string,
     };
 
     const result = await save(createPayload);
@@ -461,16 +470,32 @@ function DataSourceModal({
     existingDataSource,
     setOriginalState,
     editableState,
+    selectedCompanyId,
   ]);
+
+  // Actualización manual de tablas (ej: refrescar tablas de QuickBooks)
+  const handleManualSyncTables = useCallback(async () => {
+    if (!dataSourceId || selectedTables.length === 0 || !selectedCompanyId) return;
+
+    await manualSyncTables({
+      companyId: selectedCompanyId,
+      externalDbId: dataSourceId,
+      tables: selectedTables,
+    });
+  }, [dataSourceId, selectedTables, selectedCompanyId, manualSyncTables]);
 
   // Textos
   const modalTitle = isEditMode ? modal.editTitle : modal.title;
   const modalDescription = isEditMode ? modal.editDescription : modal.description;
   const savingText = modal.saveMessages?.creatingDb ?? 'Guardando...';
   const updatingText = modal.saveMessages?.updatingDb ?? 'Actualizando...';
+  const manualSyncButtonText = modal.saveMessages?.manualSyncButton ?? 'Actualizar tablas';
+  const manualSyncingButtonText =
+    modal.saveMessages?.manualSyncingButton ?? 'Actualizando tablas...';
 
   // Estado combinado de guardado/actualización
   const isSaving = saveStatus === 'saving' || updateStatus === 'saving';
+  const isManualSyncing = manualSyncStatus === ManualSyncStatusEnum.syncing;
 
   const primaryButtonText = useMemo(() => {
     if (isSaving) {
@@ -562,6 +587,17 @@ function DataSourceModal({
               (!isEditMode && INVALID_CONNECTION_STATES.includes(connectionStatus))
             }
             primaryLoading={isSaving}
+            extraButton={{
+              text: isManualSyncing ? manualSyncingButtonText : manualSyncButtonText,
+              onClick: handleManualSyncTables,
+              disabled:
+                !dataSourceId ||
+                !selectedCompanyId ||
+                selectedTables.length === 0 ||
+                isManualSyncing ||
+                isSaving,
+              loading: isManualSyncing,
+            }}
           />
         </div>
       </DialogContent>

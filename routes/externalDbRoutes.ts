@@ -6,6 +6,12 @@ const router = Router();
 // Utils
 router.get('/pingByDbURL', externalDbController.pingExternalDbByDbURL);
 
+// Cron job (Vercel) - overwrite completo de conexiones con syncMode automatic
+router.get('/cron/full-sync', externalDbController.runScheduledFullOverwriteSync);
+
+// Overwrite manual (syncMode manual) de tablas específicas de una conexión
+router.post('/manual-sync', externalDbController.runManualTableOverwriteSync);
+
 // CRUD principal
 router.get('/:id', externalDbController.getExternalDbById);
 router.post('/', externalDbController.createExternalDb);

@@ -89,13 +89,13 @@ export const loginLocal = asyncHandler(async (req: Request, res: Response) => {
   assertOrThrow(payload.email, 400, t.AUTH_EMAIL_REQUIRED);
   assertOrThrow(payload.password, 400, t.AUTH_PASSWORD_REQUIRED);
 
-  const { session } = await authService.loginWithPassword({
+  const result = await authService.loginWithPassword({
     email: payload.email,
     password: payload.password,
   });
 
-  setSessionCookie(res, session);
-  res.json(authService.buildGetSessionResponse(session));
+  setSessionCookie(res, result.session);
+  res.json(result);
 });
 
 // POST /auth/register
@@ -108,9 +108,9 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   assertOrThrow(payload.email, 400, t.AUTH_EMAIL_REQUIRED);
   assertOrThrow(payload.password, 400, t.AUTH_PASSWORD_REQUIRED);
 
-  const { session } = await authService.registerOwnerFlow(payload as RegisterPayload);
-  setSessionCookie(res, session);
-  res.status(201).json(authService.buildGetSessionResponse(session));
+  const result = await authService.registerOwnerFlow(payload as RegisterPayload);
+  setSessionCookie(res, result.session);
+  res.status(201).json(result);
 });
 
 // GET /auth/session

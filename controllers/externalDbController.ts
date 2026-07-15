@@ -1,4 +1,5 @@
 import { type Request, type Response } from 'express';
+import axios from 'axios';
 import * as externalDbService from '../services/externalDbService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -10,6 +11,41 @@ import {
   DataSourceStatusEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { extractParams, getParamAsString } from '../utils/paramUtils.js';
+import {
+  runAutomaticFullOverwriteSync,
+  overwriteSpecificTables,
+} from '../externalDbHelpers/externalDbGenericMaster.js';
+
+// =====================================================================
+// TEMP TEST EMAIL BLOCK — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+// Envía un correo de confirmación cuando corre el cron de overwrite.
+// No es parte de la funcionalidad final del endpoint.
+// =====================================================================
+async function sendCronOverwriteTestEmail(processed: number) {
+  if (!process.env.RESEND_API_KEY) {
+    console.warn('[cron/full-sync TEST EMAIL] RESEND_API_KEY no configurada, se omite el envío');
+    return;
+  }
+
+  await axios.post(
+    'https://api.resend.com/emails',
+    {
+      from: 'onboarding@resend.dev',
+      to: 'dylanrodbar97@gmail.com',
+      subject: 'DATABI - Cron full-sync ejecutado',
+      text: `El cron de overwrite completo corrió correctamente el ${new Date().toISOString()}. Conexiones procesadas: ${processed}.`,
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+}
+// =====================================================================
+// FIN TEMP TEST EMAIL BLOCK
+// =====================================================================
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
@@ -40,6 +76,66 @@ export const createExternalDbWithTables = asyncHandler(async (req: Request, res:
 
   const created = await externalDbService.createExternalDbWithTables(payload, companyId);
   res.status(201).json(created);
+});
+
+/**
+ * Endpoint invocado por el Vercel Cron Job. Recorre todas las conexiones
+ * ExternalDb con syncMode === automatic y sobrescribe por completo sus
+ * tablas con la data más reciente del origen (QuickBooks, etc.).
+ *
+ * Protegido con CRON_SECRET: Vercel agrega automáticamente el header
+ * `Authorization: Bearer <CRON_SECRET>` en sus invocaciones de Cron Jobs
+ * cuando esa variable de entorno está configurada en el proyecto.
+ */
+export const runScheduledFullOverwriteSync = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+
+  const expectedAuth = process.env.CRON_SECRET ? `Bearer ${process.env.CRON_SECRET}` : undefined;
+  assertOrThrow(
+    expectedAuth && req.headers.authorization === expectedAuth,
+    401,
+    t.ERR_CRON_UNAUTHORIZED
+  );
+
+  const result = await runAutomaticFullOverwriteSync();
+
+  // ===================================================================
+  // TEMP TEST EMAIL BLOCK — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+  // ===================================================================
+  try {
+    await sendCronOverwriteTestEmail(result.processed);
+  } catch (emailErr) {
+    console.error('[cron/full-sync] Error enviando email de prueba:', emailErr);
+  }
+  // ===================================================================
+  // FIN TEMP TEST EMAIL BLOCK
+  // ===================================================================
+
+  res.json({ ok: true, ...result });
+});
+
+/**
+ * Overwrite manual disparado por el usuario (no por cron) para conexiones
+ * con syncMode = manual. Recibe companyId + externalDbId + una lista de
+ * nombres de tabla y sobrescribe (deleteMany + insertMany) solo esas tablas.
+ * Las tablas pedidas que no estén configuradas en la conexión se ignoran.
+ */
+export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const { companyId, externalDbId, tables } = req.body as {
+    companyId?: string;
+    externalDbId?: string;
+    tables?: string[];
+  };
+
+  assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(Array.isArray(tables) && tables.length > 0, 400, t.ERR_TABLE_NAME_REQUIRED);
+
+  const result = await overwriteSpecificTables(externalDbId, companyId, tables as string[]);
+  // NOTA: result incluye temporalmente `sampleFirstRows` (TEMP DEBUG,
+  // ver externalDbGenericMaster.ts) — eliminar junto con ese bloque.
+  res.json({ ok: true, ...result });
 });
 
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {

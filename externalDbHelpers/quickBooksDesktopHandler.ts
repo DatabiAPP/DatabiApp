@@ -3,12 +3,17 @@ import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-s
 import { generateSQL, isQueryResult } from '../utils/dbUtils.js';
 import { decrypt } from '../utils/encryptationUtils.js';
 
+// Evita que un socket keep-alive muerto (o un origen que no responde) deje
+// la petición colgada indefinidamente — sin esto, axios no tiene timeout.
+const REQUEST_TIMEOUT_MS = 30_000;
+
 async function executeGet<T>(url: string, token?: string): Promise<T> {
   const response = await axios.get<T>(url, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       'Content-Type': 'application/json',
     },
+    timeout: REQUEST_TIMEOUT_MS,
   });
 
   return response.data;
@@ -32,6 +37,7 @@ async function executeQuery(
       ...(db.auth?.token ? { Authorization: `Bearer ${db.auth.token}` } : {}),
       'Content-Type': 'application/json',
     },
+    timeout: REQUEST_TIMEOUT_MS,
   });
 
   console.log('Response from QuickBooks Desktop:', response);

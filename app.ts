@@ -172,7 +172,13 @@ async function startServer() {
     app.listen(port, () => {
       console.log(`Server listening on port ${port}`);
       initGeoDb().catch(error => console.error('[initGeoDb] Error:', error));
-      syncAllDatabases();
+      // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+      // Desactivado temporalmente: con ~20 conexiones de prueba locales,
+      // este sync automático al arrancar satura la BD del tenant compartido
+      // con transacciones concurrentes y bloquea cualquier sync/creación
+      // nueva mientras corre. Descomentar cuando se limpien las conexiones
+      // de prueba o se controle mejor la concurrencia.
+      // syncAllDatabases();
     });
   } catch (err) {
     console.error('No se logró conexión a MongoDB', err);

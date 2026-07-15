@@ -2,7 +2,13 @@ import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
-import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
+import {
+  SyncModeEnum,
+  type IExternalDb,
+  type ITable,
+  type IParam,
+  type IQueryResult,
+} from '@ikxvxn/databi-sharedtypes';
 import { getOriginHandler } from './originStrategyHandlers.js';
 import type { OriginHandler } from './originStrategyHandlers.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
@@ -210,4 +216,317 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
   });
 
   return ops;
+}
+
+// ---------------------------------------------------------------------
+// Overwrite completo (usado por el cron de sincronización automática).
+// A diferencia de syncSingleDB (que hace upsert incremental), aquí se
+// borra la colección de cada tabla y se reinserta todo lo que traiga
+// QuickBooks en la corrida, para garantizar que la data local quede
+// idéntica al origen.
+// ---------------------------------------------------------------------
+
+async function performFullOverwrite(
+  handler: OriginHandler,
+  db: IExternalDb,
+  table: ITable,
+  DynModel: mongoose.Model<any>,
+  session: mongoose.ClientSession,
+  deletionQueue: DeletionQueue
+): Promise<Record<string, unknown> | undefined> {
+  const dbId = String(db._id);
+  let pageToken: string | undefined = undefined;
+  let isFirstPage = true;
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+  let firstRow: Record<string, unknown> | undefined;
+
+  // El overwrite completo debe traer TODO, no solo lo nuevo. generateSQL()
+  // agrega un WHERE <progressiveSyncField> > lastSync cuando ambos existen
+  // (pensado para el sync incremental de syncSingleDB) — si lo dejamos tal
+  // cual, cada corrida excluye todo lo sincronizado en la corrida anterior
+  // y las siguientes siempre traen 0 filas. Por eso se arma una copia de la
+  // tabla sin lastSync solo para generar la consulta.
+  const tableForQuery = {
+    ...(typeof (table as any).toObject === 'function' ? (table as any).toObject() : table),
+    lastSync: undefined,
+  } as ITable;
+
+  do {
+    const result = (await handler.syncTable(db, tableForQuery, pageToken)) as IQueryResult;
+    const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
+
+    // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+    if (isFirstPage && data.length > 0) {
+      firstRow = data[0];
+    }
+
+    if (deletionQueue.isQueued(dbId)) {
+      console.log(`${db.name} - Deletion requested, aborting before overwrite write`);
+      assertOrThrow(false, 409, 'Deletion requested');
+    }
+
+    await session.withTransaction(async () => {
+      // Solo se limpia la colección en la primera página; las páginas
+      // siguientes se agregan a lo ya reinsertado en esta misma corrida.
+      if (isFirstPage) {
+        await DynModel.deleteMany({}, { session });
+      }
+      if (data.length > 0) {
+        await DynModel.insertMany(data, { ordered: false, session });
+      }
+    });
+
+    isFirstPage = false;
+
+    table.lastSync = new Date();
+    await db.save();
+
+    pageToken = result.nextPageToken;
+  } while (pageToken);
+
+  try {
+    if (deletionQueue.isQueued(dbId)) {
+      console.log(`${db.name} - Deletion queued, stopping overwrite before final mark`);
+      assertOrThrow(false, 409, 'Deletion requested');
+    }
+
+    table.initiallySynced = true;
+    await db.save();
+  } catch (err) {
+    if ((err as Error).message === 'Deletion requested') {
+      return firstRow; // TEMP DEBUG — ELIMINAR DESPUÉS
+    }
+    throw err;
+  }
+
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+  return firstRow;
+}
+
+// Procesa (en paralelo, respetando `limit`) el overwrite de un subconjunto
+// de tablas de una misma conexión. Compartido entre el overwrite completo
+// (todas las tablas) y el overwrite manual (tablas específicas).
+// Cada tabla se procesa de forma aislada: si una falla (ej. origen externo
+// devuelve error), se loggea y se reporta en `failed` en vez de tragarse el
+// error silenciosamente y reportar éxito falso.
+async function overwriteTables(
+  db: IExternalDb,
+  tenantConn: mongoose.Connection,
+  tablesToProcess: ITable[],
+  deletionQueue: DeletionQueue
+): Promise<{
+  succeeded: string[];
+  failed: Record<string, string>;
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+  sampleFirstRows: Record<string, unknown>;
+}> {
+  const dbId = String(db._id);
+  const handler = getOriginHandler(db.typeOfOrigin || '');
+
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+  const sampleFirstRows: Record<string, unknown> = {};
+  const succeeded: string[] = [];
+  const failed: Record<string, string> = {};
+
+  async function processTable(table: ITable, index: number) {
+    console.log(
+      `${db.name} - Overwrite [2/3]: actualizando ${table.name} (${index + 1} de ${
+        tablesToProcess.length
+      })`
+    );
+
+    const collectionName = DynamicModelRegistry.getInstance().getCollectionName(table.name, dbId);
+    const DynModel = getDynamicModel(tenantConn, collectionName, table.params);
+
+    const session = await tenantConn.startSession();
+    assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
+
+    let firstRow: Record<string, unknown> | undefined;
+    try {
+      firstRow = await performFullOverwrite(handler, db, table, DynModel, session, deletionQueue);
+      succeeded.push(table.name);
+    } catch (err) {
+      const message = (err as any)?.response?.data?.message || (err as Error).message;
+      console.error(`${db.name} - Overwrite [2/3]: ERROR en ${table.name}:`, message);
+      failed[table.name] = message;
+      return;
+    } finally {
+      session.endSession();
+    }
+
+    // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+    if (firstRow) {
+      sampleFirstRows[table.name] = firstRow;
+    }
+
+    console.log(`${db.name} - Overwrite [2/3]: completado ${table.name}`);
+  }
+
+  const tasks = tablesToProcess.map((table, index) => limit(() => processTable(table, index)));
+  await Promise.allSettled(tasks);
+
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS (sampleFirstRows).
+  return { succeeded, failed, sampleFirstRows };
+}
+
+export async function fullOverwriteSingleDB(db: IExternalDb) {
+  const dbId = String(db._id);
+  const lockManager = SyncLockManager.getInstance();
+  const deletionQueue = DeletionQueue.getInstance();
+
+  assertOrThrow(lockManager.tryLock(dbId), 409, getServerTexts().ERR_SYNC_IN_PROGRESS(db.name));
+
+  if (deletionQueue.isQueued(dbId)) {
+    console.log(`${db.name} - Deletion queued, aborting overwrite and deleting entry`);
+    try {
+      await externalDbService.deleteExternalDb(dbId);
+      try {
+        deletionQueue.remove(dbId);
+      } catch (e) {
+        // non-fatal
+      }
+    } catch (err) {
+      console.error(`${db.name} - Error deleting while queued:`, (err as Error).message);
+    }
+    lockManager.unlock(dbId);
+    return;
+  }
+
+  const company = await Company.findById(db.companyId).select('dataDbName').lean();
+  if (!company?.dataDbName) {
+    console.error(`${db.name}: ExternalDb sin companyId/dataDbName — se omite el overwrite`);
+    lockManager.unlock(dbId);
+    return;
+  }
+  const tenantConn = getTenantConnection(company.dataDbName);
+
+  try {
+    console.log(`${db.name} - Overwrite [1/3]: iniciando actualización completa de tablas...`);
+
+    if (!Array.isArray(db.tables) || db.tables.length === 0) {
+      console.warn(`${db.name} - Overwrite [1/3]: no hay tablas configuradas`);
+      return;
+    }
+
+    const { succeeded, failed } = await overwriteTables(db, tenantConn, db.tables, deletionQueue);
+    if (Object.keys(failed).length > 0) {
+      console.error(`${db.name} - Overwrite [3/3]: tablas con error:`, failed);
+    }
+
+    console.log(
+      `${db.name} - Overwrite [3/3]: actualización completa (${succeeded.length} ok, ${
+        Object.keys(failed).length
+      } con error).`
+    );
+  } catch (err) {
+    console.error(`${db.name}: ERROR - actualización completa fallida`, (err as Error).message);
+  } finally {
+    lockManager.unlock(dbId);
+  }
+}
+
+/**
+ * Punto de entrada del cron: solo procesa conexiones con syncMode === automatic.
+ * Pensado para ser llamado desde el endpoint que dispara el Vercel Cron Job.
+ */
+export async function runAutomaticFullOverwriteSync() {
+  console.log('DATABI CRON - overwrite completo de BDs automáticas:', new Date().toISOString());
+
+  const dbs: IExternalDb[] = await ExternalDb.find({ syncMode: SyncModeEnum.automatic });
+
+  const tasks = dbs.map(db => limit(() => fullOverwriteSingleDB(db)));
+  await Promise.allSettled(tasks);
+
+  console.log(`DATABI CRON - overwrite completo terminado (${dbs.length} conexiones procesadas)\n`);
+
+  return { processed: dbs.length };
+}
+
+/**
+ * Overwrite manual de tablas específicas de UNA conexión (syncMode manual).
+ * Recibe companyId + externalDbId (validando que la conexión pertenezca a
+ * esa compañía) y una lista de nombres de tabla a sobrescribir. Las tablas
+ * pedidas que no estén configuradas en la conexión se ignoran (best-effort).
+ */
+export async function overwriteSpecificTables(
+  externalDbId: string,
+  companyId: string,
+  tableNames: string[]
+): Promise<{
+  processed: string[];
+  skipped: string[];
+  failed: Record<string, string>;
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+  sampleFirstRows?: Record<string, unknown>;
+}> {
+  const t = getServerTexts();
+
+  const db = await ExternalDb.findById(externalDbId);
+  assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
+
+  assertOrThrow(
+    String(db.companyId) === String(companyId),
+    403,
+    t.ERR_EXTERNAL_DB_COMPANY_MISMATCH
+  );
+
+  const dbId = String(db._id);
+  const lockManager = SyncLockManager.getInstance();
+  const deletionQueue = DeletionQueue.getInstance();
+
+  assertOrThrow(lockManager.tryLock(dbId), 409, t.ERR_SYNC_IN_PROGRESS(db.name));
+
+  if (deletionQueue.isQueued(dbId)) {
+    lockManager.unlock(dbId);
+    assertOrThrow(false, 409, t.ERR_DELETION_QUEUED);
+  }
+
+  const company = await Company.findById(db.companyId).select('dataDbName').lean();
+  if (!company?.dataDbName) {
+    lockManager.unlock(dbId);
+    assertOrThrow(false, 409, t.ERR_COMPANY_NO_TENANT_DB);
+  }
+  const tenantConn = getTenantConnection(company.dataDbName);
+
+  const requestedNames = new Set(tableNames);
+  const tablesToProcess = db.tables.filter((table: ITable) => requestedNames.has(table.name));
+  const foundNames = new Set(tablesToProcess.map((table: ITable) => table.name));
+  const skipped = tableNames.filter(name => !foundNames.has(name));
+
+  if (tablesToProcess.length === 0) {
+    lockManager.unlock(dbId);
+    return { processed: [], skipped, failed: {} };
+  }
+
+  let succeeded: string[] = [];
+  let failed: Record<string, string> = {};
+  let sampleFirstRows: Record<string, unknown> = {};
+  try {
+    console.log(
+      `${db.name} - Overwrite manual [1/3]: actualizando ${tablesToProcess.length} tabla(s) seleccionadas...`
+    );
+
+    ({ succeeded, failed, sampleFirstRows } = await overwriteTables(
+      db,
+      tenantConn,
+      tablesToProcess,
+      deletionQueue
+    ));
+
+    console.log(
+      `${db.name} - Overwrite manual [3/3]: completado (${succeeded.length} ok, ${
+        Object.keys(failed).length
+      } con error).`
+    );
+  } finally {
+    lockManager.unlock(dbId);
+  }
+
+  // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS (sampleFirstRows).
+  return {
+    processed: succeeded,
+    skipped,
+    failed,
+    sampleFirstRows,
+  };
 }

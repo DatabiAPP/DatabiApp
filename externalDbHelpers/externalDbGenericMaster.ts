@@ -264,8 +264,13 @@ async function performFullOverwrite(
       if (isFirstPage) {
         await DynModel.deleteMany({}, { session });
       }
-      if (data.length > 0) {
-        await DynModel.insertMany(data, { ordered: false, session });
+      // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
+      // Se limita a solo el primer row para verificar rápidamente que la
+      // sobreescritura sí trae data nueva de QuickBooks, sin insertar todo.
+      // Quitar el `.slice(0, 1)` para volver a insertar todos los rows.
+      const dataToInsert = data.slice(0, 1);
+      if (dataToInsert.length > 0) {
+        await DynModel.insertMany(dataToInsert, { ordered: false, session });
       }
     });
 

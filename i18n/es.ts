@@ -20,6 +20,52 @@ export const es = {
   ERR_TABLE_NAME_REQUIRED: 'Nombre de tabla requerido',
   ERR_TABLE_DATA_REQUIRED: 'Datos de la tabla requeridos',
 
+  // Parameters
+  PARAM_NAME_REQUIRED: 'El nombre del parámetro es requerido',
+  PARAM_TYPE_REQUIRED: 'El tipo del parámetro es requerido',
+
+  // VirtualParams
+  VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
+  VIRTUALPARAM_DUPLICATE_NAME: 'Ya existe un parámetro enriquecido con ese nombre en esta tabla',
+  VIRTUALPARAM_NAME_REQUIRED: 'El nombre del parámetro enriquecido es requerido',
+  VIRTUALPARAM_TYPE_REQUIRED: 'El tipo del parámetro enriquecido es requerido',
+  VIRTUALPARAM_POPULATION_METHOD_REQUIRED: 'El método de población es requerido',
+  VIRTUALPARAM_MUST_BE_CONFIGURING:
+    'El parámetro enriquecido debe estar en estado "configurando" para subir datos',
+  VIRTUALPARAM_EXCEL_NO_SHEETS: 'El archivo Excel no contiene hojas',
+  VIRTUALPARAM_EXCEL_NO_VALID_VALUES: 'El archivo Excel no contiene valores válidos para importar',
+  VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND: (columnName: string) =>
+    `Columna "${columnName}" no encontrada en el Excel`,
+  VIRTUALPARAM_EXCEL_KEY_COLUMN_NOT_FOUND: (columnName: string) =>
+    `Columna de identificador "${columnName}" no encontrada en el Excel`,
+  VIRTUALPARAM_TABLE_NO_UNIQUE_KEY: (tableName: string) =>
+    `La tabla "${tableName}" no tiene clave única definida`,
+  VIRTUALPARAM_EXCEL_INVALID_VALUES: (rows: string) =>
+    `El archivo contiene valores inválidos en las filas: ${rows}`,
+  VIRTUALPARAM_EXCEL_EMPTY_VALUES: (rows: string) =>
+    `El archivo contiene celdas vacías en la columna del parámetro en las filas: ${rows}`,
+  ERR_VALID_EXCEL_FILE: 'El archivo Excel no es válido o está vacío',
+
+  // Validación de defaultValue de parámetros enriquecidos
+  ERR_INVALID_DEFAULT_VALUE_NUMERIC_CONTINUOUS:
+    'El valor por defecto debe ser un número válido',
+  ERR_INVALID_DEFAULT_VALUE_NUMERIC_DISCRETE:
+    'El valor por defecto debe ser un número entero',
+  ERR_INVALID_DEFAULT_VALUE_DISCRETE_RANGE:
+    'El valor por defecto está fuera del rango de valores discretos permitido',
+  ERR_INVALID_DEFAULT_VALUE_CATEGORY_TYPE:
+    'El valor por defecto de una categoría debe ser texto',
+  ERR_INVALID_DEFAULT_VALUE_CATEGORY_NOT_FOUND:
+    'El valor por defecto no coincide con ninguna de las categorías definidas',
+  ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE:
+    'El valor por defecto de una geolocalización debe ser un objeto',
+  ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS:
+    'La geolocalización debe incluir latitude y longitude numéricos',
+  ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_RANGE:
+    'Las coordenadas de la geolocalización están fuera de rango',
+  ERR_INVALID_DEFAULT_VALUE_TEXT_TYPE: 'El valor por defecto debe ser texto',
+  ERR_UNKNOWN_PARAMETER_TYPE: 'Tipo de parámetro desconocido',
+
   // Company
   ERR_COMPANY_NOT_FOUND: 'Compañía no encontrada',
   ERR_COMPANY_ID_REQUIRED: 'ID de compañía requerido',

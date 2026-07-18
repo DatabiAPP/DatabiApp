@@ -30,6 +30,8 @@ const TableSchema = new Schema(
     lastSync: { type: Date }, // campo de tipo fecha para sincronizaciones incrementales
     initiallySynced: { type: Boolean, default: false },
     progressiveSyncField: { type: String },
+    // Referencias a parámetros enriquecidos (VirtualParam) definidos sobre esta tabla.
+    virtualParamIds: { type: [String], default: [] },
   },
   { _id: false }
 );

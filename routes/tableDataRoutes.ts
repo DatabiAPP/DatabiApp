@@ -12,4 +12,10 @@ router.get('/:externalDbId/:tableName/schema', tableDataController.getTableSchem
 // GET /table-data/:externalDbId/:tableName/columns
 router.get('/:externalDbId/:tableName/columns', tableDataController.getTableColumns);
 
+// GET /table-data/:externalDbId/:tableName/parameter-template
+router.get(
+  '/:externalDbId/:tableName/parameter-template',
+  tableDataController.getParameterTableTemplate
+);
+
 export default router;

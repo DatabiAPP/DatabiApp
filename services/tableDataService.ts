@@ -4,6 +4,7 @@ import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
+import { getVirtualParamsByTable } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import type {
   ITable,
@@ -134,7 +135,9 @@ export async function getTableData(
 }
 
 /**
- * Obtiene el esquema (params) de una tabla específica.
+ * Obtiene el esquema (params) de una tabla específica, incluyendo los parámetros
+ * enriquecidos (VirtualParam) como columnas adicionales para que el visor de datos
+ * los muestre junto a los campos regulares.
  */
 export async function getTableSchema(
   externalDbId: string,
@@ -142,7 +145,22 @@ export async function getTableSchema(
   lang?: string
 ): Promise<ITable> {
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
-  return getTableOrThrow(externalDb, tableName, lang);
+  const table = getTableOrThrow(externalDb, tableName, lang);
+
+  // Obtener parámetros enriquecidos y convertirlos a IParam para que el cliente
+  // los vea como columnas del visor.
+  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
+    name: vp.name,
+    alias: vp.name,
+    type: vp.parameterType, // p.ej. "category", "numeric_continuous"
+    isKey: false,
+  }));
+
+  return {
+    ...table,
+    params: [...(table.params || []), ...virtualParamsAsIParam],
+  };
 }
 
 /**

@@ -1,7 +1,9 @@
 import { type Request, type Response } from 'express';
 import * as tableDataService from '../services/tableDataService.js';
+import { generateParameterTemplate } from '../services/virtualParamService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { extractParams, getParamAsString } from '../utils/paramUtils.js';
+import { setExcelDownloadHeaders } from '../utils/fileUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 
 /**
@@ -71,4 +73,38 @@ export const getTableColumns = asyncHandler(async (req: Request, res: Response) 
 
   const columns = await tableDataService.getTableColumns(externalDbId, tableName, res.locals.lang);
   res.json(columns);
+});
+
+/**
+ * GET /table-data/:externalDbId/:tableName/parameter-template
+ * Genera y descarga una plantilla Excel para poblar un parámetro enriquecido.
+ */
+export const getParameterTableTemplate = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
+  const { parameterName, parameterType, categories, discreteCount } = extractParams(req, [
+    'parameterName',
+    'parameterType',
+    'categories',
+    'discreteCount',
+  ]);
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
+  assertOrThrow(parameterName, 400, t.PARAM_NAME_REQUIRED);
+  assertOrThrow(parameterType, 400, t.PARAM_TYPE_REQUIRED);
+
+  const buffer = await generateParameterTemplate(
+    externalDbId,
+    tableName,
+    parameterName,
+    parameterType,
+    categories ? categories.split(',').map(c => c.trim()) : undefined,
+    discreteCount ? parseInt(discreteCount, 10) : undefined,
+    res.locals.lang
+  );
+
+  setExcelDownloadHeaders(res, parameterName);
+  res.send(Buffer.from(buffer));
 });

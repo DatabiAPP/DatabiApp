@@ -5,6 +5,7 @@ import externalDbRoutes from './externalDbRoutes.js';
 import tableDataRoutes from './tableDataRoutes.js';
 import authRoutes from './authRoutes.js';
 import geoRoutes from './geoRoutes.js';
+import virtualParamRoutes from './virtualParamRoutes.js';
 
 const router = express.Router();
 
@@ -22,6 +23,9 @@ router.use('/external-dbs', externalDbRoutes);
 
 // Montar rutas de consulta de datos de tablas en /table-data
 router.use('/table-data', tableDataRoutes);
+
+// Montar rutas de parámetros enriquecidos en /virtual-params
+router.use('/virtual-params', virtualParamRoutes);
 
 // GET para devolver toda la lista
 router.get('/items', (req, res) => {

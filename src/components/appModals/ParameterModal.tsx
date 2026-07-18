@@ -16,6 +16,8 @@ import { useParameterStepActivation } from '@/hooks/useParameterStepActivation';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { addParameter, updateParameter } from '@/store/parameterSlice';
+import { invalidateCache } from '@/store/tableViewerSlice';
+import { fetchDataSources } from '@/store/dataSourceSlice';
 import { downloadTemplateFileForParamters } from '@/api/tableDataService';
 import {
   createVirtualParam,
@@ -69,6 +71,14 @@ function ParameterModal({
   useEffect(() => {
     isOpenRef.current = open;
   }, [open]);
+
+  // Al abrir el modal, asegurar que la lista de fuentes externas esté cargada.
+  // El modal es autosuficiente y no depende de que la página padre haga el fetch.
+  useEffect(() => {
+    if (open) {
+      dispatch(fetchDataSources());
+    }
+  }, [open, dispatch]);
 
   const isEditMode = mode === ParameterModalMode.Edit;
 
@@ -291,6 +301,8 @@ function ParameterModal({
             const arrayBuffer = await selectedFile.arrayBuffer();
             const updatedParam = await uploadVirtualParamExcel(parameterId, arrayBuffer);
             dispatch(updateParameter(updatedParam));
+            // Invalidar cache del visor para que se recarguen columnas y datos
+            dispatch(invalidateCache({ dbId: dataSourceId, tableName }));
             toast.success(modal.success.uploadExcel);
           } catch (uploadError) {
             console.error('Error uploading Excel:', uploadError);
@@ -320,6 +332,8 @@ function ParameterModal({
         ...(defaultValue !== undefined && { defaultValue }),
       });
       dispatch(addParameter(vp));
+      // Invalidar cache del visor: el nuevo parámetro agrega una columna al schema
+      dispatch(invalidateCache({ dbId: dataSourceId, tableName }));
 
       // 2. Si hay archivo seleccionado, subirlo
       if (selectedFile && populationMethod === VirtualPopulationMethodEnum.excel && vp.id) {
@@ -328,6 +342,8 @@ function ParameterModal({
           const arrayBuffer = await selectedFile.arrayBuffer();
           const updatedParam = await uploadVirtualParamExcel(vp.id, arrayBuffer);
           dispatch(updateParameter(updatedParam));
+          // Invalidar de nuevo para reflejar los datos poblados por el Excel
+          dispatch(invalidateCache({ dbId: dataSourceId, tableName }));
           toast.success(modal.success.uploadExcel);
         } catch (uploadError) {
           console.error('Error uploading Excel:', uploadError);

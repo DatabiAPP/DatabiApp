@@ -1,3 +1,5 @@
+import Image from 'next/image';
+import Link from 'next/link';
 import { AppNavbarContent } from '@/components/sideBar/appNavbarContent';
 import { AppNavbarContentSecondary } from '@/components/sideBar/appNavbarContentSecondary';
 import { AppNavbarUserInfo } from './appNavbarUserInfo';
@@ -12,10 +14,21 @@ export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar
       collapsible="offcanvas"
-      className="top-(--header-height) h-[calc(100svh-var(--header-height))]!"
+      className="sidebar-divider top-(--header-height) h-[calc(100svh-var(--header-height))]!"
       {...props}
     >
-      <SidebarHeader className="flex items-center">DATABI</SidebarHeader>
+      <SidebarHeader className="flex items-center pt-[var(--header-height)]">
+        <Link href="/inicio" className="cursor-pointer">
+          <Image
+            src="/databilogodark.svg"
+            className="select-none"
+            alt="Databi logo"
+            width={120}
+            height={100}
+            priority
+          />
+        </Link>
+      </SidebarHeader>
       <SidebarContent>
         <AppNavbarContent localeItems={locale.navbar.main} configItems={navbarSchema.main} />
       </SidebarContent>

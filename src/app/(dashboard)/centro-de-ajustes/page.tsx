@@ -38,11 +38,17 @@ export default function CentroDeAjustesPage() {
                 </CardDescription>
               </CardHeader>
               <CardFooter className="pt-0 mt-auto">
-                <Button asChild className="btn-primary w-full">
-                  <Link href={item.href} aria-label={`${config.actionLabel}: ${config.title}`}>
+                {item.disabled ? (
+                  <div className="btn-primary w-full btn-disabled flex items-center justify-center">
                     {config.actionLabel}
-                  </Link>
-                </Button>
+                  </div>
+                ) : (
+                  <Button asChild className="btn-primary w-full">
+                    <Link href={item.href} aria-label={`${config.actionLabel}: ${config.title}`}>
+                      {config.actionLabel}
+                    </Link>
+                  </Button>
+                )}
               </CardFooter>
             </Card>
           );

@@ -47,6 +47,7 @@ export const es = {
 
   navbar: {
     main: [
+      /*
       {
         key: 'dataViewer',
         label: 'Visor de datos',
@@ -70,18 +71,17 @@ export const es = {
           { key: 'inventory', label: 'Inventarios' },
           { key: 'general', label: 'General' },
         ],
-      },
+      },*/
     ],
-
+    /*cuando se implementó esto, se hizo tomando la posición de elemento como fixed, por eso, también se debe cambiar el orden en el esquema para que funcione*/
     secondaryMenu: [
+      { key: 'graphics', label: 'Análisis gráfico' },
+      { key: 'notifications', label: 'Notificaciones' },
       { key: 'configuration', label: 'Centro de ajustes' },
-      { key: 'log', label: 'Registro' },
-      { key: 'suggestions', label: 'Sugerencias' },
     ],
 
     userMenu: [
       { key: 'account', label: 'Cuenta' },
-      { key: 'notifications', label: 'Notificaciones' },
       { key: 'logout', label: 'Salir' },
     ],
   },
@@ -272,7 +272,7 @@ export const es = {
       serverError: 'Error de servidor al cargar las fuentes de datos.',
     },
     dataViewer: {
-      title: 'Visor de datos',
+      title: 'Listados generales',
       description: 'Consulta los datos importados de tus bases de datos externas',
       selectDb: 'Seleccione base de datos',
       selectTable: 'Seleccione tabla',

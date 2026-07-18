@@ -3,7 +3,7 @@ import {
   NotepadText,
   MessagesSquare,
   Cog,
-  History,
+  MessageSquare,
   UserPen,
   Bell,
   LogOut,
@@ -25,6 +25,7 @@ export type NavbarConfigItem = {
   icon?: LucideIcon;
   href?: string;
   submenu?: NavbarConfigItem[];
+  disabled?: boolean;
 };
 
 export type User = {
@@ -35,11 +36,13 @@ export type User = {
 
 export const navbarSchema = {
   main: [
+    /*
     {
       key: 'dataViewer',
       icon: Database,
       href: DATA_VIEWER_PATH,
     },
+    
     {
       key: 'reports',
       icon: NotepadText,
@@ -50,6 +53,7 @@ export const navbarSchema = {
         { key: 'general', href: '/' },
       ],
     },
+    
     {
       key: 'graphics',
       icon: ChartBar,
@@ -59,18 +63,17 @@ export const navbarSchema = {
         { key: 'inventory', href: '/' },
         { key: 'general', href: '/' },
       ],
-    },
+    },*/
   ],
 
   secondaryMenu: [
+    { key: 'graphics', icon: ChartBar, href: '/', disabled: true },
+    { key: 'notifications', href: '/', icon: MessageSquare, disabled: true },
     { key: 'configuration', href: CONFIGURATION_CENTER_BASE_PATH, icon: Cog },
-    { key: 'log', href: '/', icon: History },
-    { key: 'suggestions', href: '/', icon: MessagesSquare },
   ],
 
   userMenu: [
     { key: 'account', href: '/', icon: UserPen },
-    { key: 'notifications', href: '/', icon: Bell },
     { key: 'logout', href: '/', icon: LogOut },
   ],
 };

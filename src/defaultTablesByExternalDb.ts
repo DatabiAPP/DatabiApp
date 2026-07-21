@@ -5,6 +5,7 @@ export interface ITablexParamsSuggestions {
 	table: string;
 	alias: string;
 	fields: IParam[];
+	visible?: boolean;
 	progressiveSyncField: string;
 }
 
@@ -234,15 +235,16 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 		{
 			table: 'Customer',
 			alias: 'Cliente',
+			visible: true,
 			progressiveSyncField: 'TimeModified',
 			fields: [
-				{ name: 'Id', type: 'string', isKey: true },
+				{ name: 'Id', type: 'string', isKey: true, visible: true },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
-				{ name: 'Name', type: 'string' },
-				{ name: 'FullName', type: 'string' },
-				{ name: 'IsActive', type: 'boolean' },
+				{ name: 'Name', type: 'string', visible: true },
+				{ name: 'FullName', type: 'string', visible: true },
+				{ name: 'IsActive', type: 'boolean', visible: true },
 				{ name: 'ClassId', type: 'string' },
 				{ name: 'ClassName', type: 'string' },
 				{ name: 'ParentId', type: 'string' },
@@ -256,8 +258,8 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'BillState', type: 'string' },
 				{ name: 'BillPostalCode', type: 'string' },
 				{ name: 'BillCountry', type: 'string' },
-				{ name: 'Phone', type: 'string' },
-				{ name: 'Email', type: 'string' },
+				{ name: 'Phone', type: 'string', visible: true },
+				{ name: 'Email', type: 'string', visible: true },
 				{ name: 'CustomerTypeId', type: 'string' },
 				{ name: 'CustomerTypeName', type: 'string' },
 				{ name: 'TermsId', type: 'string' },
@@ -268,7 +270,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'TotalBalance', type: 'number' },
 				{ name: 'CreditLimit', type: 'number' },
 				{ name: 'CurrencyId', type: 'string' },
-				{ name: 'CurrencyName', type: 'string' },
+				{ name: 'CurrencyName', type: 'string', visible: true },
 			],
 		},
 		{
@@ -508,13 +510,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 		{
 			table: 'ItemInventory',
 			alias: 'Artículo de inventario',
+			visible: true,
 			progressiveSyncField: 'TimeModified',
 			fields: [
-				{ name: 'Id', type: 'string', isKey: true },
+				{ name: 'Id', type: 'string', isKey: true, visible: true },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
-				{ name: 'Name', type: 'string' },
+				{ name: 'Name', type: 'string', visible: true },
 				{ name: 'FullName', type: 'string' },
 				{ name: 'BarCode', type: 'string' },
 				{ name: 'IsActive', type: 'boolean' },
@@ -529,8 +532,8 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'IsTaxIncluded', type: 'boolean' },
 				{ name: 'SalesTaxCodeId', type: 'string' },
 				{ name: 'SalesTaxCodeName', type: 'string' },
-				{ name: 'SalesDesc', type: 'string' },
-				{ name: 'SalesPrice', type: 'number' },
+				{ name: 'SalesDesc', type: 'string', visible: true },
+				{ name: 'SalesPrice', type: 'number', visible: true },
 				{ name: 'IncomeAccountId', type: 'string' },
 				{ name: 'IncomeAccountName', type: 'string' },
 				{ name: 'PurchaseDesc', type: 'string' },
@@ -544,7 +547,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'AssetAccountId', type: 'string' },
 				{ name: 'AssetAccountName', type: 'string' },
 				{ name: 'ReorderPoint', type: 'number' },
-				{ name: 'QuantityOnHand', type: 'number' },
+				{ name: 'QuantityOnHand', type: 'number', visible: true },
 				{ name: 'TotalValue', type: 'number' },
 				{ name: 'InventoryDate', type: 'date' },
 				{ name: 'AverageCost', type: 'number' },
@@ -927,14 +930,15 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 		{
 			table: 'Vendor',
 			alias: 'Proveedor',
+			visible: true,
 			progressiveSyncField: 'TimeModified',
 			fields: [
-				{ name: 'Id', type: 'string', isKey: true },
+				{ name: 'Id', type: 'string', isKey: true, visible: true },
 				{ name: 'TimeCreated', type: 'date' },
 				{ name: 'TimeModified', type: 'date' },
 				{ name: 'EditSequence', type: 'string' },
-				{ name: 'Name', type: 'string' },
-				{ name: 'IsActive', type: 'boolean' },
+				{ name: 'Name', type: 'string', visible: true },
+				{ name: 'IsActive', type: 'boolean', visible: true },
 				{ name: 'ClassId', type: 'string' },
 				{ name: 'ClassName', type: 'string' },
 				{ name: 'IsTaxAgency', type: 'boolean' },
@@ -949,10 +953,10 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'State', type: 'string' },
 				{ name: 'PostalCode', type: 'string' },
 				{ name: 'Country', type: 'string' },
-				{ name: 'Phone', type: 'string' },
+				{ name: 'Phone', type: 'string', visible: true },
 				{ name: 'AltPhone', type: 'string' },
 				{ name: 'Fax', type: 'string' },
-				{ name: 'Email', type: 'string' },
+				{ name: 'Email', type: 'string', visible: true },
 				{ name: 'Contact', type: 'string' },
 				{ name: 'AltContact', type: 'string' },
 				{ name: 'NameOnCheck', type: 'string' },

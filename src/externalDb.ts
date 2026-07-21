@@ -53,6 +53,7 @@ export interface IParam {
   alias?: string;
   type: string; // Tipo de almacenamiento Mongoose (string, number, date, etc.)
   isKey?: boolean;
+  visible?: boolean;
 }
 
 export interface ITable {

@@ -1,11 +1,12 @@
 import { TypeOfOriginEnum, IParam } from './externalDb';
+import { VirtualParam, VirtualParameterTypeEnum } from './virtualparam';
 
 
 export interface ITablexParamsSuggestions {
 	table: string;
 	alias: string;
 	fields: IParam[];
-	defaultParams?: IParam[];
+	defaultParams?: Partial<VirtualParam>[];
 	visible?: boolean;
 	progressiveSyncField: string;
 }
@@ -274,14 +275,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'CurrencyName', type: 'string', visible: true },
 			],
 			defaultParams: [
-				{ name: 'clientType', alias: 'Tipo de cliente', type: 'string' },
-				{ name: 'geoZone', alias: 'Zona geográfica', type: 'string' },
-				{ name: 'segment', alias: 'Segmento', type: 'string' },
-				{ name: 'zone', alias: 'Zona', type: 'string' },
-				{ name: 'route', alias: 'Ruta', type: 'string'},
-				{ name: 'channel', alias: 'Canal', type: 'string'},
-				{ name: 'subchannel', alias: 'Subcanal', type: 'string'},
-				{ name: 'location', type: 'geoLocation'},
+				{ name: 'clientType', parameterType: "text" },
+				{ name: 'geoZone',  parameterType: "text" },
+				{ name: 'segment', parameterType: "text" },
+				{ name: 'zone',  parameterType: "text" },
+				{ name: 'route', parameterType: "text" },
+				{ name: 'channel', parameterType: "text" },
+				{ name: 'subchannel',parameterType: "text" },
+				{ name: 'location', parameterType: "geolocation" },
 			]
 		},
 		{

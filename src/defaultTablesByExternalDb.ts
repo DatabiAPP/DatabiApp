@@ -276,13 +276,13 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 			],
 			defaultParams: [
 				{ name: 'location',    parameterType: 'geolocation', populationMethod: 'excel' },
-				{ name: 'clientType',  parameterType: 'category',    populationMethod: 'excel' },
+				{ name: 'clientType',  parameterType: 'text',    populationMethod: 'excel' },
 				{ name: 'geoZone',     parameterType: 'text',        populationMethod: 'excel' },
-				{ name: 'segment',     parameterType: 'category',    populationMethod: 'excel' },
+				{ name: 'segment',     parameterType: 'text',    populationMethod: 'excel' },
 				{ name: 'zone',        parameterType: 'text',        populationMethod: 'excel' },
 				{ name: 'route',       parameterType: 'text',        populationMethod: 'excel' },
-				{ name: 'channel',     parameterType: 'category',    populationMethod: 'excel' },
-				{ name: 'subchannel',  parameterType: 'category',    populationMethod: 'excel' },
+				{ name: 'channel',     parameterType: 'text',    populationMethod: 'excel' },
+				{ name: 'subchannel',  parameterType: 'text',    populationMethod: 'excel' },
 			]
 		},
 		{

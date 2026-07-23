@@ -275,14 +275,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'CurrencyName', type: 'string', visible: true },
 			],
 			defaultParams: [
-				{ name: 'clientType', parameterType: "text" },
-				{ name: 'geoZone',  parameterType: "text" },
-				{ name: 'segment', parameterType: "text" },
-				{ name: 'zone',  parameterType: "text" },
-				{ name: 'route', parameterType: "text" },
-				{ name: 'channel', parameterType: "text" },
-				{ name: 'subchannel',parameterType: "text" },
-				{ name: 'location', parameterType: "geolocation" },
+				{ name: 'location',    parameterType: 'geolocation', populationMethod: 'excel' },
+				{ name: 'clientType',  parameterType: 'category',    populationMethod: 'excel' },
+				{ name: 'geoZone',     parameterType: 'text',        populationMethod: 'excel' },
+				{ name: 'segment',     parameterType: 'category',    populationMethod: 'excel' },
+				{ name: 'zone',        parameterType: 'text',        populationMethod: 'excel' },
+				{ name: 'route',       parameterType: 'text',        populationMethod: 'excel' },
+				{ name: 'channel',     parameterType: 'category',    populationMethod: 'excel' },
+				{ name: 'subchannel',  parameterType: 'category',    populationMethod: 'excel' },
 			]
 		},
 		{

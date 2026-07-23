@@ -5,6 +5,7 @@ export interface ITablexParamsSuggestions {
 	table: string;
 	alias: string;
 	fields: IParam[];
+	defaultParams?: IParam[];
 	visible?: boolean;
 	progressiveSyncField: string;
 }
@@ -272,6 +273,16 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
 				{ name: 'CurrencyId', type: 'string' },
 				{ name: 'CurrencyName', type: 'string', visible: true },
 			],
+			defaultParams: [
+				{ name: 'clientType', alias: 'Tipo de cliente', type: 'string' },
+				{ name: 'geoZone', alias: 'Zona geográfica', type: 'string' },
+				{ name: 'segment', alias: 'Segmento', type: 'string' },
+				{ name: 'zone', alias: 'Zona', type: 'string' },
+				{ name: 'route', alias: 'Ruta', type: 'string'},
+				{ name: 'channel', alias: 'Canal', type: 'string'},
+				{ name: 'subchannel', alias: 'Subcanal', type: 'string'},
+				{ name: 'location', type: 'geoLocation'},
+			]
 		},
 		{
 			table: 'Estimate',

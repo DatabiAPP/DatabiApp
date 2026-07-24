@@ -11,6 +11,7 @@ import {
   updateVirtualParam,
   deleteVirtualParam,
   startExcelUpload,
+  processAllParamsUpload,
 } from '../services/virtualParamService.js';
 
 /**
@@ -109,4 +110,27 @@ export const uploadParam = asyncHandler(async (req: Request, res: Response) => {
   const excelBuffer = req.body as ExcelJS.Buffer;
   const updatedParam = await startExcelUpload(id, excelBuffer, res.locals.lang);
   res.status(200).json(updatedParam);
+});
+
+/**
+ * POST /virtual-params/upload-all/:externalDbId/:tableName
+ * Procesa un Excel multi-parámetro para todos los defaultParams de la tabla.
+ */
+export const uploadAllParams = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
+  assertOrThrow(req.body && req.body.length > 0, 400, t.ERR_VALID_EXCEL_FILE);
+
+  const excelBuffer = req.body as ExcelJS.Buffer;
+  const result = await processAllParamsUpload(
+    externalDbId,
+    tableName,
+    excelBuffer,
+    res.locals.lang
+  );
+  res.status(200).json(result);
 });

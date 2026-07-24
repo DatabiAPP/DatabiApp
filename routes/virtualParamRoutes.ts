@@ -25,4 +25,11 @@ router.post(
   virtualParamController.uploadParam
 );
 
+// POST /virtual-params/upload-all/:externalDbId/:tableName — subir Excel multi-parámetro
+router.post(
+  '/upload-all/:externalDbId/:tableName',
+  express.raw({ type: 'application/octet-stream', limit: '50mb' }),
+  virtualParamController.uploadAllParams
+);
+
 export default router;

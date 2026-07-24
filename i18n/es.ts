@@ -47,20 +47,17 @@ export const es = {
   ERR_VALID_EXCEL_FILE: 'El archivo Excel no es válido o está vacío',
 
   // Validación de defaultValue de parámetros enriquecidos
-  ERR_INVALID_DEFAULT_VALUE_NUMERIC_CONTINUOUS:
-    'El valor por defecto debe ser un número válido',
-  ERR_INVALID_DEFAULT_VALUE_NUMERIC_DISCRETE:
-    'El valor por defecto debe ser un número entero',
+  ERR_INVALID_DEFAULT_VALUE_NUMERIC_CONTINUOUS: 'El valor por defecto debe ser un número válido',
+  ERR_INVALID_DEFAULT_VALUE_NUMERIC_DISCRETE: 'El valor por defecto debe ser un número entero',
   ERR_INVALID_DEFAULT_VALUE_DISCRETE_RANGE:
     'El valor por defecto está fuera del rango de valores discretos permitido',
-  ERR_INVALID_DEFAULT_VALUE_CATEGORY_TYPE:
-    'El valor por defecto de una categoría debe ser texto',
+  ERR_INVALID_DEFAULT_VALUE_CATEGORY_TYPE: 'El valor por defecto de una categoría debe ser texto',
   ERR_INVALID_DEFAULT_VALUE_CATEGORY_NOT_FOUND:
     'El valor por defecto no coincide con ninguna de las categorías definidas',
   ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE:
     'El valor por defecto de una geolocalización debe ser un objeto',
   ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS:
-    'La geolocalización debe incluir latitude y longitude numéricos',
+    'La geolocalización debe incluir provinceId, cantonId y districtId numéricos',
   ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_RANGE:
     'Las coordenadas de la geolocalización están fuera de rango',
   ERR_INVALID_DEFAULT_VALUE_TEXT_TYPE: 'El valor por defecto debe ser texto',
@@ -99,6 +96,17 @@ export const es = {
   ERR_DELETION_QUEUED: 'Eliminación en cola mientras la sincronización está activa',
   ERR_FIELD_NOT_DATE: (field: string) =>
     `El campo "${field}" debe ser de tipo Date para la sincronización`,
+
+  // Excel - Validaciones y Textos
+  EXCEL_CATEGORY_INVALID_VALUE: 'Valor inválido',
+  EXCEL_CATEGORY_INVALID_ERROR: 'Seleccione una opción válida',
+  EXCEL_NUMERIC_DISCRETE_INVALID_VALUE: 'Valor inválido',
+  EXCEL_NUMERIC_DISCRETE_INVALID_ERROR: 'Ingrese un número entero válido',
+  EXCEL_GEO_INSTRUCTIONS_TITLE: 'Instrucciones — Campos de Geolocalización',
+  EXCEL_GEO_FORMAT_LABEL: 'Formato:',
+  EXCEL_GEO_FORMAT_INSTRUCTION:
+    'Solo el código de distrito. La provincia y el cantón se deducen automáticamente.',
+  EXCEL_GEO_EXAMPLE_LABEL: 'Ejemplo:',
 
   // Geo
   GEO_INVALID_PROVINCIA_ID: 'ID de provincia inválido',

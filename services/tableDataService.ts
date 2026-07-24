@@ -6,6 +6,7 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getVirtualParamsByTable } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
+import { GeoDataCache } from '../utils/geoDataCache.js';
 import type {
   ITable,
   IParam,
@@ -119,10 +120,35 @@ export async function getTableData(
     DynModel.countDocuments(mongoQuery).exec(),
   ]);
 
+  // Resolver valores de parámetros geo (IGeoRef) → texto "Provincia - Cantón - Distrito"
+  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const geoParamNames = new Set(
+    virtualParams.filter(vp => vp.parameterType === 'geolocation').map(vp => vp.name)
+  );
+
+  let resolvedData = data as Record<string, unknown>[];
+  if (geoParamNames.size > 0) {
+    const geoCache = GeoDataCache.getInstance();
+    await geoCache.ensureLoaded();
+    resolvedData = (data as Record<string, unknown>[]).map(row => {
+      const transformed: Record<string, unknown> = { ...row };
+      for (const fieldName of geoParamNames) {
+        const val = row[fieldName];
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          const text = geoCache.resolveGeoRefToText(
+            val as { provinceId?: number; cantonId?: number; districtId?: number }
+          );
+          if (text) transformed[fieldName] = text;
+        }
+      }
+      return transformed;
+    });
+  }
+
   const totalPages = Math.ceil(totalItems / safeLimit);
 
   return {
-    data: data as Record<string, unknown>[],
+    data: resolvedData,
     pagination: {
       page: safePage,
       limit: safeLimit,
@@ -138,6 +164,7 @@ export async function getTableData(
  * Obtiene el esquema (params) de una tabla específica, incluyendo los parámetros
  * enriquecidos (VirtualParam) como columnas adicionales para que el visor de datos
  * los muestre junto a los campos regulares.
+ * Retorna siempre todos los params. El cliente decide qué mostrar.
  */
 export async function getTableSchema(
   externalDbId: string,
@@ -146,6 +173,7 @@ export async function getTableSchema(
 ): Promise<ITable> {
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
+  const allParams = table.params ?? [];
 
   // Obtener parámetros enriquecidos y convertirlos a IParam para que el cliente
   // los vea como columnas del visor.
@@ -153,13 +181,13 @@ export async function getTableSchema(
   const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
     name: vp.name,
     alias: vp.name,
-    type: vp.parameterType, // p.ej. "category", "numeric_continuous"
+    type: vp.parameterType,
     isKey: false,
   }));
 
   return {
     ...table,
-    params: [...(table.params || []), ...virtualParamsAsIParam],
+    params: [...allParams, ...virtualParamsAsIParam],
   };
 }
 
@@ -182,4 +210,31 @@ export async function getTableColumns(
     alias: p.alias,
     type: p.type,
   }));
+}
+
+/**
+ * Devuelve el esquema completo separado en visible e hidden.
+ * Los VirtualParams (enriquecidos) siempre se consideran columnas visibles.
+ */
+export async function getTableFullSchema(
+  externalDbId: string,
+  tableName: string,
+  lang?: string
+): Promise<{ visible: IParam[]; hidden: IParam[] }> {
+  const externalDb = await getExternalDbOrThrow(externalDbId, lang);
+  const table = getTableOrThrow(externalDb, tableName, lang);
+  const allParams = (table.params ?? []) as Array<IParam & { visible?: boolean }>;
+
+  const visible = allParams.filter(p => p.visible === true);
+  const hidden = allParams.filter(p => p.visible !== true);
+
+  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
+    name: vp.name,
+    alias: vp.name,
+    type: vp.parameterType,
+    isKey: false,
+  }));
+
+  return { visible: [...visible, ...virtualParamsAsIParam], hidden };
 }

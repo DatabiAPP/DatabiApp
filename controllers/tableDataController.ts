@@ -1,6 +1,10 @@
 import { type Request, type Response } from 'express';
 import * as tableDataService from '../services/tableDataService.js';
-import { generateParameterTemplate } from '../services/virtualParamService.js';
+import {
+  generateParameterTemplate,
+  generateAllParamsTemplate,
+  countMissingParamValues,
+} from '../services/virtualParamService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { extractParams, getParamAsString } from '../utils/paramUtils.js';
 import { setExcelDownloadHeaders } from '../utils/fileUtils.js';
@@ -107,4 +111,59 @@ export const getParameterTableTemplate = asyncHandler(async (req: Request, res: 
 
   setExcelDownloadHeaders(res, parameterName);
   res.send(Buffer.from(buffer));
+});
+
+/**
+ * GET /table-data/:externalDbId/:tableName/full-schema
+ * Devuelve esquema completo: { visible: IParam[], hidden: IParam[] }.
+ */
+export const getTableFullSchema = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
+
+  const schema = await tableDataService.getTableFullSchema(
+    externalDbId,
+    tableName,
+    res.locals.lang
+  );
+  res.json(schema);
+});
+
+/**
+ * GET /table-data/:externalDbId/:tableName/all-params-template
+ * Genera y descarga una plantilla Excel con todos los defaultParams de la tabla.
+ */
+export const getAllParamsTemplate = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
+
+  const buffer = await generateAllParamsTemplate(externalDbId, tableName, res.locals.lang);
+  setExcelDownloadHeaders(res, `${tableName}_params_template`);
+  res.send(Buffer.from(buffer));
+});
+
+/**
+ * GET /table-data/:externalDbId/:tableName/:paramName/missing-count
+ * Cuenta documentos sin valor para un parámetro dado.
+ */
+export const getMissingCount = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
+  const paramName = getParamAsString(req.params.paramName);
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
+  assertOrThrow(paramName, 400, t.PARAM_NAME_REQUIRED);
+
+  const count = await countMissingParamValues(externalDbId, tableName, paramName, res.locals.lang);
+  res.json({ count });
 });

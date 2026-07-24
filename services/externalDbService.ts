@@ -4,7 +4,13 @@ import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
-import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
+import {
+  type IExternalDb,
+  type ITable,
+  type TypeOfOrigin,
+  defaultTablesByExternalDb,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.js';
 import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.js';
 import SyncLockManager from '../utils/syncLockManager.js';
@@ -237,12 +243,6 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
       createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
     });
 
-    // Se espera (await) la sincronización inicial antes de responder.
-    // En Vercel Serverless, disparar esto sin await ("fire-and-forget") permite
-    // que la función se congele/termine apenas se envía la respuesta HTTP,
-    // cortando el sync a medias — por eso QuickBooks dejaba las tablas vacías
-    // en producción. syncSingleDB ya captura sus propios errores internamente
-    // y no lanza, así que await aquí es seguro.
     await syncSingleDB(createdDb as unknown as IExternalDb).catch(err => {
       console.error(
         `[createExternalDbWithTables] Error en sync inicial de "${
@@ -252,8 +252,75 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
       );
     });
 
+    // Crear VirtualParams por defecto para las tablas que los tengan definidos.
+    autoCreateDefaultVirtualParams(createdDb as unknown as IExternalDb).catch(err => {
+      console.warn('[createExternalDbWithTables] Error creando VirtualParams por defecto:', err);
+    });
+
     return createdDb;
   } finally {
     session.endSession();
   }
 };
+
+// ── Auto-creación de VirtualParams por defecto ────────────────────────────────
+
+type TableSuggestionExt = {
+  table: string;
+  defaultParams?: Array<{
+    name?: string;
+    parameterType?: string;
+    populationMethod?: string;
+    categories?: string[];
+    discreteCount?: number;
+  }>;
+};
+
+/**
+ * Crea (o reutiliza) los VirtualParams definidos en `defaultParams` de
+ * `defaultTablesByExternalDb` para cada tabla de la conexión.
+ * Se llama de forma fire-and-forget tras la sincronización inicial.
+ */
+async function autoCreateDefaultVirtualParams(externalDb: IExternalDb): Promise<void> {
+  const dbId = String(externalDb._id);
+  // typeOfOrigin es la clave string del enum; defaultTablesByExternalDb está indexado por el valor numérico.
+  const numericKey = (TypeOfOriginEnum as unknown as Record<string, number | undefined>)[
+    String(externalDb.typeOfOrigin)
+  ];
+  const suggestions: TableSuggestionExt[] =
+    numericKey !== undefined
+      ? (defaultTablesByExternalDb as Record<number, TableSuggestionExt[]>)[numericKey] ?? []
+      : [];
+
+  // Import dinámico para romper dependencia circular (externalDbService ← virtualParamService ← externalDbService).
+  const { createVirtualParam } = await import('./virtualParamService.js');
+
+  for (const suggestion of suggestions) {
+    if (!suggestion.defaultParams?.length) continue;
+
+    for (const dp of suggestion.defaultParams) {
+      if (!dp.name || !dp.parameterType) continue;
+      try {
+        await createVirtualParam({
+          externalDbId: dbId,
+          tableName: suggestion.table,
+          name: dp.name,
+          parameterType: dp.parameterType as
+            | 'text'
+            | 'category'
+            | 'numeric_continuous'
+            | 'numeric_discrete'
+            | 'geolocation',
+          populationMethod: (dp.populationMethod as 'manual' | 'excel' | 'logical_rule') ?? 'excel',
+          categories: dp.categories,
+          discreteCount: dp.discreteCount,
+        });
+      } catch (err) {
+        console.warn(
+          `[autoCreateDefaultVirtualParams] No se pudo crear "${dp.name}" en ${suggestion.table}:`,
+          (err as Error)?.message
+        );
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import type { VirtualParameterType } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from './errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import { getParamValidator } from './paramValidators/ParamValidatorFactory.js';
 
 /**
  * Valida que el defaultValue cumpla con las restricciones del tipo de parámetro.
@@ -16,92 +17,19 @@ export function validateDefaultValue(
   const t = getServerTexts(lang);
 
   // defaultValue es opcional: undefined/null son válidos.
-  if (defaultValue === undefined || defaultValue === null) {
-    return;
-  }
+  if (defaultValue === undefined || defaultValue === null) return;
 
-  switch (parameterType) {
-    case 'numeric_continuous': {
-      assertOrThrow(
-        typeof defaultValue === 'number' && !isNaN(defaultValue),
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_NUMERIC_CONTINUOUS
-      );
-      break;
-    }
-
-    case 'numeric_discrete': {
-      assertOrThrow(
-        typeof defaultValue === 'number' && Number.isInteger(defaultValue),
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_NUMERIC_DISCRETE
-      );
-      assertOrThrow(
-        (defaultValue as number) >= 0 && (defaultValue as number) <= (discreteCount ?? 0),
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_DISCRETE_RANGE
-      );
-      break;
-    }
-
-    case 'category': {
-      assertOrThrow(
-        typeof defaultValue === 'string',
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_CATEGORY_TYPE
-      );
-      assertOrThrow(
-        !!categories && categories.includes(defaultValue as string),
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_CATEGORY_NOT_FOUND
-      );
-      break;
-    }
-
-    case 'geolocation': {
-      assertOrThrow(
-        typeof defaultValue === 'object' && defaultValue !== null,
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE
-      );
-      const geo = defaultValue as Record<string, unknown>;
-      assertOrThrow(
-        typeof geo.latitude === 'number' &&
-          !isNaN(geo.latitude) &&
-          typeof geo.longitude === 'number' &&
-          !isNaN(geo.longitude),
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS
-      );
-      assertOrThrow(
-        (geo.latitude as number) >= -90 &&
-          (geo.latitude as number) <= 90 &&
-          (geo.longitude as number) >= -180 &&
-          (geo.longitude as number) <= 180,
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_RANGE
-      );
-      break;
-    }
-
-    case 'text': {
-      assertOrThrow(
-        typeof defaultValue === 'string',
-        400,
-        t.ERR_INVALID_DEFAULT_VALUE_TEXT_TYPE
-      );
-      break;
-    }
-
-    default: {
-      assertOrThrow(false, 400, t.ERR_UNKNOWN_PARAMETER_TYPE);
-    }
-  }
+  const validator = getParamValidator(parameterType, lang);
+  validator.validateDefaultValue(defaultValue, { categories, discreteCount }, t);
 }
 
 /**
  * Valida el valor de una celda de Excel según el tipo de parámetro.
  * Retorna true si es válido (los valores vacíos se consideran válidos y se ignoran).
+ *
+ * NOTA: para el tipo 'geolocation' el caller construye primero el objeto
+ * { provinceId, cantonId, districtId } a partir de las 3 columnas y luego
+ * pasa ese objeto aquí.
  */
 export function isValidExcelCellValue(
   cellValue: unknown,
@@ -109,47 +37,25 @@ export function isValidExcelCellValue(
   categories?: string[],
   discreteCount?: number
 ): boolean {
-  if (cellValue === undefined || cellValue === null || cellValue === '') {
-    return true;
-  }
+  if (cellValue === undefined || cellValue === null || cellValue === '') return true;
 
-  if (typeof cellValue === 'object') {
-    cellValue = String(cellValue).trim();
-    if (cellValue === '') {
-      return true;
+  if (typeof cellValue === 'object' && !(cellValue instanceof Date)) {
+    // Para geolocation el objeto construido se pasa directamente al validador.
+    //HP: en vez de usar 'geolocation' usa el objeto de geolocalización para validar, no el string del excel'
+    if (parameterType !== 'geolocation') {
+      const str = String(cellValue).trim();
+      if (str === '') return true;
+      cellValue = str;
     }
   }
 
-  switch (parameterType) {
-    case 'numeric_continuous': {
-      const num = typeof cellValue === 'number' ? cellValue : Number(cellValue);
-      return !isNaN(num);
-    }
-
-    case 'numeric_discrete': {
-      const num = typeof cellValue === 'number' ? cellValue : Number(cellValue);
-      if (isNaN(num) || !Number.isInteger(num)) {
-        return false;
-      }
-      return num >= 0 && num <= (discreteCount ?? 0);
-    }
-
-    case 'category': {
-      const str = typeof cellValue === 'string' ? cellValue : String(cellValue);
-      return categories ? categories.includes(str.trim()) : false;
-    }
-
-    case 'geolocation': {
-      const str = typeof cellValue === 'string' ? cellValue : String(cellValue);
-      return str.trim().length > 0;
-    }
-
-    case 'text': {
-      return typeof cellValue === 'string' || cellValue !== null;
-    }
-
-    default: {
-      return false;
-    }
+  try {
+    const validator = getParamValidator(parameterType);
+    return validator.isValidExcelCellValue(cellValue, { categories, discreteCount });
+  } catch {
+    return false;
   }
 }
+
+export { getParamValidator } from './paramValidators/ParamValidatorFactory.js';
+export { assertOrThrow };

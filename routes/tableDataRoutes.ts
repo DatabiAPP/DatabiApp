@@ -18,4 +18,19 @@ router.get(
   tableDataController.getParameterTableTemplate
 );
 
+// GET /table-data/:externalDbId/:tableName/full-schema
+router.get('/:externalDbId/:tableName/full-schema', tableDataController.getTableFullSchema);
+
+// GET /table-data/:externalDbId/:tableName/all-params-template
+router.get(
+  '/:externalDbId/:tableName/all-params-template',
+  tableDataController.getAllParamsTemplate
+);
+
+// GET /table-data/:externalDbId/:tableName/:paramName/missing-count
+router.get(
+  '/:externalDbId/:tableName/:paramName/missing-count',
+  tableDataController.getMissingCount
+);
+
 export default router;

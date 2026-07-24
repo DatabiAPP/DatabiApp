@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 import ExcelJS from 'exceljs';
-import type { VirtualParam, ITable, IParam } from '@ikxvxn/databi-sharedtypes';
+import type {
+  VirtualParam,
+  ITable,
+  IParam,
+  ITablexParamsSuggestions,
+} from '@ikxvxn/databi-sharedtypes';
+import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import VirtualParamModel from '../models/virtualParamModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
@@ -13,9 +19,16 @@ import {
   loadWorkbookFromBuffer,
   getColumnIndexByName,
   getExcelCellText,
-  buildDropdownValuesForExcel,
 } from '../utils/fileUtils.js';
+import { getTableSuggestion, styleHeaderCell, createNewWorkbook } from '../utils/excelUtils.js';
 import { validateDefaultValue, isValidExcelCellValue } from '../utils/paramValidationUtils.js';
+import { GeoDataCache } from '../utils/geoDataCache.js';
+import {
+  getParamColumnStrategy,
+  createBuildContext,
+  buildParamColumns,
+} from '../utils/excelColumnStrategies.js';
+import type { TableSuggestionExt } from '../utils/excelUtils.js';
 
 const TEMPLATE_ROW_LIMIT = 5000;
 
@@ -102,7 +115,9 @@ export const createVirtualParam = async (
   }).exec();
 
   if (existing) {
-    const reusableStates: VirtualParam['status'][] = ['configuring', 'error'];
+    // Permitir reutilizar parámetros que aún se están configurando, que tienen error, o que están en 'running'
+    // HP: puede usarse el objeto que contiene los estados validos en vez de estar usando el texto. odio esto y siempre es lo mismop.
+    const reusableStates: VirtualParam['status'][] = ['configuring', 'error', 'running'];
     assertOrThrow(reusableStates.includes(existing.status), 409, t.VIRTUALPARAM_DUPLICATE_NAME);
 
     const {
@@ -189,8 +204,12 @@ export const updateVirtualParam = async (
   assertOrThrow(currentParam, 404, t.VIRTUALPARAM_NOT_FOUND);
 
   // No permitir cambiar la identidad única.
-  const { externalDbId: _ignoredDb, tableName: _ignoredTable, name: _ignoredName, ...safeUpdates } =
-    updates;
+  const {
+    externalDbId: _ignoredDb,
+    tableName: _ignoredTable,
+    name: _ignoredName,
+    ...safeUpdates
+  } = updates;
 
   const restrictedStates = ['initializing', 'running', 'deleting'];
 
@@ -238,11 +257,7 @@ export const updateVirtualParam = async (
   }).exec();
   assertOrThrow(updatedParam, 404, t.VIRTUALPARAM_NOT_FOUND);
 
-  await invalidateTenantCache(
-    String(updatedParam!.externalDbId),
-    updatedParam!.tableName,
-    lang
-  );
+  await invalidateTenantCache(String(updatedParam!.externalDbId), updatedParam!.tableName, lang);
   return updatedParam;
 };
 
@@ -279,11 +294,7 @@ export const deleteVirtualParam = async (id: string, lang?: string) => {
       virtualParam!.tableName,
       lang
     );
-    await dataModel.updateMany(
-      {},
-      { $unset: { [virtualParam!.name]: '' } },
-      { strict: false }
-    );
+    await dataModel.updateMany({}, { $unset: { [virtualParam!.name]: '' } }, { strict: false });
     registry.removeModel(tenantConn, collectionName);
   } catch (err) {
     console.warn(
@@ -296,9 +307,9 @@ export const deleteVirtualParam = async (id: string, lang?: string) => {
 };
 
 /**
- * Genera un Excel con los datos actuales de la tabla y una columna extra para
- * que el usuario rellene el parámetro. Si el tipo tiene valores discretos
- * (category / numeric_discrete), la columna incluye validación de lista (dropdown).
+ * Genera un Excel con los datos actuales de la tabla y columna(s) extra para
+ * que el usuario rellene el parámetro.
+ * - Para tipos con lista (category, numeric_discrete): dropdown inline.
  */
 export const generateParameterTemplate = async (
   externalDbId: string,
@@ -311,16 +322,17 @@ export const generateParameterTemplate = async (
 ): Promise<ExcelJS.Buffer> => {
   const { table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
 
-  const rows = (await dataModel
-    .find({})
-    .limit(TEMPLATE_ROW_LIMIT)
-    .lean()
-    .exec()) as Record<string, unknown>[];
+  const rows = (await dataModel.find({}).limit(TEMPLATE_ROW_LIMIT).lean().exec()) as Record<
+    string,
+    unknown
+  >[];
 
-  const dropdownValues = buildDropdownValuesForExcel(parameterType, categories, discreteCount);
+  const geoCache = GeoDataCache.getInstance();
+  if (parameterType === 'geolocation') await geoCache.ensureLoaded();
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(tableName);
+  const ctx = createBuildContext(workbook);
 
   const tableColumns = (table.params ?? []).map((p: IParam) => ({
     header: p.alias ?? p.name,
@@ -328,61 +340,43 @@ export const generateParameterTemplate = async (
     width: 20,
   }));
 
-  const parameterColumn = {
-    header: parameterName,
-    key: '__parameter__',
-    width: 24,
-  };
+  const strategy = getParamColumnStrategy(parameterType, { categories, discreteCount, lang });
+  strategy.ensureSharedResources(ctx, geoCache);
+  const paramCols = strategy.getColumns(parameterName);
 
-  sheet.columns = [...tableColumns, parameterColumn];
+  //HP: la creación misma del excel puede ir en un archivo por aparte. Estoy casi seguro quen habia uno de utilidades de file
+  sheet.columns = [
+    ...tableColumns,
+    ...paramCols.map(c => ({ header: c.header, key: c.key, width: c.width })),
+  ];
 
-  // Estilo de cabecera.
-  sheet.getRow(1).eachCell(cell => {
-    cell.font = { bold: true };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFE8E8FF' },
-    };
-  });
+  const refColCount = tableColumns.length;
+  const totalCols = sheet.columns.length;
 
-  // Destacar la cabecera de la columna del parámetro.
-  const paramColIndex = sheet.columns.length;
-  const paramHeaderCell = sheet.getRow(1).getCell(paramColIndex);
-  paramHeaderCell.fill = {
-    type: 'pattern',
-    pattern: 'solid',
-    fgColor: { argb: 'FF6B6BFF' },
-  };
-  paramHeaderCell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  for (let i = 1; i <= totalCols; i++) {
+    styleHeaderCell(
+      sheet.getRow(1).getCell(i),
+      i <= refColCount ? 'FFE8E8FF' : 'FF6B6BFF',
+      i <= refColCount ? 'FF000000' : 'FFFFFFFF'
+    );
+  }
 
-  // Filas de datos.
   for (const row of rows) {
     const rowData: Record<string, unknown> = {};
-    for (const col of tableColumns) {
-      rowData[col.key] = row[col.key] ?? '';
+    for (const col of tableColumns) rowData[col.key] = row[col.key] ?? '';
+    for (const col of paramCols) {
+      if (parameterType === 'geolocation') {
+        const geoVal = row[col.key] as { districtId?: number } | undefined;
+        rowData[col.key] = geoVal?.districtId ?? '';
+      } else {
+        rowData[col.key] = row[col.key] ?? '';
+      }
     }
-    rowData['__parameter__'] = '';
     sheet.addRow(rowData);
   }
 
-  // Validación de dropdown en la columna del parámetro (si hay valores).
-  if (dropdownValues.length > 0) {
-    const formulaList = dropdownValues.map(v => `"${v}"`).join(',');
-    const dataValidation: ExcelJS.DataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: [`"${dropdownValues.join(',')}"`],
-      showErrorMessage: true,
-      errorTitle: 'Valor inválido',
-      error: `Seleccione una opción: ${formulaList}`,
-    };
-
-    const lastDataRow = rows.length + 1; // +1 por la cabecera
-    for (let r = 2; r <= lastDataRow; r++) {
-      sheet.getRow(r).getCell(paramColIndex).dataValidation = dataValidation;
-    }
-  }
+  const lastDataRow = Math.max(rows.length + 1, 2);
+  strategy.applyValidation(sheet, refColCount + 1, 2, lastDataRow, ctx);
 
   return workbook.xlsx.writeBuffer();
 };
@@ -433,13 +427,6 @@ async function processExcelUpload(
     const worksheet = workbook.worksheets[0];
     assertOrThrow(worksheet, 400, t.VIRTUALPARAM_EXCEL_NO_SHEETS);
 
-    const columnIndex = getColumnIndexByName(worksheet, virtualParam!.name);
-    assertOrThrow(
-      columnIndex !== undefined,
-      400,
-      t.VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND(virtualParam!.name)
-    );
-
     const uniqueKeyColumnIndex = getColumnIndexByName(worksheet, uniqueKeyParam!.name);
     assertOrThrow(
       uniqueKeyColumnIndex !== undefined,
@@ -450,57 +437,86 @@ async function processExcelUpload(
     // Construir operaciones bulkWrite validando cada valor.
     const operations: Parameters<typeof dataModel.bulkWrite>[0] = [];
     const invalidRows: number[] = [];
-    const emptyRows: number[] = [];
 
-    worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber === 1) return;
+    const columnIndex = getColumnIndexByName(worksheet, virtualParam!.name);
+    assertOrThrow(
+      columnIndex !== undefined,
+      400,
+      t.VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND(virtualParam!.name)
+    );
 
-      const uniqueKeyValue = row.getCell(uniqueKeyColumnIndex!).value;
-      const paramValue = row.getCell(columnIndex!).value;
+    //HP: De nuevo, no uses el type raw 'geolocation' sino el objeto de geolocalización para validar, no el string del excel. Lo mismo con el resto de cases. Haz una bbúsqueda general
+    if (virtualParam!.parameterType === 'geolocation') {
+      // La columna contiene solo el código del distrito (idDistrito).
+      // La provincia y el cantón se reconstruyen automáticamente desde el cache geo.
+      const geoCache = GeoDataCache.getInstance();
+      await geoCache.ensureLoaded();
 
-      // Saltar filas sin clave única (filas en blanco reales).
-      if (
-        uniqueKeyValue === null ||
-        uniqueKeyValue === undefined ||
-        getExcelCellText(uniqueKeyValue) === ''
-      ) {
-        return;
-      }
+      worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+        if (rowNumber === 1) return;
+        const uniqueKeyValue = row.getCell(uniqueKeyColumnIndex!).value;
+        if (!uniqueKeyValue || getExcelCellText(uniqueKeyValue) === '') return;
 
-      // Un valor vacío en la columna del parámetro es inválido: la columna debe
-      // estar completamente poblada para poder importarse.
-      if (getExcelCellText(paramValue) === '') {
-        emptyRows.push(rowNumber);
-        return;
-      }
+        const codeStr = getExcelCellText(row.getCell(columnIndex!).value).trim();
+        if (!codeStr) return;
 
-      // Validar que el valor cumple las restricciones de tipo del parámetro.
-      if (
-        !isValidExcelCellValue(
-          paramValue,
-          virtualParam!.parameterType,
-          virtualParam!.categories,
-          virtualParam!.discreteCount
-        )
-      ) {
-        invalidRows.push(rowNumber);
-        return;
-      }
+        const districtId = parseInt(codeStr, 10);
+        if (isNaN(districtId)) {
+          invalidRows.push(rowNumber);
+          return;
+        }
 
-      operations.push({
-        updateOne: {
-          filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
-          update: { $set: { [virtualParam!.name]: paramValue } },
-          upsert: false,
-        },
+        const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
+        if (!geoRef) {
+          invalidRows.push(rowNumber);
+          return;
+        }
+
+        operations.push({
+          updateOne: {
+            filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
+            update: { $set: { [virtualParam!.name]: geoRef } },
+            upsert: false,
+          },
+        });
       });
-    });
+    } else {
+      worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+        if (rowNumber === 1) return;
 
-    // Filas con celdas vacías en la columna del parámetro: no se permite importar.
-    if (emptyRows.length > 0) {
-      const sample = emptyRows.slice(0, 5).join(', ');
-      const more = emptyRows.length > 5 ? ` y ${emptyRows.length - 5} más` : '';
-      throw { status: 400, message: t.VIRTUALPARAM_EXCEL_EMPTY_VALUES(sample + more) };
+        const uniqueKeyValue = row.getCell(uniqueKeyColumnIndex!).value;
+        const paramValue = row.getCell(columnIndex!).value;
+
+        if (
+          uniqueKeyValue === null ||
+          uniqueKeyValue === undefined ||
+          getExcelCellText(uniqueKeyValue) === ''
+        ) {
+          return;
+        }
+
+        if (getExcelCellText(paramValue) === '') return;
+
+        if (
+          !isValidExcelCellValue(
+            paramValue,
+            virtualParam!.parameterType,
+            virtualParam!.categories,
+            virtualParam!.discreteCount
+          )
+        ) {
+          invalidRows.push(rowNumber);
+          return;
+        }
+
+        operations.push({
+          updateOne: {
+            filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
+            update: { $set: { [virtualParam!.name]: paramValue } },
+            upsert: false,
+          },
+        });
+      });
     }
 
     if (invalidRows.length > 0) {
@@ -537,3 +553,291 @@ async function processExcelUpload(
     return errorParam!;
   }
 }
+
+// ── generateAllParamsTemplate ─────────────────────────────────────────────────
+
+/**
+ * Genera un Excel con TODAS las columnas de la tabla más una columna por cada
+ * defaultParam definido para esa tabla.
+ *
+ * Usa el Strategy pattern (excelColumnStrategies.ts) para manejar cada tipo de param:
+ * - geolocation: 3 columnas en cascada (Provincia → Cantón → Distrito) vía _Listas.
+ * - category / numeric_discrete: 1 columna con dropdown inline.
+ * - text / numeric_continuous: 1 columna libre.
+ *
+ * N parámetros de geolocalización comparten la misma hoja _Listas (creada una sola vez).
+ */
+export const generateAllParamsTemplate = async (
+  externalDbId: string,
+  tableName: string,
+  lang?: string
+): Promise<ExcelJS.Buffer> => {
+  const { externalDb, table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+
+  const suggestion = getTableSuggestion(String(externalDb.typeOfOrigin), tableName);
+  const defaultParams = suggestion?.defaultParams ?? [];
+  assertOrThrow(
+    defaultParams.length > 0,
+    400,
+    'La tabla no tiene parámetros por defecto definidos'
+  );
+
+  const refColumns = (table.params ?? []).map((p: IParam) => ({
+    header: p.alias ?? p.name,
+    key: p.name,
+    width: 20,
+  }));
+
+  const geoCache = GeoDataCache.getInstance();
+  await geoCache.ensureLoaded();
+
+  const rows = (await dataModel.find({}).limit(TEMPLATE_ROW_LIMIT).lean().exec()) as Record<
+    string,
+    unknown
+  >[];
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet(tableName);
+  const ctx = createBuildContext(workbook);
+
+  const { allColumns, applyAllValidations } = buildParamColumns(
+    defaultParams.filter(dp => dp.name && dp.parameterType) as Array<{
+      name: string;
+      parameterType: string;
+      categories?: string[];
+      discreteCount?: number;
+    }>,
+    refColumns.length,
+    ctx,
+    geoCache,
+    lang
+  );
+
+  sheet.columns = [
+    ...refColumns,
+    ...allColumns.map(c => ({ header: c.header, key: c.key, width: c.width })),
+  ];
+
+  const refColCount = refColumns.length;
+  const totalCols = sheet.columns.length;
+
+  for (let i = 1; i <= refColCount; i++) {
+    styleHeaderCell(sheet.getRow(1).getCell(i), 'FFE8E8FF', 'FF000000');
+  }
+  for (let i = refColCount + 1; i <= totalCols; i++) {
+    styleHeaderCell(sheet.getRow(1).getCell(i), 'FF6B6BFF');
+  }
+
+  for (const row of rows) {
+    const rowData: Record<string, unknown> = {};
+    for (const col of refColumns) rowData[col.key] = row[col.key] ?? '';
+    for (const col of allColumns) {
+      const dp = defaultParams.find(p => p.name === col.key);
+      if (dp?.parameterType === 'geolocation') {
+        const geoVal = row[col.key] as { districtId?: number } | undefined;
+        rowData[col.key] = geoVal?.districtId ?? '';
+      } else {
+        rowData[col.key] = row[col.key] ?? '';
+      }
+    }
+    sheet.addRow(rowData);
+  }
+
+  const lastDataRow = Math.max(rows.length + 1, 2);
+  applyAllValidations(sheet, 2, lastDataRow);
+
+  return workbook.xlsx.writeBuffer();
+};
+
+// ── processAllParamsUpload ────────────────────────────────────────────────────
+
+export interface AllParamsUploadResult {
+  processed: string[]; // nombres de parámetros procesados exitosamente
+  errors: { paramName: string; message: string }[];
+}
+
+/**
+ * Procesa un Excel generado por `generateAllParamsTemplate`.
+ * Por cada defaultParam de la tabla:
+ *  - Si es 'geolocation': lee 3 columnas (Provincia, Cantón, Distrito), resuelve IDs, guarda IGeoRef.
+ *  - Otros: lee 1 columna, valida, guarda.
+ * Las filas vacías se omiten. Crea/reutiliza el VirtualParam y lo marca como 'running'.
+ */
+export const processAllParamsUpload = async (
+  externalDbId: string,
+  tableName: string,
+  excelBuffer: ExcelJS.Buffer,
+  lang?: string
+): Promise<AllParamsUploadResult> => {
+  const t = getServerTexts(lang);
+
+  const { externalDb, table, dataModel, tenantConn, registry, collectionName } =
+    await resolveTenantModel(externalDbId, tableName, lang);
+
+  const suggestion = getTableSuggestion(String(externalDb.typeOfOrigin), tableName);
+  const defaultParams = suggestion?.defaultParams ?? [];
+  assertOrThrow(
+    defaultParams.length > 0,
+    400,
+    'La tabla no tiene parámetros por defecto definidos'
+  );
+
+  const uniqueKeyParam = table.params?.find(p => p.isKey === true);
+  assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
+
+  const workbook = await loadWorkbookFromBuffer(excelBuffer);
+  const worksheet = workbook.worksheets[0];
+  assertOrThrow(worksheet, 400, t.VIRTUALPARAM_EXCEL_NO_SHEETS);
+
+  const uniqueKeyColIdx = getColumnIndexByName(worksheet, uniqueKeyParam!.name);
+  assertOrThrow(
+    uniqueKeyColIdx !== undefined,
+    400,
+    t.VIRTUALPARAM_EXCEL_KEY_COLUMN_NOT_FOUND(uniqueKeyParam!.name)
+  );
+
+  const result: AllParamsUploadResult = { processed: [], errors: [] };
+
+  for (const dp of defaultParams) {
+    if (!dp.name || !dp.parameterType) continue;
+
+    try {
+      // Asegurar que el VirtualParam existe (crea o reutiliza en estado configuring/error).
+      const virtualParam = await createVirtualParam(
+        {
+          externalDbId,
+          tableName,
+          name: dp.name,
+          parameterType: dp.parameterType,
+          populationMethod: (dp.populationMethod as 'manual' | 'excel' | 'logical_rule') ?? 'excel',
+          categories: dp.categories,
+          discreteCount: dp.discreteCount,
+        },
+        lang
+      );
+
+      const operations: Parameters<typeof dataModel.bulkWrite>[0] = [];
+      const invalidRows: number[] = [];
+
+      const colIdx = getColumnIndexByName(worksheet, dp.name);
+      assertOrThrow(colIdx !== undefined, 400, t.VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND(dp.name));
+
+      if (dp.parameterType === 'geolocation') {
+        // La columna contiene solo el código del distrito (idDistrito).
+        // La provincia y el cantón se reconstruyen automáticamente desde el cache geo.
+        const geoCache = GeoDataCache.getInstance();
+        await geoCache.ensureLoaded();
+
+        worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+          if (rowNumber === 1) return;
+          const uniqueKeyValue = row.getCell(uniqueKeyColIdx!).value;
+          if (!uniqueKeyValue || getExcelCellText(uniqueKeyValue) === '') return;
+
+          const codeStr = getExcelCellText(row.getCell(colIdx!).value).trim();
+          if (!codeStr) return;
+
+          const districtId = parseInt(codeStr, 10);
+          if (isNaN(districtId)) {
+            invalidRows.push(rowNumber);
+            return;
+          }
+
+          const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
+          if (!geoRef) {
+            invalidRows.push(rowNumber);
+            return;
+          }
+
+          operations.push({
+            updateOne: {
+              filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
+              update: { $set: { [dp.name!]: geoRef } },
+              upsert: false,
+            },
+          });
+        });
+      } else {
+        worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+          if (rowNumber === 1) return;
+          const uniqueKeyValue = row.getCell(uniqueKeyColIdx!).value;
+          if (!uniqueKeyValue || getExcelCellText(uniqueKeyValue) === '') return;
+
+          const paramValue = row.getCell(colIdx!).value;
+          if (getExcelCellText(paramValue) === '') return; // omitir silenciosamente
+
+          if (
+            !isValidExcelCellValue(paramValue, dp.parameterType!, dp.categories, dp.discreteCount)
+          ) {
+            invalidRows.push(rowNumber);
+            return;
+          }
+
+          operations.push({
+            updateOne: {
+              filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
+              update: { $set: { [dp.name!]: paramValue } },
+              upsert: false,
+            },
+          });
+        });
+      }
+
+      if (invalidRows.length > 0) {
+        const sample = invalidRows.slice(0, 5).join(', ');
+        const more = invalidRows.length > 5 ? ` y ${invalidRows.length - 5} más` : '';
+        throw new Error(t.VIRTUALPARAM_EXCEL_INVALID_VALUES(sample + more));
+      }
+
+      if (operations.length > 0) {
+        await dataModel.bulkWrite(operations, { strict: false });
+      }
+
+      await VirtualParamModel.findByIdAndUpdate(
+        (virtualParam as unknown as { _id: unknown })._id,
+        { status: 'running', errorMessage: undefined },
+        { new: true }
+      ).exec();
+
+      result.processed.push(dp.name);
+    } catch (err) {
+      const msg = (err as Error)?.message ?? 'Error desconocido';
+      result.errors.push({ paramName: dp.name, message: msg });
+
+      // Marcar el VirtualParam como error si ya fue creado.
+      try {
+        await VirtualParamModel.findOneAndUpdate(
+          { externalDbId, tableName, name: dp.name },
+          { status: 'error', errorMessage: msg }
+        ).exec();
+      } catch {
+        // best-effort
+      }
+    }
+  }
+
+  registry.removeModel(tenantConn, collectionName);
+  return result;
+};
+
+// ── countMissingParamValues ───────────────────────────────────────────────────
+
+/**
+ * Cuenta los documentos de una tabla que no tienen valor para un parámetro dado.
+ * Un valor se considera "faltante" si el campo no existe, es null, undefined o cadena vacía.
+ */
+export const countMissingParamValues = async (
+  externalDbId: string,
+  tableName: string,
+  paramName: string,
+  lang?: string
+): Promise<number> => {
+  const { dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+  return dataModel
+    .countDocuments(
+      {
+        $or: [{ [paramName]: { $exists: false } }, { [paramName]: null }, { [paramName]: '' }],
+      },
+      { strict: false }
+    )
+    .exec();
+};

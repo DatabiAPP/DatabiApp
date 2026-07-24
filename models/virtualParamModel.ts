@@ -59,7 +59,10 @@ const VirtualParamSchema = new Schema<VirtualParam>(
 );
 
 // Índice único: (externalDbId, tableName, name) para evitar duplicados por tabla
-VirtualParamSchema.index({ externalDbId: 1, tableName: 1, name: 1 }, { unique: true, sparse: true });
+VirtualParamSchema.index(
+  { externalDbId: 1, tableName: 1, name: 1 },
+  { unique: true, sparse: true }
+);
 
 // Serialización para el cliente: _id → id, sin __v.
 VirtualParamSchema.set('toJSON', {

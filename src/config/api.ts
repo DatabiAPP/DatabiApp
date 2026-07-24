@@ -14,6 +14,12 @@ export const VALID_FILE_TYPES = [
 export const TABLE_PARAMETER_TEMPLATE_PATH = (externalDbId: string, tableName: string) =>
   `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/parameter-template`;
 
+export const TABLE_ALL_PARAMS_TEMPLATE_PATH = (externalDbId: string, tableName: string) =>
+  `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/all-params-template`;
+
+export const VIRTUAL_PARAMS_UPLOAD_ALL_PATH = (externalDbId: string, tableName: string) =>
+  `${VIRTUAL_PARAMS_PATH}/upload-all/${externalDbId}/${encodeURIComponent(tableName)}`;
+
 // Auth
 export const AUTH_PATH = '/auth';
 export const AUTH_LOGIN_PATH = `${AUTH_PATH}/login`;

@@ -12,12 +12,15 @@ import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AlertCircle } from 'lucide-react';
 import type { ITable } from '@ikxvxn/databi-sharedtypes';
+import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import { getVisibleTableNames } from '@/config/visibleSchema';
 
 // Interface compatible con NormalizedDataSource
 interface DataSourceItem {
   id: string;
   name: string;
   tables: ITable[];
+  typeOfOrigin?: TypeOfOriginEnum;
 }
 
 export interface TableSelectorLabels {
@@ -55,7 +58,12 @@ function TableSelector({
   );
 
   const tables: ITable[] = selectedDb?.tables ?? [];
-  const tableOptions = useMemo(() => tables, [tables]);
+  const tableOptions = useMemo(() => {
+    if (selectedDb?.typeOfOrigin == null) return tables;
+    const visibleNames = getVisibleTableNames(selectedDb.typeOfOrigin as TypeOfOriginEnum);
+    if (visibleNames.size === 0) return tables;
+    return tables.filter((t) => visibleNames.has(t.name));
+  }, [tables, selectedDb]);
 
   return (
     <div className="flex flex-col sm:flex-row gap-4">

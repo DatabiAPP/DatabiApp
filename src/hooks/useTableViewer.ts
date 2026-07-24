@@ -117,6 +117,12 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     }));
   }, [schema]);
 
+  // Campo clave (isKey) de la tabla actual
+  const keyField = useMemo(
+    () => schema.find((p: IParam) => p.isKey === true)?.name ?? null,
+    [schema]
+  );
+
   // Datos de paginación - mantener últimos valores conocidos durante carga
   const currentPagination = tableData?.pagination ?? null;
 
@@ -186,6 +192,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   return {
     data,
     columns,
+    keyField,
     page,
     lastFetched,
     lastSync,

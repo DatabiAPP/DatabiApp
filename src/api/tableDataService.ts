@@ -1,7 +1,13 @@
 import { apiFetch } from './apiClient';
-import { TABLE_DATA_PATH, TABLE_PARAMETER_TEMPLATE_PATH, API_BASE_URL } from '@/config/api';
+import {
+  TABLE_DATA_PATH,
+  TABLE_PARAMETER_TEMPLATE_PATH,
+  TABLE_ALL_PARAMS_TEMPLATE_PATH,
+  API_BASE_URL,
+} from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
 import { getLocaleTexts } from '@/i18n';
+import { downloadBlobAsFile } from '@/lib/downloadFile';
 import type {
   ITable,
   IPaginationInfo,
@@ -52,24 +58,6 @@ export async function fetchTableColumns(
 }
 
 /**
- * Descarga un archivo blob en el navegador.
- * Reutilizable para cualquier tipo de descarga de archivo.
- */
-function downloadBlobAsFile(blob: Blob, fileName: string): void {
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = fileName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-/**
  * Descarga la plantilla Excel para un parámetro dado.
  * Usa fetch directo (no apiFetch) porque la respuesta es un blob binario.
  */
@@ -98,4 +86,25 @@ export async function downloadTemplateFileForParamters(
 
   const blob = await response.blob();
   downloadBlobAsFile(blob, `${parameterName}_template.xlsx`);
+}
+
+/**
+ * Descarga la plantilla Excel con TODOS los defaultParams de una tabla.
+ */
+export async function downloadAllParamsTemplate(
+  externalDbId: string,
+  tableName: string
+): Promise<void> {
+  const url = TABLE_ALL_PARAMS_TEMPLATE_PATH(externalDbId, tableName);
+  const response = await fetch(`${API_BASE_URL}${url}`, { credentials: 'include' });
+
+  if (!response.ok) {
+    const locale = getLocaleTexts();
+    const errorMessage =
+      locale.pages.parameters.modal.ui.downloadTemplateError ?? 'Error al descargar la plantilla';
+    throw new Error(errorMessage);
+  }
+
+  const blob = await response.blob();
+  downloadBlobAsFile(blob, `${tableName}_params_template.xlsx`);
 }

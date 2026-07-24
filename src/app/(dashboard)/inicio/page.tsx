@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { RefreshCw, Table2, Database } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { RefreshCw, Table2, Database, Download, Upload } from 'lucide-react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 
@@ -14,11 +14,21 @@ import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
+import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 import DataTable from '@/components/tableViewer/DataTable';
 import TableSelector from '@/components/tableViewer/TableSelector';
 import { SectionHeader } from '@/components/sectionHeader';
 import { StatItem } from '@/components/statItem';
+import { RowDetailModal } from '@/components/appModals/RowDetailModal';
+import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
+import { getTableInfo } from '@/config/visibleSchema';
+import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
+import { downloadAllParamsTemplate } from '@/api/tableDataService';
+import { toast } from 'sonner';
+import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import type { TableColumn } from '@/types/tableViewer';
+import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 
 export default function DataViewerPage() {
   const dispatch = useAppDispatch();
@@ -29,10 +39,23 @@ export default function DataViewerPage() {
   const pageTexts = locale.pages.dataViewer;
   const common = locale.common;
 
-  const { pageSize, containerRef } = useDynamicPageSize();
+  const { pageSize, containerRef } = useDynamicPageSize({ rowHeight: 45 });
   const [selectedDbId, setSelectedDbId] = useState<string>('');
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
+
+  // Estado del modal de detalle de fila
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [detailRow, setDetailRow] = useState<Record<string, unknown> | null>(null);
+  const [detailColumns, setDetailColumns] = useState<TableColumn[]>([]);
+  const [detailVirtualParams, setDetailVirtualParams] = useState<VirtualParam[]>([]);
+  // Ref para cargar virtualParams solo una vez por tabla seleccionada
+  const vpLoadedForRef = useRef<string>('');
+
+  // Estado para descarga/subida de plantilla de parámetros
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+  const [isUploadingExcel, setIsUploadingExcel] = useState(false);
+  const { validateExcelFile } = useExcelUploadValidation();
 
   // Cargar fuentes de datos. No se hace early-return si aún no hay
   // selectedCompanyId: el thunk resuelve el companyId desde el store/localStorage,
@@ -56,16 +79,59 @@ export default function DataViewerPage() {
     setSelectedDbId(dbId);
     setSelectedTableName(''); // Reset tabla al cambiar BD
     setSearchInput('');
+    vpLoadedForRef.current = '';
   }, []);
 
   const handleTableChange = useCallback((tableName: string) => {
     setSelectedTableName(tableName);
     setSearchInput('');
+    vpLoadedForRef.current = '';
   }, []);
 
   const handleSearchChange = useCallback((query: string) => {
     setSearchInput(query);
   }, []);
+
+  // Db seleccionada (para obtener typeOfOrigin)
+  const selectedDb = useMemo(
+    () => dataSources.find((ds) => ds.id === selectedDbId) ?? null,
+    [dataSources, selectedDbId]
+  );
+
+  // Handler de detalle de fila: todos los campos del row + virtualParams (cargados una vez por tabla).
+  const handleRowDetail = useCallback(
+    async (row: Record<string, unknown>) => {
+      setDetailRow(row);
+      setDetailModalOpen(true);
+
+      // Derivar columnas desde el índice estático (todos los campos del schema de la tabla)
+      const origin = (selectedDb?.typeOfOrigin ?? -1) as TypeOfOriginEnum;
+      const tableInfo = getTableInfo(origin, selectedTableName);
+      const allCols: TableColumn[] = tableInfo
+        ? Array.from(tableInfo.fieldsByName.values()).map((f) => ({
+            key: f.name,
+            label: f.displayName,
+            type: f.type,
+          }))
+        : Object.keys(row)
+            .filter((k) => k !== '_id')
+            .map((k) => ({ key: k, label: k, type: 'string' }));
+      setDetailColumns(allCols);
+
+      // VirtualParams: cargar solo la primera vez por tabla
+      const cacheKey = `${selectedDbId}:${selectedTableName}`;
+      if (vpLoadedForRef.current !== cacheKey && selectedDbId && selectedTableName) {
+        vpLoadedForRef.current = cacheKey;
+        try {
+          const vps = await getVirtualParamsByTable(selectedDbId, selectedTableName);
+          setDetailVirtualParams(vps);
+        } catch {
+          setDetailVirtualParams([]);
+        }
+      }
+    },
+    [selectedDb, selectedDbId, selectedTableName]
+  );
 
   // Debounce búsqueda
   useEffect(() => {
@@ -84,6 +150,54 @@ export default function DataViewerPage() {
     }
   }, [canLoadData, viewerResult]);
 
+  // Determina si la tabla seleccionada tiene parámetros por defecto
+  const tableHasDefaultParams = useMemo(() => {
+    if (!selectedDb || !selectedTableName) return false;
+    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+    const tables = defaultTablesByExternalDb[origin] ?? [];
+    const tableConfig = tables.find((t) => t.table === selectedTableName);
+    return (tableConfig?.defaultParams?.length ?? 0) > 0;
+  }, [selectedDb, selectedTableName]);
+
+  const handleDownloadTemplate = useCallback(async () => {
+    if (!selectedDbId || !selectedTableName) return;
+    setIsDownloadingTemplate(true);
+    try {
+      await downloadAllParamsTemplate(selectedDbId, selectedTableName);
+    } catch {
+      toast.error(pageTexts.downloadError);
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  }, [selectedDbId, selectedTableName, pageTexts.downloadError]);
+
+  const handleUploadExcel = useCallback(
+    async (file: File) => {
+      if (!validateExcelFile(file)) return;
+      const buffer = await file.arrayBuffer();
+      setIsUploadingExcel(true);
+      try {
+        const result = await uploadAllParamsExcel(selectedDbId, selectedTableName, buffer);
+        if (result.errors && result.errors.length > 0) {
+          toast.warning(
+            pageTexts.uploadPartialError.replace(
+              '{params}',
+              result.errors.map((e) => e.paramName).join(', ')
+            )
+          );
+        } else {
+          toast.success(pageTexts.uploadSuccess);
+        }
+        viewerResult.refresh();
+      } catch {
+        toast.error(pageTexts.uploadError);
+      } finally {
+        setIsUploadingExcel(false);
+      }
+    },
+    [selectedDbId, selectedTableName, validateExcelFile, viewerResult, pageTexts]
+  );
+
   // Labels para selector
   const selectorLabels = useMemo(
     () => ({
@@ -97,6 +211,17 @@ export default function DataViewerPage() {
     }),
     [pageTexts]
   );
+
+  // Columnas visibles para el DataTable: solo las marcadas con visible === true en defaultTablesByExternalDb
+  const visibleColumns = useMemo(() => {
+    if (!selectedDb || !selectedTableName) return viewerResult.columns;
+    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+    const tableInfo = getTableInfo(origin, selectedTableName);
+    if (!tableInfo) return viewerResult.columns;
+    return viewerResult.columns.filter(
+      (col) => tableInfo.fieldsByName.get(col.key)?.visible === true
+    );
+  }, [viewerResult.columns, selectedDb, selectedTableName]);
 
   // Mostrar resultados
   const showingText = useMemo(() => {
@@ -166,6 +291,34 @@ export default function DataViewerPage() {
                 className={`size-4 ${viewerResult.loading ? 'animate-spin text-primary' : 'text-muted-foreground'}`}
               />
             </div>
+            {canLoadData && tableHasDefaultParams && (
+              <>
+                <button
+                  onClick={handleDownloadTemplate}
+                  disabled={isDownloadingTemplate || isUploadingExcel}
+                  className="flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors disabled:opacity-50"
+                  title={pageTexts.downloadTemplate}
+                >
+                  <Download className="size-4" />
+                </button>
+                <label
+                  className={`flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors cursor-pointer ${isUploadingExcel || isDownloadingTemplate ? 'opacity-50 pointer-events-none' : ''}`}
+                  title={pageTexts.uploadExcel}
+                >
+                  <Upload className="size-4" />
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleUploadExcel(file);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </>
+            )}
           </div>
         )}
 
@@ -178,7 +331,7 @@ export default function DataViewerPage() {
               }`}
             >
               <DataTable
-                columns={viewerResult.columns}
+                columns={visibleColumns}
                 data={viewerResult.data}
                 loading={viewerResult.loading}
                 emptyText={pageTexts.noData}
@@ -190,6 +343,8 @@ export default function DataViewerPage() {
                 }
                 boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
                 skeletonRows={pageSize}
+                onRowDetail={handleRowDetail}
+                rowDetailTooltip={pageTexts.rowDetailTooltip}
               />
             </div>
 
@@ -213,6 +368,17 @@ export default function DataViewerPage() {
           </div>
         )}
       </Card>
+
+      {/* Modal de detalle de fila */}
+      {detailRow && (
+        <RowDetailModal
+          open={detailModalOpen}
+          onOpenChange={setDetailModalOpen}
+          row={detailRow}
+          columns={detailColumns}
+          virtualParams={detailVirtualParams}
+        />
+      )}
     </div>
   );
 }

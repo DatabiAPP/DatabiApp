@@ -4,6 +4,7 @@ import {
   VIRTUAL_PARAM_BY_ID_PATH,
   VIRTUAL_PARAMS_BY_DB_PATH,
   VIRTUAL_PARAMS_BY_TABLE_PATH,
+  VIRTUAL_PARAMS_UPLOAD_ALL_PATH,
 } from '@/config/api';
 import type {
   VirtualParam,
@@ -78,6 +79,29 @@ export async function uploadVirtualParamExcel(
   excelBuffer: ArrayBuffer
 ): Promise<VirtualParam> {
   const endpoint = `${VIRTUAL_PARAMS_PATH}/${virtualParamId}/upload`;
+  return apiFetch(endpoint, {
+    method: 'POST',
+    body: excelBuffer,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+    },
+  });
+}
+
+export interface AllParamsUploadResult {
+  processed: string[];
+  errors: { paramName: string; message: string }[];
+}
+
+/**
+ * Sube un Excel multi-parámetro para procesar todos los defaultParams de una tabla.
+ */
+export async function uploadAllParamsExcel(
+  externalDbId: string,
+  tableName: string,
+  excelBuffer: ArrayBuffer
+): Promise<AllParamsUploadResult> {
+  const endpoint = VIRTUAL_PARAMS_UPLOAD_ALL_PATH(externalDbId, tableName);
   return apiFetch(endpoint, {
     method: 'POST',
     body: excelBuffer,

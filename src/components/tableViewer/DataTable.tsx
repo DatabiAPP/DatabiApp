@@ -12,7 +12,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { EmptyState } from '@/components/emptyState';
-import { Database, AlertCircle } from 'lucide-react';
+import { Database, AlertCircle, Eye } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { TableColumn } from '@/types/tableViewer';
 
 interface DataTableProps {
@@ -24,6 +25,8 @@ interface DataTableProps {
   errorText?: string;
   boolLabels: { true: string; false: string };
   skeletonRows?: number;
+  onRowDetail?: (row: Record<string, unknown>) => void;
+  rowDetailTooltip?: string;
 }
 
 /**
@@ -46,7 +49,17 @@ function DataTable({
   errorText,
   boolLabels,
   skeletonRows = 0,
+  onRowDetail,
+  rowDetailTooltip = 'Ver detalle del registro',
 }: DataTableProps) {
+  // Función reutilizable para manejar detalle de fila
+  const handleRowDetailClick = React.useCallback(
+    (e: React.MouseEvent, row: Record<string, unknown>) => {
+      e.stopPropagation();
+      onRowDetail?.(row);
+    },
+    [onRowDetail]
+  );
   // Primera carga: mostrar estado de carga con ícono
   if (loading && columns.length === 0) {
     return (
@@ -90,6 +103,7 @@ function DataTable({
                   {loading ? <Skeleton className="h-4 w-20" /> : col.label}
                 </TableHead>
               ))}
+          {onRowDetail && <TableHead className="w-10 text-center">Acciones</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -101,22 +115,40 @@ function DataTable({
                   <Skeleton className="h-5 w-full" />
                 </TableCell>
               ))}
+              {onRowDetail && <TableCell className="w-10" />}
             </TableRow>
           ))
         ) : (
           <>
             {data.map((row, rowIdx) => (
-              <TableRow key={rowIdx}>
+              <TableRow
+                key={rowIdx}
+                className="cursor-pointer hover:bg-primary/10 transition-colors"
+                onClick={() => onRowDetail?.(row)}
+              >
                 {columns.map((col) => (
                   <TableCell key={col.key}>{formatCellValue(row[col.key], boolLabels)}</TableCell>
                 ))}
+                {onRowDetail && (
+                  <TableCell className="w-10 p-2" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      onClick={(e) => handleRowDetailClick(e, row)}
+                      className="p-1 rounded hover:bg-primary/20 transition-colors text-primary"
+                      aria-label={rowDetailTooltip}
+                    >
+                      <Eye className="size-5" />
+                    </button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
 
-            {/* Filler row: ocupa el espacio restante para mantener la altura constante */}
             {columns.length > 0 && data.length < skeletonRows ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="p-0 border-0">
+                <TableCell
+                  colSpan={columns.length + (onRowDetail ? 1 : 0)}
+                  className="p-0 border-0"
+                >
                   <div style={{ height: `${(skeletonRows - data.length) * 37}px` }} />
                 </TableCell>
               </TableRow>

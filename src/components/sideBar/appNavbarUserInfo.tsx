@@ -83,13 +83,6 @@ export function AppNavbarUserInfo({
             align="end"
             sideOffset={4}
           >
-            <DropdownMenuLabel className="p-0 font-normal">
-              <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <UserAvatar user={user} />
-                <UserInfo user={user} />
-              </div>
-            </DropdownMenuLabel>
-
             <DropdownMenuSeparator />
 
             <DropdownMenuGroup>

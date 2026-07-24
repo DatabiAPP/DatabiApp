@@ -1,5 +1,6 @@
 import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 export const mockDataSources: IExternalDbClient[] = [
+  /*
   {
     id: '691a6340fb8f9654ce33afa1',
     name: 'Fuente Skyvia',
@@ -128,5 +129,5 @@ export const mockDataSources: IExternalDbClient[] = [
       },
     ],
     createdAt: '2025-11-16T23:55:24.290Z',
-  },
+  },*/
 ];

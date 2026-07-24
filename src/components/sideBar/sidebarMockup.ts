@@ -14,8 +14,8 @@ import {
 
 export const SIDEBAR_DATA = {
   user: {
-    name: 'Kevin Arias',
-    email: 'karias@email.com',
+    name: 'Sesión actual',
+    email: '',
     avatar: '/avatars/shadcn.jpg',
   },
   teams: [

@@ -52,6 +52,7 @@ export interface UseTableViewerResult {
   // Estado
   loading: boolean;
   error: string | null;
+  keyField: string | null;
   // Acciones
   goToPage: (page: number) => void;
   nextPage: () => void;

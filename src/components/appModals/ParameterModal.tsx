@@ -18,12 +18,14 @@ import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { addParameter, updateParameter } from '@/store/parameterSlice';
 import { invalidateCache } from '@/store/tableViewerSlice';
 import { fetchDataSources } from '@/store/dataSourceSlice';
-import { downloadTemplateFileForParamters } from '@/api/tableDataService';
+import { useDownloadFile } from '@/hooks/useDownloadFile';
 import {
   createVirtualParam,
   updateVirtualParam,
   uploadVirtualParamExcel,
 } from '@/api/virtualParamService';
+import { API_BASE_URL, TABLE_PARAMETER_TEMPLATE_PATH } from '@/config/api';
+import { buildQueryString } from '@/lib/utils';
 import { buildDefaultValueValidator } from '@/app/validators/defaultValueValidation';
 import { buildDuplicateNameValidator } from '@/app/validators/parameterValidation';
 import { ParameterModalMode } from '@/types/parameterModal';
@@ -82,7 +84,6 @@ function ParameterModal({
 
   const isEditMode = mode === ParameterModalMode.Edit;
 
-  const [isDownloading, setIsDownloading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
@@ -390,47 +391,38 @@ function ParameterModal({
     allParameters,
   ]);
 
-  const handleDownloadTemplate = useCallback(async () => {
-    if (!isOpenRef.current) return;
-
-    const snapshot = {
-      dataSourceId,
-      tableName,
-      parameterName: parameterName.trim(),
-      parameterType,
-      categories,
-      discreteCount,
-    };
-
-    if (
-      !snapshot.dataSourceId ||
-      !snapshot.tableName ||
-      !snapshot.parameterName ||
-      snapshot.parameterType === undefined
-    )
-      return;
-
-    setIsDownloading(true);
-
-    try {
-      await downloadTemplateFileForParamters({
-        externalDbId: snapshot.dataSourceId,
-        tableName: snapshot.tableName,
-        parameterName: snapshot.parameterName,
-        parameterType: toEnumKey(VirtualParameterTypeEnum, snapshot.parameterType)!,
-        categories:
-          snapshot.parameterType === VirtualParameterTypeEnum.category
-            ? snapshot.categories
-            : undefined,
-        discreteCount:
-          snapshot.parameterType === VirtualParameterTypeEnum.numeric_discrete
-            ? snapshot.discreteCount
-            : undefined,
-      });
-    } finally {
-      setIsDownloading(false);
+  const parameterTemplateDownloadUrl = useMemo(() => {
+    if (!dataSourceId || !tableName || !parameterName.trim() || parameterType === undefined) {
+      return '';
     }
+
+    const query = buildQueryString({
+      parameterName: parameterName.trim(),
+      parameterType: toEnumKey(VirtualParameterTypeEnum, parameterType)!,
+      ...(parameterType === VirtualParameterTypeEnum.category && categories.length > 0
+        ? { categories: categories.join(',') }
+        : {}),
+      ...(parameterType === VirtualParameterTypeEnum.numeric_discrete && discreteCount !== undefined
+        ? { discreteCount: String(discreteCount) }
+        : {}),
+    });
+
+    return `${API_BASE_URL}${TABLE_PARAMETER_TEMPLATE_PATH(dataSourceId, tableName)}${query ? `?${query}` : ''}`;
   }, [dataSourceId, tableName, parameterName, parameterType, categories, discreteCount]);
+
+  const {
+    download: downloadTemplate,
+    isDownloading: isTemplateDownloading,
+  } = useDownloadFile(parameterTemplateDownloadUrl, `${parameterName.trim() || 'parameter'}_template.xlsx`, {
+    defaultErrorMessage: modal.ui?.downloadTemplateError,
+    title: modal.ui?.downloadExcelButton,
+  });
+
+  const handleDownloadTemplate = useCallback(async () => {
+    if (!isOpenRef.current || !parameterTemplateDownloadUrl) return;
+
+    await downloadTemplate();
+  }, [downloadTemplate, parameterTemplateDownloadUrl]);
 
   const { validateExcelFile } = useExcelUploadValidation();
 
@@ -507,7 +499,7 @@ function ParameterModal({
               onPopulationMethodChange={setPopulationMethod}
               onDownloadTemplate={handleDownloadTemplate}
               onUploadExcel={handleUploadExcel}
-              isDownloading={isDownloading}
+              isDownloading={isTemplateDownloading}
               isUploading={isUploading}
               currentStatus={effectiveStatus}
               selectedFile={selectedFile}

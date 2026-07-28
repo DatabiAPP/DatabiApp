@@ -100,7 +100,7 @@ Todo pasa por [`src/api/apiClient.ts`](./src/api/apiClient.ts):
 | `reportServices.ts`    | Placeholder de facturas (en construcción)      | `items/*`         |
 
 Las rutas concretas están **centralizadas** en [`src/config/api.ts`](./src/config/api.ts),
-nunca hardcodeadas en los servicios.
+nunca hardcodeadas en los servicios
 
 ### 2.3. Flujo de autenticación
 

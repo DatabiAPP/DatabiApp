@@ -34,9 +34,36 @@ interface DataTableProps {
  */
 function formatCellValue(value: unknown, boolLabels: { true: string; false: string }): string {
   if (value === null || value === undefined) return '-';
-  if (typeof value === 'boolean') return value ? boolLabels.true : boolLabels.false;
-  if (value instanceof Date) return value.toLocaleDateString();
-  if (typeof value === 'object') return JSON.stringify(value);
+
+  if (typeof value === 'boolean') {
+    return value ? boolLabels.true : boolLabels.false;
+  }
+
+  if (typeof value === 'number' || typeof value === 'string') {
+    return String(value);
+  }
+
+  if (value instanceof Date) {
+    return value.toLocaleDateString();
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => formatCellValue(item, boolLabels)).join(', ');
+  }
+
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if ('value' in record && Object.keys(record).length === 1) {
+      return formatCellValue(record.value, boolLabels);
+    }
+
+    if ('name' in record && typeof record.name === 'string') {
+      return record.name;
+    }
+
+    return JSON.stringify(value);
+  }
+
   return String(value);
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Select,
   SelectContent,
@@ -12,8 +12,7 @@ import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AlertCircle } from 'lucide-react';
 import type { ITable } from '@ikxvxn/databi-sharedtypes';
-import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import { getVisibleTableNames } from '@/config/visibleSchema';
+import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 
 // Interface compatible con NormalizedDataSource
 interface DataSourceItem {
@@ -57,13 +56,37 @@ function TableSelector({
     [dataSources, selectedDbId]
   );
 
-  const tables: ITable[] = selectedDb?.tables ?? [];
-  const tableOptions = useMemo(() => {
-    if (selectedDb?.typeOfOrigin == null) return tables;
-    const visibleNames = getVisibleTableNames(selectedDb.typeOfOrigin as TypeOfOriginEnum);
-    if (visibleNames.size === 0) return tables;
-    return tables.filter((t) => visibleNames.has(t.name));
-  }, [tables, selectedDb]);
+  const tableOptions = useMemo<ITable[]>(() => {
+    const tables = selectedDb?.tables ?? [];
+    if (tables.length > 0) {
+      return tables;
+    }
+
+    if (selectedDb?.typeOfOrigin == null) {
+      return [];
+    }
+
+    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+    const fallbackTables =
+      (defaultTablesByExternalDb as Record<string, Array<{ table: string; alias?: string }>>)[
+        String(origin)
+      ] ?? [];
+
+    return fallbackTables.map((table) => ({
+      name: table.table,
+      alias: table.alias,
+      initiallySynced: true,
+    }));
+  }, [selectedDb]);
+
+  useEffect(() => {
+    if (!selectedTableName) return;
+
+    const isStillAvailable = tableOptions.some((table) => table.name === selectedTableName);
+    if (!isStillAvailable) {
+      onTableChange('');
+    }
+  }, [onTableChange, selectedTableName, tableOptions]);
 
   return (
     <div className="flex flex-col sm:flex-row gap-4">
@@ -86,7 +109,8 @@ function TableSelector({
       <div className="flex-1">
         <SubseccionTitleGroup title={labels.selectTable} ordinal={labels.tableOrdinal} />
         <Select
-          value={selectedTableName}
+          key={selectedDbId}
+          value={selectedTableName || undefined}
           onValueChange={onTableChange}
           disabled={disabled || !selectedDbId || tableOptions.length === 0}
         >

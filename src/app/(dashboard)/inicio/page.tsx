@@ -64,13 +64,43 @@ export default function DataViewerPage() {
     dispatch(fetchDataSources(selectedCompanyId ?? undefined));
   }, [dispatch, selectedCompanyId]);
 
+  const selectedDb = useMemo(
+    () => dataSources.find((ds) => ds.id === selectedDbId) ?? null,
+    [dataSources, selectedDbId]
+  );
+
+  const availableTables = useMemo(() => {
+    const tables = selectedDb?.tables ?? [];
+    if (tables.length > 0) {
+      return tables;
+    }
+
+    if (!selectedDb?.typeOfOrigin) {
+      return [];
+    }
+
+    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+    const fallbackTables =
+      (defaultTablesByExternalDb as Record<string, Array<{ table: string; alias?: string }>>)[
+        String(origin)
+      ] ?? [];
+
+    return fallbackTables.map((table) => ({
+      name: table.table,
+      alias: table.alias,
+      initiallySynced: true,
+    }));
+  }, [selectedDb]);
+
+  const resolvedTableName = selectedTableName || availableTables[0]?.name || '';
+
   // Determinar si hay selección válida
-  const canLoadData = Boolean(selectedDbId && selectedTableName);
+  const canLoadData = Boolean(selectedDbId && resolvedTableName);
 
   // Hook del visor (solo cuando hay selección válida)
   const viewerResult = useTableViewer({
     externalDbId: selectedDbId || 'placeholder',
-    tableName: selectedTableName || 'placeholder',
+    tableName: resolvedTableName || 'placeholder',
     limit: pageSize,
   });
 
@@ -92,11 +122,11 @@ export default function DataViewerPage() {
     setSearchInput(query);
   }, []);
 
-  // Db seleccionada (para obtener typeOfOrigin)
-  const selectedDb = useMemo(
-    () => dataSources.find((ds) => ds.id === selectedDbId) ?? null,
-    [dataSources, selectedDbId]
-  );
+  useEffect(() => {
+    if (!selectedDbId || selectedTableName || availableTables.length === 0) return;
+
+    setSelectedTableName(availableTables[0].name);
+  }, [selectedDbId, selectedTableName, availableTables]);
 
   // Handler de detalle de fila: todos los campos del row + virtualParams (cargados una vez por tabla).
   const handleRowDetail = useCallback(

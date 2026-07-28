@@ -22,9 +22,9 @@ export function getTableSuggestion(
     typeOfOrigin
   ];
   if (numericKey === undefined) return undefined;
-  const suggestions = (defaultTablesByExternalDb as Record<number, TableSuggestionExt[]>)[
-    numericKey
-  ];
+  const suggestions = (
+    defaultTablesByExternalDb as unknown as Record<number, TableSuggestionExt[]>
+  )[numericKey];
   if (!suggestions) return undefined;
   return suggestions.find(t => t.table === tableName);
 }
@@ -32,11 +32,7 @@ export function getTableSuggestion(
 /**
  * Aplica estilos a una celda de encabezado del Excel.
  */
-export function styleHeaderCell(
-  cell: ExcelJS.Cell,
-  argb: string,
-  fontColor = 'FFFFFFFF'
-): void {
+export function styleHeaderCell(cell: ExcelJS.Cell, argb: string, fontColor = 'FFFFFFFF'): void {
   cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } };
   cell.font = { bold: true, color: { argb: fontColor } };
 }

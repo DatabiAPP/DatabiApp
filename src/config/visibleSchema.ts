@@ -90,6 +90,7 @@ export function getVisibleTableNames(origin: TypeOfOriginEnum): ReadonlySet<stri
   const names = new Set<string>();
   for (const [name, info] of tableMap) {
     //if (info.visible) names.add(name);
+    console.log(`Tabla: ${name}, visible: ${info.visible}`);
     names.add(name);
   }
   return names;

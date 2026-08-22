@@ -1,6 +1,6 @@
 {
   "name": "@ikxvxn/databi-sharedtypes",
-  "version": "0.0.75",
+  "version": "0.0.76",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [

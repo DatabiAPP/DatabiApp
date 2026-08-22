@@ -204,6 +204,25 @@ export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: 
   res.json(updated);
 });
 
+/**
+ * Upsert incremental por lote: recibe una lista de tablas y, para cada una,
+ * la crea si no existe (por `name`) o actualiza sus campos si ya existe.
+ * No toca el resto de las tablas de la conexión (a diferencia de
+ * PUT /external-dbs/:id, que reemplaza el documento completo).
+ */
+export const upsertTablesBatch = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.id);
+  const { tables } = req.body as { tables?: Partial<ITable>[] };
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(Array.isArray(tables) && tables.length > 0, 400, t.ERR_TABLE_DATA_REQUIRED);
+  tables!.forEach(table => assertOrThrow(table.name, 400, t.ERR_TABLE_NAME_REQUIRED));
+
+  const updated = await externalDbService.upsertTablesBatch(externalDbId, tables as ITable[]);
+  res.json(updated);
+});
+
 export const pingExternalDbByDbURL = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
   const { endpointUrl, typeOfOrigin, token } = extractParams(req, [

@@ -35,7 +35,7 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
       externalDbId,
       tableName,
       page: page ? parseInt(Array.isArray(page) ? page[0] : page, 10) : 1,
-      limit: limit ? parseInt(Array.isArray(limit) ? limit[0] : limit, 10) : 20,
+      limit: limit ? parseInt(Array.isArray(limit) ? limit[0] : limit, 10) : 50,
       ...(sortBy && { sortBy }),
       ...(sortOrder && { sortOrder: sortOrder as 'asc' | 'desc' }),
       ...(search && { search }),

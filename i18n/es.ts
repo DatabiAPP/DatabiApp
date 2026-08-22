@@ -5,6 +5,7 @@ export const es = {
   // ExternalDb
   ERR_EXTERNAL_DB_NOT_FOUND: 'Base de datos externa no encontrada',
   ERR_EXTERNAL_DB_ID_REQUIRED: 'ID de base externa requerido',
+  ERR_EXTERNAL_DB_ID_INVALID: 'ID de base externa inválido',
   ERR_EXTERNAL_DB_NAME_REQUIRED: 'El nombre de la base externa es requerido',
   ERR_EXTERNAL_DB_URL_REQUIRED: 'La URL de conexión es requerida',
   ERR_EXTERNAL_DB_DATA_REQUIRED: 'Datos de base externa requeridos',

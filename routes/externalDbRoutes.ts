@@ -24,4 +24,8 @@ router.post('/:externalDbId/tables', externalDbController.addTableToExternalDb);
 router.put('/:externalDbId/tables/:tableName', externalDbController.updateTableToExternalDb);
 router.delete('/:externalDbId/tables/:tableName', externalDbController.removeTableFromExternalDb);
 
+// Upsert incremental por lote: crea o actualiza (por `name`) solo las tablas
+// enviadas, sin reemplazar el array `tables` completo (ver PUT /:id).
+router.patch('/:id/tables', externalDbController.upsertTablesBatch);
+
 export default router;

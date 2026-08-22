@@ -93,7 +93,19 @@ app.use(async (req: any, res: any, next: any) => {
   }
 });
 
-app.use(express.json({ limit: '10kb' })); // Limitar tamaño de payload
+// Parser de JSON con límite holgado (10mb) para los endpoints que reciben
+// conexiones con muchas tablas/parámetros (creación y edición completa de
+// ExternalDb). El resto de rutas mantiene el límite estricto original.
+const strictJsonParser = express.json({ limit: '10kb' });
+const largeJsonParser = express.json({ limit: '10mb' });
+const isLargePayloadRoute = (req: express.Request) =>
+  (req.method === 'POST' && req.path === '/external-dbs/full') ||
+  (req.method === 'PUT' && /^\/external-dbs\/[^/]+$/.test(req.path)) ||
+  (req.method === 'PATCH' && /^\/external-dbs\/[^/]+\/tables$/.test(req.path));
+
+app.use((req, res, next) => {
+  (isLargePayloadRoute(req) ? largeJsonParser : strictJsonParser)(req, res, next);
+});
 app.use(cookieParser());
 
 // Rate limiting para rutas de autenticación
@@ -152,8 +164,12 @@ app.use((err: any, req: any, res: any, next: any) => {
     message = t.ERR_DUPLICATE_ENTITY;
   }
 
-  // Log del error en servidor (sin exponer detalles al cliente)
-  console.error('Unhandled error:', err);
+  // Log del error en servidor (sin exponer detalles al cliente).
+  // 4xx son errores de validación esperados (input del cliente); 5xx son los
+  // que de verdad ameritan investigación.
+  const logLabel = status >= 500 ? 'Unhandled error' : 'Client error';
+  const logFn = status >= 500 ? console.error : console.warn;
+  logFn(`${logLabel} on ${req.method} ${req.originalUrl}:`, err);
 
   // En producción, ocultar detalles técnicos
   if (isProduction && status === 500) {

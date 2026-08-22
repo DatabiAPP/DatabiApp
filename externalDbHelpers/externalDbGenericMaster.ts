@@ -23,6 +23,25 @@ import * as externalDbService from '../services/externalDbService.js';
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);
 
+// Actualiza atómicamente los flags de sync de UNA tabla por nombre en vez de
+// mutar el documento `db` compartido y llamar a db.save(). Varias tablas de
+// la misma conexión se procesan en paralelo (pLimit); si todas comparten el
+// mismo documento Mongoose y cada una llama a db.save(), la versión (__v) de
+// las que pierden la carrera queda desactualizada y Mongoose lanza
+// VersionError — error que Promise.allSettled traga en silencio, dejando esa
+// tabla sin lastSync/initiallySynced aunque el sync se reporte como exitoso.
+async function saveTableSyncState(
+  dbId: string,
+  tableName: string,
+  fields: Partial<Pick<ITable, 'lastSync' | 'initiallySynced'>>
+) {
+  const set: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(fields)) {
+    set[`tables.$.${key}`] = val;
+  }
+  await ExternalDb.updateOne({ _id: dbId, 'tables.name': tableName }, { $set: set });
+}
+
 export async function syncSingleDB(db: IExternalDb) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
@@ -113,8 +132,10 @@ export async function syncSingleDB(db: IExternalDb) {
         // Actualizar metadata del ExternalDb fuera de la sesión del tenant:
         // ExternalDb vive en la BD central (distinta conexión de Mongoose) y
         // no puede participar en la misma transacción que los datos del tenant.
+        // Update atómico por nombre de tabla (no db.save()) — varias tablas de
+        // esta misma conexión se sincronizan en paralelo (ver saveTableSyncState).
         table.lastSync = pageMaxTs ?? new Date();
-        await db.save();
+        await saveTableSyncState(dbId, table.name, { lastSync: table.lastSync });
 
         pageToken = result.nextPageToken;
       } while (pageToken);
@@ -127,7 +148,7 @@ export async function syncSingleDB(db: IExternalDb) {
         }
 
         table.initiallySynced = true;
-        await db.save();
+        await saveTableSyncState(dbId, table.name, { initiallySynced: true });
       } catch (err) {
         if ((err as Error).message === 'Deletion requested') {
           return;
@@ -179,9 +200,24 @@ export async function syncSingleDB(db: IExternalDb) {
       limit(() => processTable(handler, db, table, index, tenantConn))
     );
 
-    await Promise.allSettled(tasks);
+    const results = await Promise.allSettled(tasks);
+    const failed: Record<string, string> = {};
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        const reason = result.reason as Error | undefined;
+        failed[db.tables[index].name] = reason?.message ?? String(reason);
+      }
+    });
 
-    console.log(`${db.name} - Paso [3/3]: sincronización completa.`);
+    if (Object.keys(failed).length > 0) {
+      console.error(`${db.name} - Paso [3/3]: tablas con error:`, failed);
+    }
+
+    console.log(
+      `${db.name} - Paso [3/3]: sincronización completa (${
+        db.tables.length - Object.keys(failed).length
+      } ok, ${Object.keys(failed).length} con error).`
+    );
   } catch (err) {
     console.error(`${db.name}: ERROR - sincronización fallida`, (err as Error).message);
   } finally {
@@ -272,7 +308,7 @@ async function performFullOverwrite(
     isFirstPage = false;
 
     table.lastSync = new Date();
-    await db.save();
+    await saveTableSyncState(dbId, table.name, { lastSync: table.lastSync });
 
     pageToken = result.nextPageToken;
   } while (pageToken);
@@ -284,7 +320,7 @@ async function performFullOverwrite(
     }
 
     table.initiallySynced = true;
-    await db.save();
+    await saveTableSyncState(dbId, table.name, { initiallySynced: true });
   } catch (err) {
     if ((err as Error).message === 'Deletion requested') {
       return;

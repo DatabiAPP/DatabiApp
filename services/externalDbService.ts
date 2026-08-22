@@ -21,8 +21,12 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
 
-// Convertir id a ObjectId
-const oid = (id: string) => new Types.ObjectId(id);
+// Convertir id a ObjectId; rechaza formatos inválidos con 400 en vez de dejar
+// que el BSONError se propague como un 500 sin contexto.
+const oid = (id: string) => {
+  assertOrThrow(Types.ObjectId.isValid(id), 400, getServerTexts().ERR_EXTERNAL_DB_ID_INVALID);
+  return new Types.ObjectId(id);
+};
 
 /**
  * Obtiene la BD externa o lanza 404. Devuelve el documento completo.
@@ -201,6 +205,23 @@ export const removeTableFromExternalDb = async (externalDbId: string, tableName:
     { 'tables.name': tableName },
     { $pull: { tables: { name: tableName } } }
   );
+};
+
+// Upsert incremental por lote: crea o actualiza (por `name`) solo las tablas
+// recibidas, sin tocar el resto del array `tables`. Reutiliza las mismas
+// operaciones atómicas por tabla que usan add/updateTableToExternalDb.
+export const upsertTablesBatch = async (externalDbId: string, tables: ITable[]) => {
+  const db = await getExternalDbOrThrow(externalDbId);
+  const existingNames = new Set(db.tables.map((t: ITable) => t.name));
+
+  let updated: IExternalDb | null = null;
+  for (const table of tables) {
+    updated = existingNames.has(table.name)
+      ? await updateTableToExternalDb(externalDbId, table.name, table)
+      : await addTableToExternalDb(externalDbId, table);
+  }
+
+  return updated;
 };
 
 // Crear base externa con tablas en una sola operación atómica

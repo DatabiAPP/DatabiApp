@@ -11,7 +11,6 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { useFilteredData } from '@/hooks/useFilteredData';
-import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 import { useDeleteParameter } from '@/hooks/useDeleteParameter';
 import {
   fetchParameters,
@@ -31,6 +30,9 @@ import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import type { VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
 
 const ParameterModal = React.lazy(() => import('@/components/appModals/ParameterModal'));
+
+// Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
+const ITEMS_PER_PAGE = 50;
 
 export default function ParametrosPage() {
   const locale = getLocaleTexts();
@@ -55,8 +57,6 @@ export default function ParametrosPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   const { remove: removeParameter } = useDeleteParameter();
-
-  const { pageSize, containerRef } = useDynamicPageSize({ rowHeight: 86 });
 
   // Cargar fuentes de datos al montar
   useEffect(() => {
@@ -106,7 +106,7 @@ export default function ParametrosPage() {
     filterConfigs,
     { status: '' },
     '',
-    pageSize
+    ITEMS_PER_PAGE
   );
 
   const statusConfig = getParameterStatusConfig(
@@ -192,7 +192,7 @@ export default function ParametrosPage() {
         </div>
 
         {/* Lista */}
-        <div ref={containerRef} className="flex flex-1 flex-col min-h-0 overflow-auto">
+        <div className="flex flex-1 flex-col min-h-0 overflow-auto">
           <ParameterList
             items={currentItems}
             loading={loading}
@@ -201,7 +201,7 @@ export default function ParametrosPage() {
             noFilteredText={page.noFilteredParameters}
             statusConfig={statusConfig}
             dataSourceNames={dataSourceNames}
-            skeletonCount={pageSize}
+            skeletonCount={ITEMS_PER_PAGE}
             ariaLabels={page.ariaLabels}
             noData={noData}
             noFilteredData={noFilteredData}

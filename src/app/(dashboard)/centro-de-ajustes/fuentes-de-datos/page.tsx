@@ -2,7 +2,6 @@
 import { DatabaseZap } from 'lucide-react';
 import { useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
-import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -25,6 +24,9 @@ import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
 const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
+
+// Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
+const ITEMS_PER_PAGE = 50;
 
 export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
@@ -53,12 +55,6 @@ export default function DataSourcesPage() {
   const { remove: removeDataSource } = useDeleteDataSource();
   const [showFilters, setShowFilters] = useState(false);
 
-  // Calcular pageSize dinámicamente según espacio vertical disponible
-  // - Total per card slot: 86px
-  const { pageSize, containerRef } = useDynamicPageSize({
-    rowHeight: 86,
-  });
-
   // Cargar fuentes al montar la página
   React.useEffect(() => {
     dispatch(fetchDataSources());
@@ -76,7 +72,13 @@ export default function DataSourcesPage() {
     currentItems,
     totalPages,
     resetFilters,
-  } = useFilteredData(dataSources, filterConfigs, { status: '', typeOfOrigin: '' }, '', pageSize);
+  } = useFilteredData(
+    dataSources,
+    filterConfigs,
+    { status: '', typeOfOrigin: '' },
+    '',
+    ITEMS_PER_PAGE
+  );
 
   // Configuración de estados y helpers
   const statusConfig = getStatusConfig(pageDataSources.status);
@@ -159,9 +161,9 @@ export default function DataSourcesPage() {
           </div>
         </div>
 
-        <div ref={containerRef} className="flex flex-1 flex-col min-h-0 overflow-auto ">
+        <div className="flex flex-1 flex-col min-h-0 overflow-auto ">
           <DataSourceList
-            itemsPerPage={pageSize}
+            itemsPerPage={ITEMS_PER_PAGE}
             currentItems={currentItems}
             isLoading={dataSourcesLoading}
             noData={noData}

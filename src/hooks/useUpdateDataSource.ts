@@ -8,6 +8,7 @@ import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { updateDataSource } from '@/store/dataSourceSlice';
 import { useAppDispatch } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
+import { normalizeError } from '@/utils/errorNormalizer';
 
 export enum UpdateStatusEnum {
   idle = 'idle',
@@ -46,10 +47,13 @@ export function useUpdateDataSource(): UseUpdateDataSourceResult {
 
         return updated;
       } catch (error: unknown) {
+        const normalized = normalizeError(error);
         const errorMessage =
-          error instanceof Error
-            ? error.message
-            : (messages?.updateError ?? 'Error al actualizar la base de datos');
+          normalized.type === 'payload_too_large'
+            ? locale.common.errors.payloadTooLarge
+            : error instanceof Error
+              ? error.message
+              : (messages?.updateError ?? 'Error al actualizar la base de datos');
 
         setStatus(UpdateStatusEnum.error);
         toast.error(errorMessage, { duration: 5000 });

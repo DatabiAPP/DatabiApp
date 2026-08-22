@@ -15,7 +15,6 @@ import { selectSelectedCompanyId } from '@/store/authSlice';
 import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
-import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 import DataTable from '@/components/tableViewer/DataTable';
 import TableSelector from '@/components/tableViewer/TableSelector';
 import { SectionHeader } from '@/components/sectionHeader';
@@ -30,6 +29,9 @@ import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import type { TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 
+// Página de visor de tablas: pagina de a 50 filas fijas contra el backend
+const ITEMS_PER_PAGE = 50;
+
 export default function DataViewerPage() {
   const dispatch = useAppDispatch();
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
@@ -39,7 +41,6 @@ export default function DataViewerPage() {
   const pageTexts = locale.pages.dataViewer;
   const common = locale.common;
 
-  const { pageSize, containerRef } = useDynamicPageSize({ rowHeight: 45 });
   const [selectedDbId, setSelectedDbId] = useState<string>('');
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
@@ -97,11 +98,13 @@ export default function DataViewerPage() {
   // Determinar si hay selección válida
   const canLoadData = Boolean(selectedDbId && resolvedTableName);
 
-  // Hook del visor (solo cuando hay selección válida)
+  // Hook del visor. Se llama incondicionalmente (reglas de hooks), pero se le
+  // pasan strings vacíos hasta tener selección real para que sus guards internos
+  // (`if (!externalDbId || !tableName) return`) eviten disparar fetch/schema.
   const viewerResult = useTableViewer({
-    externalDbId: selectedDbId || 'placeholder',
-    tableName: resolvedTableName || 'placeholder',
-    limit: pageSize,
+    externalDbId: selectedDbId,
+    tableName: resolvedTableName,
+    limit: ITEMS_PER_PAGE,
   });
 
   // Handlers
@@ -242,15 +245,19 @@ export default function DataViewerPage() {
     [pageTexts]
   );
 
-  // Columnas visibles para el DataTable: solo las marcadas con visible === true en defaultTablesByExternalDb
+  // Columnas visibles para el DataTable: solo las marcadas con visible === true en defaultTablesByExternalDb.
+  // La mayoría de las tablas de @ikxvxn/databi-sharedtypes todavía no tienen curados sus campos
+  // visibles (solo Customer/Vendor/ItemInventory los tienen); si ninguna quedó marcada,
+  // mostramos todas las columnas para no dejar la tabla vacía (solo con el ícono de detalle).
   const visibleColumns = useMemo(() => {
     if (!selectedDb || !selectedTableName) return viewerResult.columns;
     const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
     const tableInfo = getTableInfo(origin, selectedTableName);
     if (!tableInfo) return viewerResult.columns;
-    return viewerResult.columns.filter(
+    const curated = viewerResult.columns.filter(
       (col) => tableInfo.fieldsByName.get(col.key)?.visible === true
     );
+    return curated.length > 0 ? curated : viewerResult.columns;
   }, [viewerResult.columns, selectedDb, selectedTableName]);
 
   // Mostrar resultados
@@ -355,7 +362,6 @@ export default function DataViewerPage() {
         {canLoadData ? (
           <div className="flex flex-1 flex-col min-h-0">
             <div
-              ref={containerRef}
               className={`flex-1 min-h-0 border rounded-lg overflow-auto transition-opacity duration-300 ${
                 viewerResult.loading ? 'opacity-60' : 'opacity-100'
               }`}
@@ -372,7 +378,7 @@ export default function DataViewerPage() {
                     : undefined
                 }
                 boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
-                skeletonRows={pageSize}
+                skeletonRows={ITEMS_PER_PAGE}
                 onRowDetail={handleRowDetail}
                 rowDetailTooltip={pageTexts.rowDetailTooltip}
               />

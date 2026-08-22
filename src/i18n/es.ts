@@ -39,6 +39,8 @@ export const es = {
       validationFailed: 'Validación fallida. Por favor, verifica los datos ingresados.',
       serverUnavailable: 'El servidor no está disponible. Por favor, intenta más tarde.',
       rateLimit: 'Demasiadas solicitudes. Por favor, intenta de nuevo en unos minutos.',
+      payloadTooLarge:
+        'La fuente de datos tiene demasiadas tablas o campos para guardarse en una sola solicitud. Reduce la cantidad de tablas seleccionadas o contacta al equipo técnico.',
       loadData: 'Error al cargar los datos',
       loadSchema: 'Error al cargar el esquema',
       loadDataSources: 'Error al cargar las fuentes de datos',

@@ -3,7 +3,14 @@
  * Reutilizable en toda la aplicación
  */
 
-export type ErrorType = 'server_unavailable' | 'network' | 'auth' | 'validation' | 'rate_limit' | 'generic';
+export type ErrorType =
+  | 'server_unavailable'
+  | 'network'
+  | 'auth'
+  | 'validation'
+  | 'rate_limit'
+  | 'payload_too_large'
+  | 'generic';
 
 interface NormalizedError {
   type: ErrorType;
@@ -34,6 +41,16 @@ const AUTH_ERROR_PATTERNS = ['Unauthorized', '401', 'Invalid credentials', 'Toke
  * Patrones que indican rate limit
  */
 const RATE_LIMIT_PATTERNS = ['429', 'too many', 'rate limit', 'demasiados intentos'];
+
+/**
+ * Patrones que indican que el payload enviado excede el límite del servidor
+ */
+const PAYLOAD_TOO_LARGE_PATTERNS = [
+  '413',
+  'payload too large',
+  'request entity too large',
+  'entity too large',
+];
 
 /**
  * Patrones que indican errores de validación
@@ -94,6 +111,10 @@ function classifyError(message: string): ErrorType {
 
   if (isNetworkErrorMessage(message)) {
     return 'server_unavailable';
+  }
+
+  if (PAYLOAD_TOO_LARGE_PATTERNS.some((p) => lowerMessage.includes(p.toLowerCase()))) {
+    return 'payload_too_large';
   }
 
   if (RATE_LIMIT_PATTERNS.some((p) => lowerMessage.includes(p.toLowerCase()))) {

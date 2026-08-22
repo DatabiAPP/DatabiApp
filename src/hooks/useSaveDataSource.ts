@@ -8,6 +8,7 @@ import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { addDataSource } from '@/store/dataSourceSlice';
 import { useAppDispatch } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
+import { normalizeError } from '@/utils/errorNormalizer';
 
 export enum SaveStatusEnum {
   idle = 'idle',
@@ -44,7 +45,13 @@ export function useSaveDataSource(): UseSaveDataSourceResult {
 
         return created;
       } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : messages.error;
+        const normalized = normalizeError(error);
+        const errorMessage =
+          normalized.type === 'payload_too_large'
+            ? locale.common.errors.payloadTooLarge
+            : error instanceof Error
+              ? error.message
+              : messages.error;
 
         setStatus(SaveStatusEnum.error);
         toast.error(errorMessage, { duration: 5000 });

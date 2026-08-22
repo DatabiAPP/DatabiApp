@@ -53,7 +53,8 @@ export interface IParam {
   alias?: string;
   type: string; // Tipo de almacenamiento Mongoose (string, number, date, etc.)
   isKey?: boolean;
-  visible?: boolean;
+  visible?: boolean; // visibilidad del parámetro en columnas de tablas y en filtros de consultas
+  configurationParam?: boolean; // si true, cliente no lo muestra ni en columna ni en vista avanzada
 }
 
 export interface ITable {

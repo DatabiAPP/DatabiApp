@@ -1,0 +1,61 @@
+import { getTableAliasesForOrigin, type ITableAliasEntry } from '@ikxvxn/databi-sharedtypes';
+import { resolveOriginKey } from '@/config/visibleSchema';
+import { currentLang } from '@/i18n';
+import { findByNormalizedKey } from '@/lib/utils';
+
+export type SourceAliasTarget = string | number | undefined | null;
+
+function findAliasEntry<T extends Record<string, string>>(
+  map: T | undefined,
+  key: string,
+  fallback: string = key
+): string {
+  if (!map) return fallback;
+
+  const exact = map[key];
+  if (exact) return exact;
+
+  return findByNormalizedKey(Object.entries(map), key) ?? fallback;
+}
+
+function resolveTableEntry(
+  sourceKey: SourceAliasTarget,
+  tableName: string
+): ITableAliasEntry | undefined {
+  const origin = resolveOriginKey(sourceKey ?? undefined);
+  if (origin === undefined) return undefined;
+
+  const tables = getTableAliasesForOrigin(origin, currentLang);
+  if (!tables) return undefined;
+
+  const exactMatch = tables[tableName];
+  if (exactMatch) return exactMatch;
+
+  return findByNormalizedKey(Object.entries(tables), tableName);
+}
+
+export function getTableAliasForSource(
+  sourceKey: SourceAliasTarget,
+  tableName: string,
+  fallback: string = tableName
+): string {
+  return resolveTableEntry(sourceKey, tableName)?.alias ?? fallback;
+}
+
+export function getFieldAliasForSource(
+  sourceKey: SourceAliasTarget,
+  tableName: string,
+  fieldName: string,
+  fallback: string = fieldName
+): string {
+  return findAliasEntry(resolveTableEntry(sourceKey, tableName)?.fields, fieldName, fallback);
+}
+
+export function getParamAliasForSource(
+  sourceKey: SourceAliasTarget,
+  tableName: string,
+  paramName: string,
+  fallback: string = paramName
+): string {
+  return findAliasEntry(resolveTableEntry(sourceKey, tableName)?.paramAliases, paramName, fallback);
+}

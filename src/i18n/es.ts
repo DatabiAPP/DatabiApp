@@ -323,16 +323,6 @@ export const es = {
         cantonPlaceholder: 'Seleccionar cantón...',
         districtPlaceholder: 'Seleccionar distrito...',
       },
-      paramAliases: {
-        location: 'Localización',
-        clientType: 'Tipo de cliente',
-        geoZone: 'Zona geográfica',
-        segment: 'Segmento',
-        zone: 'Zona',
-        route: 'Ruta',
-        channel: 'Canal',
-        subchannel: 'Subcanal',
-      },
       pagination: {
         ariaLabel: 'Paginación de datos de tabla',
       },

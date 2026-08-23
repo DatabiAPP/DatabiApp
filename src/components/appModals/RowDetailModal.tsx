@@ -14,6 +14,7 @@ import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponent
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
 
 type Tab = 'general' | 'params';
 
@@ -25,8 +26,10 @@ export interface RowDetailModalProps {
   virtualParams: VirtualParam[];
   /** Id de la conexión (ExternalDb) actual, requerido para poder guardar cambios de params. */
   externalDbId: string;
-  /** Nombre de la tabla actual, requerido para poder guardar cambios de params. */
+  /** Nombre de la tabla actual, requerido para poder guardar cambios de params y resolver alias. */
   tableName: string;
+  /** Origen de la fuente de datos, usado para resolver alias de campos/params por tabla. */
+  sourceKey?: string | number;
   /** Valor de la clave única de la fila (campo isKey), o null si la tabla no tiene una definida. */
   rowKey: string | null;
   /** true mientras el schema de la tabla (y por lo tanto el campo isKey) todavía se está cargando. */
@@ -56,6 +59,7 @@ export function RowDetailModal({
   virtualParams,
   externalDbId,
   tableName,
+  sourceKey,
   rowKey,
   rowKeyLoading = false,
   onSaved,
@@ -64,7 +68,6 @@ export function RowDetailModal({
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
   const editUi = pageTexts.editParams;
-  const paramAliases = pageTexts.paramAliases as Record<string, string> | undefined;
 
   // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
@@ -100,12 +103,19 @@ export function RowDetailModal({
     return String(value);
   }
 
-  /** Etiqueta a mostrar para un param: alias i18n → capitalize(name). */
-  function paramLabel(name: string): string {
-    return paramAliases?.[name] ?? capitalize(name);
+  /** Etiqueta a mostrar para un campo o parámetro según la fuente de datos. */
+  function fieldLabel(key: string, fallback: string): string {
+    if (!tableName) return fallback;
+    const resolved = getFieldAliasForSource(sourceKey, tableName, key, fallback);
+    return resolved === key ? fallback : resolved;
   }
 
-  // Columnas con valor visible
+  function paramLabel(name: string): string {
+    if (!tableName) return capitalize(name);
+    const resolved = getParamAliasForSource(sourceKey, tableName, name, capitalize(name));
+    return resolved === name ? capitalize(name) : resolved;
+  }
+
   const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
 
   const hasPendingChanges = touchedParams.size > 0;
@@ -212,7 +222,9 @@ export function RowDetailModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
                 {visibleColumns.map((col) => (
                   <div key={col.key} className="flex flex-col gap-1">
-                    <p className="text-xs text-muted-foreground">{capitalize(col.label)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {fieldLabel(col.key, capitalize(col.label))}
+                    </p>
                     <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
                   </div>
                 ))}

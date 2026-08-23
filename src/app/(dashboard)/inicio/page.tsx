@@ -13,7 +13,7 @@ import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
-import { invalidateTableData } from '@/store/tableViewerSlice';
+import { invalidateTableData, invalidateCache } from '@/store/tableViewerSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
@@ -22,7 +22,7 @@ import { SectionHeader } from '@/components/sectionHeader';
 import { StatItem } from '@/components/statItem';
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
-import { getTableInfo } from '@/config/visibleSchema';
+import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { downloadAllParamsTemplate } from '@/api/tableDataService';
 import { toast } from 'sonner';
@@ -105,6 +105,7 @@ export default function DataViewerPage() {
   const viewerResult = useTableViewer({
     externalDbId: selectedDbId,
     tableName: resolvedTableName,
+    sourceKey: selectedDb?.typeOfOrigin,
     limit: ITEMS_PER_PAGE,
   });
 
@@ -219,7 +220,8 @@ export default function DataViewerPage() {
   // Determina si la tabla seleccionada tiene parámetros por defecto
   const tableHasDefaultParams = useMemo(() => {
     if (!selectedDb || !selectedTableName) return false;
-    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+    const origin = resolveOriginKey(selectedDb.typeOfOrigin);
+    if (origin === undefined) return false;
     const tables = defaultTablesByExternalDb[origin] ?? [];
     const tableConfig = tables.find((t) => t.table === selectedTableName);
     return (tableConfig?.defaultParams?.length ?? 0) > 0;
@@ -254,6 +256,8 @@ export default function DataViewerPage() {
         } else {
           toast.success(pageTexts.uploadSuccess);
         }
+        // El cache tiene TTL propio; invalidar para no mostrar datos desactualizados tras procesar el Excel.
+        dispatch(invalidateCache({ dbId: selectedDbId, tableName: selectedTableName }));
         viewerResult.refresh();
       } catch {
         toast.error(pageTexts.uploadError);
@@ -261,7 +265,7 @@ export default function DataViewerPage() {
         setIsUploadingExcel(false);
       }
     },
-    [selectedDbId, selectedTableName, validateExcelFile, viewerResult, pageTexts]
+    [dispatch, selectedDbId, selectedTableName, validateExcelFile, viewerResult, pageTexts]
   );
 
   // Labels para selector
@@ -448,6 +452,7 @@ export default function DataViewerPage() {
           virtualParams={detailVirtualParams}
           externalDbId={selectedDbId}
           tableName={selectedTableName}
+          sourceKey={selectedDb?.typeOfOrigin}
           rowKey={detailRowKey}
           rowKeyLoading={rowKeyLoading}
           onSaved={handleParamsSaved}

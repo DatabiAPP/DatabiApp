@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AlertCircle } from 'lucide-react';
 import type { ITable } from '@ikxvxn/databi-sharedtypes';
 import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import { getTableAliasForSource } from '@/i18n/sourceAliases';
 
 // Interface compatible con NormalizedDataSource
 interface DataSourceItem {
@@ -121,7 +122,13 @@ function TableSelector({
             {tableOptions.map((table) => (
               <SelectItem key={table.name} value={table.name}>
                 <span className="flex items-center w-full gap-2">
-                  <span className="flex-1 truncate">{table.alias || table.name}</span>
+                  <span className="flex-1 truncate">
+                    {getTableAliasForSource(
+                      selectedDb?.typeOfOrigin,
+                      table.name,
+                      table.alias || table.name
+                    )}
+                  </span>
                   {!table.initiallySynced && (
                     <Tooltip>
                       <TooltipTrigger asChild>

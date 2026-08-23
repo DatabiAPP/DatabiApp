@@ -7,6 +7,7 @@ import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getVirtualParamsByTable } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
+import { filterConfigurationParams, removeConfigurationParamFields } from '../utils/modelUtils.js';
 import type {
   ITable,
   IParam,
@@ -96,10 +97,15 @@ export async function getTableData(
 
   // Construir query de MongoDB
   const mongoQuery: Record<string, unknown> = {};
+  const visibleTableParams = filterConfigurationParams(
+    table.params ?? [],
+    externalDb.typeOfOrigin,
+    table.name
+  );
 
   // Búsqueda en campos (multi-tipo con nueva función)
-  if (search && table.params) {
-    const searchFilter = buildSearchFilter(search, table.params, searchColumns);
+  if (search && visibleTableParams.length > 0) {
+    const searchFilter = buildSearchFilter(search, visibleTableParams, searchColumns);
     Object.assign(mongoQuery, searchFilter);
   }
 
@@ -120,30 +126,53 @@ export async function getTableData(
     DynModel.countDocuments(mongoQuery).exec(),
   ]);
 
-  // Resolver valores de parámetros geo (IGeoRef) → texto "Provincia - Cantón - Distrito"
+  // Mover cada VirtualParam a row.virtualParams[name] (fuera del top-level del row).
+  // geolocation se resuelve a { provincia, canton, distrito } (mismo shape que
+  // GET /geo/distritos/:idDistrito/ancestry) para que el cliente pre-seleccione
+  // el editor en cascada sin parsear strings ni resolver IDs por su cuenta.
   const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParamNames = virtualParams.map(vp => vp.name);
   const geoParamNames = new Set(
     virtualParams.filter(vp => vp.parameterType === 'geolocation').map(vp => vp.name)
   );
 
   let resolvedData = data as Record<string, unknown>[];
-  if (geoParamNames.size > 0) {
+  if (virtualParamNames.length > 0) {
     const geoCache = GeoDataCache.getInstance();
-    await geoCache.ensureLoaded();
+    if (geoParamNames.size > 0) await geoCache.ensureLoaded();
+
     resolvedData = (data as Record<string, unknown>[]).map(row => {
       const transformed: Record<string, unknown> = { ...row };
-      for (const fieldName of geoParamNames) {
-        const val = row[fieldName];
-        if (val && typeof val === 'object' && !Array.isArray(val)) {
-          const text = geoCache.resolveGeoRefToText(
-            val as { provinceId?: number; cantonId?: number; districtId?: number }
+      const virtualParamValues: Record<string, unknown> = {};
+
+      for (const name of virtualParamNames) {
+        if (!(name in transformed)) continue; // sin valor guardado para esta fila
+        const rawValue = transformed[name];
+        delete transformed[name];
+
+        if (
+          geoParamNames.has(name) &&
+          rawValue &&
+          typeof rawValue === 'object' &&
+          !Array.isArray(rawValue)
+        ) {
+          const ancestry = geoCache.resolveGeoRefToAncestry(
+            rawValue as { provinceId?: number; cantonId?: number; districtId?: number }
           );
-          if (text) transformed[fieldName] = text;
+          virtualParamValues[name] = ancestry ?? rawValue;
+        } else {
+          virtualParamValues[name] = rawValue;
         }
       }
+
+      transformed.virtualParams = virtualParamValues;
       return transformed;
     });
   }
+
+  resolvedData = resolvedData.map(row =>
+    removeConfigurationParamFields(row, externalDb.typeOfOrigin, table.name)
+  );
 
   const totalPages = Math.ceil(totalItems / safeLimit);
 
@@ -173,7 +202,11 @@ export async function getTableSchema(
 ): Promise<ITable> {
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
-  const allParams = table.params ?? [];
+  const allParams = filterConfigurationParams(
+    table.params ?? [],
+    externalDb.typeOfOrigin,
+    table.name
+  );
 
   // Obtener parámetros enriquecidos y convertirlos a IParam para que el cliente
   // los vea como columnas del visor.
@@ -223,7 +256,11 @@ export async function getTableFullSchema(
 ): Promise<{ visible: IParam[]; hidden: IParam[] }> {
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
-  const allParams = (table.params ?? []) as Array<IParam & { visible?: boolean }>;
+  const allParams = filterConfigurationParams(
+    (table.params ?? []) as Array<IParam & { visible?: boolean }>,
+    externalDb.typeOfOrigin,
+    table.name
+  );
 
   const visible = allParams.filter(p => p.visible === true);
   const hidden = allParams.filter(p => p.visible !== true);

@@ -1,5 +1,33 @@
 import { type Response } from 'express';
 import ExcelJS from 'exceljs';
+import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
+import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { resolveOriginKey } from './modelUtils.js';
+
+export interface TableSuggestionExt {
+  table: string;
+  columnMap: Record<string, string>;
+  defaultParams?: Array<Partial<VirtualParam>>;
+}
+
+/** Sugerencia de tabla (columnMap + defaultParams) de sharedtypes para un origen y tabla dados. */
+export const getTableSuggestion = (
+  typeOfOrigin: string,
+  tableName: string
+): TableSuggestionExt | undefined => {
+  const origin = resolveOriginKey(typeOfOrigin);
+  if (origin === undefined) return undefined;
+  const suggestions = (
+    defaultTablesByExternalDb as unknown as Record<number, TableSuggestionExt[]>
+  )[origin];
+  return suggestions?.find(t => t.table === tableName);
+};
+
+/** Aplica estilos a una celda de encabezado del Excel. */
+export const styleHeaderCell = (cell: ExcelJS.Cell, argb: string, fontColor = 'FFFFFFFF'): void => {
+  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } };
+  cell.font = { bold: true, color: { argb: fontColor } };
+};
 
 /**
  * Sanitiza un nombre de archivo removiendo caracteres inválidos.
@@ -89,6 +117,40 @@ export const getColumnIndexByName = (
   });
 
   return columnIndex;
+};
+
+/** Devuelve el alias de una columna según su nombre; si no hay alias, cae al `fallback` (por defecto, el propio nombre). */
+export const getAliasForColumnName = (
+  map: Record<string, string> | undefined,
+  name: string,
+  fallback: string = name
+): string => {
+  return map?.[name] ?? fallback;
+};
+
+/** Búsqueda inversa: nombre de columna original a partir de su alias (comparación case-insensitive). */
+export const getColumnNameForAlias = (
+  map: Record<string, string> | undefined,
+  alias: string
+): string | undefined => {
+  if (!map) return undefined;
+  const normalized = alias.trim().toLowerCase();
+  for (const [name, value] of Object.entries(map)) {
+    if (value.trim().toLowerCase() === normalized) return name;
+  }
+  return undefined;
+};
+
+/**
+ * Busca el índice de una columna primero por su alias (el header real generado en el Excel)
+ */
+export const getColumnIndexByAliasOrName = (
+  worksheet: ExcelJS.Worksheet,
+  name: string,
+  aliasMap?: Record<string, string>
+): number | undefined => {
+  const alias = getAliasForColumnName(aliasMap, name);
+  return getColumnIndexByName(worksheet, alias) ?? getColumnIndexByName(worksheet, name);
 };
 
 /**

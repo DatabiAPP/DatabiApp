@@ -1,6 +1,12 @@
 import { getProvinciaModel, getCantonModel, getDistritoModel } from '../models/Geographic.js';
 import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
 
+export interface IGeoAncestry {
+  provincia: IProvincia;
+  canton: ICanton;
+  distrito: IDistrito;
+}
+
 /**
  * Cache en memoria de datos geográficos de Costa Rica.
  * Se carga desde MongoDB la primera vez que se necesita y persiste durante
@@ -136,6 +142,24 @@ export class GeoDataCache {
     const distrito = this.distritoById.get(ref.districtId);
     if (!provincia || !canton || !distrito) return null;
     return `${provincia.nombre} - ${canton.nombre} - ${distrito.nombre}`;
+  }
+
+  /**
+   * Convierte { provinceId, cantonId, districtId } al mismo shape que
+   * GET /geo/distritos/:idDistrito/ancestry, para que el cliente pre-seleccione
+   * el editor en cascada sin resolver IDs por su cuenta.
+   */
+  resolveGeoRefToAncestry(ref: {
+    provinceId?: number;
+    cantonId?: number;
+    districtId?: number;
+  }): IGeoAncestry | null {
+    if (ref.provinceId == null || ref.cantonId == null || ref.districtId == null) return null;
+    const provincia = this.provinciaById.get(ref.provinceId);
+    const canton = this.cantonById.get(ref.cantonId);
+    const distrito = this.distritoById.get(ref.districtId);
+    if (!provincia || !canton || !distrito) return null;
+    return { provincia, canton, distrito };
   }
 
   /** Resuelve { provinceId, cantonId, districtId } a partir solo del código de distrito. */

@@ -6,7 +6,7 @@ import type {
   IParam,
   ITablexParamsSuggestions,
 } from '@ikxvxn/databi-sharedtypes';
-import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import { getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
 import VirtualParamModel from '../models/virtualParamModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
@@ -15,12 +15,16 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { getServerTexts } from '../i18n/index.js';
+import { resolveOriginKey, getVisibleFieldNames } from '../utils/modelUtils.js';
 import {
   loadWorkbookFromBuffer,
   getColumnIndexByName,
+  getColumnIndexByAliasOrName,
+  getAliasForColumnName,
   getExcelCellText,
+  getTableSuggestion,
+  styleHeaderCell,
 } from '../utils/fileUtils.js';
-import { getTableSuggestion, styleHeaderCell, createNewWorkbook } from '../utils/excelUtils.js';
 import { validateDefaultValue, isValidExcelCellValue } from '../utils/paramValidationUtils.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
 import {
@@ -28,9 +32,9 @@ import {
   createBuildContext,
   buildParamColumns,
 } from '../utils/excelColumnStrategies.js';
-import type { TableSuggestionExt } from '../utils/excelUtils.js';
+import type { TableSuggestionExt } from '../utils/fileUtils.js';
 
-const TEMPLATE_ROW_LIMIT = 5000;
+const TEMPLATE_ROW_LIMIT = 500000;
 
 interface TenantModelContext {
   externalDb: Awaited<ReturnType<typeof getExternalDbOrThrow>>;
@@ -64,6 +68,41 @@ async function resolveTenantModel(
   const dataModel = registry.getDynamicModel(tenantConn, collectionName, table.params);
 
   return { externalDb, table, tenantConn, registry, collectionName, dataModel };
+}
+
+/**
+ * Filtra las columnas físicas de una tabla a las visibles en el cliente (mismo criterio
+ * que el DataViewer). Si ninguna quedó marcada como visible en sharedtypes (catálogo aún
+ * sin curar para esa tabla), se muestran todas para no dejar el Excel vacío.
+ */
+function filterVisibleTableColumns<T extends { key: string }>(
+  columns: T[],
+  typeOfOrigin: string | undefined,
+  tableName: string
+): T[] {
+  const visibleNames = getVisibleFieldNames(typeOfOrigin, tableName);
+  if (visibleNames.size === 0) return columns;
+  const curated = columns.filter(c => visibleNames.has(c.key));
+  return curated.length > 0 ? curated : columns;
+}
+
+/** Construye las columnas físicas de la tabla, aplicando alias de sharedtypes (fallback: alias propio o nombre). */
+function buildAliasedTableColumns(
+  table: ITable,
+  typeOfOrigin: string | undefined,
+  tableName: string,
+  lang?: string
+): Array<{ header: string; key: string; width: number }> {
+  const origin = resolveOriginKey(typeOfOrigin);
+  const aliasEntry = getTableAliasEntry(origin, tableName, lang);
+
+  const columns = (table.params ?? []).map((p: IParam) => ({
+    header: getAliasForColumnName(aliasEntry?.fields, p.name, p.alias ?? p.name),
+    key: p.name,
+    width: 20,
+  }));
+
+  return filterVisibleTableColumns(columns, typeOfOrigin, tableName);
 }
 
 /**
@@ -320,7 +359,7 @@ export const generateParameterTemplate = async (
   discreteCount?: number,
   lang?: string
 ): Promise<ExcelJS.Buffer> => {
-  const { table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+  const { externalDb, table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
 
   const rows = (await dataModel.find({}).limit(TEMPLATE_ROW_LIMIT).lean().exec()) as Record<
     string,
@@ -334,15 +373,20 @@ export const generateParameterTemplate = async (
   const sheet = workbook.addWorksheet(tableName);
   const ctx = createBuildContext(workbook);
 
-  const tableColumns = (table.params ?? []).map((p: IParam) => ({
-    header: p.alias ?? p.name,
-    key: p.name,
-    width: 20,
-  }));
+  const tableColumns = buildAliasedTableColumns(
+    table,
+    String(externalDb.typeOfOrigin),
+    tableName,
+    lang
+  );
+
+  const origin = resolveOriginKey(String(externalDb.typeOfOrigin));
+  const aliasEntry = getTableAliasEntry(origin, tableName, lang);
+  const paramHeader = getAliasForColumnName(aliasEntry?.paramAliases, parameterName);
 
   const strategy = getParamColumnStrategy(parameterType, { categories, discreteCount, lang });
   strategy.ensureSharedResources(ctx, geoCache);
-  const paramCols = strategy.getColumns(parameterName);
+  const paramCols = strategy.getColumns(parameterName, paramHeader);
 
   //HP: la creación misma del excel puede ir en un archivo por aparte. Estoy casi seguro quen habia uno de utilidades de file
   sheet.columns = [
@@ -412,22 +456,26 @@ async function processExcelUpload(
     const virtualParam = await VirtualParamModel.findById(virtualParamId).exec();
     assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
 
-    const { table, dataModel, tenantConn, registry, collectionName } = await resolveTenantModel(
-      String(virtualParam!.externalDbId),
-      virtualParam!.tableName,
-      lang
-    );
+    const { externalDb, table, dataModel, tenantConn, registry, collectionName } =
+      await resolveTenantModel(String(virtualParam!.externalDbId), virtualParam!.tableName, lang);
 
     // Buscar el campo clave única de la tabla.
     const uniqueKeyParam = table.params?.find(p => p.isKey === true);
     assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(virtualParam!.tableName));
+
+    const origin = resolveOriginKey(String(externalDb.typeOfOrigin));
+    const aliasEntry = getTableAliasEntry(origin, virtualParam!.tableName, lang);
 
     // Parsear el Excel.
     const workbook = await loadWorkbookFromBuffer(excelBuffer);
     const worksheet = workbook.worksheets[0];
     assertOrThrow(worksheet, 400, t.VIRTUALPARAM_EXCEL_NO_SHEETS);
 
-    const uniqueKeyColumnIndex = getColumnIndexByName(worksheet, uniqueKeyParam!.name);
+    const uniqueKeyColumnIndex = getColumnIndexByAliasOrName(
+      worksheet,
+      uniqueKeyParam!.name,
+      aliasEntry?.fields
+    );
     assertOrThrow(
       uniqueKeyColumnIndex !== undefined,
       400,
@@ -438,7 +486,11 @@ async function processExcelUpload(
     const operations: Parameters<typeof dataModel.bulkWrite>[0] = [];
     const invalidRows: number[] = [];
 
-    const columnIndex = getColumnIndexByName(worksheet, virtualParam!.name);
+    const columnIndex = getColumnIndexByAliasOrName(
+      worksheet,
+      virtualParam!.name,
+      aliasEntry?.paramAliases
+    );
     assertOrThrow(
       columnIndex !== undefined,
       400,
@@ -582,11 +634,15 @@ export const generateAllParamsTemplate = async (
     'La tabla no tiene parámetros por defecto definidos'
   );
 
-  const refColumns = (table.params ?? []).map((p: IParam) => ({
-    header: p.alias ?? p.name,
-    key: p.name,
-    width: 20,
-  }));
+  const refColumns = buildAliasedTableColumns(
+    table,
+    String(externalDb.typeOfOrigin),
+    tableName,
+    lang
+  );
+
+  const origin = resolveOriginKey(String(externalDb.typeOfOrigin));
+  const aliasEntry = getTableAliasEntry(origin, tableName, lang);
 
   const geoCache = GeoDataCache.getInstance();
   await geoCache.ensureLoaded();
@@ -610,7 +666,8 @@ export const generateAllParamsTemplate = async (
     refColumns.length,
     ctx,
     geoCache,
-    lang
+    lang,
+    aliasEntry?.paramAliases
   );
 
   sheet.columns = [
@@ -685,11 +742,18 @@ export const processAllParamsUpload = async (
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
 
+  const origin = resolveOriginKey(String(externalDb.typeOfOrigin));
+  const aliasEntry = getTableAliasEntry(origin, tableName, lang);
+
   const workbook = await loadWorkbookFromBuffer(excelBuffer);
   const worksheet = workbook.worksheets[0];
   assertOrThrow(worksheet, 400, t.VIRTUALPARAM_EXCEL_NO_SHEETS);
 
-  const uniqueKeyColIdx = getColumnIndexByName(worksheet, uniqueKeyParam!.name);
+  const uniqueKeyColIdx = getColumnIndexByAliasOrName(
+    worksheet,
+    uniqueKeyParam!.name,
+    aliasEntry?.fields
+  );
   assertOrThrow(
     uniqueKeyColIdx !== undefined,
     400,
@@ -719,7 +783,7 @@ export const processAllParamsUpload = async (
       const operations: Parameters<typeof dataModel.bulkWrite>[0] = [];
       const invalidRows: number[] = [];
 
-      const colIdx = getColumnIndexByName(worksheet, dp.name);
+      const colIdx = getColumnIndexByAliasOrName(worksheet, dp.name, aliasEntry?.paramAliases);
       assertOrThrow(colIdx !== undefined, 400, t.VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND(dp.name));
 
       if (dp.parameterType === 'geolocation') {
@@ -840,4 +904,99 @@ export const countMissingParamValues = async (
       { strict: false }
     )
     .exec();
+};
+
+// ── updateRowParamValues (edición manual desde modal) ─────────────────────────
+
+export interface RowParamUpdateResult {
+  updated: string[];
+  errors: { paramName: string; message: string }[];
+}
+
+/**
+ * Actualiza los valores de uno o más VirtualParams para UNA sola fila.
+ * Equivalente "manual" (modal) al flujo de Excel: misma clave única de la
+ * tabla para ubicar la fila, mismo contrato de valor para geolocalización
+ * (solo el código de distrito, se reconstruye el resto vía GeoDataCache).
+ * Marca cada VirtualParam tocado como 'running' si aún estaba en
+ * 'configuring'/'error'. Errores por parámetro no abortan los demás.
+ */
+export const updateRowParamValues = async (
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  values: Record<string, unknown>,
+  lang?: string
+): Promise<RowParamUpdateResult> => {
+  const t = getServerTexts(lang);
+
+  const { table, dataModel, tenantConn, registry, collectionName } = await resolveTenantModel(
+    externalDbId,
+    tableName,
+    lang
+  );
+
+  const uniqueKeyParam = table.params?.find(p => p.isKey === true);
+  assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
+
+  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const paramsByName = new Map(virtualParams.map(vp => [vp.name, vp]));
+
+  const setOps: Record<string, unknown> = {};
+  const result: RowParamUpdateResult = { updated: [], errors: [] };
+
+  const geoCache = GeoDataCache.getInstance();
+  let geoCacheLoaded = false;
+
+  for (const [paramName, rawValue] of Object.entries(values)) {
+    const vp = paramsByName.get(paramName);
+    if (!vp) {
+      result.errors.push({ paramName, message: t.VIRTUALPARAM_NOT_FOUND });
+      continue;
+    }
+
+    try {
+      if (vp.parameterType === 'geolocation') {
+        if (!geoCacheLoaded) {
+          await geoCache.ensureLoaded();
+          geoCacheLoaded = true;
+        }
+        const districtId = Number(rawValue);
+        assertOrThrow(!isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
+        const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
+        assertOrThrow(geoRef, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
+        setOps[paramName] = geoRef;
+      } else {
+        validateDefaultValue(rawValue, vp.parameterType, vp.categories, vp.discreteCount, lang);
+        setOps[paramName] = rawValue;
+      }
+      result.updated.push(paramName);
+    } catch (err) {
+      result.errors.push({
+        paramName,
+        message: (err as { message?: string })?.message ?? 'Valor inválido',
+      });
+    }
+  }
+
+  assertOrThrow(result.updated.length > 0, 400, t.VIRTUALPARAM_NO_VALID_VALUES_ROW);
+
+  const updateResult = await dataModel.updateOne(
+    { [uniqueKeyParam!.name]: rowKey },
+    { $set: setOps },
+    { strict: false }
+  );
+  assertOrThrow(updateResult.matchedCount > 0, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+
+  const updatedIds = result.updated
+    .map(name => paramsByName.get(name)!._id)
+    .filter((id): id is NonNullable<typeof id> => id != null);
+
+  await VirtualParamModel.updateMany(
+    { _id: { $in: updatedIds }, status: { $in: ['configuring', 'error'] } },
+    { $set: { status: 'running', errorMessage: undefined } }
+  );
+
+  registry.removeModel(tenantConn, collectionName);
+  return result;
 };

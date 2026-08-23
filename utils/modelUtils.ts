@@ -5,6 +5,8 @@ import {
   SyncModeEnum,
   AutomaticSyncModeEnum,
   CompanyTypeEnum,
+  defaultTablesByExternalDb,
+  TypeOfOriginEnum,
 } from '@ikxvxn/databi-sharedtypes';
 
 // Convierte valor numérico de enum a su key string
@@ -32,6 +34,96 @@ function sanitizeParams(params: any[] | undefined): any[] | undefined {
     }
     return param;
   });
+}
+
+/**
+ * Resuelve el string `typeOfOrigin` guardado en Mongo (ej. "quickbooks_desktop")
+ * a su valor numérico de `TypeOfOriginEnum`, usado como clave en los catálogos
+ * de sharedtypes (`defaultTablesByExternalDb`, `tableAliasesByExternalDb`).
+ */
+export function resolveOriginKey(typeOfOrigin: string | undefined): TypeOfOriginEnum | undefined {
+  return typeOfOrigin
+    ? (TypeOfOriginEnum as unknown as Record<string, number | undefined>)[typeOfOrigin] as
+        | TypeOfOriginEnum
+        | undefined
+    : undefined;
+}
+
+/**
+ * Nombres de campos marcados como `configurationParam: true` en la metadata
+ * de @ikxvxn/databi-sharedtypes para un origen y tabla dados.
+ *
+ * Esta es la única fuente de verdad: los flags `configurationParam`/`visible`
+ * NO se persisten en Mongo (ParamSchema no los declara, y Mongoose descarta en
+ * modo strict cualquier campo no declarado), así que nunca se leen desde `table.params`.
+ */
+export function getConfigurationParamFieldNames(
+  typeOfOrigin: string | undefined,
+  tableName: string
+): ReadonlySet<string> {
+  const origin = resolveOriginKey(typeOfOrigin);
+  if (origin === undefined) return new Set();
+
+  const table = defaultTablesByExternalDb[origin as TypeOfOriginEnum]?.find(t => t.table === tableName);
+  const hidden = new Set<string>();
+  for (const field of table?.fields ?? []) {
+    if (field.configurationParam === true) hidden.add(field.name);
+  }
+  return hidden;
+}
+
+/**
+ * Nombres de campos marcados como `visible: true` en sharedtypes para un origen y tabla dados.
+ * Mismo motivo que `getConfigurationParamFieldNames`: `visible` no se persiste en `table.params`.
+ */
+export function getVisibleFieldNames(
+  typeOfOrigin: string | undefined,
+  tableName: string
+): ReadonlySet<string> {
+  const origin = resolveOriginKey(typeOfOrigin);
+  if (origin === undefined) return new Set();
+
+  const table = defaultTablesByExternalDb[origin as TypeOfOriginEnum]?.find(t => t.table === tableName);
+  const visible = new Set<string>();
+  for (const field of table?.fields ?? []) {
+    if (field.visible === true) visible.add(field.name);
+  }
+  return visible;
+}
+
+/** Filtra un arreglo de params, excluyendo los marcados como configurationParam en sharedtypes. */
+export function filterConfigurationParams<T extends { name: string }>(
+  params: T[] | undefined,
+  typeOfOrigin: string | undefined,
+  tableName: string
+): T[] {
+  const hidden = getConfigurationParamFieldNames(typeOfOrigin, tableName);
+  return hidden.size === 0 ? (params ?? []) : (params ?? []).filter(p => !hidden.has(p.name));
+}
+
+/**
+ * Elimina de un registro de datos las claves marcadas como configurationParam en sharedtypes.
+ * `keepFieldNames` excluye del borrado nombres que correspondan a VirtualParams: un VirtualParam
+ * puede reutilizar el nombre de un campo por defecto oculto (p. ej. enriquecer `CurrencyId`),
+ * y ese valor sí debe llegar al cliente.
+ */
+export function removeConfigurationParamFields<T extends Record<string, unknown>>(
+  row: T,
+  typeOfOrigin: string | undefined,
+  tableName: string,
+  keepFieldNames?: Iterable<string>
+): T {
+  const hidden = new Set(getConfigurationParamFieldNames(typeOfOrigin, tableName));
+  for (const name of keepFieldNames ?? []) {
+    hidden.delete(name);
+  }
+  if (hidden.size === 0) return row;
+
+  const result = { ...row };
+  for (const key of hidden) {
+    delete result[key];
+  }
+  return result;
 }
 
 // Sanitiza tablas: aplica sanitizeParams a cada tabla
@@ -119,9 +211,14 @@ export function externalBdTransformer(schema: Schema) {
         ret.companyType = enumNumToKey(CompanyTypeEnum, ret.companyType);
       }
 
-      // Sanitizar tablas y params (eliminar alias redundantes)
+      // Sanitizar tablas y params (eliminar alias redundantes y campos ocultos)
       if (ret && ret.tables) {
-        ret.tables = sanitizeTables(ret.tables);
+        ret.tables = (sanitizeTables(ret.tables) ?? [])
+          .filter((table: any) => table.visible !== false)
+          .map((table: any) => ({
+            ...table,
+            params: filterConfigurationParams(table.params, ret.typeOfOrigin, table.name),
+          }));
       }
 
       return ret;

@@ -113,4 +113,3 @@ export function getTableAliasEntry(
 ): ITableAliasEntry | undefined {
   return getTableAliasesForOrigin(origin, lang)?.[tableName];
 }
-

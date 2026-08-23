@@ -905,3 +905,98 @@ export const countMissingParamValues = async (
     )
     .exec();
 };
+
+// ── updateRowParamValues (edición manual desde modal) ─────────────────────────
+
+export interface RowParamUpdateResult {
+  updated: string[];
+  errors: { paramName: string; message: string }[];
+}
+
+/**
+ * Actualiza los valores de uno o más VirtualParams para UNA sola fila.
+ * Equivalente "manual" (modal) al flujo de Excel: misma clave única de la
+ * tabla para ubicar la fila, mismo contrato de valor para geolocalización
+ * (solo el código de distrito, se reconstruye el resto vía GeoDataCache).
+ * Marca cada VirtualParam tocado como 'running' si aún estaba en
+ * 'configuring'/'error'. Errores por parámetro no abortan los demás.
+ */
+export const updateRowParamValues = async (
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  values: Record<string, unknown>,
+  lang?: string
+): Promise<RowParamUpdateResult> => {
+  const t = getServerTexts(lang);
+
+  const { table, dataModel, tenantConn, registry, collectionName } = await resolveTenantModel(
+    externalDbId,
+    tableName,
+    lang
+  );
+
+  const uniqueKeyParam = table.params?.find(p => p.isKey === true);
+  assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
+
+  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const paramsByName = new Map(virtualParams.map(vp => [vp.name, vp]));
+
+  const setOps: Record<string, unknown> = {};
+  const result: RowParamUpdateResult = { updated: [], errors: [] };
+
+  const geoCache = GeoDataCache.getInstance();
+  let geoCacheLoaded = false;
+
+  for (const [paramName, rawValue] of Object.entries(values)) {
+    const vp = paramsByName.get(paramName);
+    if (!vp) {
+      result.errors.push({ paramName, message: t.VIRTUALPARAM_NOT_FOUND });
+      continue;
+    }
+
+    try {
+      if (vp.parameterType === 'geolocation') {
+        if (!geoCacheLoaded) {
+          await geoCache.ensureLoaded();
+          geoCacheLoaded = true;
+        }
+        const districtId = Number(rawValue);
+        assertOrThrow(!isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
+        const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
+        assertOrThrow(geoRef, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
+        setOps[paramName] = geoRef;
+      } else {
+        validateDefaultValue(rawValue, vp.parameterType, vp.categories, vp.discreteCount, lang);
+        setOps[paramName] = rawValue;
+      }
+      result.updated.push(paramName);
+    } catch (err) {
+      result.errors.push({
+        paramName,
+        message: (err as { message?: string })?.message ?? 'Valor inválido',
+      });
+    }
+  }
+
+  assertOrThrow(result.updated.length > 0, 400, t.VIRTUALPARAM_NO_VALID_VALUES_ROW);
+
+  const updateResult = await dataModel.updateOne(
+    { [uniqueKeyParam!.name]: rowKey },
+    { $set: setOps },
+    { strict: false }
+  );
+  assertOrThrow(updateResult.matchedCount > 0, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+
+  const updatedIds = result.updated
+    .map(name => paramsByName.get(name)!._id)
+    .filter((id): id is NonNullable<typeof id> => id != null);
+
+  await VirtualParamModel.updateMany(
+    { _id: { $in: updatedIds }, status: { $in: ['configuring', 'error'] } },
+    { $set: { status: 'running', errorMessage: undefined } }
+  );
+
+  registry.removeModel(tenantConn, collectionName);
+  return result;
+};

@@ -46,6 +46,10 @@ export const es = {
   VIRTUALPARAM_EXCEL_EMPTY_VALUES: (rows: string) =>
     `El archivo contiene celdas vacías en la columna del parámetro en las filas: ${rows}`,
   ERR_VALID_EXCEL_FILE: 'El archivo Excel no es válido o está vacío',
+  VIRTUALPARAM_ROW_KEY_REQUIRED: 'El identificador de la fila (rowKey) es requerido',
+  VIRTUALPARAM_VALUES_REQUIRED: 'Se requiere al menos un valor de parámetro para actualizar',
+  VIRTUALPARAM_ROW_NOT_FOUND: (rowKey: string) => `No se encontró la fila con clave "${rowKey}"`,
+  VIRTUALPARAM_NO_VALID_VALUES_ROW: 'Ninguno de los valores enviados es válido para esta fila',
 
   // Validación de defaultValue de parámetros enriquecidos
   ERR_INVALID_DEFAULT_VALUE_NUMERIC_CONTINUOUS: 'El valor por defecto debe ser un número válido',
@@ -112,8 +116,10 @@ export const es = {
   // Geo
   GEO_INVALID_PROVINCIA_ID: 'ID de provincia inválido',
   GEO_INVALID_CANTON_ID: 'ID de cantón inválido',
+  GEO_INVALID_DISTRITO_ID: 'ID de distrito inválido',
   GEO_PROVINCIA_NOT_FOUND: 'Provincia no encontrada',
   GEO_CANTON_NOT_FOUND: 'Cantón no encontrado',
+  GEO_DISTRITO_NOT_FOUND: 'Distrito no encontrado',
   GEO_ALREADY_SYNCED: 'Los datos geográficos ya fueron cargados',
 
   // Auth

@@ -33,4 +33,7 @@ router.get(
   tableDataController.getMissingCount
 );
 
+// PATCH /table-data/:externalDbId/:tableName/:rowKey/params — editar params de UNA fila (modal)
+router.patch('/:externalDbId/:tableName/:rowKey/params', tableDataController.updateRowParams);
+
 export default router;

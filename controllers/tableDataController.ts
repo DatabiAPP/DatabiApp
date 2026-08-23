@@ -4,6 +4,7 @@ import {
   generateParameterTemplate,
   generateAllParamsTemplate,
   countMissingParamValues,
+  updateRowParamValues,
 } from '../services/virtualParamService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { extractParams, getParamAsString } from '../utils/paramUtils.js';
@@ -166,4 +167,36 @@ export const getMissingCount = asyncHandler(async (req: Request, res: Response) 
 
   const count = await countMissingParamValues(externalDbId, tableName, paramName, res.locals.lang);
   res.json({ count });
+});
+
+/**
+ * PATCH /table-data/:externalDbId/:tableName/:rowKey/params
+ * Actualiza uno o más VirtualParams para una fila puntual (edición desde modal).
+ * Body: { values: { [paramName: string]: unknown } }
+ * Para 'geolocation' el valor esperado es el código de distrito (idDistrito, number),
+ * igual que en el flujo de Excel — no el objeto {provinceId, cantonId, districtId}.
+ */
+export const updateRowParams = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const externalDbId = getParamAsString(req.params.externalDbId);
+  const tableName = getParamAsString(req.params.tableName);
+  const rowKey = getParamAsString(req.params.rowKey);
+
+  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
+  assertOrThrow(rowKey, 400, t.VIRTUALPARAM_ROW_KEY_REQUIRED);
+  assertOrThrow(
+    req.body?.values && typeof req.body.values === 'object',
+    400,
+    t.VIRTUALPARAM_VALUES_REQUIRED
+  );
+
+  const result = await updateRowParamValues(
+    externalDbId,
+    tableName,
+    rowKey,
+    req.body.values,
+    res.locals.lang
+  );
+  res.json(result);
 });

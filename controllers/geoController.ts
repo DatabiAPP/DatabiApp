@@ -34,6 +34,18 @@ export const getDistritosByCanton = asyncHandler(async (req: Request, res: Respo
   res.json({ data });
 });
 
+// GET /geo/distritos/:idDistrito/ancestry
+export const getDistritoAncestry = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals?.lang);
+  const idDistrito = Number(req.params.idDistrito);
+  assertOrThrow(!isNaN(idDistrito), 400, t.GEO_INVALID_DISTRITO_ID);
+
+  const ancestry = await geoQueryService.getDistritoAncestry(idDistrito);
+  assertOrThrow(ancestry, 404, t.GEO_DISTRITO_NOT_FOUND);
+
+  res.json(ancestry);
+});
+
 // POST /geo/sync  (sin auth por ahora — ver requerimiento §8.3)
 // Query param ?force=true para forzar resincronización
 export const syncGeo = asyncHandler(async (req: Request, res: Response) => {

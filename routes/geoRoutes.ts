@@ -9,6 +9,7 @@ const router = Router();
 router.get('/provincias', geoController.getProvincias);
 router.get('/provincias/:idProvincia/cantones', geoController.getCantonesByProvincia);
 router.get('/cantones/:idCanton/distritos', geoController.getDistritosByCanton);
+router.get('/distritos/:idDistrito/ancestry', geoController.getDistritoAncestry);
 
 // Para sync inicial
 router.post('/sync', geoController.syncGeo);

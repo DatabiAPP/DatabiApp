@@ -126,38 +126,52 @@ export async function getTableData(
     DynModel.countDocuments(mongoQuery).exec(),
   ]);
 
-  // Resolver valores de parámetros geo (IGeoRef) → texto "Provincia - Cantón - Distrito"
+  // Mover cada VirtualParam a row.virtualParams[name] (fuera del top-level del row).
+  // geolocation se resuelve a { provincia, canton, distrito } (mismo shape que
+  // GET /geo/distritos/:idDistrito/ancestry) para que el cliente pre-seleccione
+  // el editor en cascada sin parsear strings ni resolver IDs por su cuenta.
   const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParamNames = virtualParams.map(vp => vp.name);
   const geoParamNames = new Set(
     virtualParams.filter(vp => vp.parameterType === 'geolocation').map(vp => vp.name)
   );
 
   let resolvedData = data as Record<string, unknown>[];
-  if (geoParamNames.size > 0) {
+  if (virtualParamNames.length > 0) {
     const geoCache = GeoDataCache.getInstance();
-    await geoCache.ensureLoaded();
+    if (geoParamNames.size > 0) await geoCache.ensureLoaded();
+
     resolvedData = (data as Record<string, unknown>[]).map(row => {
       const transformed: Record<string, unknown> = { ...row };
-      for (const fieldName of geoParamNames) {
-        const val = row[fieldName];
-        if (val && typeof val === 'object' && !Array.isArray(val)) {
-          const text = geoCache.resolveGeoRefToText(
-            val as { provinceId?: number; cantonId?: number; districtId?: number }
+      const virtualParamValues: Record<string, unknown> = {};
+
+      for (const name of virtualParamNames) {
+        if (!(name in transformed)) continue; // sin valor guardado para esta fila
+        const rawValue = transformed[name];
+        delete transformed[name];
+
+        if (
+          geoParamNames.has(name) &&
+          rawValue &&
+          typeof rawValue === 'object' &&
+          !Array.isArray(rawValue)
+        ) {
+          const ancestry = geoCache.resolveGeoRefToAncestry(
+            rawValue as { provinceId?: number; cantonId?: number; districtId?: number }
           );
-          if (text) transformed[fieldName] = text;
+          virtualParamValues[name] = ancestry ?? rawValue;
+        } else {
+          virtualParamValues[name] = rawValue;
         }
       }
+
+      transformed.virtualParams = virtualParamValues;
       return transformed;
     });
   }
 
   resolvedData = resolvedData.map(row =>
-    removeConfigurationParamFields(
-      row,
-      externalDb.typeOfOrigin,
-      table.name,
-      virtualParams.map(vp => vp.name)
-    )
+    removeConfigurationParamFields(row, externalDb.typeOfOrigin, table.name)
   );
 
   const totalPages = Math.ceil(totalItems / safeLimit);

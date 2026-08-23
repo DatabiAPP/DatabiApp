@@ -1,131 +1,79 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { useAppSelector } from '@/hooks/useStore';
 import { useGeoData } from '@/hooks/useGeoData';
-import {
-  selectProvincias,
-  selectCantones,
-  selectDistritos,
-  selectDistritoAncestryMap,
-  selectLoadingAncestryFor,
-  fetchDistritoAncestry,
-  fetchCantonsByProvincia,
-  fetchDistritosByCanton,
-} from '@/store/geoSlice';
+import { useResolvedGeoLocation } from '@/hooks/useResolvedGeoLocation';
+import { selectProvincias, selectCantones, selectDistritos } from '@/store/geoSlice';
 import { SelectOptions } from '@/components/SelectOptions';
 import { getLocaleTexts } from '@/i18n';
+import type { IGeoAncestry } from '@/api/geoService';
 
 interface Props {
-  /** Valor inicial de la fila: puede ser el código numérico de distrito, o un texto
-   * ya resuelto (ej. "Provincia - Cantón - Distrito") si la fuente lo devuelve así. */
+  /** Valor inicial de la fila: hoy el backend siempre entrega el objeto ya resuelto
+   * `{ provincia, canton, distrito }`; se soporta código numérico o texto legado por
+   * compatibilidad, resolviéndolos del lado del cliente vía `useResolvedGeoLocation`. */
   value?: unknown;
   onChange: (districtId: number | undefined) => void;
+  /** Se dispara con el objeto ancestry completo cuando el usuario elige un distrito nuevo,
+   * para que el padre pueda reflejarlo de inmediato (ej. en "Información General") sin
+   * esperar a que el backend vuelva a resolverlo. */
+  onResolvedChange?: (ancestry: IGeoAncestry | undefined) => void;
   disabled?: boolean;
   error?: string;
 }
 
+function isGeoAncestry(value: unknown): value is IGeoAncestry {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.provincia === 'object' &&
+    v.provincia !== null &&
+    typeof v.canton === 'object' &&
+    v.canton !== null &&
+    typeof v.distrito === 'object' &&
+    v.distrito !== null
+  );
+}
+
 /**
  * Selector en cascada Provincia → Cantón → Distrito para params de tipo geolocation.
- * Resuelve la provincia/cantón del valor actual (por código vía lookup inverso, o por
- * nombre si el valor ya viene como texto resuelto) para preseleccionar la cascada.
+ * Si el valor ya viene resuelto (forma habitual hoy), se usa directo sin llamadas;
+ * si viene como código/texto legado, se resuelve con `useResolvedGeoLocation`.
  */
-export function GeoParamEditor({ value, onChange, disabled, error }: Props) {
+export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, error }: Props) {
   const locale = getLocaleTexts();
   const ui = locale.pages.dataViewer.editParams;
-  const dispatch = useAppDispatch();
+
+  const ancestryValue = isGeoAncestry(value) ? value : undefined;
+  const legacyResolved = useResolvedGeoLocation(ancestryValue ? undefined : value);
+  const resolved = ancestryValue
+    ? { ...ancestryValue, resolving: false, failed: false }
+    : legacyResolved;
 
   const [province, setProvince] = useState('');
   const [canton, setCanton] = useState('');
-  const numericValue = typeof value === 'number' ? value : undefined;
-  const resolvedLabel = typeof value === 'string' && value.trim() !== '' ? value : undefined;
-  const [selectedDistrictId, setSelectedDistrictId] = useState<number | undefined>(numericValue);
-  const [labelResolveFailed, setLabelResolveFailed] = useState(false);
+  const [selectedDistrictId, setSelectedDistrictId] = useState<number | undefined>(
+    ancestryValue
+      ? ancestryValue.distrito.idDistrito
+      : typeof value === 'number'
+        ? value
+        : undefined
+  );
 
   const provincias = useAppSelector(selectProvincias);
   const cantones = useAppSelector(selectCantones);
   const distritos = useAppSelector(selectDistritos);
-  const ancestryMap = useAppSelector(selectDistritoAncestryMap);
-  const loadingAncestryFor = useAppSelector(selectLoadingAncestryFor);
   useGeoData({ province, canton });
 
-  const ancestry = numericValue !== undefined ? ancestryMap[numericValue] : undefined;
-  const resolvingAncestry =
-    numericValue !== undefined && !ancestry && !!loadingAncestryFor[numericValue];
-
-  // Caso 1: valor numérico -> lookup inverso (ancestry) para nombre y preselección.
+  // Preselecciona la cascada apenas se resuelve la ubicación actual del valor inicial.
   useEffect(() => {
-    if (
-      numericValue !== undefined &&
-      !ancestryMap[numericValue] &&
-      !loadingAncestryFor[numericValue]
-    ) {
-      dispatch(fetchDistritoAncestry(numericValue));
-    }
+    if (!resolved.provincia || !resolved.canton) return;
+    setProvince(String(resolved.provincia.idProvincia));
+    setCanton(String(resolved.canton.idCanton));
+    if (resolved.distrito) setSelectedDistrictId(resolved.distrito.idDistrito);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [numericValue]);
-
-  useEffect(() => {
-    if (numericValue === undefined || !ancestry) return;
-    setProvince(String(ancestry.provincia.idProvincia));
-    setCanton(String(ancestry.canton.idCanton));
-  }, [ancestry, numericValue]);
-
-  // Caso 2: valor como texto "Provincia - Cantón - Distrito" -> resolver por nombre
-  // contra el mismo dataset de /geo para preseleccionar la cascada.
-  useEffect(() => {
-    if (!resolvedLabel || provincias.length === 0) return;
-
-    const parts = resolvedLabel
-      .split('-')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length < 3) {
-      setLabelResolveFailed(true);
-      return;
-    }
-    const [provName, cantName, distName] = parts;
-    const provinciaMatch = provincias.find(
-      (p) => p.nombre.toLowerCase() === provName.toLowerCase()
-    );
-    if (!provinciaMatch) {
-      setLabelResolveFailed(true);
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const cantonesResult = await dispatch(
-          fetchCantonsByProvincia(provinciaMatch.idProvincia)
-        ).unwrap();
-        const cantonMatch = cantonesResult.find(
-          (c) => c.nombre.toLowerCase() === cantName.toLowerCase()
-        );
-        if (!cantonMatch) throw new Error('canton not found');
-
-        const distritosResult = await dispatch(
-          fetchDistritosByCanton(cantonMatch.idCanton)
-        ).unwrap();
-        const distritoMatch = distritosResult.find(
-          (d) => d.nombre.toLowerCase() === distName.toLowerCase()
-        );
-        if (!distritoMatch) throw new Error('distrito not found');
-
-        if (cancelled) return;
-        setProvince(String(provinciaMatch.idProvincia));
-        setCanton(String(cantonMatch.idCanton));
-        setSelectedDistrictId(distritoMatch.idDistrito);
-      } catch {
-        if (!cancelled) setLabelResolveFailed(true);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedLabel, provincias]);
+  }, [resolved.provincia, resolved.canton, resolved.distrito]);
 
   const provinceMap = useMemo(
     () => new Map(provincias.map((p) => [p.idProvincia, p.nombre])),
@@ -138,18 +86,17 @@ export function GeoParamEditor({ value, onChange, disabled, error }: Props) {
   );
 
   const currentValueText = useMemo(() => {
-    if (resolvedLabel)
-      return labelResolveFailed ? `${resolvedLabel} (${ui.geoUnresolvedValue})` : resolvedLabel;
-    if (numericValue === undefined) return ui.geoNoValue;
-    if (ancestry) {
+    if (resolved.provincia && resolved.canton && resolved.distrito) {
       return ui.geoCurrentValueResolved
-        .replace('{provincia}', ancestry.provincia.nombre)
-        .replace('{canton}', ancestry.canton.nombre)
-        .replace('{distrito}', ancestry.distrito.nombre);
+        .replace('{provincia}', resolved.provincia.nombre)
+        .replace('{canton}', resolved.canton.nombre)
+        .replace('{distrito}', resolved.distrito.nombre);
     }
-    if (resolvingAncestry) return ui.geoResolvingValue;
+    if (typeof value === 'string' && value.trim() !== '') return value;
+    if (value === undefined) return ui.geoNoValue;
+    if (resolved.resolving) return ui.geoResolvingValue;
     return ui.geoUnresolvedValue;
-  }, [resolvedLabel, labelResolveFailed, numericValue, ancestry, resolvingAncestry, ui]);
+  }, [resolved, value, ui]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -178,6 +125,25 @@ export function GeoParamEditor({ value, onChange, disabled, error }: Props) {
           onChange={(v) => {
             setSelectedDistrictId(v);
             onChange(v);
+
+            if (v === undefined) {
+              onResolvedChange?.(undefined);
+              return;
+            }
+            const provinciaName = provinceMap.get(Number(province));
+            const cantonName = cantonMap.get(Number(canton));
+            const distritoName = districtMap.get(v);
+            if (provinciaName && cantonName && distritoName) {
+              onResolvedChange?.({
+                provincia: { idProvincia: Number(province), nombre: provinciaName },
+                canton: {
+                  idCanton: Number(canton),
+                  idProvincia: Number(province),
+                  nombre: cantonName,
+                },
+                distrito: { idDistrito: v, idCanton: Number(canton), nombre: distritoName },
+              });
+            }
           }}
           disabled={disabled || !canton}
           placeholder={ui.districtPlaceholder}

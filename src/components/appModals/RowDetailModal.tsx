@@ -13,11 +13,11 @@ import { updateRowParams } from '@/api/tableDataService';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import type { VirtualParam, IGeneralInfoItem } from '@ikxvxn/databi-sharedtypes';
+import { getGeneralInfoSchema, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
 import { resolveOriginKey } from '@/config/visibleSchema';
-import { getGeneralInfoSpec, getMergedParamNames } from '@/config/rowDetailSchema';
-import { useResolvedGeoLocation } from '@/hooks/useResolvedGeoLocation';
+import type { IGeoAncestry } from '@/api/geoService';
 
 type Tab = 'general' | 'params' | 'configure';
 
@@ -54,6 +54,42 @@ function hasValue(value: unknown): boolean {
   return str !== '' && str !== '-';
 }
 
+/** Nombres de VirtualParams cubiertos por la curación de "Información General" (se excluyen del tab "Parámetros"). */
+function getMergedParamNames(spec: IGeneralInfoItem[]): Set<string> {
+  const names = new Set<string>();
+  for (const item of spec) {
+    if (item.kind === 'param') names.add(item.name);
+    if (item.kind === 'geoPart') names.add(item.paramName);
+  }
+  return names;
+}
+
+const GEO_PART_LABELS: Record<'provincia' | 'canton' | 'distrito', string> = {
+  provincia: 'Provincia',
+  canton: 'Cantón',
+  distrito: 'Distrito',
+};
+
+/** Valor de un VirtualParam regular: prueba `row.virtualParams` (anidado) y cae al plano `row[name]`. */
+function getParamValue(row: Record<string, unknown> | null, name: string): unknown {
+  const params = row?.virtualParams as Record<string, unknown> | undefined;
+  const nested = params?.[name];
+  return nested !== undefined ? nested : row?.[name];
+}
+
+/** Parte (provincia/cantón/distrito) ya resuelta de un VirtualParam de tipo geolocation:
+ * `row.virtualParams[paramName]` viene como `{ provincia, canton, distrito }` con `.nombre`. */
+function getGeoPartValue(
+  row: Record<string, unknown> | null,
+  paramName: string,
+  part: 'provincia' | 'canton' | 'distrito'
+): string | undefined {
+  const params = row?.virtualParams as
+    | Record<string, Record<string, { nombre?: string }>>
+    | undefined;
+  return params?.[paramName]?.[part]?.nombre;
+}
+
 export function RowDetailModal({
   open,
   onOpenChange,
@@ -77,6 +113,10 @@ export function RowDetailModal({
   const [touchedParams, setTouchedParams] = useState<Set<string>>(new Set());
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Ancestry completo (provincia/cantón/distrito) de los params geolocation recién elegidos
+  // en la cascada, para reflejarlos de inmediato en "Información General" tras guardar sin
+  // esperar a que el backend los vuelva a resolver.
+  const [resolvedGeoByParam, setResolvedGeoByParam] = useState<Record<string, IGeoAncestry>>({});
 
   useEffect(() => {
     if (!open) setActiveTab('general');
@@ -85,7 +125,8 @@ export function RowDetailModal({
   // Curación de "Información General" para esta tabla (si existe); si no, se usa el
   // fallback genérico con todas las columnas visibles del schema.
   const origin = useMemo(() => resolveOriginKey(sourceKey), [sourceKey]);
-  const generalSpec = useMemo(() => getGeneralInfoSpec(origin, tableName), [origin, tableName]);
+  const generalSpec = useMemo(() => getGeneralInfoSchema(origin, tableName), [origin, tableName]);
+  const aliasEntry = useMemo(() => getTableAliasEntry(origin, tableName), [origin, tableName]);
   const mergedParamNames = useMemo(
     () => (generalSpec ? getMergedParamNames(generalSpec) : new Set<string>()),
     [generalSpec]
@@ -110,11 +151,12 @@ export function RowDetailModal({
   useEffect(() => {
     const initial: Record<string, unknown> = {};
     for (const vp of virtualParams) {
-      initial[vp.name] = row?.[vp.name];
+      initial[vp.name] = getParamValue(row, vp.name);
     }
     setParamValues(initial);
     setTouchedParams(new Set());
     setFieldErrors({});
+    setResolvedGeoByParam({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowKey, open, virtualParams]);
 
@@ -122,7 +164,17 @@ export function RowDetailModal({
   function formatValue(value: unknown): string {
     if (value === null || value === undefined) return '-';
     if (typeof value === 'boolean') return value ? 'Sí' : 'No';
-    if (typeof value === 'object') return JSON.stringify(value);
+    if (typeof value === 'object') {
+      const geo = value as {
+        provincia?: { nombre?: string };
+        canton?: { nombre?: string };
+        distrito?: { nombre?: string };
+      };
+      if (geo.provincia?.nombre && geo.canton?.nombre && geo.distrito?.nombre) {
+        return `${geo.provincia.nombre} > ${geo.canton.nombre} > ${geo.distrito.nombre}`;
+      }
+      return JSON.stringify(value);
+    }
     return String(value);
   }
 
@@ -137,20 +189,6 @@ export function RowDetailModal({
     if (!tableName) return capitalize(name);
     const resolved = getParamAliasForSource(sourceKey, tableName, name, capitalize(name));
     return resolved === name ? capitalize(name) : resolved;
-  }
-
-  const geoPartParamName = useMemo(
-    () => generalSpec?.find((item) => item.kind === 'geoPart')?.paramName,
-    [generalSpec]
-  );
-  const geoResolution = useResolvedGeoLocation(
-    geoPartParamName ? row?.[geoPartParamName] : undefined
-  );
-
-  function geoPartValue(part: 'provincia' | 'canton' | 'distrito'): string {
-    if (geoResolution.resolving) return '...';
-    const entity = geoResolution[part];
-    return entity?.nombre ?? '-';
   }
 
   const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
@@ -186,7 +224,7 @@ export function RowDetailModal({
 
       if (result.updated.length > 0) {
         const savedValues = Object.fromEntries(
-          result.updated.map((name) => [name, paramValues[name]])
+          result.updated.map((name) => [name, resolvedGeoByParam[name] ?? paramValues[name]])
         );
         setTouchedParams((prev) => {
           const next = new Set(prev);
@@ -273,14 +311,14 @@ export function RowDetailModal({
                         item.kind === 'field'
                           ? formatValue(row?.[item.key])
                           : item.kind === 'param'
-                            ? formatValue(row?.[item.name])
-                            : geoPartValue(item.part);
+                            ? formatValue(getParamValue(row, item.name))
+                            : formatValue(getGeoPartValue(row, item.paramName, item.part));
                       const label =
                         item.kind === 'field'
-                          ? fieldLabel(item.key, capitalize(item.key))
+                          ? (aliasEntry?.fields?.[item.key] ?? capitalize(item.key))
                           : item.kind === 'param'
-                            ? paramLabel(item.name)
-                            : item.label;
+                            ? (aliasEntry?.paramAliases?.[item.name] ?? capitalize(item.name))
+                            : GEO_PART_LABELS[item.part];
                       const itemKey =
                         item.kind === 'geoPart'
                           ? `${item.paramName}-${item.part}`
@@ -322,7 +360,9 @@ export function RowDetailModal({
                     {remainingParams.map((vp) => (
                       <div key={vp.id} className="flex flex-col gap-1">
                         <p className="text-xs text-muted-foreground">{paramLabel(vp.name)}</p>
-                        <p className="text-sm font-medium">{formatValue(row?.[vp.name])}</p>
+                        <p className="text-sm font-medium">
+                          {formatValue(getParamValue(row, vp.name))}
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -359,6 +399,16 @@ export function RowDetailModal({
                             <GeoParamEditor
                               value={paramValues[vp.name]}
                               onChange={(v) => handleParamChange(vp.name, v)}
+                              onResolvedChange={(ancestry) =>
+                                setResolvedGeoByParam((prev) => {
+                                  if (!ancestry) {
+                                    const next = { ...prev };
+                                    delete next[vp.name];
+                                    return next;
+                                  }
+                                  return { ...prev, [vp.name]: ancestry };
+                                })
+                              }
                               disabled={saving || !rowKey}
                               error={fieldErrors[vp.name]}
                             />

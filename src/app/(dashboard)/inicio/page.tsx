@@ -189,11 +189,22 @@ export default function DataViewerPage() {
   // El schema (y por lo tanto el campo isKey) aún no ha llegado del backend
   const rowKeyLoading = canLoadData && viewerResult.columns.length === 0;
 
-  // Al guardar parámetros editados: refleja el cambio en la fila abierta e invalida
-  // solo las filas cacheadas (no el schema, para no perder el keyField/columnas).
+  // Al guardar parámetros editados: refleja el cambio en la fila abierta (los VirtualParams
+  // viven anidados bajo `row.virtualParams`) e invalida solo las filas cacheadas (no el
+  // schema, para no perder el keyField/columnas).
   const handleParamsSaved = useCallback(
     (updatedValues: Record<string, unknown>) => {
-      setDetailRow((prev) => (prev ? { ...prev, ...updatedValues } : prev));
+      setDetailRow((prev) =>
+        prev
+          ? {
+              ...prev,
+              virtualParams: {
+                ...(prev.virtualParams as Record<string, unknown> | undefined),
+                ...updatedValues,
+              },
+            }
+          : prev
+      );
       dispatch(invalidateTableData({ dbId: selectedDbId, tableName: selectedTableName }));
       viewerResult.refresh();
     },
@@ -314,7 +325,7 @@ export default function DataViewerPage() {
   ]);
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
+    <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
       <SeccionTitleGroup title={pageTexts.title} description={pageTexts.description} />
 
       <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">

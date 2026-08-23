@@ -7,6 +7,7 @@
  */
 import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
+import { toEnumValue, findByNormalizedKey } from '@/lib/utils';
 
 /** Información de un campo dentro de una tabla visible. */
 export interface VisibleFieldInfo extends IParam {
@@ -33,6 +34,14 @@ export interface VisibleTableInfo {
 // ---------------------------------------------------------------------------
 
 type OriginTableMap = ReadonlyMap<string, VisibleTableInfo>;
+
+// `typeOfOrigin` llega normalizado a número desde dataSourceSlice; el string solo cubre callers sueltos.
+export function resolveOriginKey(
+  origin: string | number | undefined
+): TypeOfOriginEnum | undefined {
+  const value = toEnumValue(TypeOfOriginEnum, origin, NaN);
+  return Number.isNaN(value) ? undefined : (value as TypeOfOriginEnum);
+}
 
 const _index = new Map<TypeOfOriginEnum, OriginTableMap>();
 
@@ -75,23 +84,34 @@ export const visibleSchemaByOrigin: ReadonlyMap<TypeOfOriginEnum, OriginTableMap
  * Devuelve la info de una tabla según su origen, o `undefined` si no existe.
  */
 export function getTableInfo(
-  origin: TypeOfOriginEnum,
+  origin: TypeOfOriginEnum | string | number | undefined,
   tableName: string
 ): VisibleTableInfo | undefined {
-  return _index.get(origin)?.get(tableName);
+  const originKey = resolveOriginKey(origin);
+  if (originKey === undefined) return undefined;
+
+  const tableMap = _index.get(originKey);
+  if (!tableMap) return undefined;
+
+  const direct = tableMap.get(tableName);
+  if (direct) return direct;
+
+  return findByNormalizedKey(tableMap, tableName);
 }
 
 /**
  * Devuelve solo los nombres de tablas marcadas con `visible === true` para un origen.
  */
-export function getVisibleTableNames(origin: TypeOfOriginEnum): ReadonlySet<string> {
-  const tableMap = _index.get(origin);
+export function getVisibleTableNames(
+  origin: TypeOfOriginEnum | string | number | undefined
+): ReadonlySet<string> {
+  const resolvedOrigin = resolveOriginKey(origin);
+  const tableMap = resolvedOrigin === undefined ? undefined : _index.get(resolvedOrigin);
   if (!tableMap) return new Set();
+
   const names = new Set<string>();
   for (const [name, info] of tableMap) {
-    //if (info.visible) names.add(name);
-    console.log(`Tabla: ${name}, visible: ${info.visible}`);
-    names.add(name);
+    if (info.visible) names.add(name);
   }
   return names;
 }
@@ -101,10 +121,10 @@ export function getVisibleTableNames(origin: TypeOfOriginEnum): ReadonlySet<stri
  * Útil para separar columnas "visibles" de "ocultas" en el modal de detalle.
  */
 export function getKnownFieldNames(
-  origin: TypeOfOriginEnum,
+  origin: TypeOfOriginEnum | string | number | undefined,
   tableName: string
 ): ReadonlySet<string> {
-  return _index.get(origin)?.get(tableName)?.fieldNames ?? new Set();
+  return getTableInfo(origin, tableName)?.fieldNames ?? new Set();
 }
 
 /**
@@ -112,7 +132,7 @@ export function getKnownFieldNames(
  * en `defaultTablesByExternalDb` para esa tabla (= campos "ocultos").
  */
 export function getHiddenFieldKeys(
-  origin: TypeOfOriginEnum,
+  origin: TypeOfOriginEnum | string | number | undefined,
   tableName: string,
   rowKeys: string[]
 ): string[] {

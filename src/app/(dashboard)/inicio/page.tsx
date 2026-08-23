@@ -13,6 +13,7 @@ import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
+import { invalidateTableData, invalidateCache } from '@/store/tableViewerSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
@@ -21,7 +22,7 @@ import { SectionHeader } from '@/components/sectionHeader';
 import { StatItem } from '@/components/statItem';
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
-import { getTableInfo } from '@/config/visibleSchema';
+import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { downloadAllParamsTemplate } from '@/api/tableDataService';
 import { toast } from 'sonner';
@@ -104,6 +105,7 @@ export default function DataViewerPage() {
   const viewerResult = useTableViewer({
     externalDbId: selectedDbId,
     tableName: resolvedTableName,
+    sourceKey: selectedDb?.typeOfOrigin,
     limit: ITEMS_PER_PAGE,
   });
 
@@ -131,9 +133,32 @@ export default function DataViewerPage() {
     setSelectedTableName(availableTables[0].name);
   }, [selectedDbId, selectedTableName, availableTables]);
 
-  // Handler de detalle de fila: todos los campos del row + virtualParams (cargados una vez por tabla).
+  // Cargar VirtualParams UNA vez por tabla (no por fila), apenas se selecciona la tabla,
+  // para que ya estén listos cuando el usuario abra el primer detalle de fila.
+  useEffect(() => {
+    if (!selectedDbId || !selectedTableName) return;
+
+    const cacheKey = `${selectedDbId}:${selectedTableName}`;
+    if (vpLoadedForRef.current === cacheKey) return;
+    vpLoadedForRef.current = cacheKey;
+
+    let cancelled = false;
+    getVirtualParamsByTable(selectedDbId, selectedTableName)
+      .then((vps) => {
+        if (!cancelled) setDetailVirtualParams(vps);
+      })
+      .catch(() => {
+        if (!cancelled) setDetailVirtualParams([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDbId, selectedTableName]);
+
+  // Handler de detalle de fila: todos los campos del row (virtualParams ya están cargados por tabla).
   const handleRowDetail = useCallback(
-    async (row: Record<string, unknown>) => {
+    (row: Record<string, unknown>) => {
       setDetailRow(row);
       setDetailModalOpen(true);
 
@@ -150,20 +175,40 @@ export default function DataViewerPage() {
             .filter((k) => k !== '_id')
             .map((k) => ({ key: k, label: k, type: 'string' }));
       setDetailColumns(allCols);
-
-      // VirtualParams: cargar solo la primera vez por tabla
-      const cacheKey = `${selectedDbId}:${selectedTableName}`;
-      if (vpLoadedForRef.current !== cacheKey && selectedDbId && selectedTableName) {
-        vpLoadedForRef.current = cacheKey;
-        try {
-          const vps = await getVirtualParamsByTable(selectedDbId, selectedTableName);
-          setDetailVirtualParams(vps);
-        } catch {
-          setDetailVirtualParams([]);
-        }
-      }
     },
-    [selectedDb, selectedDbId, selectedTableName]
+    [selectedDb, selectedTableName]
+  );
+
+  // Clave única de la fila en detalle (según campo isKey del schema de la tabla)
+  const detailRowKey = useMemo(() => {
+    if (!detailRow || !viewerResult.keyField) return null;
+    const value = detailRow[viewerResult.keyField];
+    return value !== null && value !== undefined ? String(value) : null;
+  }, [detailRow, viewerResult.keyField]);
+
+  // El schema (y por lo tanto el campo isKey) aún no ha llegado del backend
+  const rowKeyLoading = canLoadData && viewerResult.columns.length === 0;
+
+  // Al guardar parámetros editados: refleja el cambio en la fila abierta (los VirtualParams
+  // viven anidados bajo `row.virtualParams`) e invalida solo las filas cacheadas (no el
+  // schema, para no perder el keyField/columnas).
+  const handleParamsSaved = useCallback(
+    (updatedValues: Record<string, unknown>) => {
+      setDetailRow((prev) =>
+        prev
+          ? {
+              ...prev,
+              virtualParams: {
+                ...(prev.virtualParams as Record<string, unknown> | undefined),
+                ...updatedValues,
+              },
+            }
+          : prev
+      );
+      dispatch(invalidateTableData({ dbId: selectedDbId, tableName: selectedTableName }));
+      viewerResult.refresh();
+    },
+    [dispatch, selectedDbId, selectedTableName, viewerResult]
   );
 
   // Debounce búsqueda
@@ -186,7 +231,8 @@ export default function DataViewerPage() {
   // Determina si la tabla seleccionada tiene parámetros por defecto
   const tableHasDefaultParams = useMemo(() => {
     if (!selectedDb || !selectedTableName) return false;
-    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+    const origin = resolveOriginKey(selectedDb.typeOfOrigin);
+    if (origin === undefined) return false;
     const tables = defaultTablesByExternalDb[origin] ?? [];
     const tableConfig = tables.find((t) => t.table === selectedTableName);
     return (tableConfig?.defaultParams?.length ?? 0) > 0;
@@ -221,6 +267,8 @@ export default function DataViewerPage() {
         } else {
           toast.success(pageTexts.uploadSuccess);
         }
+        // El cache tiene TTL propio; invalidar para no mostrar datos desactualizados tras procesar el Excel.
+        dispatch(invalidateCache({ dbId: selectedDbId, tableName: selectedTableName }));
         viewerResult.refresh();
       } catch {
         toast.error(pageTexts.uploadError);
@@ -228,7 +276,7 @@ export default function DataViewerPage() {
         setIsUploadingExcel(false);
       }
     },
-    [selectedDbId, selectedTableName, validateExcelFile, viewerResult, pageTexts]
+    [dispatch, selectedDbId, selectedTableName, validateExcelFile, viewerResult, pageTexts]
   );
 
   // Labels para selector
@@ -277,7 +325,7 @@ export default function DataViewerPage() {
   ]);
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
+    <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
       <SeccionTitleGroup title={pageTexts.title} description={pageTexts.description} />
 
       <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
@@ -413,6 +461,12 @@ export default function DataViewerPage() {
           row={detailRow}
           columns={detailColumns}
           virtualParams={detailVirtualParams}
+          externalDbId={selectedDbId}
+          tableName={selectedTableName}
+          sourceKey={selectedDb?.typeOfOrigin}
+          rowKey={detailRowKey}
+          rowKeyLoading={rowKeyLoading}
+          onSaved={handleParamsSaved}
         />
       )}
     </div>

@@ -3,6 +3,7 @@ import {
   TABLE_DATA_PATH,
   TABLE_PARAMETER_TEMPLATE_PATH,
   TABLE_ALL_PARAMS_TEMPLATE_PATH,
+  TABLE_ROW_PARAMS_PATH,
   API_BASE_URL,
 } from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
@@ -24,6 +25,16 @@ export interface ParameterTemplateRequest {
   discreteCount?: number;
 }
 
+export interface UpdateRowParamsError {
+  paramName: string;
+  message: string;
+}
+
+export interface UpdateRowParamsResult {
+  updated: string[];
+  errors: UpdateRowParamsError[];
+}
+
 /**
  * Obtiene los datos paginados de una tabla específica.
  */
@@ -36,6 +47,22 @@ export async function fetchTableData(
     queryString ? `?${queryString}` : ''
   }`;
   return apiFetch(endpoint);
+}
+
+/**
+ * Actualiza uno o varios VirtualParams (parámetros enriquecidos) de una fila puntual.
+ */
+export async function updateRowParams(
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  values: Record<string, unknown>
+): Promise<UpdateRowParamsResult> {
+  const endpoint = TABLE_ROW_PARAMS_PATH(externalDbId, tableName, rowKey);
+  return apiFetch(endpoint, {
+    method: 'PATCH',
+    body: JSON.stringify({ values }),
+  });
 }
 
 /**

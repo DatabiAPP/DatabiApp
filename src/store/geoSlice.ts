@@ -1,7 +1,13 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import type { RootState } from './store';
 import type { IProvincia, ICanton, IDistrito } from '@ikxvxn/databi-sharedtypes';
-import { getProvinciasList, getCantonsByProvincia, getDistritosByCanton } from '@/api/geoService';
+import {
+  getProvinciasList,
+  getCantonsByProvincia,
+  getDistritosByCanton,
+  getDistritoAncestry,
+  type IGeoAncestry,
+} from '@/api/geoService';
 import { getLocaleTexts } from '@/i18n';
 import { TIMING } from '@/config/timing';
 
@@ -28,6 +34,8 @@ interface GeoState {
   selectedCanton: number | null;
   cantonsByProvincia: Record<number, ICanton[]>;
   distritosByCanton: Record<number, IDistrito[]>;
+  distritoAncestry: Record<number, IGeoAncestry>;
+  loadingAncestryFor: Record<number, boolean>;
 }
 
 const initialState: GeoState = {
@@ -43,6 +51,8 @@ const initialState: GeoState = {
   selectedCanton: null,
   cantonsByProvincia: {},
   distritosByCanton: {},
+  distritoAncestry: {},
+  loadingAncestryFor: {},
 };
 
 // Thunks
@@ -93,6 +103,19 @@ export const fetchDistritosByCanton = createAsyncThunk(
     }
   }
 );
+
+/** Resuelve provincia/cantón de un distrito (lookup inverso), cacheado por idDistrito. */
+export const fetchDistritoAncestry = createAsyncThunk<
+  { idDistrito: number; ancestry: IGeoAncestry | null },
+  number,
+  { state: RootState }
+>('geo/fetchDistritoAncestry', async (idDistrito, { getState }) => {
+  const cached = getState().geo.distritoAncestry[idDistrito];
+  if (cached) return { idDistrito, ancestry: cached };
+
+  const ancestry = await getDistritoAncestry(idDistrito);
+  return { idDistrito, ancestry };
+});
 
 const geoSlice = createSlice({
   name: 'geo',
@@ -173,6 +196,21 @@ const geoSlice = createSlice({
         state.errorPointer = 3;
         state.distritos = [];
       });
+
+    // Ancestry (lookup inverso de distrito)
+    builder
+      .addCase(fetchDistritoAncestry.pending, (state, action) => {
+        state.loadingAncestryFor[action.meta.arg] = true;
+      })
+      .addCase(fetchDistritoAncestry.fulfilled, (state, action) => {
+        state.loadingAncestryFor[action.payload.idDistrito] = false;
+        if (action.payload.ancestry) {
+          state.distritoAncestry[action.payload.idDistrito] = action.payload.ancestry;
+        }
+      })
+      .addCase(fetchDistritoAncestry.rejected, (state, action) => {
+        state.loadingAncestryFor[action.meta.arg] = false;
+      });
   },
 });
 
@@ -189,5 +227,7 @@ export const selectGeoError = (state: RootState) => state.geo.error;
 export const selectGeoErrorPointer = (state: RootState) => state.geo.errorPointer;
 export const selectSelectedProvincia = (state: RootState) => state.geo.selectedProvincia;
 export const selectSelectedCanton = (state: RootState) => state.geo.selectedCanton;
+export const selectDistritoAncestryMap = (state: RootState) => state.geo.distritoAncestry;
+export const selectLoadingAncestryFor = (state: RootState) => state.geo.loadingAncestryFor;
 
 export default geoSlice.reducer;

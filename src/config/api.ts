@@ -17,6 +17,9 @@ export const TABLE_PARAMETER_TEMPLATE_PATH = (externalDbId: string, tableName: s
 export const TABLE_ALL_PARAMS_TEMPLATE_PATH = (externalDbId: string, tableName: string) =>
   `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/all-params-template`;
 
+export const TABLE_ROW_PARAMS_PATH = (externalDbId: string, tableName: string, rowKey: string) =>
+  `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/${encodeURIComponent(rowKey)}/params`;
+
 export const VIRTUAL_PARAMS_UPLOAD_ALL_PATH = (externalDbId: string, tableName: string) =>
   `${VIRTUAL_PARAMS_PATH}/upload-all/${externalDbId}/${encodeURIComponent(tableName)}`;
 
@@ -41,6 +44,8 @@ export const GEO_CANTONES_PATH = (idProvincia: number) =>
   `${GEO_PATH}/provincias/${idProvincia}/cantones`;
 export const GEO_DISTRITOS_PATH = (idCanton: number) =>
   `${GEO_PATH}/cantones/${idCanton}/distritos`;
+export const GEO_DISTRITO_ANCESTRY_PATH = (idDistrito: number) =>
+  `${GEO_PATH}/distritos/${idDistrito}/ancestry`;
 
 // Virtual Parameters
 export const VIRTUAL_PARAMS_PATH = process.env.NEXT_PUBLIC_VIRTUAL_PARAMS_PATH || '/virtual-params';

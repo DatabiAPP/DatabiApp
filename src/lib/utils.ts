@@ -53,6 +53,23 @@ export function toEnumKey<T extends Record<string, string | number>>(
   return undefined;
 }
 
+/** Normaliza una clave para comparación tolerante a mayúsculas/guiones/espacios. */
+export function normalizeLookupKey(value: string): string {
+  return value.trim().replace(/[_\s-]+/g, '').toLowerCase();
+}
+
+/** Busca un valor por clave normalizada cuando el match exacto falla (typos de formato, no de contenido). */
+export function findByNormalizedKey<T>(
+  entries: Iterable<[string, T]>,
+  key: string
+): T | undefined {
+  const normalized = normalizeLookupKey(key);
+  for (const [entryKey, value] of entries) {
+    if (normalizeLookupKey(entryKey) === normalized) return value;
+  }
+  return undefined;
+}
+
 export function createEnumMap(
   enumObj: Record<string, string | number>,
   labels: Record<string, string>

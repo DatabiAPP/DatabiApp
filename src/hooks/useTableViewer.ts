@@ -14,10 +14,12 @@ import {
 import type { TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
 import { DEFAULT_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
+import { getFieldAliasForSource } from '@/i18n/sourceAliases';
 
 export interface UseTableViewerOptions {
   externalDbId: string;
   tableName: string;
+  sourceKey?: string | number;
   initialPage?: number;
   limit?: number;
 }
@@ -37,7 +39,13 @@ const getCacheKey = (
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
 
 export function useTableViewer(options: UseTableViewerOptions): UseTableViewerResult {
-  const { externalDbId, tableName, initialPage = 1, limit = DEFAULT_PAGE_SIZE } = options;
+  const {
+    externalDbId,
+    tableName,
+    sourceKey,
+    initialPage = 1,
+    limit = DEFAULT_PAGE_SIZE,
+  } = options;
 
   const dispatch = useAppDispatch();
   const loading = useAppSelector(selectTableViewerLoading);
@@ -112,10 +120,10 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const columns: TableColumn[] = useMemo(() => {
     return schema.map((param: IParam) => ({
       key: param.name,
-      label: param.alias || param.name,
+      label: getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
       type: param.type,
     }));
-  }, [schema]);
+  }, [schema, sourceKey, tableName]);
 
   // Campo clave (isKey) de la tabla actual
   const keyField = useMemo(
@@ -165,7 +173,8 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const refresh = useCallback(() => {
     if (!externalDbId || !tableName) return;
 
-    // No invalidar cache - solo forzar refetch que actualizará el cache
+    // invalidateCache también limpia schemaCache; sin esto las columnas quedan vacías tras invalidar.
+    dispatch(loadTableSchema({ externalDbId, tableName }));
     dispatch(
       loadTableData({
         externalDbId,

@@ -303,16 +303,6 @@ export const es = {
       parameters: 'Parámetros',
       noAdditionalFields: 'No hay campos adicionales para este registro',
       noConfiguredParams: 'No hay parámetros configurados para esta tabla',
-      paramAliases: {
-        location: 'Localización',
-        clientType: 'Tipo de cliente',
-        geoZone: 'Zona geográfica',
-        segment: 'Segmento',
-        zone: 'Zona',
-        route: 'Ruta',
-        channel: 'Canal',
-        subchannel: 'Subcanal',
-      },
       pagination: {
         ariaLabel: 'Paginación de datos de tabla',
       },

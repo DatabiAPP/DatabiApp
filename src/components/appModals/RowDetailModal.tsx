@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/emptyState';
 import { getLocaleTexts } from '@/i18n';
 import type { TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
 
 type Tab = 'general' | 'params';
 
@@ -17,6 +18,8 @@ export interface RowDetailModalProps {
   row: Record<string, unknown> | null;
   columns: TableColumn[];
   virtualParams: VirtualParam[];
+  sourceKey?: string | number;
+  tableName?: string;
 }
 
 /** Capitaliza la primera letra de un string. */
@@ -38,11 +41,12 @@ export function RowDetailModal({
   row,
   columns,
   virtualParams,
+  sourceKey,
+  tableName,
 }: RowDetailModalProps) {
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
-  const paramAliases = pageTexts.paramAliases as Record<string, string> | undefined;
 
   useEffect(() => {
     if (!open) setActiveTab('general');
@@ -56,16 +60,20 @@ export function RowDetailModal({
     return String(value);
   }
 
-  /** Etiqueta a mostrar para un param: alias i18n → capitalize(name). */
-  function paramLabel(name: string): string {
-    return paramAliases?.[name] ?? capitalize(name);
+  /** Etiqueta a mostrar para un campo o parámetro según la fuente de datos. */
+  function fieldLabel(key: string, fallback: string): string {
+    if (!tableName) return fallback;
+    const resolved = getFieldAliasForSource(sourceKey, tableName, key, fallback);
+    return resolved === key ? fallback : resolved;
   }
 
-  // Columnas con valor visible
-  const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
+  function paramLabel(name: string): string {
+    if (!tableName) return capitalize(name);
+    const resolved = getParamAliasForSource(sourceKey, tableName, name, capitalize(name));
+    return resolved === name ? capitalize(name) : resolved;
+  }
 
-  // Params con valor visible
-  const visibleParams = virtualParams.filter((vp) => hasValue(row?.[vp.name]));
+  const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -106,7 +114,9 @@ export function RowDetailModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
                 {visibleColumns.map((col) => (
                   <div key={col.key} className="flex flex-col gap-1">
-                    <p className="text-xs text-muted-foreground">{capitalize(col.label)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {fieldLabel(col.key, capitalize(col.label))}
+                    </p>
                     <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
                   </div>
                 ))}

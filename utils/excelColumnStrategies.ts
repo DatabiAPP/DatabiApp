@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { GeoDataCache } from './geoDataCache.js';
-import { buildDropdownValuesForExcel } from './fileUtils.js';
+import { buildDropdownValuesForExcel, getAliasForColumnName } from './fileUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -31,8 +31,9 @@ export function createBuildContext(workbook: ExcelJS.Workbook): ExcelBuildContex
 export interface IParamColumnStrategy {
   /**
    * Devuelve la columna que este parámetro aporta al sheet.
+   * `header` es opcional: si no se indica, se usa `paramName` (el `key` siempre es `paramName`).
    */
-  getColumns(paramName: string): ColumnSpec[];
+  getColumns(paramName: string, header?: string): ColumnSpec[];
 
   /**
    * Prepara recursos compartidos en el workbook (ej. hoja _Listas + named ranges).
@@ -57,8 +58,8 @@ export interface IParamColumnStrategy {
 // ── TextParamStrategy ─────────────────────────────────────────────────────────
 
 export class TextParamStrategy implements IParamColumnStrategy {
-  getColumns(paramName: string): ColumnSpec[] {
-    return [{ header: paramName, key: paramName, width: 24 }];
+  getColumns(paramName: string, header?: string): ColumnSpec[] {
+    return [{ header: header ?? paramName, key: paramName, width: 24 }];
   }
   ensureSharedResources(): void {}
   applyValidation(): void {}
@@ -69,8 +70,8 @@ export class TextParamStrategy implements IParamColumnStrategy {
 export class CategoryParamStrategy implements IParamColumnStrategy {
   constructor(private readonly categories: string[], private readonly lang?: string) {}
 
-  getColumns(paramName: string): ColumnSpec[] {
-    return [{ header: paramName, key: paramName, width: 24 }];
+  getColumns(paramName: string, header?: string): ColumnSpec[] {
+    return [{ header: header ?? paramName, key: paramName, width: 24 }];
   }
 
   ensureSharedResources(): void {}
@@ -106,8 +107,8 @@ export class NumericDiscreteParamStrategy implements IParamColumnStrategy {
     this.values = Array.from({ length: discreteCount }, (_, i) => String(i + 1));
   }
 
-  getColumns(paramName: string): ColumnSpec[] {
-    return [{ header: paramName, key: paramName, width: 24 }];
+  getColumns(paramName: string, header?: string): ColumnSpec[] {
+    return [{ header: header ?? paramName, key: paramName, width: 24 }];
   }
 
   ensureSharedResources(): void {}
@@ -215,8 +216,8 @@ function buildGeoInstructionsSheet(
 // ── GeolocationParamStrategy ──────────────────────────────────────────────────
 
 export class GeolocationParamStrategy implements IParamColumnStrategy {
-  getColumns(paramName: string): ColumnSpec[] {
-    return [{ header: paramName, key: paramName, width: 28 }];
+  getColumns(paramName: string, header?: string): ColumnSpec[] {
+    return [{ header: header ?? paramName, key: paramName, width: 28 }];
   }
 
   ensureSharedResources(ctx: ExcelBuildContext, geoCache: GeoDataCache): void {
@@ -272,7 +273,8 @@ export function buildParamColumns(
   refColCount: number,
   ctx: ExcelBuildContext,
   geoCache: GeoDataCache,
-  lang?: string
+  lang?: string,
+  paramAliasMap?: Record<string, string>
 ): {
   allColumns: ColumnSpec[];
   applyAllValidations: (sheet: ExcelJS.Worksheet, fromRow: number, toRow: number) => void;
@@ -294,7 +296,7 @@ export function buildParamColumns(
       lang,
     });
     strategy.ensureSharedResources(ctx, geoCache);
-    const cols = strategy.getColumns(p.name);
+    const cols = strategy.getColumns(p.name, getAliasForColumnName(paramAliasMap, p.name));
     entries.push({ strategy, cols, colStartIndex: offset + 1 });
     offset += cols.length;
   }

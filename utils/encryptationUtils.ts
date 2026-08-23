@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 
 const algorithm = 'aes-256-cbc';
-const key = Buffer.from(process.env.ENCRYPTION_KEY!, 'hex'); // 32 bytes
-const iv = Buffer.from(process.env.ENCRYPTION_IV!, 'hex'); // 16 bytes
+const key = Buffer.from(process.env.ENCRYPTION_KEY!, 'hex');
+const iv = Buffer.from(process.env.ENCRYPTION_IV!, 'hex');
 
 export function encrypt(text: string): string {
   const cipher = crypto.createCipheriv(algorithm, key, iv);
@@ -21,5 +21,3 @@ export function decrypt(encrypted: string): string {
   decrypted += decipher.final('utf8');
   return decrypted;
 }
-
-

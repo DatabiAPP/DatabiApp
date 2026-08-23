@@ -3,6 +3,7 @@ export * from "./externalDb";
 export * from "./queryResult";
 export * from "./pagination";
 export * from "./defaultTablesByExternalDb";
+export * from "./tableAliases";
 export * from "./auth";
 export * from "./geographic";
 export * from "./virtualparam";

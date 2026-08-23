@@ -13,6 +13,7 @@ import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
+import { invalidateTableData } from '@/store/tableViewerSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
@@ -131,9 +132,32 @@ export default function DataViewerPage() {
     setSelectedTableName(availableTables[0].name);
   }, [selectedDbId, selectedTableName, availableTables]);
 
-  // Handler de detalle de fila: todos los campos del row + virtualParams (cargados una vez por tabla).
+  // Cargar VirtualParams UNA vez por tabla (no por fila), apenas se selecciona la tabla,
+  // para que ya estén listos cuando el usuario abra el primer detalle de fila.
+  useEffect(() => {
+    if (!selectedDbId || !selectedTableName) return;
+
+    const cacheKey = `${selectedDbId}:${selectedTableName}`;
+    if (vpLoadedForRef.current === cacheKey) return;
+    vpLoadedForRef.current = cacheKey;
+
+    let cancelled = false;
+    getVirtualParamsByTable(selectedDbId, selectedTableName)
+      .then((vps) => {
+        if (!cancelled) setDetailVirtualParams(vps);
+      })
+      .catch(() => {
+        if (!cancelled) setDetailVirtualParams([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDbId, selectedTableName]);
+
+  // Handler de detalle de fila: todos los campos del row (virtualParams ya están cargados por tabla).
   const handleRowDetail = useCallback(
-    async (row: Record<string, unknown>) => {
+    (row: Record<string, unknown>) => {
       setDetailRow(row);
       setDetailModalOpen(true);
 
@@ -150,20 +174,29 @@ export default function DataViewerPage() {
             .filter((k) => k !== '_id')
             .map((k) => ({ key: k, label: k, type: 'string' }));
       setDetailColumns(allCols);
-
-      // VirtualParams: cargar solo la primera vez por tabla
-      const cacheKey = `${selectedDbId}:${selectedTableName}`;
-      if (vpLoadedForRef.current !== cacheKey && selectedDbId && selectedTableName) {
-        vpLoadedForRef.current = cacheKey;
-        try {
-          const vps = await getVirtualParamsByTable(selectedDbId, selectedTableName);
-          setDetailVirtualParams(vps);
-        } catch {
-          setDetailVirtualParams([]);
-        }
-      }
     },
-    [selectedDb, selectedDbId, selectedTableName]
+    [selectedDb, selectedTableName]
+  );
+
+  // Clave única de la fila en detalle (según campo isKey del schema de la tabla)
+  const detailRowKey = useMemo(() => {
+    if (!detailRow || !viewerResult.keyField) return null;
+    const value = detailRow[viewerResult.keyField];
+    return value !== null && value !== undefined ? String(value) : null;
+  }, [detailRow, viewerResult.keyField]);
+
+  // El schema (y por lo tanto el campo isKey) aún no ha llegado del backend
+  const rowKeyLoading = canLoadData && viewerResult.columns.length === 0;
+
+  // Al guardar parámetros editados: refleja el cambio en la fila abierta e invalida
+  // solo las filas cacheadas (no el schema, para no perder el keyField/columnas).
+  const handleParamsSaved = useCallback(
+    (updatedValues: Record<string, unknown>) => {
+      setDetailRow((prev) => (prev ? { ...prev, ...updatedValues } : prev));
+      dispatch(invalidateTableData({ dbId: selectedDbId, tableName: selectedTableName }));
+      viewerResult.refresh();
+    },
+    [dispatch, selectedDbId, selectedTableName, viewerResult]
   );
 
   // Debounce búsqueda
@@ -413,6 +446,11 @@ export default function DataViewerPage() {
           row={detailRow}
           columns={detailColumns}
           virtualParams={detailVirtualParams}
+          externalDbId={selectedDbId}
+          tableName={selectedTableName}
+          rowKey={detailRowKey}
+          rowKeyLoading={rowKeyLoading}
+          onSaved={handleParamsSaved}
         />
       )}
     </div>

@@ -175,6 +175,18 @@ const tableViewerSlice = createSlice({
         }
       });
     },
+    // Invalida solo las filas cacheadas (no el schema/isKey), para refrescar datos
+    // tras editar una fila sin romper el keyField/columnas de la tabla.
+    invalidateTableData(state, action: PayloadAction<{ dbId: string; tableName: string }>) {
+      const { dbId, tableName } = action.payload;
+      const prefix = `${dbId}:${tableName}`;
+
+      Object.keys(state.tableCache).forEach((key) => {
+        if (key.startsWith(prefix)) {
+          delete state.tableCache[key];
+        }
+      });
+    },
     clearError(state) {
       state.error = null;
     },
@@ -223,6 +235,7 @@ export const {
   clearCurrentTable,
   invalidateCache,
   invalidateSearchCache,
+  invalidateTableData,
   clearError,
 } = tableViewerSlice.actions;
 

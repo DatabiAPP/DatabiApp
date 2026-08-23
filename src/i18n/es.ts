@@ -301,6 +301,7 @@ export const es = {
       detailModalTitle: 'Detalle del Registro',
       generalInfo: 'Información General',
       parameters: 'Parámetros',
+      configureParams: 'Configuración de Parámetros',
       noAdditionalFields: 'No hay campos adicionales para este registro',
       noConfiguredParams: 'No hay parámetros configurados para esta tabla',
       editParams: {

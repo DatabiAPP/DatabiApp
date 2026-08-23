@@ -15,8 +15,11 @@ import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/
 import type { TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
+import { resolveOriginKey } from '@/config/visibleSchema';
+import { getGeneralInfoSpec, getMergedParamNames } from '@/config/rowDetailSchema';
+import { useResolvedGeoLocation } from '@/hooks/useResolvedGeoLocation';
 
-type Tab = 'general' | 'params';
+type Tab = 'general' | 'params' | 'configure';
 
 export interface RowDetailModalProps {
   open: boolean;
@@ -79,6 +82,26 @@ export function RowDetailModal({
     if (!open) setActiveTab('general');
   }, [open]);
 
+  // Curación de "Información General" para esta tabla (si existe); si no, se usa el
+  // fallback genérico con todas las columnas visibles del schema.
+  const origin = useMemo(() => resolveOriginKey(sourceKey), [sourceKey]);
+  const generalSpec = useMemo(() => getGeneralInfoSpec(origin, tableName), [origin, tableName]);
+  const mergedParamNames = useMemo(
+    () => (generalSpec ? getMergedParamNames(generalSpec) : new Set<string>()),
+    [generalSpec]
+  );
+
+  // VirtualParams que quedan en el tab de solo lectura "Parámetros": todos, salvo los ya
+  // cubiertos por la curación de "Información General". La edición de TODOS los params
+  // (incluidos los mostrados en Información General) vive en "Configuración de Parámetros".
+  const remainingParams = useMemo(
+    () =>
+      mergedParamNames.size > 0
+        ? virtualParams.filter((vp) => !mergedParamNames.has(vp.name))
+        : virtualParams,
+    [virtualParams, mergedParamNames]
+  );
+
   // Reinicia el estado de edición al abrir una fila distinta, o cuando llega la lista
   // de virtualParams (puede resolver después de que el modal ya esté abierto).
   // `row` se excluye a propósito: tras guardar, el padre reemplaza `row` con una nueva
@@ -114,6 +137,20 @@ export function RowDetailModal({
     if (!tableName) return capitalize(name);
     const resolved = getParamAliasForSource(sourceKey, tableName, name, capitalize(name));
     return resolved === name ? capitalize(name) : resolved;
+  }
+
+  const geoPartParamName = useMemo(
+    () => generalSpec?.find((item) => item.kind === 'geoPart')?.paramName,
+    [generalSpec]
+  );
+  const geoResolution = useResolvedGeoLocation(
+    geoPartParamName ? row?.[geoPartParamName] : undefined
+  );
+
+  function geoPartValue(part: 'provincia' | 'canton' | 'distrito'): string {
+    if (geoResolution.resolving) return '...';
+    const entity = geoResolution[part];
+    return entity?.nombre ?? '-';
   }
 
   const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
@@ -215,20 +252,57 @@ export function RowDetailModal({
               >
                 {pageTexts.parameters}
               </button>
+              <button
+                onClick={() => setActiveTab('configure')}
+                className={`pb-2 text-sm font-medium transition-colors ${
+                  activeTab === 'configure'
+                    ? 'border-b-2 border-primary text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {pageTexts.configureParams}
+              </button>
             </div>
 
             {/* Tab: Información General */}
             {activeTab === 'general' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
-                {visibleColumns.map((col) => (
-                  <div key={col.key} className="flex flex-col gap-1">
-                    <p className="text-xs text-muted-foreground">
-                      {fieldLabel(col.key, capitalize(col.label))}
-                    </p>
-                    <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
-                  </div>
-                ))}
-                {visibleColumns.length === 0 && (
+                {generalSpec
+                  ? generalSpec.map((item) => {
+                      const value =
+                        item.kind === 'field'
+                          ? formatValue(row?.[item.key])
+                          : item.kind === 'param'
+                            ? formatValue(row?.[item.name])
+                            : geoPartValue(item.part);
+                      const label =
+                        item.kind === 'field'
+                          ? fieldLabel(item.key, capitalize(item.key))
+                          : item.kind === 'param'
+                            ? paramLabel(item.name)
+                            : item.label;
+                      const itemKey =
+                        item.kind === 'geoPart'
+                          ? `${item.paramName}-${item.part}`
+                          : item.kind === 'field'
+                            ? item.key
+                            : item.name;
+                      return (
+                        <div key={itemKey} className="flex flex-col gap-1">
+                          <p className="text-xs text-muted-foreground">{label}</p>
+                          <p className="text-sm font-medium">{value}</p>
+                        </div>
+                      );
+                    })
+                  : visibleColumns.map((col) => (
+                      <div key={col.key} className="flex flex-col gap-1">
+                        <p className="text-xs text-muted-foreground">
+                          {fieldLabel(col.key, capitalize(col.label))}
+                        </p>
+                        <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
+                      </div>
+                    ))}
+                {!generalSpec && visibleColumns.length === 0 && (
                   <p className="col-span-2 text-sm text-muted-foreground">
                     {pageTexts.noAdditionalFields}
                   </p>
@@ -236,8 +310,28 @@ export function RowDetailModal({
               </div>
             )}
 
-            {/* Tab: Parámetros (editable) */}
+            {/* Tab: Parámetros (solo lectura) */}
             {activeTab === 'params' && (
+              <div className="flex flex-col flex-1 min-h-0">
+                {remainingParams.length === 0 ? (
+                  <div className="flex flex-col flex-1 items-center justify-center">
+                    <EmptyState text={pageTexts.noConfiguredParams} icon={<Sliders />} />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
+                    {remainingParams.map((vp) => (
+                      <div key={vp.id} className="flex flex-col gap-1">
+                        <p className="text-xs text-muted-foreground">{paramLabel(vp.name)}</p>
+                        <p className="text-sm font-medium">{formatValue(row?.[vp.name])}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tab: Configuración de Parámetros (editable, incluye todos los VirtualParams) */}
+            {activeTab === 'configure' && (
               <div className="flex flex-col flex-1 min-h-0">
                 {virtualParams.length === 0 ? (
                   <div className="flex flex-col flex-1 items-center justify-center">

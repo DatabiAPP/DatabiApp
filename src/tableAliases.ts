@@ -33,7 +33,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           IsActive: "Activo",
           Sublevel: "Subnivel",
           Phone: "Teléfono",
-          Email: "Correo de Facturación",
+          Email: "Correo Comunicación",
           TermsName: "Términos",
           Balance: "Saldo",
           CreditLimit: "Límite Crédito",

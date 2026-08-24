@@ -85,22 +85,8 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
     [distritos]
   );
 
-  const currentValueText = useMemo(() => {
-    if (resolved.provincia && resolved.canton && resolved.distrito) {
-      return ui.geoCurrentValueResolved
-        .replace('{provincia}', resolved.provincia.nombre)
-        .replace('{canton}', resolved.canton.nombre)
-        .replace('{distrito}', resolved.distrito.nombre);
-    }
-    if (typeof value === 'string' && value.trim() !== '') return value;
-    if (value === undefined) return ui.geoNoValue;
-    if (resolved.resolving) return ui.geoResolvingValue;
-    return ui.geoUnresolvedValue;
-  }, [resolved, value, ui]);
-
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">{currentValueText}</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <SelectOptions
           options={provinceMap}

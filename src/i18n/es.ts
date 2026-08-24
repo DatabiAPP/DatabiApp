@@ -316,6 +316,7 @@ export const es = {
         numContinuousPlaceholder: 'Ingresar número...',
         numDiscretePlaceholder: 'Ingresar valor entre 0 y {max}',
         categoryPlaceholder: 'Seleccionar categoría...',
+        categoriesLocked: 'No se pueden agregar categorías a un parámetro ya activo',
         geoCurrentValueResolved: 'Valor actual: {provincia} > {canton} > {distrito}',
         geoResolvingValue: 'Resolviendo ubicación actual...',
         geoUnresolvedValue: 'No se pudo determinar la ubicación actual',

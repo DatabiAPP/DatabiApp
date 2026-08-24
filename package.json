@@ -4,13 +4,13 @@
   "private": true,
   "scripts": {
     "predev": "npm install @ikxvxn/databi-sharedtypes@latest",
-    "dev": "next dev --turbopack",
+    "dev": "next dev",
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.79",
+    "@ikxvxn/databi-sharedtypes": "^0.0.84",
     "@radix-ui/react-avatar": "^1.1.10",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",

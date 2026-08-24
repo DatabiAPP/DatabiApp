@@ -122,6 +122,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       key: param.name,
       label: getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
       type: param.type,
+      computed: param.computed,
     }));
   }, [schema, sourceKey, tableName]);
 

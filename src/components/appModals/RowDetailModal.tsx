@@ -10,6 +10,7 @@ import { ActionButton } from '@/components/ui/action-button';
 import { Label } from '@/components/ui/label';
 import { getLocaleTexts } from '@/i18n';
 import { updateRowParams } from '@/api/tableDataService';
+import { updateVirtualParam } from '@/api/virtualParamService';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
@@ -39,6 +40,9 @@ export interface RowDetailModalProps {
   rowKeyLoading?: boolean;
   /** Callback tras un guardado exitoso (parcial o total) con los valores que sí se guardaron. */
   onSaved?: (updatedValues: Record<string, unknown>) => void;
+  /** Callback tras persistir cambios de configuración de un VirtualParam (p. ej. categorías nuevas),
+   * para que el padre actualice su lista cacheada y no se pierda al reabrir el modal. */
+  onParameterUpdated?: (parameter: VirtualParam) => void;
 }
 
 /** Capitaliza la primera letra de un string. */
@@ -102,6 +106,7 @@ export function RowDetailModal({
   rowKey,
   rowKeyLoading = false,
   onSaved,
+  onParameterUpdated,
 }: RowDetailModalProps) {
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const locale = getLocaleTexts();
@@ -110,6 +115,7 @@ export function RowDetailModal({
 
   // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
+  const [categoryValues, setCategoryValues] = useState<Record<string, string[]>>({});
   const [touchedParams, setTouchedParams] = useState<Set<string>>(new Set());
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -154,6 +160,9 @@ export function RowDetailModal({
       initial[vp.name] = getParamValue(row, vp.name);
     }
     setParamValues(initial);
+    setCategoryValues(
+      Object.fromEntries(virtualParams.map((vp) => [vp.name, vp.categories ?? []]))
+    );
     setTouchedParams(new Set());
     setFieldErrors({});
     setResolvedGeoByParam({});
@@ -192,6 +201,7 @@ export function RowDetailModal({
   }
 
   const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
+  const calculatedColumns = columns.filter((col) => col.computed === true);
 
   const hasPendingChanges = touchedParams.size > 0;
 
@@ -206,6 +216,44 @@ export function RowDetailModal({
     });
   };
 
+  // Persiste la categoría nueva de inmediato (PUT), separado del guardado de valores de fila
+  // (PATCH). El backend solo aplica cambios de `categories` cuando el VirtualParam está en
+  // estado 'configuring' o 'error'; si está 'running', primero hay que transicionarlo a
+  // 'configuring' (el propio `status` sí es editable en cualquier estado) y luego actualizar
+  // las categorías. Al guardar el próximo valor de fila, el backend regresa el status a 'running'.
+  const handleCategoriesChange = async (name: string, categories: string[]) => {
+    const parameter = virtualParams.find((vp) => vp.name === name);
+    if (!parameter) return;
+
+    if (parameter.status === 'initializing' || parameter.status === 'deleting') {
+      toast.error(editUi.categoriesLocked);
+      throw new Error('category_update_locked');
+    }
+
+    try {
+      const target =
+        parameter.status === 'running'
+          ? await updateVirtualParam(parameter.id, { status: 'configuring' })
+          : parameter;
+
+      const updated = await updateVirtualParam(target.id, { categories });
+
+      if ((updated.categories ?? []).length !== categories.length) {
+        toast.error(editUi.categoriesLocked);
+        throw new Error('category_update_locked');
+      }
+
+      setCategoryValues((prev) => ({ ...prev, [name]: updated.categories ?? categories }));
+      onParameterUpdated?.(updated);
+      toast.success(editUi.saveSuccess);
+    } catch (err) {
+      if (!(err instanceof Error) || err.message !== 'category_update_locked') {
+        toast.error(editUi.saveError);
+      }
+      throw err;
+    }
+  };
+
   const canSave = useMemo(
     () => hasPendingChanges && !saving && !!externalDbId && !!tableName && !!rowKey,
     [hasPendingChanges, saving, externalDbId, tableName, rowKey]
@@ -214,13 +262,17 @@ export function RowDetailModal({
   const handleSave = async () => {
     if (!rowKey) return;
 
-    const values = Object.fromEntries(
-      Array.from(touchedParams).map((name) => [name, paramValues[name]])
-    );
-
     setSaving(true);
     try {
-      const result = await updateRowParams(externalDbId, tableName, rowKey, values);
+      const values = Object.fromEntries(
+        Array.from(touchedParams)
+          .map((name) => [name, paramValues[name]] as const)
+          .filter(([, value]) => value !== undefined)
+      );
+      const result =
+        Object.keys(values).length > 0
+          ? await updateRowParams(externalDbId, tableName, rowKey, values)
+          : { updated: [], errors: [] };
 
       if (result.updated.length > 0) {
         const savedValues = Object.fromEntries(
@@ -340,6 +392,13 @@ export function RowDetailModal({
                         <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
                       </div>
                     ))}
+                {generalSpec &&
+                  calculatedColumns.map((col) => (
+                    <div key={col.key} className="flex flex-col gap-1">
+                      <p className="text-xs text-muted-foreground">{col.label}</p>
+                      <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
+                    </div>
+                  ))}
                 {!generalSpec && visibleColumns.length === 0 && (
                   <p className="col-span-2 text-sm text-muted-foreground">
                     {pageTexts.noAdditionalFields}
@@ -416,7 +475,11 @@ export function RowDetailModal({
                             <ParamValueEditor
                               vp={vp}
                               value={paramValues[vp.name]}
+                              categories={categoryValues[vp.name] ?? vp.categories ?? []}
                               onChange={(v) => handleParamChange(vp.name, v)}
+                              onCategoriesChange={(categories) =>
+                                handleCategoriesChange(vp.name, categories)
+                              }
                               disabled={saving || !rowKey}
                               error={fieldErrors[vp.name]}
                             />

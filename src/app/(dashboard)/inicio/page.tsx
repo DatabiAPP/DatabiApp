@@ -165,18 +165,26 @@ export default function DataViewerPage() {
       // Derivar columnas desde el índice estático (todos los campos del schema de la tabla)
       const origin = (selectedDb?.typeOfOrigin ?? -1) as TypeOfOriginEnum;
       const tableInfo = getTableInfo(origin, selectedTableName);
+      const physicalCols: TableColumn[] = tableInfo
+        ? Array.from(tableInfo.fieldsByName.values())
+            .filter((f) => f.computed !== true)
+            .map((f) => ({
+              key: f.name,
+              label: f.displayName,
+              type: f.type,
+            }))
+        : [];
+      const calculatedCols = viewerResult.columns.filter((col) => col.computed === true);
       const allCols: TableColumn[] = tableInfo
-        ? Array.from(tableInfo.fieldsByName.values()).map((f) => ({
-            key: f.name,
-            label: f.displayName,
-            type: f.type,
-          }))
-        : Object.keys(row)
-            .filter((k) => k !== '_id')
-            .map((k) => ({ key: k, label: k, type: 'string' }));
+        ? [...physicalCols, ...calculatedCols]
+        : viewerResult.columns.length > 0
+          ? viewerResult.columns
+          : Object.keys(row)
+              .filter((k) => k !== '_id')
+              .map((k) => ({ key: k, label: k, type: 'string' }));
       setDetailColumns(allCols);
     },
-    [selectedDb, selectedTableName]
+    [selectedDb, selectedTableName, viewerResult.columns]
   );
 
   // Clave única de la fila en detalle (según campo isKey del schema de la tabla)
@@ -221,6 +229,12 @@ export default function DataViewerPage() {
 
     return () => clearTimeout(timer);
   }, [searchInput, canLoadData]);
+
+  // Refleja en la lista cacheada un VirtualParam actualizado (p. ej. categorías agregadas),
+  // para que sobreviva a cerrar/reabrir el modal o cambiar de fila.
+  const handleParameterUpdated = useCallback((parameter: VirtualParam) => {
+    setDetailVirtualParams((prev) => prev.map((vp) => (vp.id === parameter.id ? parameter : vp)));
+  }, []);
 
   const handleRefresh = useCallback(() => {
     if (canLoadData) {
@@ -303,7 +317,7 @@ export default function DataViewerPage() {
     const tableInfo = getTableInfo(origin, selectedTableName);
     if (!tableInfo) return viewerResult.columns;
     const curated = viewerResult.columns.filter(
-      (col) => tableInfo.fieldsByName.get(col.key)?.visible === true
+      (col) => col.computed === true || tableInfo.fieldsByName.get(col.key)?.visible === true
     );
     return curated.length > 0 ? curated : viewerResult.columns;
   }, [viewerResult.columns, selectedDb, selectedTableName]);
@@ -467,6 +481,7 @@ export default function DataViewerPage() {
           rowKey={detailRowKey}
           rowKeyLoading={rowKeyLoading}
           onSaved={handleParamsSaved}
+          onParameterUpdated={handleParameterUpdated}
         />
       )}
     </div>

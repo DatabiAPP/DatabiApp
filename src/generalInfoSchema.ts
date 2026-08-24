@@ -23,9 +23,7 @@ export interface IGeneralInfoGeoPartItem {
 }
 
 export type IGeneralInfoItem =
-  | IGeneralInfoFieldItem
-  | IGeneralInfoParamItem
-  | IGeneralInfoGeoPartItem;
+  IGeneralInfoFieldItem | IGeneralInfoParamItem | IGeneralInfoGeoPartItem;
 
 export type GeneralInfoByOrigin = Partial<
   Record<TypeOfOriginEnum, Record<string, IGeneralInfoItem[]>>
@@ -47,6 +45,8 @@ export const generalInfoSchemaByOrigin: GeneralInfoByOrigin = {
       { kind: "param", name: "postalCode" },
       { kind: "field", key: "Phone" },
       { kind: "field", key: "Email" },
+      { kind: "param", name: "contact" },
+      { kind: "param", name: "observations" },
       { kind: "field", key: "TermsName" },
       { kind: "field", key: "Balance" },
       { kind: "field", key: "CreditLimit" },

@@ -304,6 +304,11 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
           parameterType: "text",
           populationMethod: "excel",
         },
+        {
+          name: "customerType",
+          parameterType: "category",
+          populationMethod: "excel",
+        },
         { name: "geoZone", parameterType: "text", populationMethod: "excel" },
         { name: "segment", parameterType: "text", populationMethod: "excel" },
         { name: "zone", parameterType: "text", populationMethod: "excel" },
@@ -312,6 +317,8 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "clientType", parameterType: "text", populationMethod: "excel" },
         { name: "executive", parameterType: "text", populationMethod: "excel" },
         { name: "activeAnalysis", parameterType: "text", populationMethod: "excel" },
+        { name: "contact", parameterType: "text", populationMethod: "excel" },
+        { name: "observations", parameterType: "text", populationMethod: "excel" },
       ],
     },
     {
@@ -594,6 +601,13 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "AverageCost", type: "number" },
         { name: "QuantityOnOrder", type: "number" },
         { name: "QuantityOnSalesOrder", type: "number" },
+        {
+          name: "totalQuantity",
+          alias: "Cantidad Total",
+          type: "number",
+          visible: true,
+          computed: true,
+        },
       ],
       defaultParams: [
         {

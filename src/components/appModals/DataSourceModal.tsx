@@ -381,7 +381,7 @@ function DataSourceModal({
       string,
       {
         table: string;
-        fields: { name: string; type: string; isKey?: boolean }[];
+        fields: { name: string; type: string; isKey?: boolean; computed?: boolean }[];
         progressiveSyncField: string;
       }[]
     >;
@@ -394,6 +394,10 @@ function DataSourceModal({
 
       const params = mappings
         .filter((m) => m.enabled !== false)
+        .filter((m) => {
+          const fieldInfo = tableInfo?.fields.find((f) => f.name === m.originalField);
+          return fieldInfo?.computed !== true;
+        })
         .map((m) => {
           const fieldInfo = tableInfo?.fields.find((f) => f.name === m.originalField);
           return {

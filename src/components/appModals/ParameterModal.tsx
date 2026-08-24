@@ -289,6 +289,7 @@ function ParameterModal({
         const updatePayload: Partial<UpdateVirtualParameterPayload> = {
           syncMethod: syncMethodKey,
           ...(defaultValue !== undefined && { defaultValue }),
+          ...(parameterType === VirtualParameterTypeEnum.category ? { categories } : {}),
           ...(!step2ReadOnly && populationMethod && { populationMethod: populationMethodKey }),
         };
 
@@ -410,13 +411,14 @@ function ParameterModal({
     return `${API_BASE_URL}${TABLE_PARAMETER_TEMPLATE_PATH(dataSourceId, tableName)}${query ? `?${query}` : ''}`;
   }, [dataSourceId, tableName, parameterName, parameterType, categories, discreteCount]);
 
-  const {
-    download: downloadTemplate,
-    isDownloading: isTemplateDownloading,
-  } = useDownloadFile(parameterTemplateDownloadUrl, `${parameterName.trim() || 'parameter'}_template.xlsx`, {
-    defaultErrorMessage: modal.ui?.downloadTemplateError,
-    title: modal.ui?.downloadExcelButton,
-  });
+  const { download: downloadTemplate, isDownloading: isTemplateDownloading } = useDownloadFile(
+    parameterTemplateDownloadUrl,
+    `${parameterName.trim() || 'parameter'}_template.xlsx`,
+    {
+      defaultErrorMessage: modal.ui?.downloadTemplateError,
+      title: modal.ui?.downloadExcelButton,
+    }
+  );
 
   const handleDownloadTemplate = useCallback(async () => {
     if (!isOpenRef.current || !parameterTemplateDownloadUrl) return;

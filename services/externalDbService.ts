@@ -21,6 +21,17 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
 
+function removeComputedParams(table: ITable): ITable {
+  return {
+    ...table,
+    params: table.params?.filter(param => param.computed !== true),
+  };
+}
+
+function removeComputedParamsFromTables(tables: ITable[]): ITable[] {
+  return tables.map(removeComputedParams);
+}
+
 // Convertir id a ObjectId; rechaza formatos inválidos con 400 en vez de dejar
 // que el BSONError se propague como un 500 sin contexto.
 const oid = (id: string) => {
@@ -112,7 +123,10 @@ export const createExternalDb = async (
 };
 
 export const updateExternalDb = async (id: string, updates: ExternalDbPayload) => {
-  const updated = await ExternalDb.findByIdAndUpdate(id, updates, {
+  const sanitizedUpdates = updates.tables
+    ? { ...updates, tables: removeComputedParamsFromTables(updates.tables) }
+    : updates;
+  const updated = await ExternalDb.findByIdAndUpdate(id, sanitizedUpdates, {
     new: true,
     runValidators: true,
   }).exec();
@@ -165,6 +179,7 @@ export const addTableToExternalDb = async (
   table: ITable,
   session?: mongoose.ClientSession
 ) => {
+  table = removeComputedParams(table);
   validateAndGetUniqueKey(table);
 
   return atomicTableUpdate(
@@ -183,6 +198,7 @@ export const updateTableToExternalDb = async (
 ) => {
   // Si el payload incluye cambios en params, validar uniqueKey
   if (updates.params) {
+    updates = { ...updates, params: updates.params.filter(param => param.computed !== true) };
     const temp: ITable = { name: tableName, params: updates.params } as ITable;
     validateAndGetUniqueKey(temp);
   }

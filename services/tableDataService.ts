@@ -7,7 +7,11 @@ import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getVirtualParamsByTable } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
-import { filterConfigurationParams, removeConfigurationParamFields } from '../utils/modelUtils.js';
+import {
+  filterConfigurationParams,
+  removeConfigurationParamFields,
+  resolveOriginKey,
+} from '../utils/modelUtils.js';
 import type {
   ITable,
   IParam,
@@ -16,7 +20,7 @@ import type {
   IPaginatedResponse,
   ITableDataRequest,
 } from '@ikxvxn/databi-sharedtypes';
-import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
+import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
 
 export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
@@ -56,6 +60,36 @@ function buildSearchFilter(
   if (conditions.length === 0) return {};
   return { $or: conditions };
 }
+
+function addItemInventoryCalculatedFields(
+  rows: Record<string, unknown>[],
+  tableName: string
+): Record<string, unknown>[] {
+  if (tableName !== 'ItemInventory') return rows;
+
+  const toNumber = (value: unknown): number => {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  };
+
+  return rows.map(row => ({
+    ...row,
+    totalQuantity: toNumber(row.QuantityOnHand) + toNumber(row.QuantityOnOrder),
+  }));
+}
+
+const itemInventoryTotalQuantityParam: IParam = {
+  name: 'totalQuantity',
+  alias: 'Cantidad Total',
+  type: 'number',
+  visible: true,
+  computed: true,
+  isKey: false,
+};
 
 /**
  * Obtiene los datos paginados de una tabla dinámica.
@@ -173,6 +207,7 @@ export async function getTableData(
   resolvedData = resolvedData.map(row =>
     removeConfigurationParamFields(row, externalDb.typeOfOrigin, table.name)
   );
+  resolvedData = addItemInventoryCalculatedFields(resolvedData, tableName);
 
   const totalPages = Math.ceil(totalItems / safeLimit);
 
@@ -206,17 +241,29 @@ export async function getTableSchema(
     table.params ?? [],
     externalDb.typeOfOrigin,
     table.name
-  );
+  ).filter(param => param.computed !== true);
 
   // Obtener parámetros enriquecidos y convertirlos a IParam para que el cliente
   // los vea como columnas del visor.
   const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const aliasEntry = getTableAliasEntry(
+    resolveOriginKey(String(externalDb.typeOfOrigin)),
+    tableName,
+    lang
+  );
   const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
     name: vp.name,
-    alias: vp.name,
+    alias: aliasEntry?.paramAliases?.[vp.name] ?? vp.name,
     type: vp.parameterType,
     isKey: false,
   }));
+
+  if (
+    tableName === 'ItemInventory' &&
+    !virtualParamsAsIParam.some(p => p.name === 'totalQuantity')
+  ) {
+    virtualParamsAsIParam.push(itemInventoryTotalQuantityParam);
+  }
 
   return {
     ...table,
@@ -260,18 +307,30 @@ export async function getTableFullSchema(
     (table.params ?? []) as Array<IParam & { visible?: boolean }>,
     externalDb.typeOfOrigin,
     table.name
-  );
+  ).filter(param => param.computed !== true);
 
   const visible = allParams.filter(p => p.visible === true);
   const hidden = allParams.filter(p => p.visible !== true);
 
   const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const aliasEntry = getTableAliasEntry(
+    resolveOriginKey(String(externalDb.typeOfOrigin)),
+    tableName,
+    lang
+  );
   const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
     name: vp.name,
-    alias: vp.name,
+    alias: aliasEntry?.paramAliases?.[vp.name] ?? vp.name,
     type: vp.parameterType,
     isKey: false,
   }));
+
+  if (
+    tableName === 'ItemInventory' &&
+    !virtualParamsAsIParam.some(p => p.name === 'totalQuantity')
+  ) {
+    virtualParamsAsIParam.push(itemInventoryTotalQuantityParam);
+  }
 
   return { visible: [...visible, ...virtualParamsAsIParam], hidden };
 }

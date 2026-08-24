@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import ExcelJS from 'exceljs';
 import type {
   VirtualParam,
+  VirtualParameterType,
   ITable,
   IParam,
   ITablexParamsSuggestions,
@@ -35,6 +36,41 @@ import {
 import type { TableSuggestionExt } from '../utils/fileUtils.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
+
+type DefaultParamConfig = {
+  name: string;
+  parameterType: VirtualParameterType;
+  populationMethod?: string;
+  categories?: string[];
+  discreteCount?: number;
+};
+
+function getEffectiveDefaultParams(
+  defaultParams: Array<Partial<VirtualParam>>,
+  persistedParams: VirtualParam[]
+): DefaultParamConfig[] {
+  const persistedByName = new Map(persistedParams.map(param => [param.name, param]));
+
+  return defaultParams.flatMap(defaultParam => {
+    if (!defaultParam.name || !defaultParam.parameterType) return [];
+
+    const persistedParam = persistedByName.get(defaultParam.name);
+    const categories =
+      defaultParam.parameterType === 'category' && persistedParam?.categories?.length
+        ? persistedParam.categories
+        : defaultParam.categories;
+
+    return [
+      {
+        name: defaultParam.name,
+        parameterType: defaultParam.parameterType,
+        populationMethod: defaultParam.populationMethod,
+        categories,
+        discreteCount: defaultParam.discreteCount,
+      },
+    ];
+  });
+}
 
 interface TenantModelContext {
   externalDb: Awaited<ReturnType<typeof getExternalDbOrThrow>>;
@@ -427,7 +463,7 @@ export const generateParameterTemplate = async (
 
 /**
  * Inicia el procesamiento de un archivo Excel para poblar un VirtualParam.
- * Valida que exista y devuelve el VirtualParam con estado running/error.
+ * Valida que exista y devuelve el VirtualParam, manteniendo su estado si la carga es exitosa.
  */
 export const startExcelUpload = async (
   virtualParamId: string,
@@ -442,7 +478,7 @@ export const startExcelUpload = async (
 };
 
 /**
- * Procesa el Excel y devuelve el VirtualParam actualizado con status running/error.
+ * Procesa el Excel y devuelve el VirtualParam actualizado, manteniendo configuring si es exitoso.
  * Hace bulkWrite sobre la colección de datos del tenant emparejando por la clave única.
  */
 async function processExcelUpload(
@@ -584,11 +620,14 @@ async function processExcelUpload(
     // un $set vacío -> "Update document requires atomic operators").
     await dataModel.bulkWrite(operations, { strict: false });
 
-    const finalParam = await VirtualParamModel.findByIdAndUpdate(
-      virtualParamId,
-      { status: 'running', errorMessage: undefined },
-      { new: true }
-    ).exec();
+    const finalParam = await VirtualParamModel.findById(virtualParamId).exec();
+
+    // Reversión temporal: activar para pasar el parámetro exitoso a running.
+    // const finalParam = await VirtualParamModel.findByIdAndUpdate(
+    //   virtualParamId,
+    //   { status: 'running', errorMessage: undefined },
+    //   { new: true }
+    // ).exec();
 
     registry.removeModel(tenantConn, collectionName);
     return finalParam!;
@@ -633,6 +672,8 @@ export const generateAllParamsTemplate = async (
     400,
     'La tabla no tiene parámetros por defecto definidos'
   );
+  const persistedParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const effectiveDefaultParams = getEffectiveDefaultParams(defaultParams, persistedParams);
 
   const refColumns = buildAliasedTableColumns(
     table,
@@ -657,12 +698,7 @@ export const generateAllParamsTemplate = async (
   const ctx = createBuildContext(workbook);
 
   const { allColumns, applyAllValidations } = buildParamColumns(
-    defaultParams.filter(dp => dp.name && dp.parameterType) as Array<{
-      name: string;
-      parameterType: string;
-      categories?: string[];
-      discreteCount?: number;
-    }>,
+    effectiveDefaultParams,
     refColumns.length,
     ctx,
     geoCache,
@@ -689,7 +725,7 @@ export const generateAllParamsTemplate = async (
     const rowData: Record<string, unknown> = {};
     for (const col of refColumns) rowData[col.key] = row[col.key] ?? '';
     for (const col of allColumns) {
-      const dp = defaultParams.find(p => p.name === col.key);
+      const dp = effectiveDefaultParams.find(p => p.name === col.key);
       if (dp?.parameterType === 'geolocation') {
         const geoVal = row[col.key] as { districtId?: number } | undefined;
         rowData[col.key] = geoVal?.districtId ?? '';
@@ -718,7 +754,7 @@ export interface AllParamsUploadResult {
  * Por cada defaultParam de la tabla:
  *  - Si es 'geolocation': lee 3 columnas (Provincia, Cantón, Distrito), resuelve IDs, guarda IGeoRef.
  *  - Otros: lee 1 columna, valida, guarda.
- * Las filas vacías se omiten. Crea/reutiliza el VirtualParam y lo marca como 'running'.
+ * Las filas vacías se omiten. Crea/reutiliza el VirtualParam y conserva su estado configurable.
  */
 export const processAllParamsUpload = async (
   externalDbId: string,
@@ -738,6 +774,8 @@ export const processAllParamsUpload = async (
     400,
     'La tabla no tiene parámetros por defecto definidos'
   );
+  const persistedParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const effectiveDefaultParams = getEffectiveDefaultParams(defaultParams, persistedParams);
 
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
@@ -762,9 +800,7 @@ export const processAllParamsUpload = async (
 
   const result: AllParamsUploadResult = { processed: [], errors: [] };
 
-  for (const dp of defaultParams) {
-    if (!dp.name || !dp.parameterType) continue;
-
+  for (const dp of effectiveDefaultParams) {
     try {
       // Asegurar que el VirtualParam existe (crea o reutiliza en estado configuring/error).
       const virtualParam = await createVirtualParam(
@@ -856,11 +892,12 @@ export const processAllParamsUpload = async (
         await dataModel.bulkWrite(operations, { strict: false });
       }
 
-      await VirtualParamModel.findByIdAndUpdate(
-        (virtualParam as unknown as { _id: unknown })._id,
-        { status: 'running', errorMessage: undefined },
-        { new: true }
-      ).exec();
+      // Reversión temporal: activar para pasar el parámetro exitoso a running.
+      // await VirtualParamModel.findByIdAndUpdate(
+      //   (virtualParam as unknown as { _id: unknown })._id,
+      //   { status: 'running', errorMessage: undefined },
+      //   { new: true }
+      // ).exec();
 
       result.processed.push(dp.name);
     } catch (err) {
@@ -918,8 +955,8 @@ export interface RowParamUpdateResult {
  * Equivalente "manual" (modal) al flujo de Excel: misma clave única de la
  * tabla para ubicar la fila, mismo contrato de valor para geolocalización
  * (solo el código de distrito, se reconstruye el resto vía GeoDataCache).
- * Marca cada VirtualParam tocado como 'running' si aún estaba en
- * 'configuring'/'error'. Errores por parámetro no abortan los demás.
+ * Mantiene cada VirtualParam en su estado actual. Errores por parámetro no
+ * abortan los demás.
  */
 export const updateRowParamValues = async (
   externalDbId: string,
@@ -930,17 +967,22 @@ export const updateRowParamValues = async (
 ): Promise<RowParamUpdateResult> => {
   const t = getServerTexts(lang);
 
-  const { table, dataModel, tenantConn, registry, collectionName } = await resolveTenantModel(
-    externalDbId,
-    tableName,
-    lang
-  );
+  const { externalDb, table, dataModel, tenantConn, registry, collectionName } =
+    await resolveTenantModel(externalDbId, tableName, lang);
 
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
 
   const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
   const paramsByName = new Map(virtualParams.map(vp => [vp.name, vp]));
+  const aliasEntry = getTableAliasEntry(
+    resolveOriginKey(String(externalDb.typeOfOrigin)),
+    tableName,
+    lang
+  );
+  const paramNameByAlias = new Map(
+    Object.entries(aliasEntry?.paramAliases ?? {}).map(([name, alias]) => [alias, name])
+  );
 
   const setOps: Record<string, unknown> = {};
   const result: RowParamUpdateResult = { updated: [], errors: [] };
@@ -948,12 +990,24 @@ export const updateRowParamValues = async (
   const geoCache = GeoDataCache.getInstance();
   let geoCacheLoaded = false;
 
-  for (const [paramName, rawValue] of Object.entries(values)) {
-    const vp = paramsByName.get(paramName);
-    if (!vp) {
-      result.errors.push({ paramName, message: t.VIRTUALPARAM_NOT_FOUND });
+  for (const [inputParamName, rawValue] of Object.entries(values)) {
+    if (inputParamName === 'totalQuantity') {
+      result.errors.push({
+        paramName: inputParamName,
+        message: 'El campo calculado "totalQuantity" no es editable',
+      });
       continue;
     }
+
+    const paramName = paramsByName.has(inputParamName)
+      ? inputParamName
+      : paramNameByAlias.get(inputParamName);
+    const vp = paramName ? paramsByName.get(paramName) : undefined;
+    if (!vp) {
+      result.errors.push({ paramName: inputParamName, message: t.VIRTUALPARAM_NOT_FOUND });
+      continue;
+    }
+    const canonicalParamName = paramName!;
 
     try {
       if (vp.parameterType === 'geolocation') {
@@ -965,15 +1019,15 @@ export const updateRowParamValues = async (
         assertOrThrow(!isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
         const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
         assertOrThrow(geoRef, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
-        setOps[paramName] = geoRef;
+        setOps[canonicalParamName] = geoRef;
       } else {
         validateDefaultValue(rawValue, vp.parameterType, vp.categories, vp.discreteCount, lang);
-        setOps[paramName] = rawValue;
+        setOps[canonicalParamName] = rawValue;
       }
-      result.updated.push(paramName);
+      result.updated.push(canonicalParamName);
     } catch (err) {
       result.errors.push({
-        paramName,
+        paramName: canonicalParamName,
         message: (err as { message?: string })?.message ?? 'Valor inválido',
       });
     }
@@ -988,14 +1042,14 @@ export const updateRowParamValues = async (
   );
   assertOrThrow(updateResult.matchedCount > 0, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
 
-  const updatedIds = result.updated
-    .map(name => paramsByName.get(name)!._id)
-    .filter((id): id is NonNullable<typeof id> => id != null);
-
-  await VirtualParamModel.updateMany(
-    { _id: { $in: updatedIds }, status: { $in: ['configuring', 'error'] } },
-    { $set: { status: 'running', errorMessage: undefined } }
-  );
+  // Reversión temporal: activar para pasar los parámetros actualizados a running.
+  // const updatedIds = result.updated
+  //   .map(name => paramsByName.get(name)!._id)
+  //   .filter((id): id is NonNullable<typeof id> => id != null);
+  // await VirtualParamModel.updateMany(
+  //   { _id: { $in: updatedIds }, status: { $in: ['configuring', 'error'] } },
+  //   { $set: { status: 'running', errorMessage: undefined } }
+  // );
 
   registry.removeModel(tenantConn, collectionName);
   return result;

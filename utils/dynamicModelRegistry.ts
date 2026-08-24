@@ -56,6 +56,7 @@ export default class DynamicModelRegistry {
     }
     const def: Record<string, unknown> = {};
     for (const p of params) {
+      if (p.computed === true) continue;
       const type = this.mapFieldTypeToMongoose(p.type);
       if (type === Array) {
         def[p.name] = [{ type: mongoose.Schema.Types.Mixed }];

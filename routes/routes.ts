@@ -6,6 +6,7 @@ import tableDataRoutes from './tableDataRoutes.js';
 import authRoutes from './authRoutes.js';
 import geoRoutes from './geoRoutes.js';
 import virtualParamRoutes from './virtualParamRoutes.js';
+import reportRoutes from './reportRoutes.js';
 
 const router = express.Router();
 
@@ -26,6 +27,9 @@ router.use('/table-data', tableDataRoutes);
 
 // Montar rutas de parámetros enriquecidos en /virtual-params
 router.use('/virtual-params', virtualParamRoutes);
+
+// Reportes sobre datos de la conexión externa configurada para reportes
+router.use('/reports', reportRoutes);
 
 // GET para devolver toda la lista
 router.get('/items', (req, res) => {

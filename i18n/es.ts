@@ -135,4 +135,12 @@ export const es = {
   AUTH_CODE_REQUIRED: 'Código de autorización requerido',
   AUTH_DOMAIN_NOT_ALLOWED: 'El dominio de tu cuenta no está autorizado para acceder a Databi',
   AUTH_USER_NOT_PROVISIONED: 'Tu cuenta no ha sido habilitada. Contacta al administrador.',
+
+  // Reports
+  REPORT_START_DATE_REQUIRED: 'startDate es requerido',
+  REPORT_END_DATE_REQUIRED: 'endDate es requerido',
+  REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato YYYY-MM-DD`,
+  REPORT_DATE_INVALID: (field: string) => `${field} no es válida`,
+  REPORT_DATE_RANGE_INVALID: 'startDate debe ser menor o igual que endDate',
+  REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',
 } as const;

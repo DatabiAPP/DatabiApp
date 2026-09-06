@@ -8,3 +8,4 @@ export * from "./generalInfoSchema";
 export * from "./auth";
 export * from "./geographic";
 export * from "./virtualparam";
+export * from "./reports";

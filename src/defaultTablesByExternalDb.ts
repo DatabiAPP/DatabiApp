@@ -274,6 +274,22 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
       ],
       defaultParams: [
         {
+          name: "personalIdType",
+          parameterType: "category",
+          categories: ["A", "B", "C"],
+          populationMethod: "excel",
+        },
+        {
+          name: "personalId",
+          parameterType: "text",
+          populationMethod: "excel",
+        },
+        {
+          name: "personalEmail",
+          parameterType: "text",
+          populationMethod: "excel",
+        },
+        {
           name: "country",
           parameterType: "category",
           categories: ["CR"],
@@ -644,6 +660,21 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
           name: "activeAnalysis",
           parameterType: "text",
           populationMethod: "excel",
+        },
+        {
+          name: "VATRate",
+          parameterType: "numeric_continuous",
+          populationMethod: "excel",
+        },
+        {
+          name: "clientMargin",
+          parameterType: "numeric_continuous",
+          populationMethod: "excel",
+        },
+        {
+          name: "publicPrice",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
         },
       ],
     },

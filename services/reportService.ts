@@ -1,114 +1,57 @@
 import { Types } from 'mongoose';
-import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
-import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
-import { getTenantConnection } from '../utils/tenantConnection.js';
-import { assertOrThrow } from '../utils/errorHandlerUtils.js';
-import { getTableOrThrow } from './externalDbService.js';
+import ExternalDb from '../models/externalDbModel.js';
 import { getServerTexts } from '../i18n/index.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getTenantConnection } from '../utils/tenantConnection.js';
+import { getReportCatalog, getReportStrategy } from '../reports/reportRegistry.js';
+import type { ReportExecutionResult } from '../reports/reportTypes.js';
 import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
+import { User } from '../models/userModel.js';
 
-const REPORT_EXTERNAL_DB_ID = '6a892d05836908e566a2227a';
-
-export interface InvoiceReportQuery {
-  startDate: string;
-  endDate: string;
+export async function getAvailableReports() {
+  return getReportCatalog();
 }
 
-export interface InvoiceReportRow {
-  customerName: string;
-  subtotal: number;
-  iva: number;
-  total: number;
-}
-
-function parseDate(value: string, fieldName: string, lang?: string): Date {
+async function resolveReportContext(externalDbId: string, lang?: string) {
   const t = getServerTexts(lang);
-  assertOrThrow(/^\d{4}-\d{2}-\d{2}$/.test(value), 400, t.REPORT_DATE_FORMAT(fieldName));
-  const date = new Date(`${value}T00:00:00.000Z`);
-  assertOrThrow(!Number.isNaN(date.getTime()), 400, t.REPORT_DATE_INVALID(fieldName));
-  return date;
-}
+  assertOrThrow(Types.ObjectId.isValid(externalDbId), 400, t.ERR_EXTERNAL_DB_ID_INVALID);
 
-export async function getInvoiceReport(
-  query: InvoiceReportQuery,
-  lang?: string
-): Promise<{ data: InvoiceReportRow[]; filters: InvoiceReportQuery }> {
-  const t = getServerTexts(lang);
-
-  const startDate = parseDate(query.startDate, 'startDate', lang);
-  const endDate = parseDate(query.endDate, 'endDate', lang);
-  assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
-
-  const externalDb = (await ExternalDb.findOne({
-    _id: new Types.ObjectId(REPORT_EXTERNAL_DB_ID),
-  })
-    .lean()
-    .exec()) as IExternalDb | null;
+  const externalDb = (await ExternalDb.findById(externalDbId).lean().exec()) as IExternalDb | null;
   assertOrThrow(externalDb, 404, t.REPORT_EXTERNAL_DB_NOT_FOUND);
+  assertOrThrow(externalDb.companyId, 500, t.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
 
-  const table = getTableOrThrow(externalDb, 'Invoice');
-  const company = await Company.findById(externalDb.companyId).select('dataDbName').lean().exec();
-  assertOrThrow(company?.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
+  const companyId = String(externalDb.companyId);
+  const company = await Company.findById(companyId).select('dataDbName').lean().exec();
+  assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
+  assertOrThrow(company.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
 
-  const tenantConn = getTenantConnection(company.dataDbName as string);
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    'Invoice',
-    REPORT_EXTERNAL_DB_ID
-  );
-  const InvoiceModel = DynamicModelRegistry.getInstance().getDynamicModel(
-    tenantConn,
-    collectionName,
-    table.params
-  );
-
-  const endExclusive = new Date(endDate);
-  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-
-  const data = await InvoiceModel.aggregate<InvoiceReportRow>([
-    {
-      $match: {
-        TxnDate: { $gte: startDate, $lt: endExclusive },
-      },
-    },
-    {
-      $group: {
-        _id: '$CustomerName',
-        subtotal: {
-          $sum: {
-            $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 },
-          },
-        },
-        iva: {
-          $sum: {
-            $multiply: [
-              { $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 } },
-              {
-                $divide: [
-                  {
-                    $convert: { input: '$SalesTaxPercentage', to: 'double', onError: 0, onNull: 0 },
-                  },
-                  100,
-                ],
-              },
-            ],
-          },
-        },
-      },
-    },
-    {
-      $project: {
-        _id: 0,
-        customerName: { $ifNull: ['$_id', 'Sin cliente'] },
-        subtotal: 1,
-        iva: 1,
-        total: { $add: ['$subtotal', '$iva'] },
-      },
-    },
-    { $sort: { customerName: 1 } },
-  ]).exec();
-
-  return { data, filters: query };
+  return {
+    companyId,
+    externalDb,
+    tenantConnection: getTenantConnection(company.dataDbName),
+    lang,
+  };
 }
 
-export { REPORT_EXTERNAL_DB_ID };
+export async function executeReport(
+  reportKey: string,
+  externalDbId: string,
+  userId: string,
+  filters: Record<string, unknown>,
+  lang?: string
+): Promise<ReportExecutionResult> {
+  const strategy = getReportStrategy(reportKey, lang);
+  const context = await resolveReportContext(externalDbId, lang);
+  const companyId = context.companyId;
+  const user = await User.findById(userId).select('companyIds').lean().exec();
+  assertOrThrow(user, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
+  assertOrThrow(
+    user.companyIds?.some(ownedCompanyId => String(ownedCompanyId) === companyId),
+    403,
+    getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED
+  );
+  const validatedFilters = strategy.validateFilters(filters, lang);
+
+  return strategy.execute(validatedFilters, context);
+}

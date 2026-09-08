@@ -17,7 +17,6 @@ import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { addParameter, updateParameter } from '@/store/parameterSlice';
 import { invalidateCache } from '@/store/tableViewerSlice';
-import { fetchDataSources } from '@/store/dataSourceSlice';
 import { useDownloadFile } from '@/hooks/useDownloadFile';
 import {
   createVirtualParam,
@@ -73,14 +72,6 @@ function ParameterModal({
   useEffect(() => {
     isOpenRef.current = open;
   }, [open]);
-
-  // Al abrir el modal, asegurar que la lista de fuentes externas esté cargada.
-  // El modal es autosuficiente y no depende de que la página padre haga el fetch.
-  useEffect(() => {
-    if (open) {
-      dispatch(fetchDataSources());
-    }
-  }, [open, dispatch]);
 
   const isEditMode = mode === ParameterModalMode.Edit;
 

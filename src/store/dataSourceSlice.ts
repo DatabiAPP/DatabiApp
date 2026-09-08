@@ -10,6 +10,9 @@ import { formatOrigin } from '@/utils/formatOrigin';
 import { toEnumValue, toEnumKey, getStoredCurrentCompanyId } from '@/lib/utils';
 import { selectCurrentCompanyId } from './authSlice';
 
+export const DATA_SOURCE_TTL_MS = 60_000;
+const ACTIVE_REQUEST_TIMEOUT_MS = 30_000;
+
 // Tipo normalizado con typeOfOrigin siempre como número
 export type NormalizedDataSource = Omit<IExternalDbClient, 'typeOfOrigin'> & {
   typeOfOrigin: number;
@@ -43,6 +46,7 @@ export const selectOriginTypeMap = createSelector(
 );
 
 // Async thunk
+// TODO: Con notificaciones de cambios, invalidar/refrescar desde ese evento.
 export const fetchDataSources = createAsyncThunk(
   'dataSources/fetchDataSources',
   async (companyId: string | undefined, { getState, rejectWithValue }) => {
@@ -56,12 +60,44 @@ export const fetchDataSources = createAsyncThunk(
 
       const endpoint = `${COMPANY_PATH}/${resolvedCompanyId}${EXTERNAL_DBS_PATH}`;
       const data = await apiFetch<IExternalDbClient[]>(endpoint);
-      return [...data, ...mockDataSources] as IExternalDbClient[];
+      return {
+        companyId: resolvedCompanyId,
+        items: [...data, ...mockDataSources] as IExternalDbClient[],
+      };
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : getLocaleTexts().common.errors.loadDataSources;
       return rejectWithValue(message);
     }
+  },
+  {
+    condition: (companyId, { getState }) => {
+      const state = getState() as RootState;
+      const resolvedCompanyId = companyId ?? selectCurrentCompanyId(state);
+      const {
+        loadedAt,
+        loadedCompanyId,
+        activeRequestId,
+        activeRequestCompanyId,
+        activeRequestStartedAt,
+      } = state.dataSources;
+
+      const hasRecentActiveRequest =
+        activeRequestId !== null &&
+        activeRequestCompanyId === resolvedCompanyId &&
+        activeRequestStartedAt !== undefined &&
+        Date.now() - activeRequestStartedAt < ACTIVE_REQUEST_TIMEOUT_MS;
+
+      if (!resolvedCompanyId || hasRecentActiveRequest) {
+        return false;
+      }
+
+      return !(
+        loadedCompanyId === resolvedCompanyId &&
+        loadedAt !== null &&
+        Date.now() - loadedAt < DATA_SOURCE_TTL_MS
+      );
+    },
   }
 );
 
@@ -70,8 +106,13 @@ const dataSourceSlice = createSlice({
   name: 'dataSources',
   initialState: {
     items: [] as IExternalDbClient[],
-    loading: true,
+    loading: false,
     error: null as string | null,
+    loadedAt: null as number | null,
+    loadedCompanyId: null as string | null,
+    activeRequestId: null as string | null,
+    activeRequestCompanyId: null as string | null,
+    activeRequestStartedAt: undefined as number | undefined,
   },
   reducers: {
     addDataSource(state, action) {
@@ -90,17 +131,31 @@ const dataSourceSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchDataSources.pending, (state) => {
-        state.loading = true;
+      .addCase(fetchDataSources.pending, (state, action) => {
+        // Revalidación en segundo plano: no ocultar datos ya cargados.
+        state.loading = state.items.length === 0;
         state.error = null;
+        state.activeRequestId = action.meta.requestId;
+        state.activeRequestCompanyId = action.meta.arg ?? null;
+        state.activeRequestStartedAt = Date.now();
       })
       .addCase(fetchDataSources.fulfilled, (state, action) => {
+        if (state.activeRequestId !== action.meta.requestId) return;
         state.loading = false;
-        state.items = action.payload;
+        state.items = action.payload.items;
+        state.loadedAt = Date.now();
+        state.loadedCompanyId = action.payload.companyId;
+        state.activeRequestId = null;
+        state.activeRequestCompanyId = null;
+        state.activeRequestStartedAt = undefined;
       })
       .addCase(fetchDataSources.rejected, (state, action) => {
+        if (state.activeRequestId !== action.meta.requestId) return;
         state.loading = false;
         state.error = (action.payload as string) ?? getLocaleTexts().common.errors.unknown;
+        state.activeRequestId = null;
+        state.activeRequestCompanyId = null;
+        state.activeRequestStartedAt = undefined;
       });
   },
 });

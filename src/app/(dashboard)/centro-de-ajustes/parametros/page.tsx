@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import React, { Suspense } from 'react';
 import { Sliders } from 'lucide-react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -9,16 +9,15 @@ import { Separator } from '@/components/ui/separator';
 import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
-import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { useAppSelector } from '@/hooks/useStore';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { useDeleteParameter } from '@/hooks/useDeleteParameter';
 import {
-  fetchParameters,
   selectAllParameters,
   selectParametersLoading,
   selectParametersError,
 } from '@/store/parameterSlice';
-import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
+import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { getParameterStatusConfig } from '@/config/pagesSchema';
 import { ParameterList } from '@/components/parameters/ParameterList';
 import { ParameterHeader } from '@/components/parameters/ParameterHeader';
@@ -38,8 +37,6 @@ export default function ParametrosPage() {
   const locale = getLocaleTexts();
   const page = locale.pages.parameters;
   const common = locale.common;
-  const dispatch = useAppDispatch();
-
   const parameters = useAppSelector(selectAllParameters);
   const loading = useAppSelector(selectParametersLoading);
   const error = useAppSelector(selectParametersError);
@@ -57,18 +54,6 @@ export default function ParametrosPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   const { remove: removeParameter } = useDeleteParameter();
-
-  // Cargar fuentes de datos al montar
-  useEffect(() => {
-    dispatch(fetchDataSources());
-  }, [dispatch]);
-
-  // Cargar parámetros cuando las fuentes estén disponibles
-  useEffect(() => {
-    if (dataSources.length > 0) {
-      dispatch(fetchParameters(dataSources.map((ds) => ds.id)));
-    }
-  }, [dispatch, dataSources.length]);
 
   // Mapa externalDbId → nombre para las cards
   const dataSourceNames = useMemo(

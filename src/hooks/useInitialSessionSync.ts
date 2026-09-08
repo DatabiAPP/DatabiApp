@@ -35,6 +35,15 @@ export function useInitialSessionSync() {
     // Evitar verificar múltiples veces
     if (hasChecked.current || isAuthenticated) return;
     hasChecked.current = true;
+    let cancelled = false;
+    let retryTimer: number | undefined;
+
+    const retry = () => {
+      if (!cancelled) {
+        hasChecked.current = false;
+        retryTimer = window.setTimeout(syncSession, 1500);
+      }
+    };
 
     async function syncSession() {
       try {
@@ -52,13 +61,21 @@ export function useInitialSessionSync() {
             // BusinessSelectorForm se encarga de seleccionar o crear.
             router.push('/login/select-business');
           }
+          return;
         }
-      } catch (err) {
-        // Silent fail - si la sesión no es válida, el usuario se queda en /login
+
+        retry();
+      } catch {
+        retry();
         console.debug('[AUTH] No active session found');
       }
     }
 
     syncSession();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
   }, [dispatch, isAuthenticated, router]);
 }

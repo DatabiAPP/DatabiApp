@@ -9,9 +9,8 @@ import { FloatingActionButton } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
-import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { useAppSelector } from '@/hooks/useStore';
 import {
-  fetchDataSources,
   selectNormalizedDataSources,
   type NormalizedDataSource,
 } from '@/store/dataSourceSlice';
@@ -32,8 +31,6 @@ export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
-  const dispatch = useAppDispatch();
-
   // Locale y textos
   const locale = getLocaleTexts();
   const pageDataSources = locale.pages.dataSources;
@@ -54,11 +51,6 @@ export default function DataSourcesPage() {
 
   const { remove: removeDataSource } = useDeleteDataSource();
   const [showFilters, setShowFilters] = useState(false);
-
-  // Cargar fuentes al montar la página
-  React.useEffect(() => {
-    dispatch(fetchDataSources());
-  }, [dispatch]);
 
   // Hook de filtros y paginación
   const {

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Table,
   TableBody,
@@ -11,9 +11,8 @@ import {
 } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { EmptyState } from '@/components/emptyState';
-import { Database, AlertCircle, Eye } from 'lucide-react';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { TableState } from '@/components/tableState';
+import { ChevronDown, ChevronUp, ChevronsUpDown, Database, AlertCircle, Eye } from 'lucide-react';
 import type { TableColumn } from '@/types/tableViewer';
 
 interface DataTableProps {
@@ -27,6 +26,18 @@ interface DataTableProps {
   skeletonRows?: number;
   onRowDetail?: (row: Record<string, unknown>) => void;
   rowDetailTooltip?: string;
+  stickyHeader?: boolean;
+  fillEmptyRows?: boolean;
+  loadingMode?: 'auto' | 'skeleton' | 'spinner';
+  fitContent?: boolean;
+  enableSorting?: boolean;
+  sortLabels?: {
+    ascending: string;
+    descending: string;
+    unsorted: string;
+  };
+  sortState?: { key: string; direction: 'asc' | 'desc' } | null;
+  onSortChange?: (sortState: { key: string; direction: 'asc' | 'desc' } | null) => void;
 }
 
 /**
@@ -78,7 +89,66 @@ function DataTable({
   skeletonRows = 0,
   onRowDetail,
   rowDetailTooltip = 'Ver detalle del registro',
+  stickyHeader = true,
+  fillEmptyRows = true,
+  loadingMode = 'auto',
+  fitContent = false,
+  enableSorting = false,
+  sortLabels = {
+    ascending: 'Orden ascendente',
+    descending: 'Orden descendente',
+    unsorted: 'Ordenar columna',
+  },
+  sortState: controlledSortState,
+  onSortChange,
 }: DataTableProps) {
+  const [internalSortState, setInternalSortState] = useState<{
+    key: string;
+    direction: 'asc' | 'desc';
+  } | null>(null);
+  const sortState = controlledSortState === undefined ? internalSortState : controlledSortState;
+
+  const isNumericColumn = (column: TableColumn) =>
+    ['number', 'numeric', 'decimal', 'integer'].includes(column.type ?? '');
+
+  const sortedData = useMemo(() => {
+    if (!enableSorting || !sortState) return data;
+
+    return [...data].sort((left, right) => {
+      const leftValue = Number(left[sortState.key]);
+      const rightValue = Number(right[sortState.key]);
+      const leftIsInvalid = Number.isNaN(leftValue);
+      const rightIsInvalid = Number.isNaN(rightValue);
+
+      if (leftIsInvalid && rightIsInvalid) return 0;
+      if (leftIsInvalid) return 1;
+      if (rightIsInvalid) return -1;
+
+      const result = leftValue - rightValue;
+      return sortState.direction === 'asc' ? result : -result;
+    });
+  }, [data, enableSorting, sortState]);
+
+  const handleSort = (column: TableColumn) => {
+    if (!enableSorting || !isNumericColumn(column)) return;
+
+    const nextSortState: { key: string; direction: 'asc' | 'desc' } | null = (() => {
+      const current = sortState;
+      if (!current || current.key !== column.key) {
+        return { key: column.key, direction: 'asc' };
+      }
+      if (current.direction === 'asc') {
+        return { key: column.key, direction: 'desc' };
+      }
+      return null;
+    })();
+
+    if (onSortChange) {
+      onSortChange(nextSortState);
+    } else {
+      setInternalSortState(nextSortState);
+    }
+  };
   // Función reutilizable para manejar detalle de fila
   const handleRowDetailClick = React.useCallback(
     (e: React.MouseEvent, row: Record<string, unknown>) => {
@@ -88,35 +158,30 @@ function DataTable({
     [onRowDetail]
   );
   // Primera carga: mostrar estado de carga con ícono
-  if (loading && columns.length === 0) {
+  if (loading && (columns.length === 0 || loadingMode === 'spinner')) {
     return (
-      <div className="h-full flex items-center justify-center p-8">
-        <EmptyState icon={<Spinner className="size-8" />} text={loadingText} />
-      </div>
+      <TableState
+        icon={<Spinner className="size-8 text-muted-foreground" />}
+        text={loadingText}
+      />
     );
   }
 
   // Mostrar error si existe
   if (errorText) {
-    return (
-      <div className="h-full flex items-center justify-center p-8">
-        <EmptyState icon={<AlertCircle />} text={errorText} />
-      </div>
-    );
+    return <TableState icon={<AlertCircle />} text={errorText} />;
   }
 
   // Sin datos después de cargar (solo si no estamos cargando)
   if (!loading && data.length === 0 && columns.length > 0) {
-    return (
-      <div className="h-full flex items-center justify-center p-8">
-        <EmptyState text={emptyText} icon={<Database />} />
-      </div>
-    );
+    return <TableState text={emptyText} icon={<Database />} />;
   }
 
   return (
-    <Table>
-      <TableHeader>
+    <Table className={fitContent ? 'h-auto' : undefined}>
+      <TableHeader
+        className={stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined}
+      >
         <TableRow>
           {loading && columns.length === 0
             ? // Skeleton headers durante primera carga
@@ -125,11 +190,45 @@ function DataTable({
                   <Skeleton className="h-4 w-20" />
                 </TableHead>
               ))
-            : columns.map((col) => (
-                <TableHead key={col.key}>
-                  {loading ? <Skeleton className="h-4 w-20" /> : col.label}
-                </TableHead>
-              ))}
+            : columns.map((col) => {
+                const sortable = enableSorting && isNumericColumn(col);
+                const sortDirection = sortState?.key === col.key ? sortState.direction : null;
+
+                return (
+                  <TableHead
+                    key={col.key}
+                    className={sortDirection ? 'bg-primary/10 text-primary' : undefined}
+                  >
+                    {loading ? (
+                      <Skeleton className="h-4 w-20" />
+                    ) : sortable ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-2 font-medium hover:text-primary"
+                        onClick={() => handleSort(col)}
+                        aria-label={
+                          sortDirection === 'asc'
+                            ? `${col.label}: ${sortLabels.descending}`
+                            : sortDirection === 'desc'
+                              ? `${col.label}: ${sortLabels.unsorted}`
+                              : `${col.label}: ${sortLabels.ascending}`
+                        }
+                      >
+                        {col.label}
+                        {sortDirection === 'asc' ? (
+                          <ChevronUp className="size-4" aria-hidden="true" />
+                        ) : sortDirection === 'desc' ? (
+                          <ChevronDown className="size-4" aria-hidden="true" />
+                        ) : (
+                          <ChevronsUpDown className="size-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : (
+                      col.label
+                    )}
+                  </TableHead>
+                );
+              })}
           {onRowDetail && <TableHead className="w-10 text-center">Acciones</TableHead>}
         </TableRow>
       </TableHeader>
@@ -147,14 +246,22 @@ function DataTable({
           ))
         ) : (
           <>
-            {data.map((row, rowIdx) => (
+            {sortedData.map((row, rowIdx) => (
               <TableRow
                 key={rowIdx}
-                className="cursor-pointer hover:bg-primary/10 transition-colors"
-                onClick={() => onRowDetail?.(row)}
+                className={
+                  onRowDetail
+                    ? 'cursor-pointer hover:bg-primary/10 transition-colors'
+                    : 'transition-colors'
+                }
+                onClick={onRowDetail ? () => onRowDetail(row) : undefined}
               >
                 {columns.map((col) => (
-                  <TableCell key={col.key}>{formatCellValue(row[col.key], boolLabels)}</TableCell>
+                  <TableCell key={col.key}>
+                    {col.render
+                      ? col.render(row[col.key], row)
+                      : formatCellValue(row[col.key], boolLabels)}
+                  </TableCell>
                 ))}
                 {onRowDetail && (
                   <TableCell className="w-10 p-2" onClick={(e) => e.stopPropagation()}>
@@ -170,13 +277,13 @@ function DataTable({
               </TableRow>
             ))}
 
-            {columns.length > 0 && data.length < skeletonRows ? (
+            {fillEmptyRows && columns.length > 0 && sortedData.length < skeletonRows ? (
               <TableRow>
                 <TableCell
                   colSpan={columns.length + (onRowDetail ? 1 : 0)}
                   className="p-0 border-0"
                 >
-                  <div style={{ height: `${(skeletonRows - data.length) * 37}px` }} />
+                  <div style={{ height: `${(skeletonRows - sortedData.length) * 37}px` }} />
                 </TableCell>
               </TableRow>
             ) : null}

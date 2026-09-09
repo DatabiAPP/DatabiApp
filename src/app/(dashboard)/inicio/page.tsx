@@ -1,18 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { RefreshCw, Table2, Database, Download, Upload } from 'lucide-react';
-import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
+import { RefreshCw, Table2, List, Download, Upload } from 'lucide-react';
+import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 
-import { Separator } from '@/components/ui/separator';
 import { DataPagination } from '@/components/dataPagination';
 import { SearchInput } from '@/components/searchInput';
-import { EmptyState } from '@/components/emptyState';
+import { TableState } from '@/components/tableState';
 import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
-import { fetchDataSources, selectNormalizedDataSources } from '@/store/dataSourceSlice';
+import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { invalidateTableData, invalidateCache } from '@/store/tableViewerSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
@@ -35,9 +34,14 @@ const ITEMS_PER_PAGE = 50;
 
 export default function DataViewerPage() {
   const dispatch = useAppDispatch();
-  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
   const dataSources = useAppSelector(selectNormalizedDataSources);
-  const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
+  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
+  const dataSourcesState = useAppSelector((state) => state.dataSources);
+  const dataSourcesDisabled =
+    !selectedCompanyId ||
+    dataSourcesState.loadedCompanyId !== selectedCompanyId ||
+    dataSourcesState.activeRequestId !== null ||
+    dataSourcesState.error !== null;
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
   const common = locale.common;
@@ -58,13 +62,6 @@ export default function DataViewerPage() {
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const [isUploadingExcel, setIsUploadingExcel] = useState(false);
   const { validateExcelFile } = useExcelUploadValidation();
-
-  // Cargar fuentes de datos. No se hace early-return si aún no hay
-  // selectedCompanyId: el thunk resuelve el companyId desde el store/localStorage,
-  // igual que la página de parámetros, para que el fetch ocurra automáticamente.
-  useEffect(() => {
-    dispatch(fetchDataSources(selectedCompanyId ?? undefined));
-  }, [dispatch, selectedCompanyId]);
 
   const selectedDb = useMemo(
     () => dataSources.find((ds) => ds.id === selectedDbId) ?? null,
@@ -322,28 +319,12 @@ export default function DataViewerPage() {
     return curated.length > 0 ? curated : viewerResult.columns;
   }, [viewerResult.columns, selectedDb, selectedTableName]);
 
-  // Mostrar resultados
-  const showingText = useMemo(() => {
-    if (!canLoadData) return pageTexts.noSelection;
-    if (viewerResult.totalItems === 0) return pageTexts.noData;
-    return pageTexts.showingResults
-      .replace('{count}', String(viewerResult.data.length))
-      .replace('{total}', String(viewerResult.totalItems));
-  }, [
-    canLoadData,
-    viewerResult.data.length,
-    viewerResult.totalItems,
-    pageTexts.showingResults,
-    pageTexts.noSelection,
-    pageTexts.noData,
-  ]);
-
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
       <SeccionTitleGroup title={pageTexts.title} description={pageTexts.description} />
 
       <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-        <SectionHeader title={pageTexts.title} Icon={Database}>
+        <SectionHeader title={pageTexts.subtitle} Icon={List}>
           {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
             <div className="flex flex-row gap-6">
               {viewerResult.totalItems > 0 && (
@@ -366,22 +347,22 @@ export default function DataViewerPage() {
           onDbChange={handleDbChange}
           onTableChange={handleTableChange}
           labels={selectorLabels}
-          disabled={dataSourcesLoading}
+          disabled={dataSourcesDisabled}
         />
 
-        <Separator />
-
         {canLoadData && (
-          <div className="flex items-center gap-4">
-            <div className="flex-1">
-              <SearchInput
-                value={searchInput}
-                onChange={handleSearchChange}
-                placeholder={pageTexts.searchPlaceholder}
-                ariaLabel={pageTexts.searchPlaceholder}
-                clearAriaLabel={common.ariaLabels.clearSearch}
-              />
-            </div>
+          <div>
+            <SubseccionTitleGroup title={pageTexts.selectFilters} ordinal={3} />
+            <div className="flex items-center gap-4">
+              <div className="flex-1">
+                <SearchInput
+                  value={searchInput}
+                  onChange={handleSearchChange}
+                  placeholder={pageTexts.searchPlaceholder}
+                  ariaLabel={pageTexts.searchPlaceholder}
+                  clearAriaLabel={common.ariaLabels.clearSearch}
+                />
+              </div>
             <div
               className="flex items-center justify-center size-10 border rounded-md bg-background"
               role="status"
@@ -390,8 +371,8 @@ export default function DataViewerPage() {
                 className={`size-4 ${viewerResult.loading ? 'animate-spin text-primary' : 'text-muted-foreground'}`}
               />
             </div>
-            {canLoadData && tableHasDefaultParams && (
-              <>
+              {canLoadData && tableHasDefaultParams && (
+                <>
                 <button
                   onClick={handleDownloadTemplate}
                   disabled={isDownloadingTemplate || isUploadingExcel}
@@ -416,22 +397,20 @@ export default function DataViewerPage() {
                     }}
                   />
                 </label>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </div>
         )}
 
         {canLoadData ? (
           <div className="flex flex-1 flex-col min-h-0">
-            <div
-              className={`flex-1 min-h-0 border rounded-lg overflow-auto transition-opacity duration-300 ${
-                viewerResult.loading ? 'opacity-60' : 'opacity-100'
-              }`}
-            >
+            <div className="flex-1 min-h-0 border rounded-lg overflow-auto">
               <DataTable
                 columns={visibleColumns}
                 data={viewerResult.data}
                 loading={viewerResult.loading}
+                loadingMode="auto"
                 emptyText={pageTexts.noData}
                 loadingText={pageTexts.loadingText}
                 errorText={
@@ -447,7 +426,6 @@ export default function DataViewerPage() {
             </div>
 
             <div className="mt-4">
-              <Separator />
               <DataPagination
                 currentPage={viewerResult.page}
                 totalPages={Math.max(1, viewerResult.totalPages)}
@@ -462,7 +440,7 @@ export default function DataViewerPage() {
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center border rounded-lg min-h-[400px]">
-            <EmptyState icon={<Database />} text={pageTexts.noSelection} />
+            <TableState icon={<List />} text={pageTexts.noSelection} />
           </div>
         )}
       </Card>

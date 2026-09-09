@@ -1,9 +1,9 @@
 import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { useState } from 'react';
 
 interface SearchInputProps {
+  id?: string;
   placeholder: string;
   ariaLabel: string;
   clearAriaLabel: string;
@@ -14,6 +14,7 @@ interface SearchInputProps {
 }
 
 export function SearchInput({
+  id,
   placeholder,
   ariaLabel,
   clearAriaLabel,
@@ -37,6 +38,7 @@ export function SearchInput({
         aria-hidden="true"
       />
       <Input
+        id={id}
         type="text"
         placeholder={placeholder}
         className="pl-9 pr-9"

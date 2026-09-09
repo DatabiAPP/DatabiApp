@@ -1,4 +1,5 @@
 import type { IParam, IPaginationInfo } from '@ikxvxn/databi-sharedtypes';
+import type { ReactNode } from 'react';
 
 export type { IPaginationInfo };
 
@@ -32,6 +33,7 @@ export interface TableColumn {
   label: string;
   type?: string;
   computed?: boolean;
+  render?: (value: unknown, row: Record<string, unknown>) => ReactNode;
 }
 
 /**

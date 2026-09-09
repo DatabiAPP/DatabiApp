@@ -1,4 +1,13 @@
-import { Database, Sliders, Users, ShieldCheck, Bell, FileText, LucideIcon } from 'lucide-react';
+import {
+  Database,
+  Sliders,
+  Users,
+  ShieldCheck,
+  Bell,
+  FileText,
+  LucideIcon,
+  Table2,
+} from 'lucide-react';
 import { CONFIGURATION_CENTER_BASE_PATH } from './navbarSchema';
 
 export type ConfigurationCenterItem = {
@@ -18,6 +27,11 @@ export const configurationCenterSchema: ConfigurationCenterItem[] = [
     key: 'parameters',
     icon: Sliders,
     href: `${CONFIGURATION_CENTER_BASE_PATH}/parametros`,
+  },
+  {
+    key: 'tableConfiguration',
+    icon: Table2,
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/configuracion-de-tablas`,
   },
   {
     key: 'userManagement',

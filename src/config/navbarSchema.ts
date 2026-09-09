@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 export const CONFIGURATION_CENTER_BASE_PATH = '/centro-de-ajustes';
+export const REPORTS_PATH = '/reportes';
 export const DATA_VIEWER_PATH = '/visor-datos';
 
 export type NavbarLocaleItem = {
@@ -67,8 +68,9 @@ export const navbarSchema = {
   ],
 
   secondaryMenu: [
-    { key: 'graphics', icon: ChartBar, href: '/', disabled: true },
-    { key: 'notifications', href: '/', icon: MessageSquare, disabled: true },
+    //{ key: 'graphics', icon: ChartBar, href: '/', disabled: true },
+    //{ key: 'notifications', href: '/', icon: MessageSquare, disabled: true },
+    { key: 'reports', href: REPORTS_PATH, icon: NotepadText },
     { key: 'configuration', href: CONFIGURATION_CENTER_BASE_PATH, icon: Cog },
   ],
 

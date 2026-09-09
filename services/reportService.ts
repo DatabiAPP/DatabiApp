@@ -6,21 +6,14 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getTableOrThrow } from './externalDbService.js';
 import { getServerTexts } from '../i18n/index.js';
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
+import type {
+  IExternalDb,
+  InvoiceReportQuery,
+  InvoiceReportResponse,
+  InvoiceReportRow,
+} from '@ikxvxn/databi-sharedtypes';
 
 const REPORT_EXTERNAL_DB_ID = '6a892d05836908e566a2227a';
-
-export interface InvoiceReportQuery {
-  startDate: string;
-  endDate: string;
-}
-
-export interface InvoiceReportRow {
-  customerName: string;
-  subtotal: number;
-  iva: number;
-  total: number;
-}
 
 function parseDate(value: string, fieldName: string, lang?: string): Date {
   const t = getServerTexts(lang);
@@ -33,7 +26,7 @@ function parseDate(value: string, fieldName: string, lang?: string): Date {
 export async function getInvoiceReport(
   query: InvoiceReportQuery,
   lang?: string
-): Promise<{ data: InvoiceReportRow[]; filters: InvoiceReportQuery }> {
+): Promise<InvoiceReportResponse> {
   const t = getServerTexts(lang);
 
   const startDate = parseDate(query.startDate, 'startDate', lang);

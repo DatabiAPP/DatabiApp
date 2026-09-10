@@ -8,6 +8,7 @@ import {
   getVirtualParamById,
   getVirtualParamsByTable,
   getVirtualParamsByDb,
+  getVirtualParamsByDbs,
   updateVirtualParam,
   deleteVirtualParam,
   startExcelUpload,
@@ -52,11 +53,22 @@ export const getParam = asyncHandler(async (req: Request, res: Response) => {
  */
 export const listParams = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const { externalDbId, tableName } = extractParams(req, ['externalDbId', 'tableName']);
+  const { externalDbId, externalDbIds, tableName } = extractParams(req, [
+    'externalDbId',
+    'externalDbIds',
+    'tableName',
+  ]);
 
   let virtualParams;
 
-  if (externalDbId && tableName) {
+  if (externalDbIds) {
+    const ids = externalDbIds
+      .split(',')
+      .map(id => id.trim())
+      .filter(Boolean);
+    assertOrThrow(ids.length > 0, 400, t.ERR_REQUIRED_FIELD('externalDbIds'));
+    virtualParams = await getVirtualParamsByDbs(ids);
+  } else if (externalDbId && tableName) {
     virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
   } else if (externalDbId) {
     virtualParams = await getVirtualParamsByDb(externalDbId);

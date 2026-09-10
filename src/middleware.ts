@@ -14,7 +14,10 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const PUBLIC_EXACT = ['/login'];
 const PUBLIC_PREFIXES = ['/auth', '/api'];
-const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
+// Debe ser distinto de la cookie HttpOnly del backend. En localhost las
+// cookies comparten host aunque frontend y backend usen puertos distintos.
+const SESSION_MARKER_COOKIE_NAME =
+  process.env.SESSION_MARKER_COOKIE_NAME ?? 'databi_session_marker';
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_EXACT.includes(pathname)) return true;
@@ -24,9 +27,21 @@ function isPublic(pathname: string): boolean {
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  if (isPublic(pathname)) return NextResponse.next();
+  if (isPublic(pathname)) {
+    if (pathname === '/login') {
+      const hasSensitiveQuery =
+        req.nextUrl.searchParams.has('email') || req.nextUrl.searchParams.has('password');
+      if (hasSensitiveQuery) {
+        const cleanUrl = req.nextUrl.clone();
+        cleanUrl.searchParams.delete('email');
+        cleanUrl.searchParams.delete('password');
+        return NextResponse.redirect(cleanUrl);
+      }
+    }
+    return NextResponse.next();
+  }
 
-  const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME);
+  const sessionCookie = req.cookies.get(SESSION_MARKER_COOKIE_NAME);
   if (!sessionCookie) {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = '/login';

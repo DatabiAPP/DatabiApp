@@ -17,7 +17,6 @@ import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
 import TableSelector from '@/components/tableViewer/TableSelector';
-import { SectionHeader } from '@/components/sectionHeader';
 import { StatItem } from '@/components/statItem';
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
@@ -38,10 +37,7 @@ export default function DataViewerPage() {
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
   const dataSourcesState = useAppSelector((state) => state.dataSources);
   const dataSourcesDisabled =
-    !selectedCompanyId ||
-    dataSourcesState.loadedCompanyId !== selectedCompanyId ||
-    dataSourcesState.activeRequestId !== null ||
-    dataSourcesState.error !== null;
+    !selectedCompanyId || dataSourcesState.loadedCompanyId !== selectedCompanyId;
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
   const common = locale.common;
@@ -321,24 +317,22 @@ export default function DataViewerPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-      <SeccionTitleGroup title={pageTexts.title} description={pageTexts.description} />
+      <SeccionTitleGroup title={pageTexts.title} description={pageTexts.description} Icon={List} />
 
-      <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-        <SectionHeader title={pageTexts.subtitle} Icon={List}>
-          {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
-            <div className="flex flex-row gap-6">
-              {viewerResult.totalItems > 0 && (
-                <StatItem icon={Table2}>{viewerResult.totalItems}</StatItem>
-              )}
+      <Card className="relative flex flex-1 flex-col gap-4 p-4 min-h-0">
+        {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
+          <div className="absolute right-4 top-4 flex flex-row gap-6">
+            {viewerResult.totalItems > 0 && (
+              <StatItem icon={Table2}>{viewerResult.totalItems}</StatItem>
+            )}
 
-              {viewerResult.lastSync && (
-                <StatItem icon={RefreshCw} dateTime={String(viewerResult.lastSync)}>
-                  {new Date(viewerResult.lastSync).toLocaleDateString()}
-                </StatItem>
-              )}
-            </div>
-          )}
-        </SectionHeader>
+            {viewerResult.lastSync && (
+              <StatItem icon={RefreshCw} dateTime={String(viewerResult.lastSync)}>
+                {new Date(viewerResult.lastSync).toLocaleDateString()}
+              </StatItem>
+            )}
+          </div>
+        )}
 
         <TableSelector
           dataSources={dataSources}
@@ -363,40 +357,40 @@ export default function DataViewerPage() {
                   clearAriaLabel={common.ariaLabels.clearSearch}
                 />
               </div>
-            <div
-              className="flex items-center justify-center size-10 border rounded-md bg-background"
-              role="status"
-            >
-              <RefreshCw
-                className={`size-4 ${viewerResult.loading ? 'animate-spin text-primary' : 'text-muted-foreground'}`}
-              />
-            </div>
+              <div
+                className="flex items-center justify-center size-10 border rounded-md bg-background"
+                role="status"
+              >
+                <RefreshCw
+                  className={`size-4 ${viewerResult.loading ? 'animate-spin text-primary' : 'text-muted-foreground'}`}
+                />
+              </div>
               {canLoadData && tableHasDefaultParams && (
                 <>
-                <button
-                  onClick={handleDownloadTemplate}
-                  disabled={isDownloadingTemplate || isUploadingExcel}
-                  className="flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors disabled:opacity-50"
-                  title={pageTexts.downloadTemplate}
-                >
-                  <Download className="size-4" />
-                </button>
-                <label
-                  className={`flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors cursor-pointer ${isUploadingExcel || isDownloadingTemplate ? 'opacity-50 pointer-events-none' : ''}`}
-                  title={pageTexts.uploadExcel}
-                >
-                  <Upload className="size-4" />
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadExcel(file);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                  <button
+                    onClick={handleDownloadTemplate}
+                    disabled={isDownloadingTemplate || isUploadingExcel}
+                    className="flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors disabled:opacity-50"
+                    title={pageTexts.downloadTemplate}
+                  >
+                    <Download className="size-4" />
+                  </button>
+                  <label
+                    className={`flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors cursor-pointer ${isUploadingExcel || isDownloadingTemplate ? 'opacity-50 pointer-events-none' : ''}`}
+                    title={pageTexts.uploadExcel}
+                  >
+                    <Upload className="size-4" />
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleUploadExcel(file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </>
               )}
             </div>

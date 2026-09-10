@@ -5,6 +5,7 @@ import { OriginFilter } from './filters/OriginFilter';
 import { ActionButton } from '@/components/ui/action-button';
 import { FunnelPlus, FilterX } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Label } from '@/components/ui/label';
 import type { getLocaleTexts } from '@/i18n';
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -43,8 +44,9 @@ export function DataSourceFilters({
   clearAriaLabel,
 }: DataSourceFiltersProps) {
   return (
-    <div className="flex flex-row gap-3">
-      <div className="flex flex-1 items-center gap-2">
+    <div className="flex flex-row items-end gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <Label>{pageDataSources.ariaLabels.search}</Label>
         <SearchInput
           value={searchQuery}
           onChange={(v) => {
@@ -58,34 +60,40 @@ export function DataSourceFilters({
           className="w-full"
         />
       </div>
-      <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
-        <StatusFilter
-          value={filters.status || ''}
-          options={filterOptions.status}
-          onChange={(value) => {
-            setFilters((prev) => ({ ...prev, status: value }));
-            setCurrentPage(1);
-          }}
-          disabled={isDisabled}
-          placeholder={pageDataSources.filterByStatus}
-          statusLabels={pageDataSources.status}
-        />
-      </div>
-      <div className="hidden lg:block lg:w-[180px] lg:flex-shrink-0">
-        <OriginFilter
-          value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}
-          options={originTypeMap}
-          onChange={(value) => {
-            setFilters((prev) => ({
-              ...prev,
-              typeOfOrigin: value !== undefined ? String(value) : '',
-            }));
-            setCurrentPage(1);
-          }}
-          disabled={isDisabled}
-          placeholder={pageDataSources.filterBySource}
-          allLabel={pageDataSources.allSources}
-        />
+      <div className="hidden lg:flex lg:flex-col lg:gap-1.5">
+        <Label>{pageDataSources.filterByCategory}</Label>
+        <div className="flex gap-3">
+          <div className="w-[180px] flex-shrink-0">
+            <StatusFilter
+              value={filters.status || ''}
+              options={filterOptions.status}
+              onChange={(value) => {
+                setFilters((prev) => ({ ...prev, status: value }));
+                setCurrentPage(1);
+              }}
+              disabled={isDisabled}
+              placeholder={pageDataSources.filterByStatus}
+              statusLabels={pageDataSources.status}
+              allLabel={pageDataSources.allStatuses}
+            />
+          </div>
+          <div className="w-[180px] flex-shrink-0">
+            <OriginFilter
+              value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}
+              options={originTypeMap}
+              onChange={(value) => {
+                setFilters((prev) => ({
+                  ...prev,
+                  typeOfOrigin: value !== undefined ? String(value) : '',
+                }));
+                setCurrentPage(1);
+              }}
+              disabled={isDisabled}
+              placeholder={pageDataSources.filterBySource}
+              allLabel={pageDataSources.allSources}
+            />
+          </div>
+        </div>
       </div>
       <ActionButton
         variant="outline"

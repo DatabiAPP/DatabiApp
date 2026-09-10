@@ -12,6 +12,7 @@ interface ParameterListProps {
   noFilteredText: string;
   statusConfig: Record<VirtualParameterStatus, StatusConfig>;
   dataSourceNames: Record<string, string>;
+  dataSourceOrigins: Record<string, string | number>;
   noData: boolean;
   noFilteredData: boolean;
   skeletonCount: number;
@@ -33,6 +34,7 @@ export function ParameterList({
   noFilteredText,
   statusConfig,
   dataSourceNames,
+  dataSourceOrigins,
   noData,
   noFilteredData,
   skeletonCount,
@@ -42,7 +44,7 @@ export function ParameterList({
 }: ParameterListProps) {
   if (loading) {
     return (
-      <div className="flex flex-col gap-2">
+          <div className="flex min-h-0 flex-col gap-2">
         {Array.from({ length: skeletonCount }).map((_, i) => (
           <ParameterCard key={i} loading ariaLabels={ariaLabels} />
         ))}
@@ -63,13 +65,14 @@ export function ParameterList({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+        <div className="flex min-h-0 flex-col gap-2">
       {items.map((param) => (
         <ParameterCard
           key={param.id}
           parameter={param}
           statusConfig={statusConfig}
           dataSourceName={dataSourceNames[param.externalDbId]}
+          dataSourceOrigin={dataSourceOrigins[param.externalDbId]}
           ariaLabels={ariaLabels}
           onEdit={() => onEdit(param.id ?? '')}
           onDelete={() => onDelete(param.id ?? '')}

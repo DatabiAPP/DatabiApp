@@ -1,36 +1,48 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { selectSelectedCompanyId } from '@/store/authSlice';
-import {
-  fetchDataSources,
-  selectNormalizedDataSources,
-} from '@/store/dataSourceSlice';
-import { fetchParameters } from '@/store/parameterSlice';
+import { clearSession, selectIsAuthenticated, selectSelectedCompanyId } from '@/store/authSlice';
+import { fetchDataSources } from '@/store/dataSourceSlice';
 
 const REFRESH_INTERVAL_MS = 180_000;
 
 export default function AppDataSync() {
   const dispatch = useAppDispatch();
+  const router = useRouter();
+  const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const dataSources = useAppSelector(selectNormalizedDataSources);
-  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
 
   useEffect(() => {
-    if (!selectedCompanyId) return;
-    void dispatch(fetchDataSources(selectedCompanyId));
-  }, [dispatch, selectedCompanyId]);
+    if (!isAuthenticated || !selectedCompanyId) return;
+
+    let cancelled = false;
+    let retryTimer: number | undefined;
+
+    const loadDataSources = async () => {
+      const result = await dispatch(fetchDataSources(selectedCompanyId));
+      if (!cancelled && fetchDataSources.rejected.match(result)) {
+        if (result.error?.name === 'ConditionError') return;
+        if (result.payload && result.payload.status === 401) {
+          dispatch(clearSession());
+          router.replace('/login');
+          return;
+        }
+        retryTimer = window.setTimeout(loadDataSources, 2000);
+      }
+    };
+
+    void loadDataSources();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, [dispatch, isAuthenticated, router, selectedCompanyId]);
 
   useEffect(() => {
-    if (!selectedCompanyId || loadedCompanyId !== selectedCompanyId || dataSources.length === 0) {
-      return;
-    }
-    void dispatch(fetchParameters(dataSources.map((source) => source.id)));
-  }, [dataSources, dispatch, loadedCompanyId, selectedCompanyId]);
-
-  useEffect(() => {
-    if (!selectedCompanyId) return;
+    if (!isAuthenticated || !selectedCompanyId) return;
 
     const refreshIfStale = () => {
       void dispatch(fetchDataSources(selectedCompanyId));
@@ -49,7 +61,7 @@ export default function AppDataSync() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.clearInterval(intervalId);
     };
-  }, [dispatch, selectedCompanyId]);
+  }, [dispatch, isAuthenticated, selectedCompanyId]);
 
   return null;
 }

@@ -18,15 +18,19 @@ import { NextResponse } from 'next/server';
  * la hace el backend en cada llamada a la API con su propia cookie HttpOnly.
  */
 
-const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
+// No reutilizar SESSION_COOKIE_NAME: en localhost el navegador comparte
+// cookies entre puertos y este marker sobrescribiría la sesión del backend.
+const SESSION_MARKER_COOKIE_NAME =
+  process.env.SESSION_MARKER_COOKIE_NAME ?? 'databi_session_marker';
 // 7 días, igual que la sesión del backend
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 
-export async function POST() {
+export async function POST(request: Request) {
   const response = NextResponse.json({ ok: true });
-  response.cookies.set(SESSION_COOKIE_NAME, '1', {
+  const isHttps = new URL(request.url).protocol === 'https:';
+  response.cookies.set(SESSION_MARKER_COOKIE_NAME, '1', {
     httpOnly: true,
-    secure: true,
+    secure: isHttps,
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_MAX_AGE,
@@ -36,6 +40,6 @@ export async function POST() {
 
 export async function DELETE() {
   const response = NextResponse.json({ ok: true });
-  response.cookies.delete(SESSION_COOKIE_NAME);
+  response.cookies.delete(SESSION_MARKER_COOKIE_NAME);
   return response;
 }

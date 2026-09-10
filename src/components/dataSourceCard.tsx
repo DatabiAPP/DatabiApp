@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusConfig } from '@/config/pagesSchema';
 import { StatItem } from '@/components/statItem';
+import { ENTITY_CARD_CLASS_NAME } from '@/components/entityCardStyles';
 import type { NormalizedDataSource } from '@/store/dataSourceSlice';
 
 interface DataSourceCardProps {
@@ -79,7 +80,7 @@ export function DataSourceCard({
 
   return (
     <Card
-      className="entity-card group h-22"
+      className={ENTITY_CARD_CLASS_NAME}
       role="article"
       aria-label={
         loading ? ariaLabels?.dataSource : `${ariaLabels?.dataSource}: ${source?.typeOfOrigin}`

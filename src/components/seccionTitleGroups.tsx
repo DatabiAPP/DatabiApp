@@ -1,16 +1,24 @@
 import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 type SeccionTitleGroupProps = {
   title: string;
   description?: string;
   Icon?: LucideIcon;
   ordinal?: number;
+  action?: ReactNode;
 };
 
-export function SeccionTitleGroup({ title, description }: SeccionTitleGroupProps) {
+export function SeccionTitleGroup({ title, description, Icon, action }: SeccionTitleGroupProps) {
   return (
     <div className="mb-2 mt-4 text-left">
-      <h2 className="text-xl font-bold tracking-tight text-foreground text-left">{title}</h2>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-2">
+          {Icon && <Icon className="h-6 w-6 shrink-0 text-[var(--databi-primary)]" />}
+          <h2 className="text-xl font-bold tracking-tight text-foreground text-left">{title}</h2>
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
       {description && (
         <p className="text-base mt-2 text-muted-foreground text-left">{description}</p>
       )}

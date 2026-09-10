@@ -1,5 +1,5 @@
 'use client';
-import { DatabaseZap } from 'lucide-react';
+import { Database, DatabaseZap } from 'lucide-react';
 import { useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -10,26 +10,24 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useAppSelector } from '@/hooks/useStore';
-import {
-  selectNormalizedDataSources,
-  type NormalizedDataSource,
-} from '@/store/dataSourceSlice';
+import { selectNormalizedDataSources, type NormalizedDataSource } from '@/store/dataSourceSlice';
+import { selectSelectedCompanyId } from '@/store/authSlice';
 import React, { Suspense } from 'react';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
 import { useDeleteDataSource } from '@/hooks/useDeleteDataSource';
-import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
 import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
+import { ActionButton } from '@/components/ui/action-button';
+import { DATA_SOURCES_PAGE_SIZE } from '@/config/listPageSizes';
 const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
-
-// Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
-const ITEMS_PER_PAGE = 50;
 
 export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
+  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
+  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
   const error = useAppSelector((state) => state.dataSources.error);
   // Locale y textos
   const locale = getLocaleTexts();
@@ -69,7 +67,7 @@ export default function DataSourcesPage() {
     filterConfigs,
     { status: '', typeOfOrigin: '' },
     '',
-    ITEMS_PER_PAGE
+    DATA_SOURCES_PAGE_SIZE
   );
 
   // Configuración de estados y helpers
@@ -79,7 +77,8 @@ export default function DataSourcesPage() {
     isFilterValue(filters.status) ||
     isFilterValue(filters.typeOfOrigin) ||
     String(searchQuery).trim() !== '';
-  const noData = dataSources.length === 0;
+  const initialLoading = !error && (!selectedCompanyId || loadedCompanyId !== selectedCompanyId);
+  const noData = dataSources.length === 0 && !dataSourcesLoading && !initialLoading;
   const noFilteredData = currentItems.length === 0;
   const isDisabled = Boolean(noData || error);
 
@@ -109,17 +108,24 @@ export default function DataSourcesPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
-      <SeccionTitleGroup title={pageDataSources.title} description={pageDataSources.description} />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 mx-2 relative">
+      <SeccionTitleGroup
+        title={pageDataSources.title}
+        description={pageDataSources.description}
+        Icon={Database}
+        action={
+          <ActionButton
+            variant="primary"
+            icon={<DatabaseZap />}
+            onClick={handleAddDataSource}
+            aria-label={pageDataSources.addButton}
+          >
+            {pageDataSources.addButtonShort}
+          </ActionButton>
+        }
+      />
 
       <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-        <DataSourceHeader
-          subtitle={pageDataSources.subtitle}
-          addButtonShort={pageDataSources.addButtonShort}
-          addButtonAria={pageDataSources.addButton}
-          onAdd={handleAddDataSource}
-        />
-
         <div className="flex flex-col gap-3">
           <DataSourceFilters
             filters={filters}
@@ -153,11 +159,15 @@ export default function DataSourcesPage() {
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col min-h-0 overflow-auto ">
+        <div
+          className={`flex min-h-0 flex-1 flex-col overscroll-contain ${
+            dataSourcesLoading || initialLoading ? 'overflow-hidden' : 'overflow-y-auto'
+          }`}
+        >
           <DataSourceList
-            itemsPerPage={ITEMS_PER_PAGE}
+            itemsPerPage={DATA_SOURCES_PAGE_SIZE}
             currentItems={currentItems}
-            isLoading={dataSourcesLoading}
+            isLoading={dataSourcesLoading || initialLoading}
             noData={noData}
             noFilteredData={noFilteredData}
             pageDataSources={pageDataSources}

@@ -3,6 +3,7 @@ import { originTypeMap } from '@/config/origins';
 import { OriginFilter } from './filters/OriginFilter';
 import type { getLocaleTexts } from '@/i18n';
 import type { Dispatch, SetStateAction } from 'react';
+import { Label } from '@/components/ui/label';
 
 type LocaleDataSources = ReturnType<typeof getLocaleTexts>['pages']['dataSources'];
 
@@ -25,6 +26,7 @@ export function DataSourceMobileFilters({
 }: DataSourceMobileFiltersProps) {
   return (
     <div className="flex flex-col gap-3">
+      <Label>{pageDataSources.filterByCategory}</Label>
       <StatusFilter
         value={filters.status || ''}
         options={filterOptions.status}
@@ -35,6 +37,7 @@ export function DataSourceMobileFilters({
         disabled={isDisabled}
         placeholder={pageDataSources.filterByStatus}
         statusLabels={pageDataSources.status}
+        allLabel={pageDataSources.allStatuses}
       />
       <OriginFilter
         value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}

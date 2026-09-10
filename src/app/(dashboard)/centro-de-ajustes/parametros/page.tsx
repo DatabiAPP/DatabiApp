@@ -20,18 +20,20 @@ import {
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { getParameterStatusConfig } from '@/config/pagesSchema';
 import { ParameterList } from '@/components/parameters/ParameterList';
-import { ParameterHeader } from '@/components/parameters/ParameterHeader';
 import { ParameterFilters } from '@/components/parameters/ParameterFilters';
 import { ParameterMobileFilters } from '@/components/parameters/ParameterMobileFilters';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
 import { ParameterModalMode } from '@/types/parameterModal';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { ActionButton } from '@/components/ui/action-button';
+import { getParameterPresentation } from '@/i18n/sourceAliases';
+import { useParameterDataSync } from '@/hooks/useParameterDataSync';
 import type { VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
 
 const ParameterModal = React.lazy(() => import('@/components/appModals/ParameterModal'));
 
 // Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
 const ITEMS_PER_PAGE = 50;
+const SKELETON_COUNT = 8;
 
 export default function ParametrosPage() {
   const locale = getLocaleTexts();
@@ -41,6 +43,11 @@ export default function ParametrosPage() {
   const loading = useAppSelector(selectParametersLoading);
   const error = useAppSelector(selectParametersError);
   const dataSources = useAppSelector(selectNormalizedDataSources);
+  const selectedCompanyId = useAppSelector((state) => state.auth.selectedCompanyId);
+  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const dataSourcesLoadedAt = useAppSelector((state) => state.dataSources.loadedAt);
+  const dataSourcesError = useAppSelector((state) => state.dataSources.error);
+  const parametersLoadedAt = useAppSelector((state) => state.parameter.loadedAt);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ParameterModalMode>(ParameterModalMode.Create);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
@@ -54,25 +61,45 @@ export default function ParametrosPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   const { remove: removeParameter } = useDeleteParameter();
+  useParameterDataSync();
 
   // Mapa externalDbId → nombre para las cards
   const dataSourceNames = useMemo(
     () => Object.fromEntries(dataSources.map((ds) => [ds.id, ds.name])),
     [dataSources]
   );
+  const dataSourceOrigins = useMemo(
+    () => Object.fromEntries(dataSources.map((ds) => [ds.id, ds.typeOfOrigin])),
+    [dataSources]
+  );
 
-  // Enriquecer parámetros con nombre de fuente para que la búsqueda los encuentre
+  // Enriquecer parámetros con nombre de fuente y aliases para filtros y búsqueda.
   const enrichedParameters = useMemo(
     () =>
       parameters.map((param) => ({
         ...param,
         externalDbName: dataSourceNames[param.externalDbId] || param.externalDbId,
+        ...getParameterPresentation(
+          dataSourceOrigins[param.externalDbId],
+          param.tableName,
+          param.name
+        ),
       })),
-    [parameters, dataSourceNames]
+    [parameters, dataSourceNames, dataSourceOrigins]
   );
 
-  const filterConfigs: { attribute: keyof VirtualParam; allLabel: string }[] = [
+  const tableOptionLabels = useMemo(
+    () => Object.fromEntries(enrichedParameters.map((param) => [param.tableName, param.table])),
+    [enrichedParameters]
+  );
+
+  const filterConfigs: {
+    attribute: 'status' | 'externalDbName' | 'tableName';
+    allLabel: string;
+  }[] = [
     { attribute: 'status', allLabel: page.allStatuses },
+    { attribute: 'externalDbName', allLabel: page.allSourceNames },
+    { attribute: 'tableName', allLabel: page.allTables },
   ];
 
   const {
@@ -87,9 +114,9 @@ export default function ParametrosPage() {
     totalPages,
     resetFilters,
   } = useFilteredData(
-    enrichedParameters as VirtualParam[],
+    enrichedParameters,
     filterConfigs,
-    { status: '' },
+    { status: '', externalDbName: '', tableName: '' },
     '',
     ITEMS_PER_PAGE
   );
@@ -98,10 +125,19 @@ export default function ParametrosPage() {
     page.status as Record<VirtualParameterStatus, string>
   );
 
-  const hasActiveFilters = Boolean(filters.status) || String(searchQuery).trim() !== '';
-  const noData = parameters.length === 0;
+  const hasActiveFilters = Object.values(filters).some(Boolean) || String(searchQuery).trim() !== '';
+  const dataSourcesReady =
+    Boolean(selectedCompanyId) &&
+    loadedCompanyId === selectedCompanyId &&
+    dataSourcesLoadedAt !== null;
+  const isInitialLoading =
+    !error &&
+    !dataSourcesError &&
+    (!dataSourcesReady || (dataSources.length > 0 && parametersLoadedAt === null));
+  const listError = error ?? dataSourcesError;
+  const noData = parameters.length === 0 && !isInitialLoading;
   const noFilteredData = currentItems.length === 0;
-  const isDisabled = Boolean(noData || error);
+  const isDisabled = Boolean((noData && !isInitialLoading) || listError);
 
   const handleAdd = () => {
     setModalMode(ParameterModalMode.Create);
@@ -127,24 +163,30 @@ export default function ParametrosPage() {
     setToDeleteId(undefined);
   }, [toDeleteId, removeParameter]);
 
-  const statusAllLabel = '__all__';
-
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
-      <SeccionTitleGroup title={page.title} description={page.description} />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 mx-2 relative">
+      <SeccionTitleGroup
+        title={page.title}
+        description={page.description}
+        Icon={Sliders}
+        action={
+          <ActionButton
+            variant="primary"
+            icon={<Sliders />}
+            onClick={handleAdd}
+            aria-label={page.addButton}
+          >
+            {page.addButtonShort}
+          </ActionButton>
+        }
+      />
 
       <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-        <ParameterHeader
-          subtitle={page.subtitle}
-          addButtonShort={page.addButtonShort}
-          addButtonAria={page.addButton}
-          onAdd={handleAdd}
-        />
-
         <div className="flex flex-col gap-3">
           <ParameterFilters
             filters={filters}
             filterOptions={filterOptions}
+            tableOptionLabels={tableOptionLabels}
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             setFilters={setFilters}
@@ -156,12 +198,11 @@ export default function ParametrosPage() {
             isDisabled={isDisabled}
             pageParameters={page}
             clearAriaLabel={common.ariaLabels.clearSearch}
-            statusAllLabel={statusAllLabel}
           />
 
           <div
             className={`overflow-hidden transition-all duration-500 lg:hidden ${
-              showFilters ? 'max-h-[80px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
+              showFilters ? 'max-h-[280px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
             }`}
           >
             <ParameterMobileFilters
@@ -171,22 +212,23 @@ export default function ParametrosPage() {
               setCurrentPage={setCurrentPage}
               isDisabled={isDisabled}
               pageParameters={page}
-              statusAllLabel={statusAllLabel}
+              tableOptionLabels={tableOptionLabels}
             />
           </div>
         </div>
 
         {/* Lista */}
-        <div className="flex flex-1 flex-col min-h-0 overflow-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <ParameterList
             items={currentItems}
-            loading={loading}
-            error={error}
+            loading={loading || isInitialLoading}
+            error={listError}
             noDataText={page.noParameters}
             noFilteredText={page.noFilteredParameters}
             statusConfig={statusConfig}
             dataSourceNames={dataSourceNames}
-            skeletonCount={ITEMS_PER_PAGE}
+            dataSourceOrigins={dataSourceOrigins}
+            skeletonCount={SKELETON_COUNT}
             ariaLabels={page.ariaLabels}
             noData={noData}
             noFilteredData={noFilteredData}

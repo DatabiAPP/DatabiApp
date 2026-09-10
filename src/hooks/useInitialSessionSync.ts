@@ -1,10 +1,19 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from './useStore';
-import { selectIsAuthenticated, setSession, setSelectedCompany } from '@/store/authSlice';
+import {
+  clearSession,
+  selectIsAuthenticated,
+  setSession,
+  setSelectedCompany,
+} from '@/store/authSlice';
 import { getSession } from '@/api/authService';
+
+const SESSION_CHECK_RETRIES = 3;
+const SESSION_RETRY_DELAY_MS = 1500;
+const SESSION_NETWORK_RETRIES = 3;
 
 /**
  * Hook para sincronizar la sesión cuando carga la app.
@@ -29,19 +38,16 @@ export function useInitialSessionSync() {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
-  const hasChecked = useRef(false);
-
   useEffect(() => {
-    // Evitar verificar múltiples veces
-    if (hasChecked.current || isAuthenticated) return;
-    hasChecked.current = true;
+    if (isAuthenticated) return;
     let cancelled = false;
     let retryTimer: number | undefined;
+    let unauthenticatedChecks = 0;
+    let networkFailures = 0;
 
     const retry = () => {
       if (!cancelled) {
-        hasChecked.current = false;
-        retryTimer = window.setTimeout(syncSession, 1500);
+        retryTimer = window.setTimeout(syncSession, SESSION_RETRY_DELAY_MS);
       }
     };
 
@@ -49,7 +55,11 @@ export function useInitialSessionSync() {
       try {
         const response = await getSession();
         if (response?.session) {
+          networkFailures = 0;
           dispatch(setSession(response.session));
+          void fetch('/api/auth/marker', { method: 'POST' }).catch(() => {
+            console.debug('[AUTH] Session marker could not be refreshed');
+          });
 
           const companyIds = response.session.user.companyIds ?? [];
 
@@ -64,10 +74,23 @@ export function useInitialSessionSync() {
           return;
         }
 
-        retry();
+        networkFailures = 0;
+        unauthenticatedChecks += 1;
+        if (unauthenticatedChecks < SESSION_CHECK_RETRIES) {
+          retry();
+          return;
+        }
+
+        dispatch(clearSession());
+        router.replace('/login');
       } catch {
-        retry();
-        console.debug('[AUTH] No active session found');
+        networkFailures += 1;
+        if (networkFailures < SESSION_NETWORK_RETRIES) {
+          retry();
+          return;
+        }
+
+        console.debug('[AUTH] Session check deferred after network failures');
       }
     }
 

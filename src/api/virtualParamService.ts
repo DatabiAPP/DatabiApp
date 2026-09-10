@@ -39,6 +39,13 @@ export async function getVirtualParamsByExternalDb(externalDbId: string): Promis
   return apiFetch(VIRTUAL_PARAMS_BY_DB_PATH(externalDbId), { method: 'GET' });
 }
 
+export async function getVirtualParamsByExternalDbs(
+  externalDbIds: string[]
+): Promise<VirtualParam[]> {
+  const params = new URLSearchParams({ externalDbIds: externalDbIds.join(',') });
+  return apiFetch(`${VIRTUAL_PARAMS_PATH}?${params.toString()}`, { method: 'GET' });
+}
+
 export async function getVirtualParamsByTable(
   externalDbId: string,
   tableName: string

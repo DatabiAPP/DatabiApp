@@ -178,7 +178,7 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
         <p className="text-white text-sm mt-1">{t.subtitle}</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+      <form method="post" onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         {/* Email */}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="email" className="text-white text-sm">

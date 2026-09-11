@@ -11,7 +11,6 @@ import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useAppSelector } from '@/hooks/useStore';
 import { selectNormalizedDataSources, type NormalizedDataSource } from '@/store/dataSourceSlice';
-import { selectSelectedCompanyId } from '@/store/authSlice';
 import React, { Suspense } from 'react';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
 import { useDeleteDataSource } from '@/hooks/useDeleteDataSource';
@@ -20,14 +19,14 @@ import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
 import { ActionButton } from '@/components/ui/action-button';
-import { DATA_SOURCES_PAGE_SIZE } from '@/config/listPageSizes';
 const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
+
+// Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
+const ITEMS_PER_PAGE = 50;
 
 export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
-  const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
   const error = useAppSelector((state) => state.dataSources.error);
   // Locale y textos
   const locale = getLocaleTexts();
@@ -67,7 +66,7 @@ export default function DataSourcesPage() {
     filterConfigs,
     { status: '', typeOfOrigin: '' },
     '',
-    DATA_SOURCES_PAGE_SIZE
+    ITEMS_PER_PAGE
   );
 
   // Configuración de estados y helpers
@@ -77,8 +76,7 @@ export default function DataSourcesPage() {
     isFilterValue(filters.status) ||
     isFilterValue(filters.typeOfOrigin) ||
     String(searchQuery).trim() !== '';
-  const initialLoading = !error && (!selectedCompanyId || loadedCompanyId !== selectedCompanyId);
-  const noData = dataSources.length === 0 && !dataSourcesLoading && !initialLoading;
+  const noData = dataSources.length === 0;
   const noFilteredData = currentItems.length === 0;
   const isDisabled = Boolean(noData || error);
 
@@ -145,7 +143,7 @@ export default function DataSourcesPage() {
 
           <div
             className={`overflow-hidden transition-all duration-500 lg:hidden ${
-              showFilters ? 'max-h-[160px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
+              showFilters ? 'max-h-[120px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
             }`}
           >
             <DataSourceMobileFilters
@@ -159,15 +157,11 @@ export default function DataSourcesPage() {
           </div>
         </div>
 
-        <div
-          className={`flex min-h-0 flex-1 flex-col overscroll-contain ${
-            dataSourcesLoading || initialLoading ? 'overflow-hidden' : 'overflow-y-auto'
-          }`}
-        >
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <DataSourceList
-            itemsPerPage={DATA_SOURCES_PAGE_SIZE}
+            itemsPerPage={ITEMS_PER_PAGE}
             currentItems={currentItems}
-            isLoading={dataSourcesLoading || initialLoading}
+            isLoading={dataSourcesLoading}
             noData={noData}
             noFilteredData={noFilteredData}
             pageDataSources={pageDataSources}

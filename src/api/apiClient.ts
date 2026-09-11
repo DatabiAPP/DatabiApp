@@ -5,7 +5,7 @@ const API_TIMEOUT_MS = 15_000;
 export class ApiError extends Error {
   constructor(
     message: string,
-    public readonly status: number,
+    public readonly status: number
   ) {
     super(message);
     this.name = 'ApiError';

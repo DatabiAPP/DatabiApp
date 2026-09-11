@@ -28,11 +28,10 @@ import { ActionButton } from '@/components/ui/action-button';
 import { getParameterPresentation } from '@/i18n/sourceAliases';
 import { useParameterDataSync } from '@/hooks/useParameterDataSync';
 import type { VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
+import { PARAMETERS_PAGE_SIZE } from '@/config/listPageSizes';
 
 const ParameterModal = React.lazy(() => import('@/components/appModals/ParameterModal'));
 
-// Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
-const ITEMS_PER_PAGE = 50;
 const SKELETON_COUNT = 8;
 
 export default function ParametrosPage() {
@@ -118,7 +117,7 @@ export default function ParametrosPage() {
     filterConfigs,
     { status: '', externalDbName: '', tableName: '' },
     '',
-    ITEMS_PER_PAGE
+    PARAMETERS_PAGE_SIZE
   );
 
   const statusConfig = getParameterStatusConfig(

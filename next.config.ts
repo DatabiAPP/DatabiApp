@@ -1,10 +1,9 @@
 import type { NextConfig } from 'next';
+import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 
-const nextConfig: NextConfig = {
-  // Disable Next.js automatic Google font optimization to avoid
-  // attempting to download fonts at build/dev time when network
-  // access to fonts.gstatic.com is blocked.
-  optimizeFonts: false,
-};
-
-export default nextConfig;
+export default function nextConfig(phase: string): NextConfig {
+  return {
+    // Evita que `next build` sobrescriba los artefactos de un servidor dev activo.
+    distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
+  };
+}

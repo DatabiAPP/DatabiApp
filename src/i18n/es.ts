@@ -369,7 +369,6 @@ export const es = {
       detailModalTitle: 'Detalle del Registro',
       generalInfo: 'Información General',
       parameters: 'Parámetros',
-      configureParams: 'Configuración de Parámetros',
       noAdditionalFields: 'No hay campos adicionales para este registro',
       noConfiguredParams: 'No hay parámetros configurados para esta tabla',
       editParams: {
@@ -486,6 +485,10 @@ export const es = {
       addButtonShort: 'Agregar',
       noParameters: 'No hay parámetros configurados.',
       noFilteredParameters: 'No hay parámetros con los filtros actuales.',
+      groupedView: 'Agrupar por tabla y fuente',
+      individualView: 'Mostrar parámetros individuales',
+      groupedViewActive: 'Vista agrupada por tabla y fuente',
+      individualViewActive: 'Vista individual de parámetros',
       searchPlaceholder: 'Buscar parámetros...',
       filterByCategory: 'Filtro por categoría',
       filterByStatus: 'Filtrar por estado',

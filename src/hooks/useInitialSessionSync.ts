@@ -11,10 +11,6 @@ import {
 } from '@/store/authSlice';
 import { getSession } from '@/api/authService';
 
-const SESSION_CHECK_RETRIES = 3;
-const SESSION_RETRY_DELAY_MS = 1500;
-const SESSION_NETWORK_RETRIES = 3;
-
 /**
  * Hook para sincronizar la sesión cuando carga la app.
  * Verifica GET /auth/session (usa la cookie HttpOnly de sesión).
@@ -42,12 +38,10 @@ export function useInitialSessionSync() {
     if (isAuthenticated) return;
     let cancelled = false;
     let retryTimer: number | undefined;
-    let unauthenticatedChecks = 0;
-    let networkFailures = 0;
 
     const retry = () => {
       if (!cancelled) {
-        retryTimer = window.setTimeout(syncSession, SESSION_RETRY_DELAY_MS);
+        retryTimer = window.setTimeout(syncSession, 1500);
       }
     };
 
@@ -55,11 +49,7 @@ export function useInitialSessionSync() {
       try {
         const response = await getSession();
         if (response?.session) {
-          networkFailures = 0;
           dispatch(setSession(response.session));
-          void fetch('/api/auth/marker', { method: 'POST' }).catch(() => {
-            console.debug('[AUTH] Session marker could not be refreshed');
-          });
 
           const companyIds = response.session.user.companyIds ?? [];
 
@@ -74,23 +64,11 @@ export function useInitialSessionSync() {
           return;
         }
 
-        networkFailures = 0;
-        unauthenticatedChecks += 1;
-        if (unauthenticatedChecks < SESSION_CHECK_RETRIES) {
-          retry();
-          return;
-        }
-
         dispatch(clearSession());
         router.replace('/login');
       } catch {
-        networkFailures += 1;
-        if (networkFailures < SESSION_NETWORK_RETRIES) {
-          retry();
-          return;
-        }
-
-        console.debug('[AUTH] Session check deferred after network failures');
+        retry();
+        console.debug('[AUTH] No active session found');
       }
     }
 

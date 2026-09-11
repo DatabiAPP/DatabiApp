@@ -7,6 +7,7 @@ import { clearSession, selectIsAuthenticated, selectSelectedCompanyId } from '@/
 import { fetchDataSources } from '@/store/dataSourceSlice';
 
 const REFRESH_INTERVAL_MS = 180_000;
+const RETRY_INTERVAL_MS = 10_000;
 
 export default function AppDataSync() {
   const dispatch = useAppDispatch();
@@ -18,7 +19,7 @@ export default function AppDataSync() {
     if (!isAuthenticated || !selectedCompanyId) return;
 
     let cancelled = false;
-    let retryTimer: number | undefined;
+    let retryTimeoutId: number | undefined;
 
     const loadDataSources = async () => {
       const result = await dispatch(fetchDataSources(selectedCompanyId));
@@ -29,36 +30,33 @@ export default function AppDataSync() {
           router.replace('/login');
           return;
         }
-        retryTimer = window.setTimeout(loadDataSources, 2000);
+        retryTimeoutId = window.setTimeout(loadDataSources, RETRY_INTERVAL_MS);
       }
     };
 
+    const retryNow = () => {
+      if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
+      void loadDataSources();
+    };
+
     void loadDataSources();
+    window.addEventListener('online', retryNow);
 
     return () => {
       cancelled = true;
-      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
+      window.removeEventListener('online', retryNow);
     };
   }, [dispatch, isAuthenticated, router, selectedCompanyId]);
 
   useEffect(() => {
     if (!isAuthenticated || !selectedCompanyId) return;
 
-    const refreshIfStale = () => {
+    const intervalId = window.setInterval(() => {
       void dispatch(fetchDataSources(selectedCompanyId));
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refreshIfStale();
-    };
-
-    window.addEventListener('focus', refreshIfStale);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    const intervalId = window.setInterval(refreshIfStale, REFRESH_INTERVAL_MS);
+    }, REFRESH_INTERVAL_MS);
 
     return () => {
-      window.removeEventListener('focus', refreshIfStale);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.clearInterval(intervalId);
     };
   }, [dispatch, isAuthenticated, selectedCompanyId]);

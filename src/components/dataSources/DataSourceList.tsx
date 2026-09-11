@@ -39,7 +39,6 @@ export function DataSourceList({
 }: DataSourceListProps) {
   const originTypeMap = useAppSelector(selectOriginTypeMap);
   const error = useAppSelector((state) => state.dataSources.error);
-  const skeletonCount = Math.min(itemsPerPage, 8);
 
   const cardAriaLabels = {
     dataSource: pageDataSources.ariaLabels.dataSource,
@@ -52,7 +51,7 @@ export function DataSourceList({
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {isLoading ? (
         <>
-          {Array.from({ length: skeletonCount }).map((_, i) => (
+          {Array.from({ length: itemsPerPage }).map((_, i) => (
             <DataSourceCard key={i} loading ariaLabels={cardAriaLabels} />
           ))}
         </>

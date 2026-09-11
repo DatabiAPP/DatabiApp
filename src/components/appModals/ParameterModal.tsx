@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Sliders } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import StepDataAndTable from '@/components/appModals/parameterModalComponents/StepDataAndTable';
@@ -155,7 +156,7 @@ function ParameterModal({
   );
 
   const [, step1IsActive, step2IsActive, step3IsActive] = isActive;
-  const [step1ReadOnly, step2ReadOnly, step3ReadOnly] = readOnly;
+  const [, , step2ReadOnly] = readOnly;
 
   // Estado editable para detectar cambios en modo Edit
   // Forma siempre consistente para que JSON.stringify sea comparable correctamente
@@ -454,7 +455,7 @@ function ParameterModal({
             <DialogTitle id="param-modal-title" className="sr-only">
               {modalTitle}
             </DialogTitle>
-            <SeccionTitleGroup title={modalTitle} description={modal.description} />
+            <SeccionTitleGroup title={modalTitle} description={modal.description} Icon={Sliders} />
           </DialogHeader>
 
           <div className="flex flex-col gap-4 mt-2">

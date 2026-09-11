@@ -45,7 +45,7 @@ export function DataSourceFilters({
 }: DataSourceFiltersProps) {
   return (
     <div className="flex flex-row items-end gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex flex-1 flex-col gap-1.5">
         <Label>{pageDataSources.ariaLabels.search}</Label>
         <SearchInput
           value={searchQuery}
@@ -74,7 +74,6 @@ export function DataSourceFilters({
               disabled={isDisabled}
               placeholder={pageDataSources.filterByStatus}
               statusLabels={pageDataSources.status}
-              allLabel={pageDataSources.allStatuses}
             />
           </div>
           <div className="w-[180px] flex-shrink-0">

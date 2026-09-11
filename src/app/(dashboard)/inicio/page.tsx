@@ -37,7 +37,10 @@ export default function DataViewerPage() {
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
   const dataSourcesState = useAppSelector((state) => state.dataSources);
   const dataSourcesDisabled =
-    !selectedCompanyId || dataSourcesState.loadedCompanyId !== selectedCompanyId;
+    !selectedCompanyId ||
+    dataSourcesState.loadedCompanyId !== selectedCompanyId ||
+    dataSourcesState.activeRequestId !== null ||
+    dataSourcesState.error !== null;
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
   const common = locale.common;
@@ -223,12 +226,6 @@ export default function DataViewerPage() {
     return () => clearTimeout(timer);
   }, [searchInput, canLoadData]);
 
-  // Refleja en la lista cacheada un VirtualParam actualizado (p. ej. categorías agregadas),
-  // para que sobreviva a cerrar/reabrir el modal o cambiar de fila.
-  const handleParameterUpdated = useCallback((parameter: VirtualParam) => {
-    setDetailVirtualParams((prev) => prev.map((vp) => (vp.id === parameter.id ? parameter : vp)));
-  }, []);
-
   const handleRefresh = useCallback(() => {
     if (canLoadData) {
       viewerResult.refresh();
@@ -321,7 +318,7 @@ export default function DataViewerPage() {
 
       <Card className="relative flex flex-1 flex-col gap-4 p-4 min-h-0">
         {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
-          <div className="absolute right-4 top-4 flex flex-row gap-6">
+          <div className="pointer-events-none absolute right-4 top-4 flex flex-row gap-6">
             {viewerResult.totalItems > 0 && (
               <StatItem icon={Table2}>{viewerResult.totalItems}</StatItem>
             )}
@@ -453,7 +450,6 @@ export default function DataViewerPage() {
           rowKey={detailRowKey}
           rowKeyLoading={rowKeyLoading}
           onSaved={handleParamsSaved}
-          onParameterUpdated={handleParameterUpdated}
         />
       )}
     </div>

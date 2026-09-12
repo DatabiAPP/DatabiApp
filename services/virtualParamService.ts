@@ -262,6 +262,13 @@ export const getVirtualParamsByDb = async (externalDbId: string) => {
 };
 
 /**
+ * Obtiene los parámetros de varias fuentes en una sola consulta.
+ */
+export const getVirtualParamsByDbs = async (externalDbIds: string[]) => {
+  return VirtualParamModel.find({ externalDbId: { $in: externalDbIds } }).exec();
+};
+
+/**
  * Actualiza un VirtualParam.
  * Reglas según estado:
  * - 'initializing' | 'running' | 'deleting': solo defaultValue, status y errorMessage.

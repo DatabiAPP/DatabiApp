@@ -11,6 +11,11 @@
       "static/chunks/main-app.js",
       "static/chunks/app/error.js"
     ],
+    "/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/page.js"
+    ],
     "/(dashboard)/layout": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
@@ -26,10 +31,10 @@
       "static/chunks/main-app.js",
       "static/chunks/app/(dashboard)/loading.js"
     ],
-    "/(dashboard)/centro-de-ajustes/page": [
+    "/(dashboard)/inicio/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/(dashboard)/centro-de-ajustes/page.js"
+      "static/chunks/app/(dashboard)/inicio/page.js"
     ],
     "/(dashboard)/reportes/page": [
       "static/chunks/webpack.js",
@@ -41,15 +46,10 @@
       "static/chunks/main-app.js",
       "static/chunks/app/(dashboard)/reportes/clientes/page.js"
     ],
-    "/(dashboard)/inicio/page": [
+    "/(dashboard)/centro-de-ajustes/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/(dashboard)/inicio/page.js"
-    ],
-    "/(dashboard)/centro-de-ajustes/parametros/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/(dashboard)/centro-de-ajustes/parametros/page.js"
+      "static/chunks/app/(dashboard)/centro-de-ajustes/page.js"
     ],
     "/_not-found/page": [
       "static/chunks/webpack.js",

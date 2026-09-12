@@ -1,20 +1,31 @@
 import { apiFetch } from './apiClient';
 import type {
-  InvoiceReportQuery,
+  ClientReportsResponse,
+  InvoiceReportRequest,
   InvoiceReportResponse,
+  ReportDefinition,
 } from '@ikxvxn/databi-sharedtypes';
 
-export type { InvoiceReportQuery, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
+export type {
+  ClientReportsResponse,
+  InvoiceReportRequest,
+  InvoiceReportResponse,
+  ReportDefinition,
+} from '@ikxvxn/databi-sharedtypes';
 
-export function fetchInvoiceReport(
-  query: InvoiceReportQuery
+export function fetchReports(externalDbId: string): Promise<ClientReportsResponse> {
+  const params = new URLSearchParams({ externalDbId });
+  return apiFetch<ClientReportsResponse>(`/reports?${params.toString()}`);
+}
+
+export function runInvoiceReport(
+  report: ReportDefinition,
+  request: InvoiceReportRequest
 ): Promise<InvoiceReportResponse> {
-  const params = new URLSearchParams({
-    startDate: query.startDate,
-    endDate: query.endDate,
+  return apiFetch<InvoiceReportResponse>(report.endpoint, {
+    method: 'POST',
+    body: JSON.stringify(request),
   });
-
-  return apiFetch<InvoiceReportResponse>(`/reports/invoices?${params.toString()}`);
 }
 
 export function fetchInvoices(dbId: string) {

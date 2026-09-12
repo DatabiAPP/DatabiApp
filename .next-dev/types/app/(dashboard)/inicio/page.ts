@@ -1,4 +1,4 @@
-// File: C:\Users\Usuario\Desktop\Proyectos\Databi\Proyecto\Cliente\databi-app\src\app\(dashboard)\inicio\page.tsx
+// File: C:\Users\Dylan\Proyectos\DATABI-Client\src\app\(dashboard)\inicio\page.tsx
 import * as entry from '../../../../../src/app/(dashboard)/inicio/page.js'
 import type { ResolvingMetadata, ResolvingViewport } from 'next/dist/lib/metadata/types/metadata-interface.js'
 

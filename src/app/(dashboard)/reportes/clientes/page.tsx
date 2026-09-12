@@ -11,12 +11,17 @@ import DataTable from '@/components/tableViewer/DataTable';
 import { SearchInput } from '@/components/searchInput';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
-import { clientReports } from '@/config/clientReportsSchema';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
-import { fetchInvoiceReport } from '@/api/reportServices';
-import { CLIENT_REPORT_SOURCE_TABLE, type InvoiceReportRow } from '@ikxvxn/databi-sharedtypes';
+import { fetchReports, runInvoiceReport } from '@/api/reportServices';
+import type {
+  ClientReportsResponse,
+  InvoiceReportRequest,
+  InvoiceReportResponse,
+  InvoiceReportRow,
+  ReportDefinition,
+} from '@ikxvxn/databi-sharedtypes';
 import { buildClientReportValidator } from '@/app/validators/clientReportValidation';
 import { useErrorHandler } from '@/hooks/useErrorHandler';
 import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
@@ -25,6 +30,33 @@ import type { TableColumn } from '@/types/tableViewer';
 const ITEMS_PER_PAGE = 50;
 function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function toBackendDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-');
+  return `${day}-${month}-${year}`;
+}
+
+function toDisplayDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : '';
+}
+
+function toIsoDateFromDisplay(displayDate: string): string {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(displayDate);
+  if (!match) return '';
+
+  const [, day, month, year] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() !== Number(month) - 1 ||
+    date.getUTCDate() !== Number(day)
+  ) {
+    return '';
+  }
+
+  return `${year}-${month}-${day}`;
 }
 
 function getInitialDateRange(): { startDate: string; endDate: string } {
@@ -42,12 +74,16 @@ export default function ClientReportsPage() {
   const { error, handleError, clearError } = useErrorHandler();
   const initialRange = useMemo(getInitialDateRange, []);
 
+  const [reports, setReports] = useState<ReportDefinition[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
+  const [startDateInput, setStartDateInput] = useState(toDisplayDate(initialRange.startDate));
+  const [endDateInput, setEndDateInput] = useState(toDisplayDate(initialRange.endDate));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
-  const [rows, setRows] = useState<InvoiceReportRow[]>([]);
+  const [rows, setRows] = useState<InvoiceReportResponse['data']>([]);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortState, setSortState] = useState<{
@@ -57,12 +93,18 @@ export default function ClientReportsPage() {
   const [lastChangedDate, setLastChangedDate] = useState<'startDate' | 'endDate' | null>(null);
   const { searchQuery, setSearchQuery, debouncedSearch } = useDebouncedSearch('', 300);
 
-  const eligibleSources = useMemo(
+  const selectedReport = useMemo(
+    () => reports.find((report) => report.key === selectedReportKey),
+    [reports, selectedReportKey]
+  );
+  const dateFilterKeys = useMemo(
     () =>
-      dataSources.filter((source) =>
-        source.tables?.some((table) => table.name === CLIENT_REPORT_SOURCE_TABLE)
+      new Set(
+        selectedReport?.filters
+          .filter((filter) => filter.type === 'date')
+          .map((filter) => filter.key)
       ),
-    [dataSources]
+    [selectedReport]
   );
   const validator = useMemo(buildClientReportValidator, []);
   const currencyFormatter = useMemo(
@@ -95,15 +137,45 @@ export default function ClientReportsPage() {
   );
 
   useEffect(() => {
-    if (selectedSourceId && !eligibleSources.some((source) => source.id === selectedSourceId)) {
+    if (!selectedSourceId) {
+      setReports([]);
+      setReportsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setReportsLoading(true);
+    setReports([]);
+
+    fetchReports(selectedSourceId)
+      .then((catalog: ClientReportsResponse) => {
+        if (!cancelled) setReports(catalog.reports);
+      })
+      .catch((requestError: unknown) => {
+        if (!cancelled) {
+          setReports([]);
+          handleError(requestError);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setReportsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [handleError, selectedSourceId]);
+
+  useEffect(() => {
+    if (selectedSourceId && !dataSources.some((source) => source.id === selectedSourceId)) {
       setSelectedSourceId('');
       setSelectedReportKey('');
       setRows([]);
     }
-  }, [eligibleSources, selectedSourceId]);
+  }, [dataSources, selectedSourceId]);
 
   useEffect(() => {
-    if (!selectedReportKey) return;
+    if (!selectedReportKey || !selectedReport) return;
 
     const validation = validator.validate({
       sourceId: selectedSourceId,
@@ -119,7 +191,15 @@ export default function ClientReportsPage() {
     setCurrentPage(1);
     clearError();
 
-    fetchInvoiceReport({ startDate, endDate })
+    const request: InvoiceReportRequest = {
+      externalDbId: selectedSourceId,
+      filters: {
+        startDate: toBackendDate(startDate),
+        endDate: toBackendDate(endDate),
+      },
+    };
+
+    runInvoiceReport(selectedReport, request)
       .then((response) => {
         if (!cancelled) setRows(response.data);
       })
@@ -136,7 +216,16 @@ export default function ClientReportsPage() {
     return () => {
       cancelled = true;
     };
-  }, [clearError, endDate, handleError, selectedReportKey, selectedSourceId, startDate, validator]);
+  }, [
+    clearError,
+    endDate,
+    handleError,
+    selectedReport,
+    selectedReportKey,
+    selectedSourceId,
+    startDate,
+    validator,
+  ]);
 
   const filteredRows = useMemo(() => {
     const normalizedSearch = debouncedSearch.trim().toLowerCase();
@@ -176,7 +265,7 @@ export default function ClientReportsPage() {
   const invalidEndDate =
     Boolean(fieldErrors.endDate) || (hasDateError && lastChangedDate === 'endDate');
 
-  const reportLabels = { prueba: texts.reportName };
+  const reportLabels: Record<string, string> = {};
 
   const handleSourceChange = (sourceId: string) => {
     setSelectedSourceId(sourceId);
@@ -199,21 +288,21 @@ export default function ClientReportsPage() {
 
       <Card className="flex min-h-0 flex-1 flex-col gap-4 p-4">
         <ReportSelector
-          dataSources={eligibleSources}
+          dataSources={dataSources}
           selectedSourceId={selectedSourceId}
           selectedReportKey={selectedReportKey}
-          reports={clientReports}
+          reports={reports}
           reportLabels={reportLabels}
           labels={{
             ...texts,
             sourcePlaceholder:
-              !dataSourcesLoading && eligibleSources.length === 0
+              !dataSourcesLoading && dataSources.length === 0
                 ? texts.noEligibleSources
                 : texts.sourcePlaceholder,
           }}
           onSourceChange={handleSourceChange}
           onReportChange={handleReportChange}
-          disabled={dataSourcesLoading || eligibleSources.length === 0}
+          disabled={dataSourcesLoading || reportsLoading || dataSources.length === 0}
         />
 
         {(fieldErrors.sourceId || fieldErrors.reportKey) && (
@@ -225,42 +314,54 @@ export default function ClientReportsPage() {
         <SubseccionTitleGroup title={texts.selectFilters} ordinal={3} />
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,4fr)]">
-          <div className="space-y-2">
-            <Label htmlFor="client-report-start-date">{texts.startDate}</Label>
-            <div className="relative">
-              <CalendarDays className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="client-report-start-date"
-                type="date"
-                value={startDate}
-                onChange={(event) => {
-                  setLastChangedDate('startDate');
-                  setStartDate(event.target.value);
-                }}
-                disabled={!selectedSourceId || !selectedReportKey || loading}
-                className="pl-9"
-                aria-invalid={invalidStartDate}
-              />
+          {dateFilterKeys.has('startDate') && (
+            <div className="space-y-2">
+              <Label htmlFor="client-report-start-date">{texts.startDate}</Label>
+              <div className="relative">
+                <CalendarDays className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="client-report-start-date"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="DD/MM/YYYY"
+                  value={startDateInput}
+                  onChange={(event) => {
+                    setLastChangedDate('startDate');
+                    const value = event.target.value;
+                    setStartDateInput(value);
+                    setStartDate(toIsoDateFromDisplay(value));
+                  }}
+                  disabled={!selectedSourceId || !selectedReportKey || loading}
+                  className="pl-9"
+                  aria-invalid={invalidStartDate}
+                />
+              </div>
             </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="client-report-end-date">{texts.endDate}</Label>
-            <div className="relative">
-              <CalendarDays className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="client-report-end-date"
-                type="date"
-                value={endDate}
-                onChange={(event) => {
-                  setLastChangedDate('endDate');
-                  setEndDate(event.target.value);
-                }}
-                disabled={!selectedSourceId || !selectedReportKey || loading}
-                className="pl-9"
-                aria-invalid={invalidEndDate}
-              />
+          )}
+          {dateFilterKeys.has('endDate') && (
+            <div className="space-y-2">
+              <Label htmlFor="client-report-end-date">{texts.endDate}</Label>
+              <div className="relative">
+                <CalendarDays className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="client-report-end-date"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="DD/MM/YYYY"
+                  value={endDateInput}
+                  onChange={(event) => {
+                    setLastChangedDate('endDate');
+                    const value = event.target.value;
+                    setEndDateInput(value);
+                    setEndDate(toIsoDateFromDisplay(value));
+                  }}
+                  disabled={!selectedSourceId || !selectedReportKey || loading}
+                  className="pl-9"
+                  aria-invalid={invalidEndDate}
+                />
+              </div>
             </div>
-          </div>
+          )}
           <div className="space-y-2 md:col-span-2 lg:col-span-1">
             <Label htmlFor="client-report-search">{locale.common.search}</Label>
             <SearchInput

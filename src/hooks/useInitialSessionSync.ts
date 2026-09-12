@@ -1,9 +1,14 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from './useStore';
-import { selectIsAuthenticated, setSession, setSelectedCompany } from '@/store/authSlice';
+import {
+  clearSession,
+  selectIsAuthenticated,
+  setSession,
+  setSelectedCompany,
+} from '@/store/authSlice';
 import { getSession } from '@/api/authService';
 
 /**
@@ -29,18 +34,13 @@ export function useInitialSessionSync() {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
-  const hasChecked = useRef(false);
-
   useEffect(() => {
-    // Evitar verificar múltiples veces
-    if (hasChecked.current || isAuthenticated) return;
-    hasChecked.current = true;
+    if (isAuthenticated) return;
     let cancelled = false;
     let retryTimer: number | undefined;
 
     const retry = () => {
       if (!cancelled) {
-        hasChecked.current = false;
         retryTimer = window.setTimeout(syncSession, 1500);
       }
     };
@@ -64,7 +64,8 @@ export function useInitialSessionSync() {
           return;
         }
 
-        retry();
+        dispatch(clearSession());
+        router.replace('/login');
       } catch {
         retry();
         console.debug('[AUTH] No active session found');

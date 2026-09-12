@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Sliders } from 'lucide-react';
+import { FileText, Sliders } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -10,17 +10,16 @@ import { ActionButton } from '@/components/ui/action-button';
 import { Label } from '@/components/ui/label';
 import { getLocaleTexts } from '@/i18n';
 import { updateRowParams } from '@/api/tableDataService';
-import { updateVirtualParam } from '@/api/virtualParamService';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
-import type { VirtualParam, IGeneralInfoItem } from '@ikxvxn/databi-sharedtypes';
+import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import { getGeneralInfoSchema, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
 import { resolveOriginKey } from '@/config/visibleSchema';
 import type { IGeoAncestry } from '@/api/geoService';
 
-type Tab = 'general' | 'params' | 'configure';
+type Tab = 'general' | 'params';
 
 export interface RowDetailModalProps {
   open: boolean;
@@ -40,9 +39,6 @@ export interface RowDetailModalProps {
   rowKeyLoading?: boolean;
   /** Callback tras un guardado exitoso (parcial o total) con los valores que sí se guardaron. */
   onSaved?: (updatedValues: Record<string, unknown>) => void;
-  /** Callback tras persistir cambios de configuración de un VirtualParam (p. ej. categorías nuevas),
-   * para que el padre actualice su lista cacheada y no se pierda al reabrir el modal. */
-  onParameterUpdated?: (parameter: VirtualParam) => void;
 }
 
 /** Capitaliza la primera letra de un string. */
@@ -58,16 +54,6 @@ function hasValue(value: unknown): boolean {
   return str !== '' && str !== '-';
 }
 
-/** Nombres de VirtualParams cubiertos por la curación de "Información General" (se excluyen del tab "Parámetros"). */
-function getMergedParamNames(spec: IGeneralInfoItem[]): Set<string> {
-  const names = new Set<string>();
-  for (const item of spec) {
-    if (item.kind === 'param') names.add(item.name);
-    if (item.kind === 'geoPart') names.add(item.paramName);
-  }
-  return names;
-}
-
 const GEO_PART_LABELS: Record<'provincia' | 'canton' | 'distrito', string> = {
   provincia: 'Provincia',
   canton: 'Cantón',
@@ -79,6 +65,22 @@ function getParamValue(row: Record<string, unknown> | null, name: string): unkno
   const params = row?.virtualParams as Record<string, unknown> | undefined;
   const nested = params?.[name];
   return nested !== undefined ? nested : row?.[name];
+}
+
+function needsFullWidth(parameter: VirtualParam): boolean {
+  const name = parameter.name.toLowerCase();
+  return parameter.parameterType === 'geolocation' || name === 'observations' || name === 'contact';
+}
+
+/**
+ * Conserva la relación visual entre parámetros que forman una pareja.
+ * Si uno de los dos necesita espacio adicional, ambos ocupan la fila completa.
+ */
+function getParameterGridClass(parameters: VirtualParam[], index: number): string {
+  const pairStart = index - (index % 2);
+  const pair = parameters.slice(pairStart, pairStart + 2);
+  const isLastUnpaired = pair.length === 1;
+  return isLastUnpaired || pair.some(needsFullWidth) ? 'sm:col-span-2' : '';
 }
 
 /** Parte (provincia/cantón/distrito) ya resuelta de un VirtualParam de tipo geolocation:
@@ -106,7 +108,6 @@ export function RowDetailModal({
   rowKey,
   rowKeyLoading = false,
   onSaved,
-  onParameterUpdated,
 }: RowDetailModalProps) {
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const locale = getLocaleTexts();
@@ -115,7 +116,6 @@ export function RowDetailModal({
 
   // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
-  const [categoryValues, setCategoryValues] = useState<Record<string, string[]>>({});
   const [touchedParams, setTouchedParams] = useState<Set<string>>(new Set());
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -133,21 +133,6 @@ export function RowDetailModal({
   const origin = useMemo(() => resolveOriginKey(sourceKey), [sourceKey]);
   const generalSpec = useMemo(() => getGeneralInfoSchema(origin, tableName), [origin, tableName]);
   const aliasEntry = useMemo(() => getTableAliasEntry(origin, tableName), [origin, tableName]);
-  const mergedParamNames = useMemo(
-    () => (generalSpec ? getMergedParamNames(generalSpec) : new Set<string>()),
-    [generalSpec]
-  );
-
-  // VirtualParams que quedan en el tab de solo lectura "Parámetros": todos, salvo los ya
-  // cubiertos por la curación de "Información General". La edición de TODOS los params
-  // (incluidos los mostrados en Información General) vive en "Configuración de Parámetros".
-  const remainingParams = useMemo(
-    () =>
-      mergedParamNames.size > 0
-        ? virtualParams.filter((vp) => !mergedParamNames.has(vp.name))
-        : virtualParams,
-    [virtualParams, mergedParamNames]
-  );
 
   // Reinicia el estado de edición al abrir una fila distinta, o cuando llega la lista
   // de virtualParams (puede resolver después de que el modal ya esté abierto).
@@ -160,9 +145,6 @@ export function RowDetailModal({
       initial[vp.name] = getParamValue(row, vp.name);
     }
     setParamValues(initial);
-    setCategoryValues(
-      Object.fromEntries(virtualParams.map((vp) => [vp.name, vp.categories ?? []]))
-    );
     setTouchedParams(new Set());
     setFieldErrors({});
     setResolvedGeoByParam({});
@@ -214,44 +196,6 @@ export function RowDetailModal({
       delete next[name];
       return next;
     });
-  };
-
-  // Persiste la categoría nueva de inmediato (PUT), separado del guardado de valores de fila
-  // (PATCH). El backend solo aplica cambios de `categories` cuando el VirtualParam está en
-  // estado 'configuring' o 'error'; si está 'running', primero hay que transicionarlo a
-  // 'configuring' (el propio `status` sí es editable en cualquier estado) y luego actualizar
-  // las categorías. Al guardar el próximo valor de fila, el backend regresa el status a 'running'.
-  const handleCategoriesChange = async (name: string, categories: string[]) => {
-    const parameter = virtualParams.find((vp) => vp.name === name);
-    if (!parameter) return;
-
-    if (parameter.status === 'initializing' || parameter.status === 'deleting') {
-      toast.error(editUi.categoriesLocked);
-      throw new Error('category_update_locked');
-    }
-
-    try {
-      const target =
-        parameter.status === 'running'
-          ? await updateVirtualParam(parameter.id, { status: 'configuring' })
-          : parameter;
-
-      const updated = await updateVirtualParam(target.id, { categories });
-
-      if ((updated.categories ?? []).length !== categories.length) {
-        toast.error(editUi.categoriesLocked);
-        throw new Error('category_update_locked');
-      }
-
-      setCategoryValues((prev) => ({ ...prev, [name]: updated.categories ?? categories }));
-      onParameterUpdated?.(updated);
-      toast.success(editUi.saveSuccess);
-    } catch (err) {
-      if (!(err instanceof Error) || err.message !== 'category_update_locked') {
-        toast.error(editUi.saveError);
-      }
-      throw err;
-    }
   };
 
   const canSave = useMemo(
@@ -316,7 +260,7 @@ export function RowDetailModal({
         <div className="w-full overflow-x-hidden flex flex-col h-full">
           <DialogHeader>
             <DialogTitle className="sr-only">{pageTexts.detailModalTitle}</DialogTitle>
-            <SeccionTitleGroup title={pageTexts.detailModalTitle} />
+            <SeccionTitleGroup title={pageTexts.detailModalTitle} Icon={FileText} />
           </DialogHeader>
 
           <div className="flex flex-col gap-4 min-h-0 flex-1">
@@ -341,16 +285,6 @@ export function RowDetailModal({
                 }`}
               >
                 {pageTexts.parameters}
-              </button>
-              <button
-                onClick={() => setActiveTab('configure')}
-                className={`pb-2 text-sm font-medium transition-colors ${
-                  activeTab === 'configure'
-                    ? 'border-b-2 border-primary text-primary'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {pageTexts.configureParams}
               </button>
             </div>
 
@@ -407,30 +341,8 @@ export function RowDetailModal({
               </div>
             )}
 
-            {/* Tab: Parámetros (solo lectura) */}
+            {/* Tab: Parámetros (editable) */}
             {activeTab === 'params' && (
-              <div className="flex flex-col flex-1 min-h-0">
-                {remainingParams.length === 0 ? (
-                  <div className="flex flex-col flex-1 items-center justify-center">
-                    <EmptyState text={pageTexts.noConfiguredParams} icon={<Sliders />} />
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
-                    {remainingParams.map((vp) => (
-                      <div key={vp.id} className="flex flex-col gap-1">
-                        <p className="text-xs text-muted-foreground">{paramLabel(vp.name)}</p>
-                        <p className="text-sm font-medium">
-                          {formatValue(getParamValue(row, vp.name))}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Tab: Configuración de Parámetros (editable, incluye todos los VirtualParams) */}
-            {activeTab === 'configure' && (
               <div className="flex flex-col flex-1 min-h-0">
                 {virtualParams.length === 0 ? (
                   <div className="flex flex-col flex-1 items-center justify-center">
@@ -445,13 +357,13 @@ export function RowDetailModal({
                         {rowKeyLoading ? editUi.loadingRowKey : editUi.noRowKey}
                       </p>
                     )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
-                      {virtualParams.map((vp) => (
-                        // key incluye rowKey para remontar los editores (y resetear su estado
-                        // interno de cascada geo) al cambiar de fila.
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto p-1 min-h-0 flex-1">
+                      {virtualParams.map((vp, index) => (
+                        // key incluye rowKey para remontar los editores y resetear su estado
+                        // interno de cascada geo al cambiar de fila.
                         <div
                           key={`${rowKey ?? 'pending'}-${vp.id}`}
-                          className="flex flex-col gap-1.5"
+                          className={`flex flex-col gap-1.5 ${getParameterGridClass(virtualParams, index)}`}
                         >
                           <Label>{paramLabel(vp.name)}</Label>
                           {vp.parameterType === 'geolocation' ? (
@@ -475,11 +387,7 @@ export function RowDetailModal({
                             <ParamValueEditor
                               vp={vp}
                               value={paramValues[vp.name]}
-                              categories={categoryValues[vp.name] ?? vp.categories ?? []}
                               onChange={(v) => handleParamChange(vp.name, v)}
-                              onCategoriesChange={(categories) =>
-                                handleCategoriesChange(vp.name, categories)
-                              }
                               disabled={saving || !rowKey}
                               error={fieldErrors[vp.name]}
                             />

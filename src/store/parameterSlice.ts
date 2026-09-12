@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
-import { getVirtualParamsByExternalDb } from '@/api/virtualParamService';
+import { getVirtualParamsByExternalDbs } from '@/api/virtualParamService';
 import type { RootState } from './store';
 
 const PARAMETER_TTL_MS = 120_000;
@@ -24,10 +24,7 @@ export const fetchParameters = createAsyncThunk(
   'parameter/fetchAll',
   async (externalDbIds: string[], { rejectWithValue }) => {
     try {
-      const results = await Promise.all(
-        externalDbIds.map((id) => getVirtualParamsByExternalDb(id))
-      );
-      return results.flat();
+      return await getVirtualParamsByExternalDbs(externalDbIds);
     } catch (error: unknown) {
       return rejectWithValue(error instanceof Error ? error.message : 'Error al cargar parámetros');
     }

@@ -1,55 +1,65 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { selectSelectedCompanyId } from '@/store/authSlice';
-import {
-  fetchDataSources,
-  selectNormalizedDataSources,
-} from '@/store/dataSourceSlice';
-import { fetchParameters } from '@/store/parameterSlice';
+import { clearSession, selectIsAuthenticated, selectSelectedCompanyId } from '@/store/authSlice';
+import { fetchDataSources } from '@/store/dataSourceSlice';
 
 const REFRESH_INTERVAL_MS = 180_000;
+const RETRY_INTERVAL_MS = 10_000;
 
 export default function AppDataSync() {
   const dispatch = useAppDispatch();
+  const router = useRouter();
+  const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const dataSources = useAppSelector(selectNormalizedDataSources);
-  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
 
   useEffect(() => {
-    if (!selectedCompanyId) return;
-    void dispatch(fetchDataSources(selectedCompanyId));
-  }, [dispatch, selectedCompanyId]);
+    if (!isAuthenticated || !selectedCompanyId) return;
 
-  useEffect(() => {
-    if (!selectedCompanyId || loadedCompanyId !== selectedCompanyId || dataSources.length === 0) {
-      return;
-    }
-    void dispatch(fetchParameters(dataSources.map((source) => source.id)));
-  }, [dataSources, dispatch, loadedCompanyId, selectedCompanyId]);
+    let cancelled = false;
+    let retryTimeoutId: number | undefined;
 
-  useEffect(() => {
-    if (!selectedCompanyId) return;
-
-    const refreshIfStale = () => {
-      void dispatch(fetchDataSources(selectedCompanyId));
+    const loadDataSources = async () => {
+      const result = await dispatch(fetchDataSources(selectedCompanyId));
+      if (!cancelled && fetchDataSources.rejected.match(result)) {
+        if (result.error?.name === 'ConditionError') return;
+        if (result.payload && result.payload.status === 401) {
+          dispatch(clearSession());
+          router.replace('/login');
+          return;
+        }
+        retryTimeoutId = window.setTimeout(loadDataSources, RETRY_INTERVAL_MS);
+      }
     };
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refreshIfStale();
+    const retryNow = () => {
+      if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
+      void loadDataSources();
     };
 
-    window.addEventListener('focus', refreshIfStale);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    const intervalId = window.setInterval(refreshIfStale, REFRESH_INTERVAL_MS);
+    void loadDataSources();
+    window.addEventListener('online', retryNow);
 
     return () => {
-      window.removeEventListener('focus', refreshIfStale);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      cancelled = true;
+      if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
+      window.removeEventListener('online', retryNow);
+    };
+  }, [dispatch, isAuthenticated, router, selectedCompanyId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !selectedCompanyId) return;
+
+    const intervalId = window.setInterval(() => {
+      void dispatch(fetchDataSources(selectedCompanyId));
+    }, REFRESH_INTERVAL_MS);
+
+    return () => {
       window.clearInterval(intervalId);
     };
-  }, [dispatch, selectedCompanyId]);
+  }, [dispatch, isAuthenticated, selectedCompanyId]);
 
   return null;
 }

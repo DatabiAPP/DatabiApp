@@ -16,6 +16,7 @@ export const OriginFilter: React.FC<OriginFilterProps> = ({
   onChange,
   disabled,
   placeholder,
+  allLabel,
 }) => (
   <SelectOptions
     options={options}
@@ -23,5 +24,6 @@ export const OriginFilter: React.FC<OriginFilterProps> = ({
     onChange={onChange}
     disabled={disabled}
     placeholder={placeholder}
+    allLabel={allLabel}
   />
 );

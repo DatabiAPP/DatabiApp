@@ -3,12 +3,15 @@ import { Sliders, Database, ClockArrowDown, Edit, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatItem } from '@/components/statItem';
+import { ENTITY_CARD_CLASS_NAME } from '@/components/entityCardStyles';
 import type { StatusConfig } from '@/config/pagesSchema';
 import type { VirtualParam, VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
+import { getParameterPresentation } from '@/i18n/sourceAliases';
 interface ParameterCardProps {
   parameter?: VirtualParam;
   statusConfig?: Record<VirtualParameterStatus, StatusConfig> | StatusConfig;
   dataSourceName?: string;
+  dataSourceOrigin?: string | number;
   ariaLabels?: {
     parameter: string;
     status: string;
@@ -63,12 +66,17 @@ export function ParameterCard({
   parameter,
   statusConfig,
   dataSourceName,
+  dataSourceOrigin,
   ariaLabels,
   onEdit,
   onDelete,
   loading = false,
 }: ParameterCardProps) {
   const displayStatus = parameter?.status as VirtualParameterStatus | undefined;
+  const presentation = parameter
+    ? getParameterPresentation(dataSourceOrigin, parameter.tableName, parameter.name)
+    : undefined;
+  const displayName = presentation?.name ?? parameter?.name;
 
   // Resolver el statusConfig correcto según displayStatus
   const resolvedStatusConfig =
@@ -89,9 +97,9 @@ export function ParameterCard({
 
   return (
     <Card
-      className="entity-card group h-22"
+      className={ENTITY_CARD_CLASS_NAME}
       role="article"
-      aria-label={loading ? ariaLabels?.parameter : `${ariaLabels?.parameter}: ${parameter?.name}`}
+      aria-label={loading ? ariaLabels?.parameter : `${ariaLabels?.parameter}: ${displayName}`}
       onClick={loading ? undefined : onEdit}
     >
       <CardContent className="p-0 m-0">
@@ -119,9 +127,10 @@ export function ParameterCard({
                 </>
               ) : (
                 <>
-                  <h3 className="font-normal truncate text-sm">{parameter?.name}</h3>
+                  <h3 className="font-normal truncate text-sm">{displayName}</h3>
                   <StatItem icon={Database}>
-                    {dataSourceName ?? parameter?.externalDbId} · {parameter?.tableName}
+                    {dataSourceName ?? parameter?.externalDbId} ·{' '}
+                    {presentation?.table ?? parameter?.tableName}
                   </StatItem>
                   <StatItem
                     icon={ClockArrowDown}
@@ -149,7 +158,7 @@ export function ParameterCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`${ariaLabels?.edit} ${parameter?.name}`}
+                  aria-label={`${ariaLabels?.edit} ${displayName}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onEdit?.();
@@ -161,7 +170,7 @@ export function ParameterCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`${ariaLabels?.delete} ${parameter?.name}`}
+                  aria-label={`${ariaLabels?.delete} ${displayName}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onDelete?.();

@@ -48,7 +48,7 @@ export function DataSourceList({
   };
 
   return (
-    <div className="flex flex-col flex-1 gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {isLoading ? (
         <>
           {Array.from({ length: itemsPerPage }).map((_, i) => (

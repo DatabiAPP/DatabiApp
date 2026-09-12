@@ -4,6 +4,7 @@ import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/comp
 import { reportsSchema, type ReportItem } from '@/config/reportsSchema';
 import { getLocaleTexts } from '@/i18n';
 import Link from 'next/link';
+import { NotepadText } from 'lucide-react';
 
 export default function ReportesPage() {
   const locale = getLocaleTexts();
@@ -12,7 +13,11 @@ export default function ReportesPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 mx-2">
-      <SeccionTitleGroup title={pageConfig.title} description={pageConfig.description} />
+      <SeccionTitleGroup
+        title={pageConfig.title}
+        description={pageConfig.description}
+        Icon={NotepadText}
+      />
       <div className="grid auto-rows-fr gap-4 sm:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
         {reportsSchema.map((item: ReportItem, i: number) => {
           const config = Object.values(cardsConfig)[i];

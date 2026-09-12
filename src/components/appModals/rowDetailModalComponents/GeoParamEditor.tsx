@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAppSelector } from '@/hooks/useStore';
 import { useGeoData } from '@/hooks/useGeoData';
 import { useResolvedGeoLocation } from '@/hooks/useResolvedGeoLocation';
-import { selectProvincias, selectCantones, selectDistritos } from '@/store/geoSlice';
+import {
+  selectProvincias,
+  selectCantonsByProvincia,
+  selectDistritosByCanton,
+} from '@/store/geoSlice';
 import { SelectOptions } from '@/components/SelectOptions';
 import { getLocaleTexts } from '@/i18n';
 import type { IGeoAncestry } from '@/api/geoService';
@@ -62,8 +66,8 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
   );
 
   const provincias = useAppSelector(selectProvincias);
-  const cantones = useAppSelector(selectCantones);
-  const distritos = useAppSelector(selectDistritos);
+  const cantonsByProvincia = useAppSelector(selectCantonsByProvincia);
+  const distritosByCanton = useAppSelector(selectDistritosByCanton);
   useGeoData({ province, canton });
 
   // Preselecciona la cascada apenas se resuelve la ubicación actual del valor inicial.
@@ -72,17 +76,31 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
     setProvince(String(resolved.provincia.idProvincia));
     setCanton(String(resolved.canton.idCanton));
     if (resolved.distrito) setSelectedDistrictId(resolved.distrito.idDistrito);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolved.provincia, resolved.canton, resolved.distrito]);
 
   const provinceMap = useMemo(
     () => new Map(provincias.map((p) => [p.idProvincia, p.nombre])),
     [provincias]
   );
-  const cantonMap = useMemo(() => new Map(cantones.map((c) => [c.idCanton, c.nombre])), [cantones]);
+  const cantonMap = useMemo(
+    () =>
+      new Map(
+        (province ? cantonsByProvincia[Number(province)] ?? [] : []).map((c) => [
+          c.idCanton,
+          c.nombre,
+        ])
+      ),
+    [province, cantonsByProvincia]
+  );
   const districtMap = useMemo(
-    () => new Map(distritos.map((d) => [d.idDistrito, d.nombre])),
-    [distritos]
+    () =>
+      new Map(
+        (canton ? distritosByCanton[Number(canton)] ?? [] : []).map((d) => [
+          d.idDistrito,
+          d.nombre,
+        ])
+      ),
+    [canton, distritosByCanton]
   );
 
   return (
@@ -94,6 +112,9 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
           onChange={(v) => {
             setProvince(v !== undefined ? String(v) : '');
             setCanton('');
+            setSelectedDistrictId(undefined);
+            onChange(undefined);
+            onResolvedChange?.(undefined);
           }}
           disabled={disabled}
           placeholder={ui.provincePlaceholder}
@@ -101,7 +122,12 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
         <SelectOptions
           options={cantonMap}
           value={canton ? Number(canton) : undefined}
-          onChange={(v) => setCanton(v !== undefined ? String(v) : '')}
+          onChange={(v) => {
+            setCanton(v !== undefined ? String(v) : '');
+            setSelectedDistrictId(undefined);
+            onChange(undefined);
+            onResolvedChange?.(undefined);
+          }}
           disabled={disabled || !province}
           placeholder={ui.cantonPlaceholder}
         />

@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk, createSelector } from '@reduxjs/toolkit';
 import type { RootState } from './store';
-import { apiFetch } from '@/api/apiClient';
+import { apiFetch, ApiError } from '@/api/apiClient';
 import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { mockDataSources } from '@/mockups/dataSources';
@@ -12,6 +12,7 @@ import { selectCurrentCompanyId } from './authSlice';
 
 export const DATA_SOURCE_TTL_MS = 60_000;
 const ACTIVE_REQUEST_TIMEOUT_MS = 30_000;
+type DataSourceFetchError = { message: string; status?: number };
 
 // Tipo normalizado con typeOfOrigin siempre como número
 export type NormalizedDataSource = Omit<IExternalDbClient, 'typeOfOrigin'> & {
@@ -47,7 +48,11 @@ export const selectOriginTypeMap = createSelector(
 
 // Async thunk
 // TODO: Con notificaciones de cambios, invalidar/refrescar desde ese evento.
-export const fetchDataSources = createAsyncThunk(
+export const fetchDataSources = createAsyncThunk<
+  { companyId: string; items: IExternalDbClient[] },
+  string | undefined,
+  { rejectValue: DataSourceFetchError }
+>(
   'dataSources/fetchDataSources',
   async (companyId: string | undefined, { getState, rejectWithValue }) => {
     try {
@@ -55,7 +60,9 @@ export const fetchDataSources = createAsyncThunk(
       const resolvedCompanyId = companyId ?? companyIdFromStore ?? getStoredCurrentCompanyId();
 
       if (!resolvedCompanyId) {
-        return rejectWithValue(getLocaleTexts().common.errors.loadDataSources);
+        return rejectWithValue({
+          message: getLocaleTexts().common.errors.loadDataSources,
+        });
       }
 
       const endpoint = `${COMPANY_PATH}/${resolvedCompanyId}${EXTERNAL_DBS_PATH}`;
@@ -67,7 +74,10 @@ export const fetchDataSources = createAsyncThunk(
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : getLocaleTexts().common.errors.loadDataSources;
-      return rejectWithValue(message);
+      return rejectWithValue({
+        message,
+        status: error instanceof ApiError ? error.status : undefined,
+      });
     }
   },
   {
@@ -152,7 +162,10 @@ const dataSourceSlice = createSlice({
       .addCase(fetchDataSources.rejected, (state, action) => {
         if (state.activeRequestId !== action.meta.requestId) return;
         state.loading = false;
-        state.error = (action.payload as string) ?? getLocaleTexts().common.errors.unknown;
+        state.loadedAt = null;
+        state.error =
+          (action.payload as DataSourceFetchError | undefined)?.message ??
+          getLocaleTexts().common.errors.unknown;
         state.activeRequestId = null;
         state.activeRequestCompanyId = null;
         state.activeRequestStartedAt = undefined;

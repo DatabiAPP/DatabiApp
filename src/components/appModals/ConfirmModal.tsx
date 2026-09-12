@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import { CircleAlert } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import ModalFooter from '@/components/appModals/ModalFooter';
 import { getLocaleTexts } from '@/i18n';
@@ -46,7 +47,10 @@ export default function ConfirmModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md w-[95vw] sm:w-full general-modal-container">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            <CircleAlert className="h-5 w-5 text-destructive" aria-hidden="true" />
+            {title}
+          </DialogTitle>
         </DialogHeader>
 
         <div className="py-4 text-sm">{description}</div>

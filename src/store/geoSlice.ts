@@ -169,7 +169,7 @@ const geoSlice = createSlice({
       .addCase(fetchCantonsByProvincia.fulfilled, (state, action) => {
         state.loadingCantones = false;
         state.cantones = action.payload;
-        state.cantonsByProvincia[state.selectedProvincia!] = action.payload;
+        state.cantonsByProvincia[action.meta.arg] = action.payload;
       })
       .addCase(fetchCantonsByProvincia.rejected, (state, action) => {
         state.loadingCantones = false;
@@ -188,7 +188,7 @@ const geoSlice = createSlice({
       .addCase(fetchDistritosByCanton.fulfilled, (state, action) => {
         state.loadingDistritos = false;
         state.distritos = action.payload;
-        state.distritosByCanton[state.selectedCanton!] = action.payload;
+        state.distritosByCanton[action.meta.arg] = action.payload;
       })
       .addCase(fetchDistritosByCanton.rejected, (state, action) => {
         state.loadingDistritos = false;
@@ -229,5 +229,7 @@ export const selectSelectedProvincia = (state: RootState) => state.geo.selectedP
 export const selectSelectedCanton = (state: RootState) => state.geo.selectedCanton;
 export const selectDistritoAncestryMap = (state: RootState) => state.geo.distritoAncestry;
 export const selectLoadingAncestryFor = (state: RootState) => state.geo.loadingAncestryFor;
+export const selectCantonsByProvincia = (state: RootState) => state.geo.cantonsByProvincia;
+export const selectDistritosByCanton = (state: RootState) => state.geo.distritosByCanton;
 
 export default geoSlice.reducer;

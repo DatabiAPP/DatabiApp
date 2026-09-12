@@ -313,10 +313,6 @@
   @apply text-sm font-medium;
 }
 
-.header-row {
-  @apply flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3;
-}
-
 .pagination-active {
   background-color: var(--databi-primary);
   color: var(--primary-foreground);

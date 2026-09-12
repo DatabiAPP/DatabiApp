@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Database } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -516,7 +517,7 @@ function DataSourceModal({
             <DialogTitle id="ds-modal-title" className="sr-only">
               {modalTitle}
             </DialogTitle>
-            <SeccionTitleGroup title={modalTitle} description={modalDescription} />
+            <SeccionTitleGroup title={modalTitle} description={modalDescription} Icon={Database} />
             {isReadOnly && (
               <p className="text-sm text-[var(--color-warning)] mt-2 p-2 rounded-md bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/30">
                 {modal.readOnlyNotice}

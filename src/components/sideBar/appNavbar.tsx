@@ -4,7 +4,12 @@ import { AppNavbarContent } from '@/components/sideBar/appNavbarContent';
 import { AppNavbarContentSecondary } from '@/components/sideBar/appNavbarContentSecondary';
 import { AppNavbarUserInfo } from './appNavbarUserInfo';
 import { Separator } from '@/components/ui/separator';
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '@/components/ui/sidebar';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+} from '@/components/ui/sidebar';
 import { SIDEBAR_DATA } from './sidebarMockup';
 import { getLocaleTexts } from '@/i18n';
 import { navbarSchema } from '@/config/navbarSchema';

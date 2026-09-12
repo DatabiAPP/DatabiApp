@@ -1,14 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  CalendarDays,
-  Clipboard,
-  FileText,
-  SearchX,
-  Users,
-} from 'lucide-react';
+import { AlertCircle, CalendarDays, Clipboard, FileText, SearchX, Users } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,7 +9,6 @@ import { TableState } from '@/components/tableState';
 import { DataPagination } from '@/components/dataPagination';
 import DataTable from '@/components/tableViewer/DataTable';
 import { SearchInput } from '@/components/searchInput';
-import { SectionHeader } from '@/components/sectionHeader';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
 import { clientReports } from '@/config/clientReportsSchema';
@@ -177,14 +169,12 @@ export default function ClientReportsPage() {
     currentPage * ITEMS_PER_PAGE
   );
   const hasDateError = Boolean(
-    fieldErrors.startDate ||
-      fieldErrors.endDate ||
-      (startDate && endDate && startDate > endDate)
+    fieldErrors.startDate || fieldErrors.endDate || (startDate && endDate && startDate > endDate)
   );
-  const invalidStartDate = Boolean(fieldErrors.startDate) ||
-    (hasDateError && lastChangedDate === 'startDate');
-  const invalidEndDate = Boolean(fieldErrors.endDate) ||
-    (hasDateError && lastChangedDate === 'endDate');
+  const invalidStartDate =
+    Boolean(fieldErrors.startDate) || (hasDateError && lastChangedDate === 'startDate');
+  const invalidEndDate =
+    Boolean(fieldErrors.endDate) || (hasDateError && lastChangedDate === 'endDate');
 
   const reportLabels = { prueba: texts.reportName };
 
@@ -205,11 +195,9 @@ export default function ClientReportsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-      <SeccionTitleGroup title={texts.title} description={texts.description} />
+      <SeccionTitleGroup title={texts.title} description={texts.description} Icon={Users} />
 
       <Card className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-        <SectionHeader title={texts.title} Icon={Users} />
-
         <ReportSelector
           dataSources={eligibleSources}
           selectedSourceId={selectedSourceId}
@@ -288,7 +276,10 @@ export default function ClientReportsPage() {
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-lg border" aria-live="polite">
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-auto rounded-lg border"
+          aria-live="polite"
+        >
           {error ? (
             <TableState icon={<AlertCircle />} text={error} />
           ) : !selectedSourceId || !selectedReportKey ? (

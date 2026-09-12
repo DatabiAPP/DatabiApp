@@ -21,11 +21,7 @@ import {
  * Retorna null si no hay sesión activa.
  */
 export async function getSession(): Promise<GetSessionResponse | null> {
-  try {
-    return await apiFetch<GetSessionResponse>(AUTH_SESSION_PATH);
-  } catch {
-    return null;
-  }
+  return apiFetch<GetSessionResponse>(AUTH_SESSION_PATH);
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { ALL_FILTER_VALUE } from '@/components/filters/filterConstants';
 
 interface StatusFilterProps {
   value: string;
@@ -14,6 +15,7 @@ interface StatusFilterProps {
   disabled?: boolean;
   placeholder: string;
   statusLabels: Record<string, string>;
+  allLabel?: string;
 }
 
 export const StatusFilter: React.FC<StatusFilterProps> = ({
@@ -23,12 +25,20 @@ export const StatusFilter: React.FC<StatusFilterProps> = ({
   disabled,
   placeholder,
   statusLabels,
+  allLabel,
 }) => (
-  <Select value={value || ''} onValueChange={onChange} disabled={disabled}>
+  <Select
+    value={value || (allLabel ? ALL_FILTER_VALUE : '')}
+    onValueChange={(selectedValue) =>
+      onChange(selectedValue === ALL_FILTER_VALUE ? '' : selectedValue)
+    }
+    disabled={disabled}
+  >
     <SelectTrigger className="w-full" aria-label={placeholder}>
       <SelectValue placeholder={placeholder} />
     </SelectTrigger>
     <SelectContent>
+      {allLabel && <SelectItem value={ALL_FILTER_VALUE}>{allLabel}</SelectItem>}
       {options.map((status) => (
         <SelectItem key={status} value={status}>
           {statusLabels[status] ?? status}

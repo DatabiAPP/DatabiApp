@@ -1,5 +1,5 @@
 'use client';
-import { DatabaseZap } from 'lucide-react';
+import { Database, DatabaseZap } from 'lucide-react';
 import { useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -10,18 +10,15 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useAppSelector } from '@/hooks/useStore';
-import {
-  selectNormalizedDataSources,
-  type NormalizedDataSource,
-} from '@/store/dataSourceSlice';
+import { selectNormalizedDataSources, type NormalizedDataSource } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
 import { useDeleteDataSource } from '@/hooks/useDeleteDataSource';
-import { DataSourceHeader } from '@/components/dataSources/DataSourceHeader';
 import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
+import { ActionButton } from '@/components/ui/action-button';
 const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
 
 // Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
@@ -109,17 +106,24 @@ export default function DataSourcesPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 mx-2 relative">
-      <SeccionTitleGroup title={pageDataSources.title} description={pageDataSources.description} />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 mx-2 relative">
+      <SeccionTitleGroup
+        title={pageDataSources.title}
+        description={pageDataSources.description}
+        Icon={Database}
+        action={
+          <ActionButton
+            variant="primary"
+            icon={<DatabaseZap />}
+            onClick={handleAddDataSource}
+            aria-label={pageDataSources.addButton}
+          >
+            {pageDataSources.addButtonShort}
+          </ActionButton>
+        }
+      />
 
       <Card className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-        <DataSourceHeader
-          subtitle={pageDataSources.subtitle}
-          addButtonShort={pageDataSources.addButtonShort}
-          addButtonAria={pageDataSources.addButton}
-          onAdd={handleAddDataSource}
-        />
-
         <div className="flex flex-col gap-3">
           <DataSourceFilters
             filters={filters}
@@ -153,7 +157,7 @@ export default function DataSourcesPage() {
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col min-h-0 overflow-auto ">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <DataSourceList
             itemsPerPage={ITEMS_PER_PAGE}
             currentItems={currentItems}

@@ -6,6 +6,7 @@ import {
   SelectValue,
   SelectItem,
 } from '@/components/ui/select';
+import { ALL_FILTER_VALUE } from '@/components/filters/filterConstants';
 
 type Props = {
   options: Map<number, string>;
@@ -13,6 +14,7 @@ type Props = {
   onChange: (v?: number) => void;
   disabled?: boolean;
   placeholder?: string;
+  allLabel?: string;
   className?: string;
 };
 
@@ -22,6 +24,7 @@ export function SelectOptions({
   onChange,
   disabled,
   placeholder,
+  allLabel,
   className,
 }: Props) {
   const renderItems = () =>
@@ -33,9 +36,9 @@ export function SelectOptions({
 
   return (
     <Select
-      value={value !== undefined && value !== null ? String(value) : ''}
+      value={value !== undefined && value !== null ? String(value) : allLabel ? ALL_FILTER_VALUE : ''}
       onValueChange={(v) => {
-        if (v === '') return onChange(undefined);
+        if (v === ALL_FILTER_VALUE || v === '') return onChange(undefined);
         const n = Number(v);
         onChange(Number.isNaN(n) ? undefined : n);
       }}
@@ -44,7 +47,10 @@ export function SelectOptions({
       <SelectTrigger className={className || 'w-full'} aria-label={placeholder}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>{renderItems()}</SelectContent>
+      <SelectContent>
+        {allLabel && <SelectItem value={ALL_FILTER_VALUE}>{allLabel}</SelectItem>}
+        {renderItems()}
+      </SelectContent>
     </Select>
   );
 }

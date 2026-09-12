@@ -5,6 +5,20 @@ import { findByNormalizedKey } from '@/lib/utils';
 
 export type SourceAliasTarget = string | number | undefined | null;
 
+export function getParameterPresentation(
+  sourceKey: SourceAliasTarget,
+  tableName: string,
+  parameterName: string
+) {
+  const name = getParamAliasForSource(sourceKey, tableName, parameterName, parameterName);
+
+  return {
+    name,
+    localizedName: name,
+    table: getTableAliasForSource(sourceKey, tableName, tableName),
+  };
+}
+
 function findAliasEntry<T extends Record<string, string>>(
   map: T | undefined,
   key: string,

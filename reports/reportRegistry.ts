@@ -32,3 +32,10 @@ export function getReportStrategy(reportKey: string, lang?: string) {
 export function getReportCatalog() {
   return Object.values(reportStrategies).map(strategy => strategy.definition);
 }
+
+export function getReportCatalogForTables(tableNames: Iterable<string>) {
+  const availableTables = new Set(tableNames);
+  return getReportCatalog().filter(
+    report => !report.requiredSourceTable || availableTables.has(report.requiredSourceTable)
+  );
+}

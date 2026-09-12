@@ -4,7 +4,10 @@ import test from 'node:test';
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
-const { getReportCatalog, getReportStrategy } = await import('./reportRegistry.js');
+const { getReportCatalog, getReportCatalogForTables, getReportStrategy } = await import(
+  './reportRegistry.js'
+);
+const { parseReportDate } = await import('./dateUtils.js');
 
 test('expone el catálogo de reportes registrados', () => {
   const catalog = getReportCatalog();
@@ -32,6 +35,34 @@ test('expone el catálogo de reportes registrados', () => {
   assert.equal(catalog[6]?.filters.length, 0);
   assert.equal(catalog[7]?.filters.length, 0);
   assert.equal(catalog[8]?.filters.length, 2);
+  assert.deepEqual(catalog[0], {
+    key: 'invoices',
+    name: 'invoices',
+    endpoint: '/reports/invoices/run',
+    requiredSourceTable: 'Invoice',
+    filters: [
+      { key: 'startDate', type: 'date', required: true },
+      { key: 'endDate', type: 'date', required: true },
+    ],
+  });
+});
+
+test('valida fechas compartidas en formato DD-MM-YYYY', () => {
+  assert.equal(
+    parseReportDate('12-03-2026', 'startDate').toISOString(),
+    '2026-03-12T00:00:00.000Z'
+  );
+  assert.throws(() => parseReportDate('2026-03-12', 'startDate'));
+  assert.throws(() => parseReportDate('31-02-2026', 'startDate'));
+});
+
+test('filtra el catálogo según las tablas de la fuente', () => {
+  const catalog = getReportCatalogForTables(['Invoice']);
+
+  assert.deepEqual(
+    catalog.map(report => report.key),
+    ['invoices', 'total-billing', 'billing-payments-by-customer', 'accounts-receivable-aging']
+  );
 });
 
 test('resuelve la Strategy de invoices por su clave pública', () => {
@@ -40,12 +71,12 @@ test('resuelve la Strategy de invoices por su clave pública', () => {
   assert.equal(strategy.definition.key, 'invoices');
   assert.deepEqual(
     strategy.validateFilters({
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }),
     {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }
   );
 });
@@ -63,8 +94,8 @@ test('rechaza rangos de fechas inválidos', () => {
 
   assert.throws(() =>
     strategy.validateFilters({
-      startDate: '2026-02-01',
-      endDate: '2026-01-31',
+      startDate: '01-02-2026',
+      endDate: '31-01-2026',
     })
   );
 });
@@ -74,12 +105,12 @@ test('valida los filtros de facturación total', () => {
 
   assert.deepEqual(
     strategy.validateFilters({
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }),
     {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }
   );
 });
@@ -89,12 +120,12 @@ test('valida los filtros de análisis de facturación y pagos por cliente', () =
 
   assert.deepEqual(
     strategy.validateFilters({
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }),
     {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }
   );
 });
@@ -110,12 +141,12 @@ test('valida los filtros de antigüedad de cuentas por cobrar', () => {
 
   assert.deepEqual(
     strategy.validateFilters({
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }),
     {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }
   );
 });
@@ -125,12 +156,12 @@ test('valida los filtros de clientes sin ventas', () => {
 
   assert.deepEqual(
     strategy.validateFilters({
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }),
     {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }
   );
 });
@@ -156,12 +187,12 @@ test('valida los filtros de artículos sin ventas', () => {
 
   assert.deepEqual(
     strategy.validateFilters({
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }),
     {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
     }
   );
 });

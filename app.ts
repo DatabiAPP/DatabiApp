@@ -10,6 +10,7 @@ import routes from './routes/routes.js';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.js';
 import { initGeoDb } from './models/Geographic.js';
 import { getServerTexts } from './i18n/index.js';
+import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import dns from 'node:dns';
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
@@ -174,6 +175,27 @@ app.use((err: any, req: any, res: any, next: any) => {
   // En producción, ocultar detalles técnicos
   if (isProduction && status === 500) {
     message = t.ERR_INTERNAL;
+  }
+
+  if (req.originalUrl.startsWith('/reports')) {
+    const code: ReportErrorResponse['code'] =
+      err?.code === 'REPORT_INVALID_REQUEST' ||
+      err?.code === 'REPORT_UNAUTHORIZED' ||
+      err?.code === 'REPORT_FORBIDDEN' ||
+      err?.code === 'REPORT_NOT_FOUND' ||
+      err?.code === 'REPORT_EXECUTION_ERROR'
+        ? err.code
+        : status === 400
+        ? 'REPORT_INVALID_REQUEST'
+        : status === 401
+        ? 'REPORT_UNAUTHORIZED'
+        : status === 403
+        ? 'REPORT_FORBIDDEN'
+        : status === 404
+        ? 'REPORT_NOT_FOUND'
+        : 'REPORT_EXECUTION_ERROR';
+    res.status(status).json({ error: message, code });
+    return;
   }
 
   res.status(status).json({ error: message });

@@ -4,6 +4,7 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
+import { parseReportDate } from '../dateUtils.js';
 
 export interface TotalBillingReportFilters extends Record<string, unknown> {
   startDate: string;
@@ -19,23 +20,13 @@ export interface TotalBillingReportRow {
   total: number;
 }
 
-function parseDate(value: unknown, fieldName: string, lang?: string): Date {
-  const t = getServerTexts(lang);
-  assertOrThrow(
-    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value),
-    400,
-    t.REPORT_DATE_FORMAT(fieldName)
-  );
-  const date = new Date(`${value}T00:00:00.000Z`);
-  assertOrThrow(!Number.isNaN(date.getTime()), 400, t.REPORT_DATE_INVALID(fieldName));
-  return date;
-}
-
 const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, TotalBillingReportRow> =
   {
     definition: {
       key: 'total-billing',
-      label: 'Facturación total',
+      name: 'total-billing',
+      endpoint: '/reports/total-billing/run',
+      requiredSourceTable: 'Invoice',
       filters: [
         { key: 'startDate', type: 'date', required: true },
         { key: 'endDate', type: 'date', required: true },
@@ -44,8 +35,8 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
 
     validateFilters(filters, lang) {
       const t = getServerTexts(lang);
-      const startDate = parseDate(filters.startDate, 'startDate', lang);
-      const endDate = parseDate(filters.endDate, 'endDate', lang);
+      const startDate = parseReportDate(filters.startDate, 'startDate', lang);
+      const endDate = parseReportDate(filters.endDate, 'endDate', lang);
       assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
 
       return {
@@ -66,8 +57,8 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
         table.params
       );
 
-      const startDate = parseDate(filters.startDate, 'startDate', context.lang);
-      const endDate = parseDate(filters.endDate, 'endDate', context.lang);
+      const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
+      const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
       const endExclusive = new Date(endDate);
       endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 

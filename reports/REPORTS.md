@@ -192,12 +192,12 @@ El frontend puede enviar el identificador de la conexión seleccionada, pero no 
 
 ## Formato de fechas
 
-Los filtros deben utilizar `YYYY-MM-DD`:
+Los filtros deben utilizar `DD-MM-AAAA`:
 
 ```json
 {
-  "startDate": "2026-01-01",
-  "endDate": "2026-01-31"
+  "startDate": "01-01-2026",
+  "endDate": "31-01-2026"
 }
 ```
 
@@ -1032,7 +1032,7 @@ POST /reports/unknown/run
 
 ### Fecha inválida o faltante
 
-La Strategy valida que ambas fechas tengan formato `YYYY-MM-DD`. Una fecha faltante
+La Strategy valida que ambas fechas tengan formato `DD-MM-AAAA`. Una fecha faltante
 también se considera inválida y responde con un error de formato. La validación
 actual de fecha responde errores de formato o rango, por ejemplo:
 

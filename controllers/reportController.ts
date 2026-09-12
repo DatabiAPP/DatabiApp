@@ -4,19 +4,33 @@ import * as reportService from '../services/reportService.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getParamAsString } from '../utils/paramUtils.js';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
+import type { InvoiceReportRequest, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
 
-export const getReportCatalog = asyncHandler(async (_req: Request, res: Response) => {
-  res.json(await reportService.getAvailableReports());
+export const getReportCatalog = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const hasExternalDbId = req.query.externalDbId !== undefined;
+  const externalDbId =
+    typeof req.query.externalDbId === 'string' ? req.query.externalDbId : undefined;
+  assertOrThrow(
+    !hasExternalDbId || typeof req.query.externalDbId === 'string',
+    400,
+    t.ERR_EXTERNAL_DB_ID_INVALID
+  );
+  assertOrThrow(!hasExternalDbId || externalDbId, 400, t.ERR_EXTERNAL_DB_ID_INVALID);
+  const session = externalDbId ? getAuthSessionFromCookie(req) : null;
+  const reports = await reportService.getAvailableReports(
+    externalDbId,
+    session?.user.id,
+    res.locals.lang
+  );
+  res.json(reports);
 });
 
 export const executeReport = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
   const session = getAuthSessionFromCookie(req);
   const reportKey = getParamAsString(req.params.reportKey);
-  const payload = req.body as {
-    externalDbId?: string;
-    filters?: Record<string, unknown>;
-  };
+  const payload = req.body as Partial<InvoiceReportRequest>;
 
   assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
@@ -26,8 +40,13 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
     reportKey,
     payload.externalDbId,
     session.user.id,
-    payload.filters ?? {},
+    (payload.filters ?? {}) as Record<string, unknown>,
     res.locals.lang
   );
+  if (reportKey === 'invoices') {
+    res.json(result as unknown as InvoiceReportResponse);
+    return;
+  }
+
   res.json(result);
 });

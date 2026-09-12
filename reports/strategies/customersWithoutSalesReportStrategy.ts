@@ -3,6 +3,7 @@ import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
+import { parseReportDate } from '../dateUtils.js';
 
 export interface CustomersWithoutSalesFilters extends Record<string, unknown> {
   startDate: string;
@@ -22,18 +23,6 @@ interface CustomerActivity {
     customerName?: string;
   };
   lastPurchaseDate: Date;
-}
-
-function parseDate(value: unknown, fieldName: string, lang?: string): Date {
-  const t = getServerTexts(lang);
-  assertOrThrow(
-    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value),
-    400,
-    t.REPORT_DATE_FORMAT(fieldName)
-  );
-  const date = new Date(`${value}T00:00:00.000Z`);
-  assertOrThrow(!Number.isNaN(date.getTime()), 400, t.REPORT_DATE_INVALID(fieldName));
-  return date;
 }
 
 function getDynamicModel(
@@ -62,7 +51,9 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
 > = {
   definition: {
     key: 'customers-without-sales',
-    label: 'Clientes sin ventas',
+    name: 'customers-without-sales',
+    endpoint: '/reports/customers-without-sales/run',
+    requiredSourceTable: 'Customer',
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },
@@ -71,8 +62,8 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
 
   validateFilters(filters, lang) {
     const t = getServerTexts(lang);
-    const startDate = parseDate(filters.startDate, 'startDate', lang);
-    const endDate = parseDate(filters.endDate, 'endDate', lang);
+    const startDate = parseReportDate(filters.startDate, 'startDate', lang);
+    const endDate = parseReportDate(filters.endDate, 'endDate', lang);
     assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
 
     return {
@@ -89,8 +80,8 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
     assertOrThrow(customerTable, 404, t.ERR_TABLE_NOT_FOUND('Customer'));
     assertOrThrow(invoiceTable, 404, t.ERR_TABLE_NOT_FOUND('Invoice'));
 
-    const startDate = parseDate(filters.startDate, 'startDate', context.lang);
-    const endDate = parseDate(filters.endDate, 'endDate', context.lang);
+    const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
+    const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
     const customerModel = getDynamicModel(

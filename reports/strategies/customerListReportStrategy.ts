@@ -38,7 +38,9 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
   {
     definition: {
       key: 'customer-list',
-      label: 'Listado de clientes',
+      name: 'customer-list',
+      endpoint: '/reports/customer-list/run',
+      requiredSourceTable: 'Customer',
       filters: [],
     },
 

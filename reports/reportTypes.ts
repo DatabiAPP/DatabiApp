@@ -1,5 +1,9 @@
 import type mongoose from 'mongoose';
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
+import type {
+  IExternalDb,
+  ReportDefinition,
+  ReportFilterDefinition,
+} from '@ikxvxn/databi-sharedtypes';
 
 export interface ReportContext {
   companyId: string;
@@ -15,17 +19,7 @@ export interface ReportExecutionResult<TRow = unknown, TSummary = unknown> {
   summary?: TSummary;
 }
 
-export interface ReportFilterDefinition {
-  key: string;
-  type: 'date' | 'text' | 'number' | 'boolean';
-  required?: boolean;
-}
-
-export interface ReportDefinition {
-  key: string;
-  label: string;
-  filters: ReportFilterDefinition[];
-}
+export type { ReportDefinition, ReportFilterDefinition };
 
 export interface ReportStrategy<
   TFilters extends Record<string, unknown>,

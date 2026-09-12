@@ -28,7 +28,7 @@ Cookie: databi_session=...
 }
 ```
 
-Para reportes con fechas, `filters` debe contener `startDate` y `endDate` en formato `YYYY-MM-DD`.
+Para reportes con fechas, `filters` debe contener `startDate` y `endDate` en formato `DD-MM-AAAA`.
 
 ## 1. Facturación agrupada
 
@@ -42,8 +42,8 @@ POST /reports/invoices/run
 {
   "externalDbId": "6a892d05836908e566a2227a",
   "filters": {
-    "startDate": "2026-01-01",
-    "endDate": "2026-01-31"
+    "startDate": "01-01-2026",
+    "endDate": "31-01-2026"
   }
 }
 ```

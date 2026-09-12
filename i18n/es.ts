@@ -142,7 +142,7 @@ export const es = {
   REPORT_END_DATE_REQUIRED: 'endDate es requerido',
   REPORT_KEY_REQUIRED: 'La clave del reporte es requerida',
   REPORT_NOT_FOUND: 'Reporte no encontrado',
-  REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato YYYY-MM-DD`,
+  REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato DD-MM-YYYY`,
   REPORT_DATE_INVALID: (field: string) => `${field} no es válida`,
   REPORT_DATE_RANGE_INVALID: 'startDate debe ser menor o igual que endDate',
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',

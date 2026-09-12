@@ -8,14 +8,19 @@ import { getAuthSessionFromCookie } from '../utils/authSession.js';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 const COOKIE_DOMAIN = process.env.SESSION_COOKIE_DOMAIN;
-const COOKIE_SECURE = process.env.SESSION_COOKIE_SECURE === 'true';
 const COOKIE_SAMESITE = (process.env.SESSION_COOKIE_SAMESITE ?? 'lax') as 'lax' | 'strict' | 'none';
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-function setSessionCookie(res: Response, session: AuthSession) {
+function shouldUseSecureCookie(req: Request): boolean {
+  const configured = process.env.SESSION_COOKIE_SECURE;
+  if (configured !== undefined) return configured === 'true';
+  return req.secure || req.headers['x-forwarded-proto'] === 'https';
+}
+
+function setSessionCookie(res: Response, req: Request, session: AuthSession) {
   res.cookie(COOKIE_NAME, JSON.stringify(session), {
     httpOnly: true,
-    secure: COOKIE_SECURE,
+    secure: shouldUseSecureCookie(req),
     sameSite: COOKIE_SAMESITE,
     domain: COOKIE_DOMAIN,
     maxAge: TTL_MS,
@@ -23,10 +28,10 @@ function setSessionCookie(res: Response, session: AuthSession) {
   });
 }
 
-function clearSessionCookie(res: Response) {
+function clearSessionCookie(res: Response, req: Request) {
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
-    secure: COOKIE_SECURE,
+    secure: shouldUseSecureCookie(req),
     sameSite: COOKIE_SAMESITE,
     domain: COOKIE_DOMAIN,
     path: '/',
@@ -46,7 +51,7 @@ export const googleCallback = asyncHandler(async (req: Request, res: Response) =
   assertOrThrow(code, 400, t.AUTH_CODE_REQUIRED);
 
   const { session } = await authService.handleGoogleCallback(code);
-  setSessionCookie(res, session);
+  setSessionCookie(res, req, session);
 
   const frontendUrl = process.env.FRONTEND_BASE_URL ?? 'http://localhost:3000';
   res.redirect(`${frontendUrl}/inicio`);
@@ -65,7 +70,7 @@ export const loginLocal = asyncHandler(async (req: Request, res: Response) => {
     password: payload.password,
   });
 
-  setSessionCookie(res, result.session);
+  setSessionCookie(res, req, result.session);
   res.json(result);
 });
 
@@ -80,7 +85,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   assertOrThrow(payload.password, 400, t.AUTH_PASSWORD_REQUIRED);
 
   const result = await authService.registerOwnerFlow(payload as RegisterPayload);
-  setSessionCookie(res, result.session);
+  setSessionCookie(res, req, result.session);
   res.status(201).json(result);
 });
 
@@ -89,13 +94,13 @@ export const getSession = asyncHandler(async (req: Request, res: Response) => {
   const session = getAuthSessionFromCookie(req);
 
   // Refresh silencioso: si la sesión es válida, renovar cookie
-  if (session) setSessionCookie(res, session);
+  if (session) setSessionCookie(res, req, session);
 
   res.json(authService.buildGetSessionResponse(session));
 });
 
 // POST /auth/logout
-export const logout = asyncHandler(async (_req: Request, res: Response) => {
-  clearSessionCookie(res);
+export const logout = asyncHandler(async (req: Request, res: Response) => {
+  clearSessionCookie(res, req);
   res.json({ ok: true });
 });

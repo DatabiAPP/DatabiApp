@@ -34,7 +34,9 @@ function getDynamicModel(
 const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListReportRow> = {
   definition: {
     key: 'item-list',
-    label: 'Listado de artículos',
+    name: 'item-list',
+    endpoint: '/reports/item-list/run',
+    requiredSourceTable: 'ItemInventory',
     filters: [],
   },
 

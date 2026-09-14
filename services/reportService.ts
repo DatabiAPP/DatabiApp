@@ -9,9 +9,122 @@ import {
   getReportCatalogForTables,
   getReportStrategy,
 } from '../reports/reportRegistry.js';
-import type { ReportExecutionResult } from '../reports/reportTypes.js';
-import type { ClientReportsResponse, IExternalDb } from '@ikxvxn/databi-sharedtypes';
+import type { ReportExecutionResult, ServerReportDefinition } from '../reports/reportTypes.js';
+import type {
+  ClientReportsResponse,
+  IExternalDb,
+  ReportDefinition,
+} from '@ikxvxn/databi-sharedtypes';
+import {
+  defaultTablesByExternalDb,
+  getGeneralInfoSchema,
+  getReportableParamNames,
+  getTableAliasEntry,
+} from '@ikxvxn/databi-sharedtypes';
+import { resolveOriginKey } from '../utils/modelUtils.js';
 import { User } from '../models/userModel.js';
+import VirtualParamModel from '../models/virtualParamModel.js';
+
+interface ReportParameterDefinition {
+  key: string;
+  name: string;
+  type: string;
+  tableName: string;
+}
+
+const customerReportColumnSourceFields: Record<string, string> = {
+  name: 'FullName',
+  contact: 'contact',
+  phone: 'Phone',
+  email: 'Email',
+  balance: 'Balance',
+  creditLimit: 'CreditLimit',
+};
+
+function applyReportColumnAliases(
+  report: ServerReportDefinition,
+  origin: ReturnType<typeof resolveOriginKey>
+): ServerReportDefinition {
+  if (report.key !== 'customer-list' || !report.columns) return report;
+
+  const aliases = getTableAliasEntry(origin, 'Customer', 'es');
+  return {
+    ...report,
+    columns: report.columns.map(column => ({
+      ...column,
+      label: aliases?.fields?.[customerReportColumnSourceFields[column.key] ?? ''] ?? column.label,
+    })),
+  };
+}
+
+async function enrichReportCatalog(
+  reports: ServerReportDefinition[],
+  externalDb: IExternalDb
+): Promise<ServerReportDefinition[]> {
+  const enriched = await Promise.all(
+    reports.map(async report => {
+      const tableNames = report.parameterTables ?? [];
+      if (tableNames.length === 0) return { ...report, parameters: [] };
+
+      const virtualParameters = await VirtualParamModel.find({
+        externalDbId: String(externalDb._id),
+        tableName: { $in: tableNames },
+        status: { $ne: 'deleting' },
+      })
+        .select('name parameterType tableName')
+        .lean()
+        .exec();
+      const origin = resolveOriginKey(externalDb.typeOfOrigin);
+      const reportWithAliases = applyReportColumnAliases(report, origin);
+      const persistedByTableAndName = new Map(
+        virtualParameters.map(param => [`${param.tableName}:${param.name}`, param])
+      );
+      const parameters: ReportParameterDefinition[] = tableNames.flatMap(tableName => {
+        const table = defaultTablesByExternalDb[origin ?? 0]?.find(
+          item => item.table === tableName
+        );
+        const aliases = getTableAliasEntry(origin, tableName, 'es')?.paramAliases ?? {};
+        const reportableNames = getReportableParamNames(origin, tableName);
+        const geoPartNames = (getGeneralInfoSchema(origin, tableName) ?? [])
+          .filter(item => item.kind === 'geoPart')
+          .map(item => `${item.paramName}.${item.part}`);
+        const candidateNames = [
+          ...(table?.defaultParams ?? [])
+            .map(param => param.name)
+            .filter((name): name is string => Boolean(name)),
+          ...geoPartNames,
+        ];
+
+        return [...new Set(candidateNames)]
+          .filter(name => reportableNames.has(name))
+          .filter(name => name !== 'location' || geoPartNames.length === 0)
+          .map(name => {
+            const persisted = persistedByTableAndName.get(`${tableName}:${name}`);
+            return {
+              key: name,
+              name:
+                aliases[name] ??
+                (name.startsWith('location.')
+                  ? name.replace('location.', '').replace(/^./, value => value.toUpperCase())
+                  : name),
+              type:
+                persisted?.parameterType ??
+                table?.defaultParams?.find(param => param.name === name)?.parameterType ??
+                'text',
+              tableName,
+            };
+          });
+      });
+
+      return {
+        ...reportWithAliases,
+        parameters,
+      };
+    })
+  );
+
+  return enriched;
+}
 
 async function resolveAuthorizedExternalDb(externalDbId: string, userId: string, lang?: string) {
   const t = getServerTexts(lang);
@@ -43,7 +156,10 @@ export async function getAvailableReports(
   assertOrThrow(userId, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
   return {
-    reports: getReportCatalogForTables((externalDb.tables ?? []).map(table => table.name)),
+    reports: await enrichReportCatalog(
+      getReportCatalogForTables((externalDb.tables ?? []).map(table => table.name)),
+      externalDb
+    ),
   };
 }
 

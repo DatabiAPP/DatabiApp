@@ -30,7 +30,10 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
   const t = getServerTexts(res.locals.lang);
   const session = getAuthSessionFromCookie(req);
   const reportKey = getParamAsString(req.params.reportKey);
-  const payload = req.body as Partial<InvoiceReportRequest>;
+  const payload = req.body as Partial<InvoiceReportRequest> & {
+    groupBy?: string;
+    filterBy?: Record<string, unknown>;
+  };
 
   assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
@@ -40,7 +43,11 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
     reportKey,
     payload.externalDbId,
     session.user.id,
-    (payload.filters ?? {}) as Record<string, unknown>,
+    {
+      ...((payload.filters ?? {}) as Record<string, unknown>),
+      ...(payload.groupBy ? { groupBy: payload.groupBy } : {}),
+      ...(payload.filterBy ? { filterBy: payload.filterBy } : {}),
+    },
     res.locals.lang
   );
   if (reportKey === 'invoices') {

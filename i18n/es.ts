@@ -10,11 +10,7 @@ export const es = {
   ERR_EXTERNAL_DB_URL_REQUIRED: 'La URL de conexión es requerida',
   ERR_EXTERNAL_DB_DATA_REQUIRED: 'Datos de base externa requeridos',
   ERR_EXTERNAL_DB_UPDATE_REQUIRED: 'Datos de actualización requeridos',
-  ERR_EXTERNAL_DB_CREATION_FAILED: 'Error al crear la base externa',
   ERR_EXTERNAL_DB_COMPANY_MISMATCH: 'La conexión no pertenece a la compañía indicada',
-  ERR_COMPANY_NO_TENANT_DB: 'La compañía no tiene una base de datos asignada',
-
-  // Tables
   ERR_TABLE_NOT_FOUND: (tableName: string) =>
     `Tabla "${tableName}" no encontrada en la base de datos`,
   ERR_TABLE_NOT_FOUND_GENERIC: 'Tabla no encontrada',
@@ -74,6 +70,7 @@ export const es = {
   ERR_COMPANY_ACCESS_DENIED: 'No tienes acceso a esta compañía',
   ERR_COMPANY_NAME_REQUIRED: 'El nombre de la compañía es requerido',
   ERR_BODY_EMPTY: 'Body vacío',
+  ERR_COMPANY_NO_TENANT_DB: 'La compañía no tiene una base de datos asignada',
 
   // Business
   ERR_BUSINESS_ID_REQUIRED: 'ID de negocio requerido',
@@ -145,6 +142,14 @@ export const es = {
   REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato DD-MM-YYYY`,
   REPORT_DATE_INVALID: (field: string) => `${field} no es válida`,
   REPORT_DATE_RANGE_INVALID: 'startDate debe ser menor o igual que endDate',
+  REPORT_GROUP_BY_INVALID: 'El criterio de agrupación no es válido',
+  REPORT_FILTER_INVALID: 'Uno de los filtros del reporte no es válido',
+  REPORT_GROUP_PARAMETER_UNAVAILABLE:
+    'El parámetro de agrupación no está disponible para este reporte',
+  REPORT_FILTER_PARAMETER_UNAVAILABLE:
+    'El parámetro de filtro no está disponible para este reporte',
+  REPORT_GROUP_EMPTY_VALUE: 'Sin valor',
+  REPORT_GROUP_TOTAL: 'Total',
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',
   REPORT_PAYMENT_TABLE_NOT_FOUND:
     'No se encontró una tabla de pagos configurada para ejecutar este reporte',

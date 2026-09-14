@@ -5,6 +5,12 @@ import type {
   ReportFilterDefinition,
 } from '@ikxvxn/databi-sharedtypes';
 
+export type ServerReportDefinition = ReportDefinition & {
+  parameterTables?: string[];
+  parameters?: Array<{ key: string; name: string; type: string; tableName: string }>;
+  columns?: Array<{ key: string; label: string; type?: string }>;
+};
+
 export interface ReportContext {
   companyId: string;
   externalDb: IExternalDb;
@@ -26,7 +32,7 @@ export interface ReportStrategy<
   TRow,
   TSummary = unknown
 > {
-  readonly definition: ReportDefinition;
+  readonly definition: ServerReportDefinition;
   validateFilters(filters: Record<string, unknown>, lang?: string): TFilters;
   execute(
     filters: TFilters,

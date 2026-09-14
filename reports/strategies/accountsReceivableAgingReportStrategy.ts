@@ -68,6 +68,14 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
     name: 'accounts-receivable-aging',
     endpoint: '/reports/accounts-receivable-aging/run',
     requiredSourceTable: 'Invoice',
+    parameterTables: ['Invoice'],
+    columns: [
+      { key: 'customer', label: 'Customer' },
+      { key: 'invoices', label: 'Invoices' },
+      { key: 'totalAmount', label: 'Total amount', type: 'number' },
+      { key: 'totalPayments', label: 'Total payments', type: 'number' },
+      { key: 'totalBalance', label: 'Total balance', type: 'number' },
+    ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },

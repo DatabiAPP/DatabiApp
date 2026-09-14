@@ -53,6 +53,12 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
     name: 'items-without-sales',
     endpoint: '/reports/items-without-sales/run',
     requiredSourceTable: 'ItemInventory',
+    parameterTables: ['ItemInventory'],
+    columns: [
+      { key: 'code', label: 'Code' },
+      { key: 'description', label: 'Description' },
+      { key: 'lastSaleDate', label: 'Last sale', type: 'date' },
+    ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },

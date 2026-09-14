@@ -14,6 +14,12 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, InvoiceReportR
     name: 'invoices',
     endpoint: '/reports/invoices/run',
     requiredSourceTable: 'Invoice',
+    columns: [
+      { key: 'customerName', label: 'Customer' },
+      { key: 'subtotal', label: 'Subtotal', type: 'number' },
+      { key: 'iva', label: 'VAT', type: 'number' },
+      { key: 'total', label: 'Total', type: 'number' },
+    ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },
@@ -49,9 +55,13 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, InvoiceReportR
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 
+    const match = {
+      TxnDate: { $gte: startDate, $lt: endExclusive },
+    };
+
     const data = await invoiceModel
       .aggregate<InvoiceReportRow>([
-        { $match: { TxnDate: { $gte: startDate, $lt: endExclusive } } },
+        { $match: match },
         {
           $group: {
             _id: '$CustomerName',

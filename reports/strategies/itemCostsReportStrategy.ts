@@ -36,6 +36,14 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
     name: 'item-costs',
     endpoint: '/reports/item-costs/run',
     requiredSourceTable: 'ItemInventory',
+    parameterTables: ['ItemInventory'],
+    columns: [
+      { key: 'code', label: 'Code' },
+      { key: 'salesDescription', label: 'Description' },
+      { key: 'availableQuantity', label: 'Available quantity', type: 'number' },
+      { key: 'cost', label: 'Cost', type: 'number' },
+      { key: 'inventoryValue', label: 'Inventory value', type: 'number' },
+    ],
     filters: [],
   },
 

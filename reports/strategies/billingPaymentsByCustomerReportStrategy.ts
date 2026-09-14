@@ -62,6 +62,17 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     name: 'billing-payments-by-customer',
     endpoint: '/reports/billing-payments-by-customer/run',
     requiredSourceTable: 'Invoice',
+    parameterTables: ['Invoice'],
+    columns: [
+      { key: 'customer', label: 'Customer' },
+      { key: 'totalBilling', label: 'Total billing', type: 'number' },
+      { key: 'paymentsReceived', label: 'Payments received', type: 'number' },
+      {
+        key: 'paymentRelationPercentage',
+        label: 'Payment relation',
+        type: 'number',
+      },
+    ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },

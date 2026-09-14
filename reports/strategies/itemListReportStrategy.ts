@@ -37,6 +37,15 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
     name: 'item-list',
     endpoint: '/reports/item-list/run',
     requiredSourceTable: 'ItemInventory',
+    parameterTables: ['ItemInventory'],
+    columns: [
+      { key: 'code', label: 'Code' },
+      { key: 'salesDescription', label: 'Description' },
+      { key: 'availableQuantity', label: 'Available quantity', type: 'number' },
+      { key: 'price', label: 'Price', type: 'number' },
+      { key: 'suggestedPrice', label: 'Suggested price', type: 'number' },
+      { key: 'iva', label: 'VAT', type: 'number' },
+    ],
     filters: [],
   },
 

@@ -27,6 +27,15 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
       name: 'total-billing',
       endpoint: '/reports/total-billing/run',
       requiredSourceTable: 'Invoice',
+      parameterTables: ['Invoice'],
+      columns: [
+        { key: 'date', label: 'Date', type: 'date' },
+        { key: 'number', label: 'Number' },
+        { key: 'customer', label: 'Customer' },
+        { key: 'subtotal', label: 'Subtotal', type: 'number' },
+        { key: 'iva', label: 'VAT', type: 'number' },
+        { key: 'total', label: 'Total', type: 'number' },
+      ],
       filters: [
         { key: 'startDate', type: 'date', required: true },
         { key: 'endDate', type: 'date', required: true },

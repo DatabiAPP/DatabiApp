@@ -40,11 +40,18 @@ test('expone el catálogo de reportes registrados', () => {
     name: 'invoices',
     endpoint: '/reports/invoices/run',
     requiredSourceTable: 'Invoice',
+    columns: [
+      { key: 'customerName', label: 'Customer' },
+      { key: 'subtotal', label: 'Subtotal', type: 'number' },
+      { key: 'iva', label: 'VAT', type: 'number' },
+      { key: 'total', label: 'Total', type: 'number' },
+    ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },
     ],
   });
+  assert.ok(catalog.every(report => (report.columns?.length ?? 0) > 0));
 });
 
 test('valida fechas compartidas en formato DD-MM-YYYY', () => {

@@ -54,6 +54,13 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
     name: 'customers-without-sales',
     endpoint: '/reports/customers-without-sales/run',
     requiredSourceTable: 'Customer',
+    parameterTables: ['Customer'],
+    columns: [
+      { key: 'alias', label: 'Alias' },
+      { key: 'customerName', label: 'Customer' },
+      { key: 'executive', label: 'Executive' },
+      { key: 'lastPurchaseDate', label: 'Last purchase', type: 'date' },
+    ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
       { key: 'endDate', type: 'date', required: true },

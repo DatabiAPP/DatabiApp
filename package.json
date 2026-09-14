@@ -16,13 +16,14 @@
     "validate": "npm run typecheck && npm run build",
     "start": "node dist/index.js",
     "test": "node --import tsx --test reports/reportRegistry.test.ts",
+    "seed:customer-grouping-demo": "tsx scripts/seed-customer-grouping-demo.ts",
     "format": "prettier --write \"**/*.{ts,js,json,md}\""
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.86",
+    "@ikxvxn/databi-sharedtypes": "^0.0.89",
     "@types/cookie-parser": "^1.4.10",
     "axios": "^1.12.2",
     "bcryptjs": "^3.0.3",

@@ -160,10 +160,7 @@ function DataTable({
   // Primera carga: mostrar estado de carga con ícono
   if (loading && (columns.length === 0 || loadingMode === 'spinner')) {
     return (
-      <TableState
-        icon={<Spinner className="size-8 text-muted-foreground" />}
-        text={loadingText}
-      />
+      <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={loadingText} />
     );
   }
 
@@ -180,7 +177,9 @@ function DataTable({
   return (
     <Table className={fitContent ? 'h-auto' : undefined}>
       <TableHeader
-        className={stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined}
+        className={
+          stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined
+        }
       >
         <TableRow>
           {loading && columns.length === 0
@@ -249,11 +248,14 @@ function DataTable({
             {sortedData.map((row, rowIdx) => (
               <TableRow
                 key={rowIdx}
-                className={
+                className={[
+                  row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
                   onRowDetail
                     ? 'cursor-pointer hover:bg-primary/10 transition-colors'
-                    : 'transition-colors'
-                }
+                    : 'transition-colors',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 onClick={onRowDetail ? () => onRowDetail(row) : undefined}
               >
                 {columns.map((col) => (

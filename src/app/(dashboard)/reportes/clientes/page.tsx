@@ -5,6 +5,13 @@ import { AlertCircle, CalendarDays, Clipboard, FileText, SearchX, Users } from '
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { TableState } from '@/components/tableState';
 import { DataPagination } from '@/components/dataPagination';
 import DataTable from '@/components/tableViewer/DataTable';
@@ -14,14 +21,14 @@ import ReportSelector from '@/components/reports/ReportSelector';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
-import { fetchReports, runInvoiceReport } from '@/api/reportServices';
-import type {
-  ClientReportsResponse,
-  InvoiceReportRequest,
-  InvoiceReportResponse,
-  InvoiceReportRow,
-  ReportDefinition,
-} from '@ikxvxn/databi-sharedtypes';
+import {
+  fetchReports,
+  runInvoiceReport,
+  type ClientReportDefinition,
+  type ReportColumnDefinition,
+  type ReportParameterDefinition,
+} from '@/api/reportServices';
+import type { ClientReportsResponse } from '@ikxvxn/databi-sharedtypes';
 import { buildClientReportValidator } from '@/app/validators/clientReportValidation';
 import { useErrorHandler } from '@/hooks/useErrorHandler';
 import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
@@ -74,7 +81,7 @@ export default function ClientReportsPage() {
   const { error, handleError, clearError } = useErrorHandler();
   const initialRange = useMemo(getInitialDateRange, []);
 
-  const [reports, setReports] = useState<ReportDefinition[]>([]);
+  const [reports, setReports] = useState<ClientReportDefinition[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
@@ -82,8 +89,13 @@ export default function ClientReportsPage() {
   const [endDate, setEndDate] = useState(initialRange.endDate);
   const [startDateInput, setStartDateInput] = useState(toDisplayDate(initialRange.startDate));
   const [endDateInput, setEndDateInput] = useState(toDisplayDate(initialRange.endDate));
+  const [groupBy, setGroupBy] = useState('');
+  const [filterByKey, setFilterByKey] = useState('');
+  const [filterByValue, setFilterByValue] = useState('');
+  const [appliedFilterByKey, setAppliedFilterByKey] = useState('');
+  const [appliedFilterByValue, setAppliedFilterByValue] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
-  const [rows, setRows] = useState<InvoiceReportResponse['data']>([]);
+  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortState, setSortState] = useState<{
@@ -106,34 +118,28 @@ export default function ClientReportsPage() {
       ),
     [selectedReport]
   );
+  const groupingOptions = selectedReport?.parameters ?? [];
+  const filterOptions = selectedReport?.parameters ?? [];
+  const selectedFilter = filterOptions.find((option) => option.key === filterByKey);
   const validator = useMemo(buildClientReportValidator, []);
   const currencyFormatter = useMemo(
     () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     []
   );
   const reportColumns = useMemo<TableColumn[]>(
-    () => [
-      { key: 'customerName', label: texts.customer },
-      {
-        key: 'subtotal',
-        label: texts.subtotal,
-        type: 'number',
-        render: (value) => currencyFormatter.format(Number(value)),
-      },
-      {
-        key: 'iva',
-        label: texts.iva,
-        type: 'number',
-        render: (value) => currencyFormatter.format(Number(value)),
-      },
-      {
-        key: 'total',
-        label: texts.total,
-        type: 'number',
-        render: (value) => currencyFormatter.format(Number(value)),
-      },
-    ],
-    [currencyFormatter, texts.customer, texts.iva, texts.subtotal, texts.total]
+    () =>
+      (selectedReport?.columns ?? [])
+        .filter((column: ReportColumnDefinition) => column.key !== 'groupValue')
+        .map((column: ReportColumnDefinition) => ({
+          key: column.key,
+          label: column.label,
+          type: column.type,
+          render:
+            column.type === 'number'
+              ? (value: unknown) => currencyFormatter.format(Number(value))
+              : undefined,
+        })),
+    [currencyFormatter, selectedReport]
   );
 
   useEffect(() => {
@@ -148,7 +154,7 @@ export default function ClientReportsPage() {
     setReports([]);
 
     fetchReports(selectedSourceId)
-      .then((catalog: ClientReportsResponse) => {
+      .then((catalog: ClientReportsResponse & { reports: ClientReportDefinition[] }) => {
         if (!cancelled) setReports(catalog.reports);
       })
       .catch((requestError: unknown) => {
@@ -191,12 +197,16 @@ export default function ClientReportsPage() {
     setCurrentPage(1);
     clearError();
 
-    const request: InvoiceReportRequest = {
+    const request = {
       externalDbId: selectedSourceId,
       filters: {
         startDate: toBackendDate(startDate),
         endDate: toBackendDate(endDate),
       },
+      ...(groupBy ? { groupBy } : {}),
+      ...(appliedFilterByKey && appliedFilterByValue.trim()
+        ? { filterBy: { [appliedFilterByKey]: appliedFilterByValue.trim() } }
+        : {}),
     };
 
     runInvoiceReport(selectedReport, request)
@@ -225,6 +235,9 @@ export default function ClientReportsPage() {
     selectedSourceId,
     startDate,
     validator,
+    groupBy,
+    appliedFilterByKey,
+    appliedFilterByValue,
   ]);
 
   const filteredRows = useMemo(() => {
@@ -232,9 +245,7 @@ export default function ClientReportsPage() {
     if (!normalizedSearch) return rows;
 
     return rows.filter((row) =>
-      [row.customerName, row.subtotal, row.iva, row.total].some((value) =>
-        String(value).toLowerCase().includes(normalizedSearch)
-      )
+      Object.values(row).some((value) => String(value).toLowerCase().includes(normalizedSearch))
     );
   }, [debouncedSearch, rows]);
 
@@ -246,8 +257,8 @@ export default function ClientReportsPage() {
     if (!sortState) return filteredRows;
 
     return [...filteredRows].sort((left, right) => {
-      const leftValue = Number(left[sortState.key as keyof InvoiceReportRow]);
-      const rightValue = Number(right[sortState.key as keyof InvoiceReportRow]);
+      const leftValue = Number(left[sortState.key]);
+      const rightValue = Number(right[sortState.key]);
       return sortState.direction === 'asc' ? leftValue - rightValue : rightValue - leftValue;
     });
   }, [filteredRows, sortState]);
@@ -278,6 +289,11 @@ export default function ClientReportsPage() {
 
   const handleReportChange = (reportKey: string) => {
     setSelectedReportKey(reportKey);
+    setGroupBy('');
+    setFilterByKey('');
+    setFilterByValue('');
+    setAppliedFilterByKey('');
+    setAppliedFilterByValue('');
     setCurrentPage(1);
     setSortState(null);
   };
@@ -360,6 +376,77 @@ export default function ClientReportsPage() {
                   aria-invalid={invalidEndDate}
                 />
               </div>
+            </div>
+          )}
+          {groupingOptions.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="client-report-group-by">Agrupar por</Label>
+              <Select
+                value={groupBy || undefined}
+                onValueChange={(value) => {
+                  setGroupBy(value === '__none__' ? '' : value);
+                  setCurrentPage(1);
+                }}
+                disabled={!selectedSourceId || !selectedReportKey || loading}
+              >
+                <SelectTrigger id="client-report-group-by">
+                  <SelectValue placeholder="Sin agrupación" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Sin agrupación</SelectItem>
+                  {groupingOptions.map((option: ReportParameterDefinition) => (
+                    <SelectItem key={option.key} value={option.key}>
+                      {option.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {filterOptions.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="client-report-filter-by">Filtrar por</Label>
+              <Select
+                value={filterByKey || undefined}
+                onValueChange={(value) => {
+                  const nextFilterByKey = value === '__none__' ? '' : value;
+                  setFilterByKey(nextFilterByKey);
+                  setFilterByValue('');
+                  setCurrentPage(1);
+                }}
+                disabled={!selectedSourceId || !selectedReportKey || loading}
+              >
+                <SelectTrigger id="client-report-filter-by">
+                  <SelectValue placeholder="Sin filtro" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Sin filtro</SelectItem>
+                  {filterOptions.map((option: ReportParameterDefinition) => (
+                    <SelectItem key={option.key} value={option.key}>
+                      {option.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {selectedFilter && (
+                <Input
+                  id="client-report-filter-value"
+                  value={filterByValue}
+                  onChange={(event) => setFilterByValue(event.target.value)}
+                  onBlur={() => {
+                    setAppliedFilterByKey(filterByKey);
+                    setAppliedFilterByValue(filterByValue);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      setAppliedFilterByKey(filterByKey);
+                      setAppliedFilterByValue(filterByValue);
+                    }
+                  }}
+                  placeholder={`Valor de ${selectedFilter.name}`}
+                  disabled={loading}
+                />
+              )}
             </div>
           )}
           <div className="space-y-2 md:col-span-2 lg:col-span-1">

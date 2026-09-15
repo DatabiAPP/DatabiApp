@@ -140,6 +140,36 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       const numberExpression = (field: string) => ({
         $convert: { input: `$${field}`, to: 'double', onError: 0, onNull: 0 },
       });
+      const fixedProjectionKeys = new Set([
+        '_id',
+        'groupValue',
+        'alias',
+        'name',
+        'contact',
+        'phone',
+        'email',
+        'balance',
+        'creditLimit',
+      ]);
+      const parameterNames = [...reportableParams].filter(parameterName => {
+        if (
+          [...fixedProjectionKeys].some(
+            fixedKey => parameterName === fixedKey || parameterName.startsWith(`${fixedKey}.`)
+          )
+        ) {
+          return false;
+        }
+
+        return ![...reportableParams].some(
+          parentName => parentName !== parameterName && parameterName.startsWith(`${parentName}.`)
+        );
+      });
+      const parameterProjection = Object.fromEntries(
+        parameterNames.map(parameterName => [
+          parameterName,
+          { $ifNull: [`$${parameterName}`, null] },
+        ])
+      );
 
       const pipeline = [] as Record<string, unknown>[];
       if (match) pipeline.push({ $match: match });
@@ -156,6 +186,7 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
           email: { $ifNull: ['$Email', null] },
           balance: numberExpression('Balance'),
           creditLimit: numberExpression('CreditLimit'),
+          ...parameterProjection,
         },
       });
       pipeline.push({ $set: { available: { $subtract: ['$creditLimit', '$balance'] } } });

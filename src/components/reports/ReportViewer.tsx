@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -42,6 +42,173 @@ import {
 } from '@/components/reports/reportDatePresets';
 
 const ITEMS_PER_PAGE = 50;
+const REPORT_GROUP_KEY = '__reportGroupKey';
+
+function normalizeValue(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es-CR');
+}
+
+function getRowValue(row: Record<string, unknown>, key: string): unknown {
+  return key.split('.').reduce<unknown>((value, part) => {
+    if (!value || typeof value !== 'object') return undefined;
+    return (value as Record<string, unknown>)[part];
+  }, row);
+}
+
+function applyLocalGrouping(
+  sourceRows: Record<string, unknown>[],
+  groupBy: string,
+  columns: ReportColumnDefinition[],
+  groupTotalLabel: string,
+  emptyGroupLabel: string
+): Record<string, unknown>[] {
+  if (!groupBy) return sourceRows;
+
+  const groups = new Map<
+    string,
+    { value: string; rows: Record<string, unknown>[]; totals: Record<string, number> }
+  >();
+  sourceRows.forEach((sourceRow) => {
+    const groupValue = String(getRowValue(sourceRow, groupBy) ?? emptyGroupLabel);
+    const groupKey = normalizeValue(groupValue);
+    const current = groups.get(groupKey) ?? { value: groupValue, rows: [], totals: {} };
+
+    current.rows.push({
+      ...sourceRow,
+      groupValue,
+      [REPORT_GROUP_KEY]: groupKey,
+      rowType: 'detail',
+    });
+    columns.forEach((column) => {
+      if (column.type !== 'number') return;
+      const value = Number(sourceRow[column.key]);
+      if (Number.isFinite(value))
+        current.totals[column.key] = (current.totals[column.key] ?? 0) + value;
+    });
+    groups.set(groupKey, current);
+  });
+
+  return [...groups.values()]
+    .sort((left, right) => {
+      const leftIsEmpty = normalizeValue(left.value) === normalizeValue(emptyGroupLabel);
+      const rightIsEmpty = normalizeValue(right.value) === normalizeValue(emptyGroupLabel);
+      if (leftIsEmpty !== rightIsEmpty) return leftIsEmpty ? 1 : -1;
+      return 0;
+    })
+    .flatMap((group) => {
+      const details = [...group.rows].sort((left, right) => {
+        const nameResult = normalizeValue(left.name).localeCompare(
+          normalizeValue(right.name),
+          'es'
+        );
+        return (
+          nameResult || normalizeValue(left.alias).localeCompare(normalizeValue(right.alias), 'es')
+        );
+      });
+      const subtotal = {
+        groupValue: group.value,
+        alias: `${groupTotalLabel} ${group.value}`,
+        name: null,
+        contact: null,
+        phone: null,
+        email: null,
+        ...group.totals,
+        [REPORT_GROUP_KEY]: normalizeValue(group.value),
+        rowType: 'subtotal',
+      };
+      return [...details, subtotal];
+    });
+}
+
+function sortGroupedRows(
+  rows: Record<string, unknown>[],
+  sortState: { key: string; direction: 'asc' | 'desc' }
+): Record<string, unknown>[] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  rows.forEach((row) => {
+    const groupKey = String(row[REPORT_GROUP_KEY] ?? row.groupValue ?? '');
+    const group = groups.get(groupKey) ?? [];
+    group.push(row);
+    groups.set(groupKey, group);
+  });
+
+  return [...groups.values()].flatMap((group) => {
+    const subtotal = group.find((row) => row.rowType === 'subtotal');
+    const details = group
+      .filter((row) => row.rowType !== 'subtotal')
+      .sort((left, right) => {
+        const leftValue = getRowValue(left, sortState.key);
+        const rightValue = getRowValue(right, sortState.key);
+        const leftNumber = Number(leftValue);
+        const rightNumber = Number(rightValue);
+        const result =
+          Number.isFinite(leftNumber) && Number.isFinite(rightNumber)
+            ? leftNumber - rightNumber
+            : normalizeValue(leftValue).localeCompare(normalizeValue(rightValue), 'es');
+        return sortState.direction === 'desc' ? -result : result;
+      });
+    return subtotal ? [...details, subtotal] : details;
+  });
+}
+
+function applyLocalReportView(
+  sourceRows: Record<string, unknown>[],
+  options: {
+    groupBy: string;
+    filterByKey: string;
+    filterByValue: string;
+    search: string;
+    sortState: { key: string; direction: 'asc' | 'desc' } | null;
+    groupTotalLabel: string;
+    emptyGroupLabel: string;
+  },
+  columns: ReportColumnDefinition[]
+): Record<string, unknown>[] {
+  const normalizedFilter = normalizeValue(options.filterByValue.trim());
+  const normalizedSearch = normalizeValue(options.search.trim());
+  const filteredRows = sourceRows.filter((row) => {
+    const matchesFilter =
+      !options.filterByKey ||
+      !normalizedFilter ||
+      normalizeValue(getRowValue(row, options.filterByKey)).includes(normalizedFilter);
+    const matchesSearch =
+      !normalizedSearch ||
+      Object.entries(row).some(
+        ([key, value]) =>
+          key !== REPORT_GROUP_KEY && normalizeValue(value).includes(normalizedSearch)
+      );
+    return matchesFilter && matchesSearch;
+  });
+  const groupedRows = applyLocalGrouping(
+    filteredRows,
+    options.groupBy,
+    columns,
+    options.groupTotalLabel,
+    options.emptyGroupLabel
+  );
+
+  if (options.groupBy && options.sortState) {
+    return sortGroupedRows(groupedRows, options.sortState);
+  }
+
+  if (!options.sortState) return groupedRows;
+
+  const { key, direction } = options.sortState;
+  return [...groupedRows].sort((left, right) => {
+    const leftValue = getRowValue(left, key);
+    const rightValue = getRowValue(right, key);
+    const leftNumber = Number(leftValue);
+    const rightNumber = Number(rightValue);
+    const result =
+      Number.isFinite(leftNumber) && Number.isFinite(rightNumber)
+        ? leftNumber - rightNumber
+        : normalizeValue(leftValue).localeCompare(normalizeValue(rightValue), 'es');
+    return direction === 'desc' ? -result : result;
+  });
+}
 
 export interface ReportViewerLabels {
   title: string;
@@ -69,6 +236,8 @@ export interface ReportViewerLabels {
   printReport: string;
   downloadError: string;
   groupBy: string;
+  groupTotal: string;
+  emptyGroup: string;
   noGrouping: string;
   filterBy: string;
   noFilter: string;
@@ -102,17 +271,20 @@ export interface ReportValidator {
   };
 }
 
+export interface ReportAliasDefinition {
+  name?: string;
+  columns?: Record<string, string>;
+  parameters?: Record<string, string>;
+}
+
 interface ReportViewerProps {
   labels: ReportViewerLabels;
   commonLabels: ReportViewerCommonLabels;
   icon: LucideIcon;
   reportLabels?: Record<string, string>;
+  reportAliases?: Record<string, ReportAliasDefinition>;
   idPrefix?: string;
   createValidator: () => ReportValidator;
-  runReport: (
-    report: ClientReportDefinition,
-    request: ReportRequest
-  ) => Promise<ReportExecutionResponse>;
   exportReport: (
     report: ClientReportDefinition,
     request: ReportRequest
@@ -165,25 +337,14 @@ function getInitialDateRange(): { startDate: string; endDate: string } {
   return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
 }
 
-function toBackendFilterValue(value: string): string {
-  return value
-    .trim()
-    .toLocaleLowerCase('es-CR')
-    .replace(
-      /(^|[\s-])([\p{L}])/gu,
-      (_, separator: string, character: string) =>
-        `${separator}${character.toLocaleUpperCase('es-CR')}`
-    );
-}
-
 export default function ReportViewer({
   labels,
   commonLabels,
   icon: Icon,
   reportLabels = {},
+  reportAliases = {},
   idPrefix = 'report',
   createValidator,
-  runReport,
   exportReport,
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
@@ -205,7 +366,7 @@ export default function ReportViewer({
   const [groupBy, setGroupBy] = useState('');
   const [filterByKey, setFilterByKey] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [allRows, setAllRows] = useState<Record<string, unknown>[]>([]);
   const [summary, setSummary] = useState<ReportSummary | null>(null);
   const [comparison, setComparison] = useState<ReportComparisonResponse | null>(null);
   const [printRows, setPrintRows] = useState<Record<string, unknown>[] | null>(null);
@@ -216,7 +377,6 @@ export default function ReportViewer({
   const [comparePreviousYear, setComparePreviousYear] = useState(false);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(0);
   const [sortState, setSortState] = useState<{
     key: string;
     direction: 'asc' | 'desc';
@@ -229,7 +389,6 @@ export default function ReportViewer({
     debouncedSearch: debouncedFilterByValue,
     resetSearch: resetFilterByValue,
   } = useDebouncedSearch('', 300);
-  const previousFilterByKey = useRef('');
 
   const selectedReport = useMemo(
     () => reports.find((report) => report.key === selectedReportKey),
@@ -338,7 +497,26 @@ export default function ReportViewer({
 
     fetchReports(selectedSourceId)
       .then((catalog) => {
-        if (!cancelled) setReports(catalog.reports);
+        if (!cancelled) {
+          setReports(
+            catalog.reports.map((report) => {
+              const aliases = reportAliases[report.key];
+
+              return {
+                ...report,
+                name: aliases?.name ?? report.name,
+                columns: report.columns?.map((column) => ({
+                  ...column,
+                  label: aliases?.columns?.[column.key] ?? column.label,
+                })),
+                parameters: report.parameters?.map((parameter) => ({
+                  ...parameter,
+                  name: aliases?.parameters?.[parameter.key] ?? parameter.name,
+                })),
+              };
+            })
+          );
+        }
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
@@ -353,23 +531,19 @@ export default function ReportViewer({
     return () => {
       cancelled = true;
     };
-  }, [handleError, selectedSourceId]);
+  }, [handleError, reportAliases, selectedSourceId]);
 
   useEffect(() => {
     if (selectedSourceId && !dataSources.some((source) => source.id === selectedSourceId)) {
       setSelectedSourceId('');
       setSelectedReportKey('');
-      setRows([]);
+      setAllRows([]);
       setSummary(null);
     }
   }, [dataSources, selectedSourceId]);
 
   useEffect(() => {
     if (!selectedReportKey || !selectedReport) return;
-
-    const filterKeyChanged = previousFilterByKey.current !== filterByKey;
-    previousFilterByKey.current = filterByKey;
-    if (filterKeyChanged && filterByKey && !debouncedFilterByValue.trim()) return;
 
     const validation = validator.validate({
       sourceId: selectedSourceId,
@@ -391,35 +565,21 @@ export default function ReportViewer({
         endDate: toBackendDate(endDate),
       },
       ...(comparePreviousYear ? { comparison: { enabled: true, offsetYears: -1 } } : {}),
-      ...(groupBy ? { groupBy } : {}),
-      ...(filterByKey && debouncedFilterByValue.trim()
-        ? {
-            filterBy: {
-              [filterByKey]: toBackendFilterValue(debouncedFilterByValue),
-            },
-          }
-        : {}),
-      ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
-      ...(sortState ? { sortBy: sortState.key, sortDirection: sortState.direction } : {}),
-      page: currentPage,
-      pageSize: ITEMS_PER_PAGE,
     };
 
-    runReport(selectedReport, request)
+    exportReport(selectedReport, request)
       .then((response) => {
         if (!cancelled) {
-          setRows(response.data);
+          setAllRows(response.data);
           setSummary(response.summary ?? null);
           setComparison(response.comparison ?? null);
-          setTotalPages(response.pagination?.totalPages ?? 0);
         }
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
-          setRows([]);
+          setAllRows([]);
           setSummary(null);
           setComparison(null);
-          setTotalPages(0);
           handleError(requestError);
         }
       })
@@ -439,22 +599,47 @@ export default function ReportViewer({
     selectedSourceId,
     startDate,
     validator,
-    groupBy,
-    debouncedFilterByValue,
-    debouncedSearch,
-    filterByKey,
-    currentPage,
     datePresetRefreshKey,
-    runReport,
-    sortState,
     comparePreviousYear,
+    exportReport,
   ]);
 
-  const filteredRows = rows;
+  const filteredRows = useMemo(
+    () =>
+      applyLocalReportView(
+        allRows,
+        {
+          groupBy,
+          filterByKey,
+          filterByValue: debouncedFilterByValue,
+          search: debouncedSearch,
+          sortState,
+          groupTotalLabel: labels.groupTotal,
+          emptyGroupLabel: labels.emptyGroup,
+        },
+        selectedReport?.columns ?? []
+      ),
+    [
+      allRows,
+      debouncedFilterByValue,
+      debouncedSearch,
+      filterByKey,
+      groupBy,
+      labels.emptyGroup,
+      labels.groupTotal,
+      selectedReport,
+      sortState,
+    ]
+  );
+  const totalLocalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
+  const visibleRows = filteredRows.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  );
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch]);
+  }, [debouncedFilterByValue, debouncedSearch, filterByKey, groupBy]);
 
   useEffect(() => {
     if (!pendingPrint) return;
@@ -472,7 +657,6 @@ export default function ReportViewer({
       window.removeEventListener('afterprint', finishPrint);
     };
   }, [pendingPrint]);
-  const visibleRows = rows;
   const hasDateError = Boolean(
     fieldErrors.startDate || fieldErrors.endDate || (startDate && endDate && startDate > endDate)
   );
@@ -522,47 +706,26 @@ export default function ReportViewer({
     ];
   };
 
-  const exportSections = buildExportSections(visibleRows, summary, comparison);
-  const exportRequest: ReportRequest = {
-    externalDbId: selectedSourceId,
-    filters: {
-      startDate: toBackendDate(startDate),
-      endDate: toBackendDate(endDate),
-    },
-    ...(comparePreviousYear ? { comparison: { enabled: true, offsetYears: -1 } } : {}),
-    ...(groupBy ? { groupBy } : {}),
-    ...(filterByKey && debouncedFilterByValue.trim()
-      ? { filterBy: { [filterByKey]: toBackendFilterValue(debouncedFilterByValue) } }
-      : {}),
-    ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
-    ...(sortState ? { sortBy: sortState.key, sortDirection: sortState.direction } : {}),
-  };
+  const exportSections = buildExportSections(filteredRows, summary, comparison);
 
   const loadExportSections = async () => {
     if (!selectedReport || !selectedSourceId) return [];
-    const response = await exportReport(selectedReport, exportRequest);
-    return buildExportSections(
-      response.data,
-      response.summary ?? null,
-      response.comparison ?? null
-    );
+    return exportSections;
   };
 
   const handlePrint = async () => {
     if (!selectedReport || !selectedSourceId) return;
-    const response = await exportReport(selectedReport, exportRequest);
-    setPrintRows(response.data);
-    setPrintComparisonRows(response.comparison?.data ?? []);
+    setPrintRows(filteredRows);
+    setPrintComparisonRows(comparison?.data ?? []);
     setPendingPrint(true);
   };
 
   const handleSourceChange = (sourceId: string) => {
     setSelectedSourceId(sourceId);
     setSelectedReportKey('');
-    setRows([]);
+    setAllRows([]);
     setSummary(null);
     setComparison(null);
-    setTotalPages(0);
     setDatePreset('');
     setCurrentPage(1);
     setSortState(null);
@@ -573,7 +736,6 @@ export default function ReportViewer({
     setSelectedReportKey(reportKey);
     setSummary(null);
     setComparison(null);
-    setTotalPages(0);
     setGroupBy('');
     setDatePreset('');
     setComparePreviousYear(false);
@@ -805,7 +967,7 @@ export default function ReportViewer({
               clearAriaLabel={commonLabels.ariaLabels.clearSearch}
               value={searchQuery}
               onChange={setSearchQuery}
-              disabled={loading || rows.length === 0}
+              disabled={loading || allRows.length === 0}
               className="w-full"
             />
           </div>
@@ -824,7 +986,7 @@ export default function ReportViewer({
               error={error}
               selected={Boolean(selectedSourceId && selectedReportKey)}
               hasDateError={hasDateError}
-              rowCount={printRows?.length ?? rows.length}
+              rowCount={printRows?.length ?? allRows.length}
               filteredRowCount={printRows?.length ?? filteredRows.length}
               columns={reportColumns}
               rows={printRows ?? visibleRows}
@@ -842,10 +1004,9 @@ export default function ReportViewer({
               sortState={sortState}
               onSortChange={(nextSortState) => {
                 setSortState(nextSortState);
-                setCurrentPage(1);
               }}
               currentPage={printRows ? 1 : currentPage}
-              totalPages={totalPages}
+              totalPages={totalLocalPages}
               onPageChange={setCurrentPage}
               pagination={{
                 ariaLabel: labels.pagination.ariaLabel,

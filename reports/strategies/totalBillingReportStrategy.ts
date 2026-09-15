@@ -1,10 +1,7 @@
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
-import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
-import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
-import { parseReportDate } from '../dateUtils.js';
+import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
 
 export interface TotalBillingReportFilters extends Record<string, unknown> {
   startDate: string;
@@ -43,27 +40,15 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
     },
 
     validateFilters(filters, lang) {
-      const t = getServerTexts(lang);
-      const startDate = parseReportDate(filters.startDate, 'startDate', lang);
-      const endDate = parseReportDate(filters.endDate, 'endDate', lang);
-      assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
-
-      return {
-        startDate: filters.startDate as string,
-        endDate: filters.endDate as string,
-      };
+      return validateDateRangeFilters(filters, lang);
     },
 
     async execute(filters, context) {
       const table = getTableOrThrow(context.externalDb, 'Invoice', context.lang);
-      const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-        'Invoice',
-        String((context.externalDb as IExternalDb)._id)
-      );
-      const invoiceModel = DynamicModelRegistry.getInstance().getDynamicModel(
+      const invoiceModel = getReportDynamicModel(
+        context.externalDb,
         context.tenantConnection,
-        collectionName,
-        table.params
+        table
       );
 
       const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);

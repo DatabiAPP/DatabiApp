@@ -1,8 +1,9 @@
-import { getReportableParamNames, type IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
+import { getReportableParamNames } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { resolveOriginKey } from '../../utils/modelUtils.js';
+import { buildReportSummary } from '../reportSummary.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
 import type mongoose from 'mongoose';
 import type { ReportStrategy } from '../reportTypes.js';
 
@@ -67,22 +68,6 @@ function addGroupSubtotals(
   return groupedRows;
 }
 
-function getDynamicModel(
-  externalDb: IExternalDb,
-  tenantConnection: mongoose.Connection,
-  table: NonNullable<IExternalDb['tables']>[number]
-) {
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    table.name,
-    String(externalDb._id)
-  );
-  return DynamicModelRegistry.getInstance().getDynamicModel(
-    tenantConnection,
-    collectionName,
-    table.params
-  );
-}
-
 const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, CustomerListReportRow> =
   {
     definition: {
@@ -114,7 +99,11 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       const customerTable = context.externalDb.tables.find(table => table.name === 'Customer');
       assertOrThrow(customerTable, 404, t.REPORT_CUSTOMER_TABLE_NOT_FOUND);
 
-      const model = getDynamicModel(context.externalDb, context.tenantConnection, customerTable);
+      const model = getReportDynamicModel(
+        context.externalDb,
+        context.tenantConnection,
+        customerTable
+      );
       const reportableParams = getReportableParamNames(
         resolveOriginKey(context.externalDb.typeOfOrigin),
         'Customer'
@@ -187,7 +176,15 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
           })
         : detailRows;
 
-      return { report: this.definition.key, filters, data };
+      return {
+        report: this.definition.key,
+        filters,
+        data,
+        summary: buildReportSummary(detailRows, {
+          label: t.REPORT_TOTAL_GENERAL,
+          numericKeys: ['balance', 'creditLimit', 'available'],
+        }),
+      };
     },
   };
 

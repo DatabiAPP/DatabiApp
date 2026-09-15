@@ -1,5 +1,4 @@
 import { type Request, type Response } from 'express';
-import axios from 'axios';
 import * as externalDbService from '../services/externalDbService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -15,37 +14,7 @@ import {
   runAutomaticFullOverwriteSync,
   overwriteSpecificTables,
 } from '../externalDbHelpers/externalDbGenericMaster.js';
-
-// =====================================================================
-// TEMP TEST EMAIL BLOCK — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-// Envía un correo de confirmación cuando corre el cron de overwrite.
-// No es parte de la funcionalidad final del endpoint.
-// =====================================================================
-async function sendCronOverwriteTestEmail(processed: number) {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn('[cron/full-sync TEST EMAIL] RESEND_API_KEY no configurada, se omite el envío');
-    return;
-  }
-
-  await axios.post(
-    'https://api.resend.com/emails',
-    {
-      from: 'onboarding@resend.dev',
-      to: 'dylanrodbar97@gmail.com',
-      subject: 'DATABI - Cron full-sync ejecutado',
-      text: `El cron de overwrite completo corrió correctamente el ${new Date().toISOString()}. Conexiones procesadas: ${processed}.`,
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-    }
-  );
-}
-// =====================================================================
-// FIN TEMP TEST EMAIL BLOCK
-// =====================================================================
+import SyncProgressTracker from '../utils/syncProgressTracker.js';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
@@ -99,25 +68,13 @@ export const runScheduledFullOverwriteSync = asyncHandler(async (req: Request, r
 
   const result = await runAutomaticFullOverwriteSync();
 
-  // ===================================================================
-  // TEMP TEST EMAIL BLOCK — SOLO PARA TESTING, ELIMINAR DESPUÉS.
-  // ===================================================================
-  try {
-    await sendCronOverwriteTestEmail(result.processed);
-  } catch (emailErr) {
-    console.error('[cron/full-sync] Error enviando email de prueba:', emailErr);
-  }
-  // ===================================================================
-  // FIN TEMP TEST EMAIL BLOCK
-  // ===================================================================
-
   res.json({ ok: true, ...result });
 });
 
 /**
- * Overwrite manual disparado por el usuario (no por cron) para conexiones
+ * Actualización manual disparada por el usuario (no por cron) para conexiones
  * con syncMode = manual. Recibe companyId + externalDbId + una lista de
- * nombres de tabla y sobrescribe (deleteMany + insertMany) solo esas tablas.
+ * nombres de tabla y las actualiza por upsert (nunca borra filas existentes).
  * Las tablas pedidas que no estén configuradas en la conexión se ignoran.
  */
 export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res: Response) => {
@@ -134,6 +91,29 @@ export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res
 
   const result = await overwriteSpecificTables(externalDbId, companyId, tables as string[]);
   res.json({ ok: true, ...result });
+});
+
+/**
+ * Progreso en vivo (tabla por tabla) de la actualización manual en curso
+ * para una conexión. Pensado para ser consultado por polling mientras el
+ * POST /manual-sync está en proceso. Si no hay ninguna actualización
+ * registrada para ese id (nunca corrió, o corrió en otra instancia del
+ * servidor), devuelve un snapshot vacío en vez de un error.
+ */
+export const getManualSyncProgress = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const id = getParamAsString(req.params.id);
+  assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+
+  const progress = SyncProgressTracker.getInstance().get(id);
+  res.json(
+    progress ?? {
+      dbId: id,
+      totalTables: 0,
+      tables: [],
+      startedAt: null,
+    }
+  );
 });
 
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {

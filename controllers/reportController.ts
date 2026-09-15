@@ -6,6 +6,31 @@ import { getParamAsString } from '../utils/paramUtils.js';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
 import type { InvoiceReportRequest, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
 
+type ReportRequestPayload = Partial<InvoiceReportRequest> & {
+  groupBy?: string;
+  filterBy?: Record<string, unknown>;
+  comparison?: { enabled?: boolean; offsetYears?: number };
+  search?: string;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+};
+
+function getReportFilters(payload: ReportRequestPayload): Record<string, unknown> {
+  return {
+    ...((payload.filters ?? {}) as Record<string, unknown>),
+    ...(payload.groupBy ? { groupBy: payload.groupBy } : {}),
+    ...(payload.filterBy ? { filterBy: payload.filterBy } : {}),
+    ...(payload.comparison ? { comparison: payload.comparison } : {}),
+    ...(payload.search ? { search: payload.search } : {}),
+    ...(payload.sortBy ? { sortBy: payload.sortBy } : {}),
+    ...(payload.sortDirection ? { sortDirection: payload.sortDirection } : {}),
+    ...(payload.page ? { page: payload.page } : {}),
+    ...(payload.pageSize ? { pageSize: payload.pageSize } : {}),
+  };
+}
+
 export const getReportCatalog = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
   const hasExternalDbId = req.query.externalDbId !== undefined;
@@ -30,10 +55,7 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
   const t = getServerTexts(res.locals.lang);
   const session = getAuthSessionFromCookie(req);
   const reportKey = getParamAsString(req.params.reportKey);
-  const payload = req.body as Partial<InvoiceReportRequest> & {
-    groupBy?: string;
-    filterBy?: Record<string, unknown>;
-  };
+  const payload = req.body as ReportRequestPayload;
 
   assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
@@ -43,17 +65,35 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
     reportKey,
     payload.externalDbId,
     session.user.id,
-    {
-      ...((payload.filters ?? {}) as Record<string, unknown>),
-      ...(payload.groupBy ? { groupBy: payload.groupBy } : {}),
-      ...(payload.filterBy ? { filterBy: payload.filterBy } : {}),
-    },
+    getReportFilters(payload),
     res.locals.lang
   );
   if (reportKey === 'invoices') {
     res.json(result as unknown as InvoiceReportResponse);
     return;
   }
+
+  res.json(result);
+});
+
+export const exportReport = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const session = getAuthSessionFromCookie(req);
+  const reportKey = getParamAsString(req.params.reportKey);
+  const payload = req.body as ReportRequestPayload;
+
+  assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
+  assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
+  assertOrThrow(payload.externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+
+  const result = await reportService.executeReport(
+    reportKey,
+    payload.externalDbId,
+    session.user.id,
+    getReportFilters(payload),
+    res.locals.lang,
+    { paginate: false }
+  );
 
   res.json(result);
 });

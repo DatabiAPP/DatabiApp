@@ -1,8 +1,7 @@
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
 
 export type ItemListReportFilters = Record<string, unknown>;
 
@@ -13,22 +12,6 @@ export interface ItemListReportRow {
   price: number;
   suggestedPrice: number | null;
   iva: string | null;
-}
-
-function getDynamicModel(
-  externalDb: IExternalDb,
-  tenantConnection: import('mongoose').Connection,
-  table: NonNullable<IExternalDb['tables']>[number]
-) {
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    table.name,
-    String(externalDb._id)
-  );
-  return DynamicModelRegistry.getInstance().getDynamicModel(
-    tenantConnection,
-    collectionName,
-    table.params
-  );
 }
 
 const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListReportRow> = {
@@ -58,7 +41,7 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
     const itemTable = context.externalDb.tables.find(table => table.name === 'ItemInventory');
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);
 
-    const model = getDynamicModel(context.externalDb, context.tenantConnection, itemTable);
+    const model = getReportDynamicModel(context.externalDb, context.tenantConnection, itemTable);
     const numberExpression = (field: string) => ({
       $convert: { input: `$${field}`, to: 'double', onError: 0, onNull: 0 },
     });

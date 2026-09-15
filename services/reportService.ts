@@ -9,6 +9,14 @@ import {
   getReportCatalogForTables,
   getReportStrategy,
 } from '../reports/reportRegistry.js';
+import { applyReportQuery } from '../reports/reportQuery.js';
+import { buildComparisonResult } from '../reports/comparisonData.js';
+import {
+  getComparisonPeriod,
+  getCurrentPeriod,
+  hasDateRange,
+  withComparisonPeriod,
+} from '../reports/reportComparison.js';
 import type { ReportExecutionResult, ServerReportDefinition } from '../reports/reportTypes.js';
 import type {
   ClientReportsResponse,
@@ -187,12 +195,66 @@ export async function executeReport(
   externalDbId: string,
   userId: string,
   filters: Record<string, unknown>,
-  lang?: string
+  lang?: string,
+  options: { paginate?: boolean } = {}
 ): Promise<ReportExecutionResult> {
   const strategy = getReportStrategy(reportKey, lang);
   const context = await resolveReportContext(externalDbId, userId, lang);
   const companyId = context.companyId;
   const validatedFilters = strategy.validateFilters(filters, lang);
 
-  return strategy.execute(validatedFilters, context);
+  const result = await strategy.execute(validatedFilters, context);
+  const queriedResult = applyReportQuery(
+    result,
+    filters,
+    strategy.definition,
+    getServerTexts(lang).REPORT_TOTAL_GENERAL,
+    options
+  );
+  const currentComparisonResult =
+    options.paginate === false
+      ? queriedResult
+      : applyReportQuery(
+          result,
+          filters,
+          strategy.definition,
+          getServerTexts(lang).REPORT_TOTAL_GENERAL,
+          { paginate: false }
+        );
+  const comparisonRequest = filters.comparison;
+  if (
+    comparisonRequest &&
+    typeof comparisonRequest === 'object' &&
+    (comparisonRequest as { enabled?: unknown }).enabled === true &&
+    hasDateRange(filters)
+  ) {
+    const offsetYears = Number((comparisonRequest as { offsetYears?: unknown }).offsetYears ?? -1);
+    const previousPeriod = getComparisonPeriod(
+      filters,
+      Number.isInteger(offsetYears) ? offsetYears : -1,
+      lang
+    );
+    const previousFilters = withComparisonPeriod(filters, previousPeriod);
+    delete previousFilters.comparison;
+    const previousValidatedFilters = strategy.validateFilters(previousFilters, lang);
+    const previousResult = await strategy.execute(previousValidatedFilters, context);
+    const previousComparisonResult = applyReportQuery(
+      previousResult,
+      previousFilters,
+      strategy.definition,
+      getServerTexts(lang).REPORT_TOTAL_GENERAL,
+      { paginate: false }
+    );
+    const comparison = buildComparisonResult(
+      currentComparisonResult.data as Record<string, unknown>[],
+      previousComparisonResult.data as Record<string, unknown>[],
+      strategy.definition,
+      getServerTexts(lang).REPORT_TOTAL_GENERAL,
+      { current: getCurrentPeriod(filters, lang), previous: previousPeriod }
+    );
+
+    return { ...queriedResult, comparison: comparison ?? undefined };
+  }
+
+  return queriedResult;
 }

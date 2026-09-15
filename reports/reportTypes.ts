@@ -23,6 +23,26 @@ export interface ReportExecutionResult<TRow = unknown, TSummary = unknown> {
   filters: Record<string, unknown>;
   data: TRow[];
   summary?: TSummary;
+  comparison?: ReportComparisonResult;
+}
+
+export interface ReportComparisonRequest {
+  enabled: boolean;
+  offsetYears?: number;
+}
+
+export interface ReportComparisonPeriod {
+  key: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface ReportComparisonResult {
+  periods: {
+    current: ReportComparisonPeriod;
+    previous: ReportComparisonPeriod;
+  };
+  data: Record<string, unknown>[];
 }
 
 export type { ReportDefinition, ReportFilterDefinition };

@@ -18,6 +18,7 @@ import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/d
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import SyncLockManager from '../utils/syncLockManager.js';
 import DeletionQueue from '../utils/deletionQueue.js';
+import SyncProgressTracker from '../utils/syncProgressTracker.js';
 import * as externalDbService from '../services/externalDbService.js';
 
 //pLimit define el límite de promesas concurrentes
@@ -255,14 +256,16 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
 }
 
 // ---------------------------------------------------------------------
-// Overwrite completo (usado por el cron de sincronización automática).
-// A diferencia de syncSingleDB (que hace upsert incremental), aquí se
-// borra la colección de cada tabla y se reinserta todo lo que traiga
-// QuickBooks en la corrida, para garantizar que la data local quede
-// idéntica al origen.
+// Actualización de tablas (usada tanto por el cron automático como por el
+// botón manual "Actualizar tablas"). NUNCA se borran filas existentes: se
+// trae el dataset completo actual del origen y se aplica como upsert
+// (bulkWrite updateOne+upsert, igual que el sync incremental) por la clave
+// única de la tabla. Las filas ya existentes se actualizan con los valores
+// nuevos; las que no vienen en la respuesta del origen se conservan tal cual
+// estaban (ya no se borra ni reemplaza la colección completa).
 // ---------------------------------------------------------------------
 
-async function performFullOverwrite(
+async function performTableMerge(
   handler: OriginHandler,
   db: IExternalDb,
   table: ITable,
@@ -272,14 +275,10 @@ async function performFullOverwrite(
 ): Promise<void> {
   const dbId = String(db._id);
   let pageToken: string | undefined = undefined;
-  let isFirstPage = true;
 
-  // El overwrite completo debe traer TODO, no solo lo nuevo. generateSQL()
-  // agrega un WHERE <progressiveSyncField> > lastSync cuando ambos existen
-  // (pensado para el sync incremental de syncSingleDB) — si lo dejamos tal
-  // cual, cada corrida excluye todo lo sincronizado en la corrida anterior
-  // y las siguientes siempre traen 0 filas. Por eso se arma una copia de la
-  // tabla sin lastSync solo para generar la consulta.
+  // Se ignora lastSync para traer el dataset completo actual del origen (no
+  // solo lo nuevo desde la última sincronización), pero se aplica como
+  // upsert en vez de borrar y reemplazar la colección.
   const tableForQuery = {
     ...(typeof (table as any).toObject === 'function' ? (table as any).toObject() : table),
     lastSync: undefined,
@@ -290,24 +289,21 @@ async function performFullOverwrite(
     const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
 
     if (deletionQueue.isQueued(dbId)) {
-      console.log(`${db.name} - Deletion requested, aborting before overwrite write`);
+      console.log(`${db.name} - Deletion requested, aborting before manual update write`);
       assertOrThrow(false, 409, 'Deletion requested');
     }
 
-    await session.withTransaction(async () => {
-      // Solo se limpia la colección en la primera página; las páginas
-      // siguientes se agregan a lo ya reinsertado en esta misma corrida.
-      if (isFirstPage) {
-        await DynModel.deleteMany({}, { session });
-      }
-      if (data.length > 0) {
-        await DynModel.insertMany(data, { ordered: false, session });
-      }
-    });
+    if (data.length > 0) {
+      await session.withTransaction(async () => {
+        await DynModel.bulkWrite(buildBulkUpsertOperations(table, data), {
+          ordered: false,
+          session,
+        });
+      });
+    }
 
-    isFirstPage = false;
-
-    table.lastSync = new Date();
+    const pageMaxTs = computePageMaxTs(data, table.progressiveSyncField);
+    table.lastSync = pageMaxTs ?? new Date();
     await saveTableSyncState(dbId, table.name, { lastSync: table.lastSync });
 
     pageToken = result.nextPageToken;
@@ -315,7 +311,7 @@ async function performFullOverwrite(
 
   try {
     if (deletionQueue.isQueued(dbId)) {
-      console.log(`${db.name} - Deletion queued, stopping overwrite before final mark`);
+      console.log(`${db.name} - Deletion queued, stopping manual update before final mark`);
       assertOrThrow(false, 409, 'Deletion requested');
     }
 
@@ -329,9 +325,10 @@ async function performFullOverwrite(
   }
 }
 
-// Procesa (en paralelo, respetando `limit`) el overwrite de un subconjunto
-// de tablas de una misma conexión. Compartido entre el overwrite completo
-// (todas las tablas) y el overwrite manual (tablas específicas).
+// Procesa (en paralelo, respetando `limit`) la actualización de un
+// subconjunto de tablas de una misma conexión. Compartido entre el cron
+// automático (todas las tablas) y la actualización manual (tablas
+// específicas). Nunca borra filas existentes (ver performTableMerge).
 // Cada tabla se procesa de forma aislada: si una falla (ej. origen externo
 // devuelve error), se loggea y se reporta en `failed` en vez de tragarse el
 // error silenciosamente y reportar éxito falso.
@@ -346,6 +343,11 @@ async function overwriteTables(
 }> {
   const dbId = String(db._id);
   const handler = getOriginHandler(db.typeOfOrigin || '');
+  const progressTracker = SyncProgressTracker.getInstance();
+  progressTracker.start(
+    dbId,
+    tablesToProcess.map(table => table.name)
+  );
 
   const succeeded: string[] = [];
   const failed: Record<string, string> = {};
@@ -356,6 +358,7 @@ async function overwriteTables(
         tablesToProcess.length
       })`
     );
+    progressTracker.setTableState(dbId, table.name, 'processing');
 
     const collectionName = DynamicModelRegistry.getInstance().getCollectionName(table.name, dbId);
     const DynModel = getDynamicModel(tenantConn, collectionName, table.params);
@@ -364,12 +367,14 @@ async function overwriteTables(
     assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
 
     try {
-      await performFullOverwrite(handler, db, table, DynModel, session, deletionQueue);
+      await performTableMerge(handler, db, table, DynModel, session, deletionQueue);
       succeeded.push(table.name);
+      progressTracker.setTableState(dbId, table.name, 'done');
     } catch (err) {
       const message = (err as any)?.response?.data?.message || (err as Error).message;
       console.error(`${db.name} - Overwrite [2/3]: ERROR en ${table.name}:`, message);
       failed[table.name] = message;
+      progressTracker.setTableState(dbId, table.name, 'error', message);
       return;
     } finally {
       session.endSession();
@@ -380,6 +385,7 @@ async function overwriteTables(
 
   const tasks = tablesToProcess.map((table, index) => limit(() => processTable(table, index)));
   await Promise.allSettled(tasks);
+  progressTracker.finish(dbId);
 
   return { succeeded, failed };
 }
@@ -458,10 +464,16 @@ export async function runAutomaticFullOverwriteSync() {
 }
 
 /**
- * Overwrite manual de tablas específicas de UNA conexión (syncMode manual).
- * Recibe companyId + externalDbId (validando que la conexión pertenezca a
- * esa compañía) y una lista de nombres de tabla a sobrescribir. Las tablas
- * pedidas que no estén configuradas en la conexión se ignoran (best-effort).
+ * Actualización manual de tablas específicas de UNA conexión (botón
+ * "Actualizar tablas"). Recibe companyId + externalDbId (validando que la
+ * conexión pertenezca a esa compañía) y una lista de nombres de tabla a
+ * actualizar. Las tablas pedidas que no estén configuradas en la conexión se
+ * ignoran (best-effort, se reportan en `skipped`).
+ *
+ * Igual que el cron automático, esto NUNCA borra filas existentes: se trae
+ * el dataset actual del origen y se aplica como upsert, preservando
+ * cualquier dato local que no venga en la respuesta del origen (p. ej.
+ * parámetros enriquecidos ya poblados).
  */
 export async function overwriteSpecificTables(
   externalDbId: string,
@@ -515,13 +527,13 @@ export async function overwriteSpecificTables(
   let failed: Record<string, string> = {};
   try {
     console.log(
-      `${db.name} - Overwrite manual [1/3]: actualizando ${tablesToProcess.length} tabla(s) seleccionadas...`
+      `${db.name} - Actualización manual [1/3]: actualizando ${tablesToProcess.length} tabla(s) seleccionadas...`
     );
 
     ({ succeeded, failed } = await overwriteTables(db, tenantConn, tablesToProcess, deletionQueue));
 
     console.log(
-      `${db.name} - Overwrite manual [3/3]: completado (${succeeded.length} ok, ${
+      `${db.name} - Actualización manual [3/3]: completado (${succeeded.length} ok, ${
         Object.keys(failed).length
       } con error).`
     );

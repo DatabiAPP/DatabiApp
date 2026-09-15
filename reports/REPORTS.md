@@ -26,6 +26,7 @@ Frontend
    |
    | GET /reports
    | POST /reports/:reportKey/run
+  | POST /reports/:reportKey/export
    v
 reportController
    |
@@ -143,7 +144,113 @@ Body común:
 }
 ```
 
+### Comparación contra el año anterior
+
+La comparación es una capacidad común del pipeline de reportes. No se implementa
+dentro de una Strategy: el servicio ejecuta la misma Strategy para el período
+actual y para el período desplazado, y luego calcula los totales globales de las
+columnas numéricas del reporte.
+
+El cliente activa la comparación enviando:
+
+```json
+{
+  "externalDbId": "6a892d05836908e566a2227a",
+  "filters": {
+    "startDate": "01-01-2026",
+    "endDate": "31-01-2026"
+  },
+  "comparison": {
+    "enabled": true,
+    "offsetYears": -1
+  }
+}
+```
+
+`offsetYears` es `-1` para el año anterior. El backend conserva el mismo
+rango de días y meses y desplaza ambas fechas. Si el rango contiene el 29 de
+febrero y el año destino no es bisiesto, la fecha se ajusta al último día de
+febrero.
+
+Un reporte expone el control de comparación si cumple estas condiciones:
+
+1. Tiene filtros `startDate` y `endDate`.
+2. Sus filas tienen columnas numéricas comparables.
+
+La Strategy continúa siendo responsable de consultar y agregar sus propios
+datos. El pipeline común genera para el total general las columnas `current_*`,
+`previous_*`, `change_*` y `changePercent_*`.
+
+La respuesta conserva el resultado normal y agrega `comparison`:
+
+```json
+{
+  "comparison": {
+    "periods": {
+      "current": {
+        "key": "2026",
+        "startDate": "01-01-2026",
+        "endDate": "31-01-2026"
+      },
+      "previous": {
+        "key": "2025",
+        "startDate": "01-01-2025",
+        "endDate": "31-01-2025"
+      }
+    },
+    "data": [
+      {
+        "comparisonLabel": "Total general",
+        "current_total": 1200,
+        "previous_total": 1000,
+        "change_total": 200,
+        "changePercent_total": 20
+      }
+    ]
+  }
+}
+```
+
+Para agregar un nuevo reporte compatible, la implementación debe asegurar que
+sus filtros de fecha sean validados por la Strategy y marcar como numéricas las
+columnas que deben compararse. No debe agregar una segunda implementación de
+paginación, desplazamiento de fechas o cálculo de variaciones dentro de la
+Strategy.
+
 `externalDbId` indica sobre qué conexión se ejecutará el reporte. El backend obtiene desde esa conexión la compañía propietaria y la base de datos tenant correspondiente.
+
+### Exportación completa
+
+```http
+POST /reports/:reportKey/export
+Content-Type: application/json
+Cookie: databi_session=...
+```
+
+El endpoint de exportación recibe el mismo body que `run`, incluyendo filtros,
+agrupación, búsqueda, ordenamiento y comparación. Reutiliza la misma Strategy y
+el mismo pipeline de consulta, pero desactiva únicamente la paginación. Por eso
+Excel, PDF e impresión pueden trabajar con todas las filas filtradas sin mover
+la lógica de negocio al frontend.
+
+La respuesta mantiene el contrato de ejecución (`data`, `summary`, `comparison`)
+y puede ser transformada por adaptadores independientes de formato en el cliente.
+La vista normal continúa usando `/run` paginado para no cargar todo el resultado
+en pantalla.
+
+### Total general
+
+El pipeline común genera automáticamente un `summary` para cualquier reporte
+cuya definición tenga columnas numéricas. El resumen contiene la etiqueta
+localizada `Total general` y la suma de cada columna numérica.
+
+La estrategia no necesita construir este resumen. Si el reporte ya devuelve uno
+propio, el pipeline lo conserva y lo recalcula después de aplicar búsqueda y
+filtros. Las filas marcadas como `rowType: 'subtotal'` no se vuelven a sumar.
+
+Por eso reportes como `invoices`, `total-billing` y otros reportes con métricas
+numéricas muestran el total general usando el mismo contrato y el mismo
+componente de resultados.
 
 ### Cómo llamar una Strategy
 

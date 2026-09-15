@@ -1,9 +1,9 @@
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
 import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
-import { parseReportDate } from '../dateUtils.js';
+import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
 
 export interface ItemsWithoutSalesFilters extends Record<string, unknown> {
   startDate: string;
@@ -22,22 +22,6 @@ interface ItemActivity {
     itemName?: string;
   };
   lastSaleDate: Date;
-}
-
-function getDynamicModel(
-  externalDb: IExternalDb,
-  tenantConnection: import('mongoose').Connection,
-  table: NonNullable<IExternalDb['tables']>[number]
-) {
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    table.name,
-    String(externalDb._id)
-  );
-  return DynamicModelRegistry.getInstance().getDynamicModel(
-    tenantConnection,
-    collectionName,
-    table.params
-  );
 }
 
 function activityKey(itemId?: string, itemName?: string): string | undefined {
@@ -66,16 +50,7 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
   },
 
   validateFilters(filters, lang) {
-    const t = getServerTexts(lang);
-    const startDate = parseReportDate(filters.startDate, 'startDate', lang);
-    const endDate = parseReportDate(filters.endDate, 'endDate', lang);
-    assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
-
-    return {
-      ...filters,
-      startDate: filters.startDate as string,
-      endDate: filters.endDate as string,
-    };
+    return validateDateRangeFilters(filters, lang);
   },
 
   async execute(filters, context) {
@@ -91,8 +66,16 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-    const itemModel = getDynamicModel(context.externalDb, context.tenantConnection, itemTable);
-    const lineModel = getDynamicModel(context.externalDb, context.tenantConnection, lineTable);
+    const itemModel = getReportDynamicModel(
+      context.externalDb,
+      context.tenantConnection,
+      itemTable
+    );
+    const lineModel = getReportDynamicModel(
+      context.externalDb,
+      context.tenantConnection,
+      lineTable
+    );
     const invoiceCollection = DynamicModelRegistry.getInstance().getCollectionName(
       invoiceTable.name,
       String(context.externalDb._id)

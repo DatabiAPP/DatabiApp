@@ -1,10 +1,10 @@
-import type { IExternalDb, ITable } from '@ikxvxn/databi-sharedtypes';
-import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
+import type { ITable } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
-import { parseReportDate } from '../dateUtils.js';
+import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
 
 export interface BillingPaymentsByCustomerFilters extends Record<string, unknown> {
   startDate: string;
@@ -38,21 +38,6 @@ function findConfiguredField(table: ITable, candidates: string[]): string | unde
   return table.params?.find(param => candidates.includes(param.name))?.name;
 }
 
-function getDynamicModel(
-  context: { externalDb: IExternalDb; tenantConnection: import('mongoose').Connection },
-  table: ITable
-) {
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    table.name,
-    String(context.externalDb._id)
-  );
-  return DynamicModelRegistry.getInstance().getDynamicModel(
-    context.tenantConnection,
-    collectionName,
-    table.params
-  );
-}
-
 const billingPaymentsByCustomerReportStrategy: ReportStrategy<
   BillingPaymentsByCustomerFilters,
   BillingPaymentsByCustomerRow
@@ -80,15 +65,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
   },
 
   validateFilters(filters, lang) {
-    const t = getServerTexts(lang);
-    const startDate = parseReportDate(filters.startDate, 'startDate', lang);
-    const endDate = parseReportDate(filters.endDate, 'endDate', lang);
-    assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
-
-    return {
-      startDate: filters.startDate as string,
-      endDate: filters.endDate as string,
-    };
+    return validateDateRangeFilters(filters, lang);
   },
 
   async execute(filters, context) {
@@ -100,8 +77,16 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
 
     assertOrThrow(paymentTable, 404, t.REPORT_PAYMENT_TABLE_NOT_FOUND);
 
-    const invoiceModel = getDynamicModel(context, invoiceTable);
-    const paymentModel = getDynamicModel(context, paymentTable);
+    const invoiceModel = getReportDynamicModel(
+      context.externalDb,
+      context.tenantConnection,
+      invoiceTable
+    );
+    const paymentModel = getReportDynamicModel(
+      context.externalDb,
+      context.tenantConnection,
+      paymentTable
+    );
     const paymentDateField = findConfiguredField(paymentTable, paymentDateCandidates);
     const paymentCustomerField = findConfiguredField(paymentTable, paymentCustomerCandidates);
     const paymentAmountField = findConfiguredField(paymentTable, paymentAmountCandidates);

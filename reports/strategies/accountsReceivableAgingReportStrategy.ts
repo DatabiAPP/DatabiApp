@@ -1,9 +1,8 @@
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
-import { parseReportDate } from '../dateUtils.js';
+import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
 
 export interface AccountsReceivableAgingFilters extends Record<string, unknown> {
   startDate: string;
@@ -31,22 +30,6 @@ export interface AccountsReceivableAgingRow {
 interface RawInvoice extends Omit<AccountsReceivableAgingInvoice, 'daysOverdue' | 'agingCategory'> {
   customer: string;
   dueDate: Date | null;
-}
-
-function getDynamicModel(
-  externalDb: IExternalDb,
-  tenantConnection: import('mongoose').Connection,
-  table: NonNullable<IExternalDb['tables']>[number]
-) {
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    table.name,
-    String(externalDb._id)
-  );
-  return DynamicModelRegistry.getInstance().getDynamicModel(
-    tenantConnection,
-    collectionName,
-    table.params
-  );
 }
 
 function classifyAging(
@@ -83,23 +66,14 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
   },
 
   validateFilters(filters, lang) {
-    const t = getServerTexts(lang);
-    const startDate = parseReportDate(filters.startDate, 'startDate', lang);
-    const endDate = parseReportDate(filters.endDate, 'endDate', lang);
-    assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
-
-    return {
-      ...filters,
-      startDate: filters.startDate as string,
-      endDate: filters.endDate as string,
-    };
+    return validateDateRangeFilters(filters, lang);
   },
 
   async execute(filters, context) {
     const table = context.externalDb.tables.find(item => item.name === 'Invoice');
     assertOrThrow(table, 404, getServerTexts(context.lang).ERR_TABLE_NOT_FOUND('Invoice'));
 
-    const model = getDynamicModel(context.externalDb, context.tenantConnection, table);
+    const model = getReportDynamicModel(context.externalDb, context.tenantConnection, table);
     const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);

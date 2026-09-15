@@ -1,0 +1,23 @@
+export interface ReportExportColumn {
+  key: string;
+  label: string;
+}
+
+export interface ReportExportSection {
+  title: string;
+  columns: ReportExportColumn[];
+  rows: Record<string, unknown>[];
+  kind?: 'table' | 'comparison';
+}
+
+export interface ReportExportOptions {
+  fileName: string;
+  sections: ReportExportSection[];
+}
+
+export function getExportValue(value: unknown): string | number | boolean {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}

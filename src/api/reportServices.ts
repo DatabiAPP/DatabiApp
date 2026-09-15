@@ -1,20 +1,106 @@
 import { apiFetch } from './apiClient';
-import type {
-  InvoiceReportQuery,
+import type { ClientReportsResponse, ReportDefinition } from '@ikxvxn/databi-sharedtypes';
+
+export interface ReportColumnDefinition {
+  key: string;
+  label: string;
+  type?: string;
+}
+export interface ReportParameterDefinition {
+  key: string;
+  name: string;
+  type: string;
+  tableName: string;
+}
+
+export interface ReportExecutionResponse {
+  data: Record<string, unknown>[];
+  summary?: ReportSummary;
+  pagination?: ReportPagination;
+  comparison?: ReportComparisonResponse;
+  [key: string]: unknown;
+}
+
+export interface ReportComparisonPeriod {
+  key: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface ReportComparisonResponse {
+  periods: {
+    current: ReportComparisonPeriod;
+    previous: ReportComparisonPeriod;
+  };
+  data: Record<string, unknown>[];
+}
+
+export interface ReportSummary {
+  label: string;
+  values: Record<string, number>;
+}
+
+export interface ReportPagination {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+export type ClientReportDefinition = ReportDefinition & {
+  parameterTables?: string[];
+  parameters?: ReportParameterDefinition[];
+  columns?: ReportColumnDefinition[];
+};
+
+export interface ReportRequest {
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  comparison?: {
+    enabled: boolean;
+    offsetYears?: number;
+  };
+  groupBy?: string;
+  filterBy?: Record<string, unknown>;
+  search?: string;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+}
+
+export type {
+  ClientReportsResponse,
   InvoiceReportResponse,
+  ReportDefinition,
 } from '@ikxvxn/databi-sharedtypes';
 
-export type { InvoiceReportQuery, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
+export function fetchReports(
+  externalDbId: string
+): Promise<ClientReportsResponse & { reports: ClientReportDefinition[] }> {
+  const params = new URLSearchParams({ externalDbId });
+  return apiFetch<ClientReportsResponse>(`/reports?${params.toString()}`);
+}
 
-export function fetchInvoiceReport(
-  query: InvoiceReportQuery
-): Promise<InvoiceReportResponse> {
-  const params = new URLSearchParams({
-    startDate: query.startDate,
-    endDate: query.endDate,
+export function runInvoiceReport(
+  report: ReportDefinition,
+  request: ReportRequest
+): Promise<ReportExecutionResponse> {
+  return apiFetch<ReportExecutionResponse>(report.endpoint, {
+    method: 'POST',
+    body: JSON.stringify(request),
   });
+}
 
-  return apiFetch<InvoiceReportResponse>(`/reports/invoices?${params.toString()}`);
+export function exportInvoiceReport(
+  report: ReportDefinition,
+  request: ReportRequest
+): Promise<ReportExecutionResponse> {
+  const endpoint = report.endpoint.replace(/\/run$/, '/export');
+  return apiFetch<ReportExecutionResponse>(endpoint, {
+    method: 'POST',
+    body: JSON.stringify(request),
+  });
 }
 
 export function fetchInvoices(dbId: string) {

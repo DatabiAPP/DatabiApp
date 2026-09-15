@@ -1,21 +1,14 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { toast } from 'sonner';
 import { createExternalDbFull, type CreateExternalDbPayload } from '@/api/externalDbService';
-import { withMinDelay } from '@/hooks/useMinDelay';
 import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { addDataSource } from '@/store/dataSourceSlice';
 import { useAppDispatch } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
-import { normalizeError } from '@/utils/errorNormalizer';
+import { useEntityMutation, EntityMutationStatusEnum } from '@/hooks/useEntityMutation';
 
-export enum SaveStatusEnum {
-  idle = 'idle',
-  saving = 'saving',
-  success = 'success',
-  error = 'error',
-}
+export const SaveStatusEnum = EntityMutationStatusEnum;
+export type SaveStatusEnum = EntityMutationStatusEnum;
 
 export interface UseSaveDataSourceResult {
   status: SaveStatusEnum;
@@ -24,51 +17,19 @@ export interface UseSaveDataSourceResult {
 }
 
 export function useSaveDataSource(): UseSaveDataSourceResult {
-  const [status, setStatus] = useState<SaveStatusEnum>(SaveStatusEnum.idle);
   const dispatch = useAppDispatch();
+  const messages = getLocaleTexts().pages?.dataSources?.modal?.saveMessages;
 
-  const locale = getLocaleTexts();
-  const messages = locale.pages?.dataSources?.modal?.saveMessages;
-
-  const save = useCallback(
-    async (payload: CreateExternalDbPayload): Promise<IExternalDbClient | null> => {
-      setStatus(SaveStatusEnum.saving);
-
-      try {
-        const created = await withMinDelay(createExternalDbFull(payload));
-
-        // Agregar al store de Redux
-        dispatch(addDataSource(created));
-
-        setStatus(SaveStatusEnum.success);
-        toast.success(messages.success, { duration: 3000 });
-
-        return created;
-      } catch (error: unknown) {
-        const normalized = normalizeError(error);
-        const errorMessage =
-          normalized.type === 'payload_too_large'
-            ? locale.common.errors.payloadTooLarge
-            : error instanceof Error
-              ? error.message
-              : messages.error;
-
-        setStatus(SaveStatusEnum.error);
-        toast.error(errorMessage, { duration: 5000 });
-
-        return null;
-      }
-    },
-    [dispatch, messages]
+  const { status, mutate, reset } = useEntityMutation<[CreateExternalDbPayload], IExternalDbClient>(
+    {
+      mutationFn: createExternalDbFull,
+      onSuccess: (created) => dispatch(addDataSource(created)),
+      messages: {
+        success: messages?.success ?? 'Base de datos creada correctamente',
+        error: messages?.error ?? 'Error al crear la base de datos',
+      },
+    }
   );
 
-  const reset = useCallback(() => {
-    setStatus(SaveStatusEnum.idle);
-  }, []);
-
-  return {
-    status,
-    save,
-    reset,
-  };
+  return { status, save: mutate, reset };
 }

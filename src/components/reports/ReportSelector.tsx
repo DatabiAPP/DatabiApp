@@ -1,16 +1,22 @@
 'use client';
 
 import React from 'react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import type { NormalizedDataSource } from '@/store/dataSourceSlice';
-import type { ClientReportDefinition } from '@/config/clientReportsSchema';
+import type { ReportDefinition } from '@ikxvxn/databi-sharedtypes';
 
 interface ReportSelectorProps {
   dataSources: NormalizedDataSource[];
   selectedSourceId: string;
   selectedReportKey: string;
-  reports: ClientReportDefinition[];
+  reports: ReportDefinition[];
   reportLabels: Record<string, string>;
   labels: {
     selectSource: string;
@@ -65,7 +71,7 @@ function ReportSelector({
           <SelectContent>
             {reports.map((report) => (
               <SelectItem key={report.key} value={report.key}>
-                {reportLabels[report.key] ?? report.key}
+                {reportLabels[report.key] ?? report.name ?? report.key}
               </SelectItem>
             ))}
           </SelectContent>

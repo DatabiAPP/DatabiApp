@@ -31,6 +31,8 @@ interface DataTableProps {
   loadingMode?: 'auto' | 'skeleton' | 'spinner';
   fitContent?: boolean;
   enableSorting?: boolean;
+  sortData?: boolean;
+  sortStringColumns?: boolean;
   sortLabels?: {
     ascending: string;
     descending: string;
@@ -78,6 +80,18 @@ function formatCellValue(value: unknown, boolLabels: { true: string; false: stri
   return String(value);
 }
 
+function getColumnType(column: TableColumn): string {
+  return column.type?.toLowerCase() ?? '';
+}
+
+function isSortableColumn(column: TableColumn): boolean {
+  return ['number', 'numeric', 'decimal', 'integer'].includes(getColumnType(column));
+}
+
+function isStringColumn(column: TableColumn): boolean {
+  return !isSortableColumn(column) && !['boolean', 'bool'].includes(getColumnType(column));
+}
+
 function DataTable({
   columns,
   data,
@@ -94,6 +108,8 @@ function DataTable({
   loadingMode = 'auto',
   fitContent = false,
   enableSorting = false,
+  sortData = true,
+  sortStringColumns = false,
   sortLabels = {
     ascending: 'Orden ascendente',
     descending: 'Orden descendente',
@@ -108,13 +124,20 @@ function DataTable({
   } | null>(null);
   const sortState = controlledSortState === undefined ? internalSortState : controlledSortState;
 
-  const isNumericColumn = (column: TableColumn) =>
-    ['number', 'numeric', 'decimal', 'integer'].includes(column.type ?? '');
-
   const sortedData = useMemo(() => {
-    if (!enableSorting || !sortState) return data;
+    if (!sortData || !enableSorting || !sortState) return data;
 
+    const sortColumn = columns.find((column) => column.key === sortState.key);
     return [...data].sort((left, right) => {
+      if (sortStringColumns && sortColumn && isStringColumn(sortColumn)) {
+        const result = String(left[sortState.key] ?? '').localeCompare(
+          String(right[sortState.key] ?? ''),
+          undefined,
+          { numeric: true, sensitivity: 'base' }
+        );
+        return sortState.direction === 'asc' ? result : -result;
+      }
+
       const leftValue = Number(left[sortState.key]);
       const rightValue = Number(right[sortState.key]);
       const leftIsInvalid = Number.isNaN(leftValue);
@@ -127,10 +150,15 @@ function DataTable({
       const result = leftValue - rightValue;
       return sortState.direction === 'asc' ? result : -result;
     });
-  }, [data, enableSorting, sortState]);
+  }, [columns, data, enableSorting, sortData, sortState, sortStringColumns]);
 
   const handleSort = (column: TableColumn) => {
-    if (!enableSorting || !isNumericColumn(column)) return;
+    if (
+      !enableSorting ||
+      (!isSortableColumn(column) && !(sortStringColumns && isStringColumn(column)))
+    ) {
+      return;
+    }
 
     const nextSortState: { key: string; direction: 'asc' | 'desc' } | null = (() => {
       const current = sortState;
@@ -160,10 +188,7 @@ function DataTable({
   // Primera carga: mostrar estado de carga con ícono
   if (loading && (columns.length === 0 || loadingMode === 'spinner')) {
     return (
-      <TableState
-        icon={<Spinner className="size-8 text-muted-foreground" />}
-        text={loadingText}
-      />
+      <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={loadingText} />
     );
   }
 
@@ -180,7 +205,9 @@ function DataTable({
   return (
     <Table className={fitContent ? 'h-auto' : undefined}>
       <TableHeader
-        className={stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined}
+        className={
+          stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined
+        }
       >
         <TableRow>
           {loading && columns.length === 0
@@ -191,7 +218,9 @@ function DataTable({
                 </TableHead>
               ))
             : columns.map((col) => {
-                const sortable = enableSorting && isNumericColumn(col);
+                const sortable =
+                  enableSorting &&
+                  (isSortableColumn(col) || (sortStringColumns && isStringColumn(col)));
                 const sortDirection = sortState?.key === col.key ? sortState.direction : null;
 
                 return (
@@ -237,7 +266,10 @@ function DataTable({
           Array.from({ length: skeletonRows }).map((_, rowIdx) => (
             <TableRow key={`skeleton-${rowIdx}`}>
               {columns.map((col) => (
-                <TableCell key={col.key}>
+                <TableCell
+                  key={col.key}
+                  className={isSortableColumn(col) ? 'text-right' : undefined}
+                >
                   <Skeleton className="h-5 w-full" />
                 </TableCell>
               ))}
@@ -249,15 +281,22 @@ function DataTable({
             {sortedData.map((row, rowIdx) => (
               <TableRow
                 key={rowIdx}
-                className={
+                className={[
+                  row.rowType === 'summary' ? 'font-bold' : '',
+                  row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
                   onRowDetail
                     ? 'cursor-pointer hover:bg-primary/10 transition-colors'
-                    : 'transition-colors'
-                }
+                    : 'transition-colors',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 onClick={onRowDetail ? () => onRowDetail(row) : undefined}
               >
                 {columns.map((col) => (
-                  <TableCell key={col.key}>
+                  <TableCell
+                    key={col.key}
+                    className={isSortableColumn(col) ? 'text-right' : undefined}
+                  >
                     {col.render
                       ? col.render(row[col.key], row)
                       : formatCellValue(row[col.key], boolLabels)}

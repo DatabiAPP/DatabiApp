@@ -138,10 +138,6 @@ Patrones obligatorios: `createSlice` + `createAsyncThunk`, selectors derivados
 con `createSelector`, y acceso **siempre** vía los hooks tipados
 [`useAppDispatch` / `useAppSelector`](./src/hooks/useStore.ts).
 
-> Nota: `dataSourceSlice.fetchDataSources` mezcla la respuesta real del backend
-> con `mockDataSources` ([`src/mockups/dataSources.ts`](./src/mockups/dataSources.ts)).
-> Es un dato a tener presente al depurar la lista de fuentes.
-
 ### 2.5. La librería compartida `@ikxvxn/databi-sharedtypes`
 
 Es el **contrato** entre cliente y backend. Se reinstala a la última versión

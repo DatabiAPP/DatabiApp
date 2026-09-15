@@ -285,6 +285,19 @@ Las llamadas y respuestas de ejemplo de las nueve Strategies están en
 
 La ejecución requiere una sesión válida en la cookie `databi_session`.
 
+En producción, cuando el frontend y el backend están desplegados en dominios
+distintos, el backend debe tener configuradas estas variables:
+
+```env
+FRONTEND_BASE_URL=https://tu-frontend.vercel.app
+CORS_ALLOWED_ORIGINS=https://tu-frontend.vercel.app
+SESSION_COOKIE_SECURE=true
+SESSION_COOKIE_SAMESITE=none
+```
+
+`CORS_ALLOWED_ORIGINS` acepta varios orígenes separados por comas. El valor de
+`NEXT_PUBLIC_API_URL` del frontend debe apuntar al mismo backend.
+
 El backend realiza estas validaciones:
 
 1. La sesión existe y no está vencida.

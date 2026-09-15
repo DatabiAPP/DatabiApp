@@ -8,7 +8,8 @@ import { getAuthSessionFromCookie } from '../utils/authSession.js';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 const COOKIE_DOMAIN = process.env.SESSION_COOKIE_DOMAIN;
-const COOKIE_SAMESITE = (process.env.SESSION_COOKIE_SAMESITE ?? 'lax') as 'lax' | 'strict' | 'none';
+const COOKIE_SAMESITE = (process.env.SESSION_COOKIE_SAMESITE ??
+  (process.env.NODE_ENV === 'production' ? 'none' : 'lax')) as 'lax' | 'strict' | 'none';
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function shouldUseSecureCookie(req: Request): boolean {
@@ -20,7 +21,7 @@ function shouldUseSecureCookie(req: Request): boolean {
 function setSessionCookie(res: Response, req: Request, session: AuthSession) {
   res.cookie(COOKIE_NAME, JSON.stringify(session), {
     httpOnly: true,
-    secure: shouldUseSecureCookie(req),
+    secure: shouldUseSecureCookie(req) || COOKIE_SAMESITE === 'none',
     sameSite: COOKIE_SAMESITE,
     domain: COOKIE_DOMAIN,
     maxAge: TTL_MS,
@@ -31,7 +32,7 @@ function setSessionCookie(res: Response, req: Request, session: AuthSession) {
 function clearSessionCookie(res: Response, req: Request) {
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
-    secure: shouldUseSecureCookie(req),
+    secure: shouldUseSecureCookie(req) || COOKIE_SAMESITE === 'none',
     sameSite: COOKIE_SAMESITE,
     domain: COOKIE_DOMAIN,
     path: '/',

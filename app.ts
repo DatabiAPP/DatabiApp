@@ -29,7 +29,19 @@ function getMongoUri(): string {
 const mongoUri = getMongoUri();
 
 // Configuración de CORS
-const allowedOrigins = ['https://databi-client-gamma.vercel.app', 'http://localhost:3000'];
+const configuredOrigins = [
+  process.env.FRONTEND_BASE_URL,
+  ...(process.env.CORS_ALLOWED_ORIGINS?.split(',') ?? []),
+]
+  .map(origin => origin?.trim())
+  .filter((origin): origin is string => Boolean(origin));
+const allowedOrigins = [
+  ...new Set([
+    ...configuredOrigins,
+    'https://databi-client-gamma.vercel.app',
+    'http://localhost:3000',
+  ]),
+];
 // En desarrollo, el frontend puede correr en cualquier puerto de localhost
 // (ej. cuando el 3000 está ocupado). En producción solo se permiten los
 // orígenes explícitos de la lista.

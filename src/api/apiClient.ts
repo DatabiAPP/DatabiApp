@@ -2,7 +2,7 @@ import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const LANG = process.env.NEXT_PUBLIC_DEFAULT_LANG || 'es';
-const API_TIMEOUT_MS = 15_000;
+const DEFAULT_API_TIMEOUT_MS = 15_000;
 
 export class ApiError extends Error {
   constructor(
@@ -15,28 +15,52 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+export interface ApiFetchOptions extends RequestInit {
+  /** Tiempo máximo de espera antes de abortar la solicitud (ms). Default: 15s. */
+  timeoutMs?: number;
+}
 
-  if (options.signal) {
-    if (options.signal.aborted) controller.abort();
-    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {}): Promise<T> {
+  const { timeoutMs = DEFAULT_API_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort('timeout');
+  }, timeoutMs);
+
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort(externalSignal.reason);
+    else
+      externalSignal.addEventListener('abort', () => controller.abort(externalSignal.reason), {
+        once: true,
+      });
   }
 
   let res: Response;
   try {
     res = await fetch(`${API_URL}${endpoint}`, {
-      ...options,
+      ...fetchOptions,
       cache: 'no-store',
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'Accept-Language': LANG,
-        ...options.headers,
+        ...fetchOptions.headers,
       },
       signal: controller.signal,
     });
+  } catch (error: unknown) {
+    // La operación puede haber seguido corriendo en el backend aunque el
+    // cliente haya dejado de esperarla; se lo hacemos explícito al usuario
+    // en vez de mostrar el mensaje críptico por defecto del navegador.
+    if (timedOut) {
+      throw new ApiError(
+        'La solicitud tardó demasiado en responder. Es posible que la operación se haya completado en el servidor; verifica antes de reintentar.',
+        408
+      );
+    }
+    throw error;
   } finally {
     window.clearTimeout(timeoutId);
   }

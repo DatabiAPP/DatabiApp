@@ -10,6 +10,7 @@ import StepTables from '@/components/appModals/dataSourceModalComponents/StepTab
 import StepMapping from '@/components/appModals/dataSourceModalComponents/StepMapping';
 import StepSync from '@/components/appModals/dataSourceModalComponents/StepSync';
 import StepLog from '@/components/appModals/dataSourceModalComponents/StepLog';
+import { ManualSyncProgressList } from '@/components/appModals/dataSourceModalComponents/ManualSyncProgressList';
 import ModalFooter from '@/components/appModals/ModalFooter';
 
 import { getLocaleTexts } from '@/i18n';
@@ -132,7 +133,12 @@ function DataSourceModal({
   const { status: updateStatus, update, reset: resetUpdate } = useUpdateDataSource();
 
   // Actualización manual de tablas (ej: refrescar tablas de QuickBooks)
-  const { status: manualSyncStatus, sync: manualSyncTables } = useManualSyncTables();
+  const {
+    status: manualSyncStatus,
+    progress: manualSyncProgress,
+    sync: manualSyncTables,
+    reset: resetManualSync,
+  } = useManualSyncTables();
 
   // Estado editable para detectar cambios
   const editableState = useMemo(
@@ -186,9 +192,18 @@ function DataSourceModal({
     resetMappings();
     resetSave();
     resetUpdate();
+    resetManualSync();
     resetOriginal();
     onOpenChange(false);
-  }, [resetFormState, resetMappings, resetSave, resetUpdate, resetOriginal, onOpenChange]);
+  }, [
+    resetFormState,
+    resetMappings,
+    resetSave,
+    resetUpdate,
+    resetManualSync,
+    resetOriginal,
+    onOpenChange,
+  ]);
 
   // Reset al abrir en modo Create (no Edit)
   useEffect(() => {
@@ -197,9 +212,19 @@ function DataSourceModal({
       resetMappings();
       resetSave();
       resetUpdate();
+      resetManualSync();
       resetOriginal();
     }
-  }, [open, isEditMode, resetFormState, resetMappings, resetSave, resetUpdate, resetOriginal]);
+  }, [
+    open,
+    isEditMode,
+    resetFormState,
+    resetMappings,
+    resetSave,
+    resetUpdate,
+    resetManualSync,
+    resetOriginal,
+  ]);
 
   // Establecer estado original después del prefill en modo Edit
   useEffect(() => {
@@ -497,6 +522,14 @@ function DataSourceModal({
   const manualSyncButtonText = modal.saveMessages?.manualSyncButton ?? 'Actualizar tablas';
   const manualSyncingButtonText =
     modal.saveMessages?.manualSyncingButton ?? 'Actualizando tablas...';
+  const manualSyncProgressTitle =
+    modal.saveMessages?.manualSyncProgressTitle ?? 'Progreso de la actualización';
+  const manualSyncStateLabels = {
+    pending: modal.saveMessages?.manualSyncStatePending ?? 'En espera',
+    processing: modal.saveMessages?.manualSyncStateProcessing ?? 'Actualizando...',
+    done: modal.saveMessages?.manualSyncStateDone ?? 'Actualizada',
+    error: modal.saveMessages?.manualSyncStateError ?? 'Error',
+  } as const;
 
   // Estado combinado de guardado/actualización
   const isSaving = saveStatus === 'saving' || updateStatus === 'saving';
@@ -576,6 +609,14 @@ function DataSourceModal({
             />
             {isEditMode && <StepLog isActive={stepActive[4] ?? true} />}
           </div>
+
+          {manualSyncProgress && (
+            <ManualSyncProgressList
+              title={manualSyncProgressTitle}
+              progress={manualSyncProgress}
+              stateLabels={manualSyncStateLabels}
+            />
+          )}
 
           <ModalFooter
             secondaryText={common.cancel}

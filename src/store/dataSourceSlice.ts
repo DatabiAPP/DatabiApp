@@ -3,7 +3,6 @@ import type { RootState } from './store';
 import { apiFetch, ApiError } from '@/api/apiClient';
 import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import { mockDataSources } from '@/mockups/dataSources';
 import { COMPANY_PATH, EXTERNAL_DBS_PATH } from '@/config/api';
 import { getLocaleTexts } from '@/i18n';
 import { formatOrigin } from '@/utils/formatOrigin';
@@ -69,7 +68,7 @@ export const fetchDataSources = createAsyncThunk<
       const data = await apiFetch<IExternalDbClient[]>(endpoint);
       return {
         companyId: resolvedCompanyId,
-        items: [...data, ...mockDataSources] as IExternalDbClient[],
+        items: data,
       };
     } catch (error: unknown) {
       const message =

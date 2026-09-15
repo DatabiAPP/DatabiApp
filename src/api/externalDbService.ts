@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient';
 import { EXTERNAL_DBS_PATH } from '@/config/api';
+import { TIMING } from '@/config/timing';
 import type { IExternalDbClient, ITable } from '@ikxvxn/databi-sharedtypes';
 
 export interface CreateExternalDbPayload {
@@ -22,6 +23,7 @@ export async function createExternalDbFull(
   return apiFetch(endpoint, {
     method: 'POST',
     body: JSON.stringify(payload),
+    timeoutMs: TIMING.EXTERNAL_DB_OPERATION_TIMEOUT_MS,
   });
 }
 
@@ -39,7 +41,7 @@ export async function pingExternalDb(
     ...(token && { token }),
   });
   const endpoint = `${EXTERNAL_DBS_PATH}/pingByDbURL?${params.toString()}`;
-  return apiFetch(endpoint, { method: 'GET' });
+  return apiFetch(endpoint, { method: 'GET', timeoutMs: TIMING.EXTERNAL_DB_OPERATION_TIMEOUT_MS });
 }
 
 export interface UpdateExternalDbPayload {
@@ -60,6 +62,7 @@ export async function updateExternalDb(
   return apiFetch(endpoint, {
     method: 'PUT',
     body: JSON.stringify(payload),
+    timeoutMs: TIMING.EXTERNAL_DB_OPERATION_TIMEOUT_MS,
   });
 }
 
@@ -101,5 +104,32 @@ export async function manualSyncExternalDbTables(
   return apiFetch(endpoint, {
     method: 'POST',
     body: JSON.stringify(payload),
+    timeoutMs: TIMING.MANUAL_TABLE_SYNC_TIMEOUT_MS,
   });
+}
+
+export type ManualSyncTableState = 'pending' | 'processing' | 'done' | 'error';
+
+export interface ManualSyncTableProgress {
+  name: string;
+  state: ManualSyncTableState;
+  error?: string;
+}
+
+export interface ManualSyncProgress {
+  dbId: string;
+  totalTables: number;
+  tables: ManualSyncTableProgress[];
+  startedAt: number | null;
+  finishedAt?: number;
+}
+
+/**
+ * Progreso en vivo (tabla por tabla) de una actualización manual en curso.
+ * Pensado para consultarse por polling mientras `manualSyncExternalDbTables`
+ * está en proceso.
+ */
+export async function getManualSyncProgress(externalDbId: string): Promise<ManualSyncProgress> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/manual-sync-progress`;
+  return apiFetch(endpoint, { method: 'GET' });
 }

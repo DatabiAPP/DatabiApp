@@ -1,9 +1,5 @@
 import { apiFetch } from './apiClient';
-import type {
-  ClientReportsResponse,
-  InvoiceReportResponse,
-  ReportDefinition,
-} from '@ikxvxn/databi-sharedtypes';
+import type { ClientReportsResponse, ReportDefinition } from '@ikxvxn/databi-sharedtypes';
 
 export interface ReportColumnDefinition {
   key: string;
@@ -19,7 +15,36 @@ export interface ReportParameterDefinition {
 
 export interface ReportExecutionResponse {
   data: Record<string, unknown>[];
+  summary?: ReportSummary;
+  pagination?: ReportPagination;
+  comparison?: ReportComparisonResponse;
   [key: string]: unknown;
+}
+
+export interface ReportComparisonPeriod {
+  key: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface ReportComparisonResponse {
+  periods: {
+    current: ReportComparisonPeriod;
+    previous: ReportComparisonPeriod;
+  };
+  data: Record<string, unknown>[];
+}
+
+export interface ReportSummary {
+  label: string;
+  values: Record<string, number>;
+}
+
+export interface ReportPagination {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
 }
 
 export type ClientReportDefinition = ReportDefinition & {
@@ -31,8 +56,17 @@ export type ClientReportDefinition = ReportDefinition & {
 export interface ReportRequest {
   externalDbId: string;
   filters: Record<string, unknown>;
+  comparison?: {
+    enabled: boolean;
+    offsetYears?: number;
+  };
   groupBy?: string;
   filterBy?: Record<string, unknown>;
+  search?: string;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
 }
 
 export type {
@@ -53,6 +87,17 @@ export function runInvoiceReport(
   request: ReportRequest
 ): Promise<ReportExecutionResponse> {
   return apiFetch<ReportExecutionResponse>(report.endpoint, {
+    method: 'POST',
+    body: JSON.stringify(request),
+  });
+}
+
+export function exportInvoiceReport(
+  report: ReportDefinition,
+  request: ReportRequest
+): Promise<ReportExecutionResponse> {
+  const endpoint = report.endpoint.replace(/\/run$/, '/export');
+  return apiFetch<ReportExecutionResponse>(endpoint, {
     method: 'POST',
     body: JSON.stringify(request),
   });

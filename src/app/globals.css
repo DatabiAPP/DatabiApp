@@ -190,6 +190,65 @@
   }
 }
 
+.report-print-header {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .report-print-area,
+  .report-print-area * {
+    visibility: visible;
+  }
+
+  .report-print-area {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+  }
+
+  .report-print-header {
+    display: block;
+    margin-bottom: 12px;
+  }
+
+  .report-print-header h1 {
+    margin: 0;
+    font-size: 18pt;
+    font-weight: 700;
+  }
+
+  .report-print-header p {
+    margin: 2px 0 0;
+    color: #555;
+    font-size: 10pt;
+  }
+
+  .report-table-scroll {
+    overflow: visible !important;
+    min-height: 0 !important;
+    border: 0 !important;
+  }
+
+  .report-print-area table {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .report-print-area [data-print-hidden='true'] {
+    display: none !important;
+  }
+}
+
 .btn-filter-base {
   background-color: transparent;
   border-radius: 0.375rem;

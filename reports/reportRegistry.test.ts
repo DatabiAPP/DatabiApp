@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
+process.env.ENCRYPTION_IV ??= '00'.repeat(16);
+
+const { getReportCatalog, getReportCatalogForTables, getReportStrategy } = await import(
+  './reportRegistry.js'
+);
+const { parseReportDate } = await import('./dateUtils.js');
+
+test('expone el catálogo de reportes registrados', () => {
+  const catalog = getReportCatalog();
+
+  assert.deepEqual(
+    catalog.map(report => report.key),
+    [
+      'invoices',
+      'total-billing',
+      'billing-payments-by-customer',
+      'customer-list',
+      'accounts-receivable-aging',
+      'customers-without-sales',
+      'item-list',
+      'item-costs',
+      'items-without-sales',
+    ]
+  );
+  assert.equal(catalog[0]?.filters.length, 2);
+  assert.equal(catalog[1]?.filters.length, 2);
+  assert.equal(catalog[2]?.filters.length, 2);
+  assert.equal(catalog[3]?.filters.length, 0);
+  assert.equal(catalog[4]?.filters.length, 2);
+  assert.equal(catalog[5]?.filters.length, 2);
+  assert.equal(catalog[6]?.filters.length, 0);
+  assert.equal(catalog[7]?.filters.length, 0);
+  assert.equal(catalog[8]?.filters.length, 2);
+  assert.deepEqual(catalog[0], {
+    key: 'invoices',
+    name: 'invoices',
+    endpoint: '/reports/invoices/run',
+    requiredSourceTable: 'Invoice',
+    columns: [
+      { key: 'customerName', label: 'Customer' },
+      { key: 'subtotal', label: 'Subtotal', type: 'number' },
+      { key: 'iva', label: 'VAT', type: 'number' },
+      { key: 'total', label: 'Total', type: 'number' },
+    ],
+    filters: [
+      { key: 'startDate', type: 'date', required: true },
+      { key: 'endDate', type: 'date', required: true },
+    ],
+  });
+  assert.ok(catalog.every(report => (report.columns?.length ?? 0) > 0));
+});
+
+test('valida fechas compartidas en formato DD-MM-YYYY', () => {
+  assert.equal(
+    parseReportDate('12-03-2026', 'startDate').toISOString(),
+    '2026-03-12T00:00:00.000Z'
+  );
+  assert.throws(() => parseReportDate('2026-03-12', 'startDate'));
+  assert.throws(() => parseReportDate('31-02-2026', 'startDate'));
+});
+
+test('filtra el catálogo según las tablas de la fuente', () => {
+  const catalog = getReportCatalogForTables(['Invoice']);
+
+  assert.deepEqual(
+    catalog.map(report => report.key),
+    ['invoices', 'total-billing', 'billing-payments-by-customer', 'accounts-receivable-aging']
+  );
+});
+
+test('resuelve la Strategy de invoices por su clave pública', () => {
+  const strategy = getReportStrategy('invoices');
+
+  assert.equal(strategy.definition.key, 'invoices');
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});
+
+test('rechaza una Strategy inexistente con 404', () => {
+  assert.throws(
+    () => getReportStrategy('missing'),
+    (error: { status?: number; message?: string }) =>
+      error.status === 404 && error.message === 'Reporte no encontrado'
+  );
+});
+
+test('rechaza rangos de fechas inválidos', () => {
+  const strategy = getReportStrategy('invoices');
+
+  assert.throws(() =>
+    strategy.validateFilters({
+      startDate: '01-02-2026',
+      endDate: '31-01-2026',
+    })
+  );
+});
+
+test('valida los filtros de facturación total', () => {
+  const strategy = getReportStrategy('total-billing');
+
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});
+
+test('valida los filtros de análisis de facturación y pagos por cliente', () => {
+  const strategy = getReportStrategy('billing-payments-by-customer');
+
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});
+
+test('mantiene abiertos los filtros del listado de clientes', () => {
+  const strategy = getReportStrategy('customer-list');
+
+  assert.deepEqual(strategy.validateFilters({ status: 'active' }), { status: 'active' });
+});
+
+test('valida los filtros de antigüedad de cuentas por cobrar', () => {
+  const strategy = getReportStrategy('accounts-receivable-aging');
+
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});
+
+test('valida los filtros de clientes sin ventas', () => {
+  const strategy = getReportStrategy('customers-without-sales');
+
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});
+
+test('mantiene abiertos los filtros del listado de artículos', () => {
+  const strategy = getReportStrategy('item-list');
+
+  assert.deepEqual(strategy.validateFilters({ category: 'inventory' }), {
+    category: 'inventory',
+  });
+});
+
+test('mantiene abiertos los filtros del listado de artículos y costos', () => {
+  const strategy = getReportStrategy('item-costs');
+
+  assert.deepEqual(strategy.validateFilters({ family: 'bikes' }), {
+    family: 'bikes',
+  });
+});
+
+test('valida los filtros de artículos sin ventas', () => {
+  const strategy = getReportStrategy('items-without-sales');
+
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});

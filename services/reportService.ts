@@ -1,107 +1,260 @@
 import { Types } from 'mongoose';
-import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
-import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
-import { getTenantConnection } from '../utils/tenantConnection.js';
-import { assertOrThrow } from '../utils/errorHandlerUtils.js';
-import { getTableOrThrow } from './externalDbService.js';
+import ExternalDb from '../models/externalDbModel.js';
 import { getServerTexts } from '../i18n/index.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getTenantConnection } from '../utils/tenantConnection.js';
+import {
+  getReportCatalog,
+  getReportCatalogForTables,
+  getReportStrategy,
+} from '../reports/reportRegistry.js';
+import { applyReportQuery } from '../reports/reportQuery.js';
+import { buildComparisonResult } from '../reports/comparisonData.js';
+import {
+  getComparisonPeriod,
+  getCurrentPeriod,
+  hasDateRange,
+  withComparisonPeriod,
+} from '../reports/reportComparison.js';
+import type { ReportExecutionResult, ServerReportDefinition } from '../reports/reportTypes.js';
 import type {
+  ClientReportsResponse,
   IExternalDb,
-  InvoiceReportQuery,
-  InvoiceReportResponse,
-  InvoiceReportRow,
+  ReportDefinition,
 } from '@ikxvxn/databi-sharedtypes';
+import {
+  defaultTablesByExternalDb,
+  getGeneralInfoSchema,
+  getReportableParamNames,
+  getTableAliasEntry,
+} from '@ikxvxn/databi-sharedtypes';
+import { resolveOriginKey } from '../utils/modelUtils.js';
+import { User } from '../models/userModel.js';
+import VirtualParamModel from '../models/virtualParamModel.js';
 
-const REPORT_EXTERNAL_DB_ID = '6a892d05836908e566a2227a';
-
-function parseDate(value: string, fieldName: string, lang?: string): Date {
-  const t = getServerTexts(lang);
-  assertOrThrow(/^\d{4}-\d{2}-\d{2}$/.test(value), 400, t.REPORT_DATE_FORMAT(fieldName));
-  const date = new Date(`${value}T00:00:00.000Z`);
-  assertOrThrow(!Number.isNaN(date.getTime()), 400, t.REPORT_DATE_INVALID(fieldName));
-  return date;
+interface ReportParameterDefinition {
+  key: string;
+  name: string;
+  type: string;
+  tableName: string;
 }
 
-export async function getInvoiceReport(
-  query: InvoiceReportQuery,
-  lang?: string
-): Promise<InvoiceReportResponse> {
+const customerReportColumnSourceFields: Record<string, string> = {
+  name: 'FullName',
+  contact: 'contact',
+  phone: 'Phone',
+  email: 'Email',
+  balance: 'Balance',
+  creditLimit: 'CreditLimit',
+};
+
+function applyReportColumnAliases(
+  report: ServerReportDefinition,
+  origin: ReturnType<typeof resolveOriginKey>
+): ServerReportDefinition {
+  if (report.key !== 'customer-list' || !report.columns) return report;
+
+  const aliases = getTableAliasEntry(origin, 'Customer', 'es');
+  return {
+    ...report,
+    columns: report.columns.map(column => ({
+      ...column,
+      label: aliases?.fields?.[customerReportColumnSourceFields[column.key] ?? ''] ?? column.label,
+    })),
+  };
+}
+
+async function enrichReportCatalog(
+  reports: ServerReportDefinition[],
+  externalDb: IExternalDb
+): Promise<ServerReportDefinition[]> {
+  const enriched = await Promise.all(
+    reports.map(async report => {
+      const tableNames = report.parameterTables ?? [];
+      if (tableNames.length === 0) return { ...report, parameters: [] };
+
+      const virtualParameters = await VirtualParamModel.find({
+        externalDbId: String(externalDb._id),
+        tableName: { $in: tableNames },
+        status: { $ne: 'deleting' },
+      })
+        .select('name parameterType tableName')
+        .lean()
+        .exec();
+      const origin = resolveOriginKey(externalDb.typeOfOrigin);
+      const reportWithAliases = applyReportColumnAliases(report, origin);
+      const persistedByTableAndName = new Map(
+        virtualParameters.map(param => [`${param.tableName}:${param.name}`, param])
+      );
+      const parameters: ReportParameterDefinition[] = tableNames.flatMap(tableName => {
+        const table = defaultTablesByExternalDb[origin ?? 0]?.find(
+          item => item.table === tableName
+        );
+        const aliases = getTableAliasEntry(origin, tableName, 'es')?.paramAliases ?? {};
+        const reportableNames = getReportableParamNames(origin, tableName);
+        const geoPartNames = (getGeneralInfoSchema(origin, tableName) ?? [])
+          .filter(item => item.kind === 'geoPart')
+          .map(item => `${item.paramName}.${item.part}`);
+        const candidateNames = [
+          ...(table?.defaultParams ?? [])
+            .map(param => param.name)
+            .filter((name): name is string => Boolean(name)),
+          ...geoPartNames,
+        ];
+
+        return [...new Set(candidateNames)]
+          .filter(name => reportableNames.has(name))
+          .filter(name => name !== 'location' || geoPartNames.length === 0)
+          .map(name => {
+            const persisted = persistedByTableAndName.get(`${tableName}:${name}`);
+            return {
+              key: name,
+              name:
+                aliases[name] ??
+                (name.startsWith('location.')
+                  ? name.replace('location.', '').replace(/^./, value => value.toUpperCase())
+                  : name),
+              type:
+                persisted?.parameterType ??
+                table?.defaultParams?.find(param => param.name === name)?.parameterType ??
+                'text',
+              tableName,
+            };
+          });
+      });
+
+      return {
+        ...reportWithAliases,
+        parameters,
+      };
+    })
+  );
+
+  return enriched;
+}
+
+async function resolveAuthorizedExternalDb(externalDbId: string, userId: string, lang?: string) {
   const t = getServerTexts(lang);
+  assertOrThrow(Types.ObjectId.isValid(externalDbId), 400, t.ERR_EXTERNAL_DB_ID_INVALID);
 
-  const startDate = parseDate(query.startDate, 'startDate', lang);
-  const endDate = parseDate(query.endDate, 'endDate', lang);
-  assertOrThrow(startDate <= endDate, 400, t.REPORT_DATE_RANGE_INVALID);
-
-  const externalDb = (await ExternalDb.findOne({
-    _id: new Types.ObjectId(REPORT_EXTERNAL_DB_ID),
-  })
-    .lean()
-    .exec()) as IExternalDb | null;
+  const externalDb = (await ExternalDb.findById(externalDbId).lean().exec()) as IExternalDb | null;
   assertOrThrow(externalDb, 404, t.REPORT_EXTERNAL_DB_NOT_FOUND);
+  assertOrThrow(externalDb.companyId, 500, t.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
 
-  const table = getTableOrThrow(externalDb, 'Invoice');
-  const company = await Company.findById(externalDb.companyId).select('dataDbName').lean().exec();
-  assertOrThrow(company?.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
-
-  const tenantConn = getTenantConnection(company.dataDbName as string);
-  const collectionName = DynamicModelRegistry.getInstance().getCollectionName(
-    'Invoice',
-    REPORT_EXTERNAL_DB_ID
-  );
-  const InvoiceModel = DynamicModelRegistry.getInstance().getDynamicModel(
-    tenantConn,
-    collectionName,
-    table.params
+  const companyId = String(externalDb.companyId);
+  const user = await User.findById(userId).select('companyIds').lean().exec();
+  assertOrThrow(user, 401, t.AUTH_INVALID_TOKEN);
+  assertOrThrow(
+    user.companyIds?.some(ownedCompanyId => String(ownedCompanyId) === companyId),
+    403,
+    t.ERR_COMPANY_ACCESS_DENIED
   );
 
-  const endExclusive = new Date(endDate);
-  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-
-  const data = await InvoiceModel.aggregate<InvoiceReportRow>([
-    {
-      $match: {
-        TxnDate: { $gte: startDate, $lt: endExclusive },
-      },
-    },
-    {
-      $group: {
-        _id: '$CustomerName',
-        subtotal: {
-          $sum: {
-            $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 },
-          },
-        },
-        iva: {
-          $sum: {
-            $multiply: [
-              { $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 } },
-              {
-                $divide: [
-                  {
-                    $convert: { input: '$SalesTaxPercentage', to: 'double', onError: 0, onNull: 0 },
-                  },
-                  100,
-                ],
-              },
-            ],
-          },
-        },
-      },
-    },
-    {
-      $project: {
-        _id: 0,
-        customerName: { $ifNull: ['$_id', 'Sin cliente'] },
-        subtotal: 1,
-        iva: 1,
-        total: { $add: ['$subtotal', '$iva'] },
-      },
-    },
-    { $sort: { customerName: 1 } },
-  ]).exec();
-
-  return { data, filters: query };
+  return externalDb;
 }
 
-export { REPORT_EXTERNAL_DB_ID };
+export async function getAvailableReports(
+  externalDbId?: string,
+  userId?: string,
+  lang?: string
+): Promise<ClientReportsResponse> {
+  if (!externalDbId) return { reports: getReportCatalog() };
+
+  assertOrThrow(userId, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
+  const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
+  return {
+    reports: await enrichReportCatalog(
+      getReportCatalogForTables((externalDb.tables ?? []).map(table => table.name)),
+      externalDb
+    ),
+  };
+}
+
+async function resolveReportContext(externalDbId: string, userId: string, lang?: string) {
+  const t = getServerTexts(lang);
+  assertOrThrow(Types.ObjectId.isValid(externalDbId), 400, t.ERR_EXTERNAL_DB_ID_INVALID);
+
+  const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
+
+  const companyId = String(externalDb.companyId);
+  const company = await Company.findById(companyId).select('dataDbName').lean().exec();
+  assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
+  assertOrThrow(company.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
+
+  return {
+    companyId,
+    externalDb,
+    tenantConnection: getTenantConnection(company.dataDbName),
+    lang,
+  };
+}
+
+export async function executeReport(
+  reportKey: string,
+  externalDbId: string,
+  userId: string,
+  filters: Record<string, unknown>,
+  lang?: string,
+  options: { paginate?: boolean } = {}
+): Promise<ReportExecutionResult> {
+  const strategy = getReportStrategy(reportKey, lang);
+  const context = await resolveReportContext(externalDbId, userId, lang);
+  const companyId = context.companyId;
+  const validatedFilters = strategy.validateFilters(filters, lang);
+
+  const result = await strategy.execute(validatedFilters, context);
+  const queriedResult = applyReportQuery(
+    result,
+    filters,
+    strategy.definition,
+    getServerTexts(lang).REPORT_TOTAL_GENERAL,
+    options
+  );
+  const currentComparisonResult =
+    options.paginate === false
+      ? queriedResult
+      : applyReportQuery(
+          result,
+          filters,
+          strategy.definition,
+          getServerTexts(lang).REPORT_TOTAL_GENERAL,
+          { paginate: false }
+        );
+  const comparisonRequest = filters.comparison;
+  if (
+    comparisonRequest &&
+    typeof comparisonRequest === 'object' &&
+    (comparisonRequest as { enabled?: unknown }).enabled === true &&
+    hasDateRange(filters)
+  ) {
+    const offsetYears = Number((comparisonRequest as { offsetYears?: unknown }).offsetYears ?? -1);
+    const previousPeriod = getComparisonPeriod(
+      filters,
+      Number.isInteger(offsetYears) ? offsetYears : -1,
+      lang
+    );
+    const previousFilters = withComparisonPeriod(filters, previousPeriod);
+    delete previousFilters.comparison;
+    const previousValidatedFilters = strategy.validateFilters(previousFilters, lang);
+    const previousResult = await strategy.execute(previousValidatedFilters, context);
+    const previousComparisonResult = applyReportQuery(
+      previousResult,
+      previousFilters,
+      strategy.definition,
+      getServerTexts(lang).REPORT_TOTAL_GENERAL,
+      { paginate: false }
+    );
+    const comparison = buildComparisonResult(
+      currentComparisonResult.data as Record<string, unknown>[],
+      previousComparisonResult.data as Record<string, unknown>[],
+      strategy.definition,
+      getServerTexts(lang).REPORT_TOTAL_GENERAL,
+      { current: getCurrentPeriod(filters, lang), previous: previousPeriod }
+    );
+
+    return { ...queriedResult, comparison: comparison ?? undefined };
+  }
+
+  return queriedResult;
+}

@@ -2,15 +2,98 @@ import { type Request, type Response } from 'express';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import * as reportService from '../services/reportService.js';
 import { getServerTexts } from '../i18n/index.js';
+import { getParamAsString } from '../utils/paramUtils.js';
+import { getAuthSessionFromCookie } from '../utils/authSession.js';
+import type { InvoiceReportRequest, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
 
-export const getInvoiceReport = asyncHandler(async (req: Request, res: Response) => {
+type ReportRequestPayload = Partial<InvoiceReportRequest> & {
+  groupBy?: string;
+  filterBy?: Record<string, unknown>;
+  comparison?: { enabled?: boolean; offsetYears?: number };
+  search?: string;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+};
+
+function getReportFilters(payload: ReportRequestPayload): Record<string, unknown> {
+  return {
+    ...((payload.filters ?? {}) as Record<string, unknown>),
+    ...(payload.groupBy ? { groupBy: payload.groupBy } : {}),
+    ...(payload.filterBy ? { filterBy: payload.filterBy } : {}),
+    ...(payload.comparison ? { comparison: payload.comparison } : {}),
+    ...(payload.search ? { search: payload.search } : {}),
+    ...(payload.sortBy ? { sortBy: payload.sortBy } : {}),
+    ...(payload.sortDirection ? { sortDirection: payload.sortDirection } : {}),
+    ...(payload.page ? { page: payload.page } : {}),
+    ...(payload.pageSize ? { pageSize: payload.pageSize } : {}),
+  };
+}
+
+export const getReportCatalog = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const startDate = typeof req.query.startDate === 'string' ? req.query.startDate : '';
-  const endDate = typeof req.query.endDate === 'string' ? req.query.endDate : '';
+  const hasExternalDbId = req.query.externalDbId !== undefined;
+  const externalDbId =
+    typeof req.query.externalDbId === 'string' ? req.query.externalDbId : undefined;
+  assertOrThrow(
+    !hasExternalDbId || typeof req.query.externalDbId === 'string',
+    400,
+    t.ERR_EXTERNAL_DB_ID_INVALID
+  );
+  assertOrThrow(!hasExternalDbId || externalDbId, 400, t.ERR_EXTERNAL_DB_ID_INVALID);
+  const session = externalDbId ? getAuthSessionFromCookie(req) : null;
+  const reports = await reportService.getAvailableReports(
+    externalDbId,
+    session?.user.id,
+    res.locals.lang
+  );
+  res.json(reports);
+});
 
-  assertOrThrow(startDate, 400, t.REPORT_START_DATE_REQUIRED);
-  assertOrThrow(endDate, 400, t.REPORT_END_DATE_REQUIRED);
+export const executeReport = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const session = getAuthSessionFromCookie(req);
+  const reportKey = getParamAsString(req.params.reportKey);
+  const payload = req.body as ReportRequestPayload;
 
-  const result = await reportService.getInvoiceReport({ startDate, endDate }, res.locals.lang);
+  assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
+  assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
+  assertOrThrow(payload.externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+
+  const result = await reportService.executeReport(
+    reportKey,
+    payload.externalDbId,
+    session.user.id,
+    getReportFilters(payload),
+    res.locals.lang
+  );
+  if (reportKey === 'invoices') {
+    res.json(result as unknown as InvoiceReportResponse);
+    return;
+  }
+
+  res.json(result);
+});
+
+export const exportReport = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const session = getAuthSessionFromCookie(req);
+  const reportKey = getParamAsString(req.params.reportKey);
+  const payload = req.body as ReportRequestPayload;
+
+  assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
+  assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
+  assertOrThrow(payload.externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+
+  const result = await reportService.executeReport(
+    reportKey,
+    payload.externalDbId,
+    session.user.id,
+    getReportFilters(payload),
+    res.locals.lang,
+    { paginate: false }
+  );
+
   res.json(result);
 });

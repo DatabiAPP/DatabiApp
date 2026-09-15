@@ -11,6 +11,7 @@ router.get('/cron/full-sync', externalDbController.runScheduledFullOverwriteSync
 
 // Overwrite manual (syncMode manual) de tablas específicas de una conexión
 router.post('/manual-sync', externalDbController.runManualTableOverwriteSync);
+router.get('/:id/manual-sync-progress', externalDbController.getManualSyncProgress);
 
 // CRUD principal
 router.get('/:id', externalDbController.getExternalDbById);

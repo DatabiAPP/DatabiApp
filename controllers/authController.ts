@@ -2,11 +2,9 @@ import { type Request, type Response } from 'express';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import * as authService from '../services/authService.js';
 import { getServerTexts } from '../i18n/index.js';
-import {
-  type LocalLoginPayload,
-  type AuthSession,
-  type RegisterPayload,
-} from '@ikxvxn/databi-sharedtypes';
+import { type LocalLoginPayload, type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
+import { type AuthSession } from '@ikxvxn/databi-sharedtypes';
+import { getAuthSessionFromCookie } from '../utils/authSession.js';
 
 const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
 const COOKIE_DOMAIN = process.env.SESSION_COOKIE_DOMAIN;
@@ -38,33 +36,6 @@ function clearSessionCookie(res: Response, req: Request) {
     domain: COOKIE_DOMAIN,
     path: '/',
   });
-}
-
-function isValidAuthSession(value: unknown): value is AuthSession {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Partial<AuthSession>;
-  return (
-    typeof candidate.expiresAt === 'string' &&
-    typeof candidate.provider === 'string' &&
-    !!candidate.user &&
-    typeof candidate.user === 'object' &&
-    typeof candidate.user.id === 'string'
-  );
-}
-
-function getSessionFromCookie(req: Request): AuthSession | null {
-  const raw = req.cookies?.[COOKIE_NAME];
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    // Descartar cookies corruptas/legacy que no tengan la forma de AuthSession
-    if (!isValidAuthSession(parsed)) return null;
-    // Verificar expiración
-    if (new Date(parsed.expiresAt) < new Date()) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
 }
 
 // GET /auth/google/start
@@ -120,7 +91,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 
 // GET /auth/session
 export const getSession = asyncHandler(async (req: Request, res: Response) => {
-  const session = getSessionFromCookie(req);
+  const session = getAuthSessionFromCookie(req);
 
   // Refresh silencioso: si la sesión es válida, renovar cookie
   if (session) setSessionCookie(res, req, session);

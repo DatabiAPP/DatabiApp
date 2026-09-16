@@ -10,8 +10,10 @@ router.get('/provincias', geoController.getProvincias);
 router.get('/provincias/:idProvincia/cantones', geoController.getCantonesByProvincia);
 router.get('/cantones/:idCanton/distritos', geoController.getDistritosByCanton);
 router.get('/distritos/:idDistrito/ancestry', geoController.getDistritoAncestry);
+router.get('/codigos-postales/:codigoPostal', geoController.getAncestryByCodigoPostal);
 
 // Para sync inicial
 router.post('/sync', geoController.syncGeo);
+router.post('/codigos-postales/sync', geoController.syncCodigosPostales);
 
 export default router;

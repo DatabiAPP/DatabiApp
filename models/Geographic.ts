@@ -25,6 +25,9 @@ const DistritoSchema = new mongoose.Schema(
     _id: Number,
     idCanton: { type: Number, required: true, index: true },
     nombre: { type: String, required: true },
+    // Código postal de Costa Rica (Correos de Costa Rica); no todos los
+    // distritos lo tienen cargado, ver services/postalCodeSyncService.ts.
+    codigoPostal: { type: Number, index: true },
   },
   { versionKey: false }
 );

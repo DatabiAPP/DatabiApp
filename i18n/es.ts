@@ -119,6 +119,8 @@ export const es = {
   GEO_CANTON_NOT_FOUND: 'Cantón no encontrado',
   GEO_DISTRITO_NOT_FOUND: 'Distrito no encontrado',
   GEO_ALREADY_SYNCED: 'Los datos geográficos ya fueron cargados',
+  GEO_INVALID_CODIGO_POSTAL: 'Código postal inválido',
+  GEO_CODIGO_POSTAL_NOT_FOUND: 'Código postal no encontrado',
 
   // Auth
   AUTH_INVALID_TOKEN: 'Token de autenticación inválido o expirado',

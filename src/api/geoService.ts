@@ -5,6 +5,7 @@ import {
   GEO_CANTONES_PATH,
   GEO_DISTRITOS_PATH,
   GEO_DISTRITO_ANCESTRY_PATH,
+  GEO_CODIGO_POSTAL_ANCESTRY_PATH,
 } from '@/config/api';
 
 export interface IGeoAncestry {
@@ -45,6 +46,21 @@ export async function getDistritosByCanton(idCanton: number): Promise<IDistrito[
 export async function getDistritoAncestry(idDistrito: number): Promise<IGeoAncestry | null> {
   try {
     const ancestry = await apiFetch<IGeoAncestry>(GEO_DISTRITO_ANCESTRY_PATH(idDistrito));
+    return ancestry ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resuelve provincia/cantón/distrito a partir de un código postal.
+ * Devuelve null si no hay ningún distrito con ese código cargado.
+ */
+export async function getAncestryByCodigoPostal(
+  codigoPostal: number
+): Promise<IGeoAncestry | null> {
+  try {
+    const ancestry = await apiFetch<IGeoAncestry>(GEO_CODIGO_POSTAL_ANCESTRY_PATH(codigoPostal));
     return ancestry ?? null;
   } catch {
     return null;

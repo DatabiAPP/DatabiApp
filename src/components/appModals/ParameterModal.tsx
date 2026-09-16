@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Sliders } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -11,84 +11,46 @@ import StepSyncMethod from '@/components/appModals/parameterModalComponents/Step
 import ModalFooter from '@/components/appModals/ModalFooter';
 import { getLocaleTexts } from '@/i18n';
 import { useParameterFormState } from '@/hooks/useParameterFormState';
-import { useParameterEditPrefill } from '@/hooks/useParameterEditPrefill';
-import { useHasChanges } from '@/hooks/useHasChanges';
 import { useParameterStepActivation } from '@/hooks/useParameterStepActivation';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { addParameter, updateParameter } from '@/store/parameterSlice';
-import { invalidateCache } from '@/store/tableViewerSlice';
-import { useDownloadFile } from '@/hooks/useDownloadFile';
-import {
-  createVirtualParam,
-  updateVirtualParam,
-  uploadVirtualParamExcel,
-} from '@/api/virtualParamService';
-import { API_BASE_URL, TABLE_PARAMETER_TEMPLATE_PATH } from '@/config/api';
-import { buildQueryString } from '@/lib/utils';
+import { downloadTemplateFileForParamters } from '@/api/tableDataService';
+import { createVirtualParam, uploadVirtualParamExcel } from '@/api/virtualParamService';
 import { buildDefaultValueValidator } from '@/app/validators/defaultValueValidation';
 import { buildDuplicateNameValidator } from '@/app/validators/parameterValidation';
-import { ParameterModalMode } from '@/types/parameterModal';
-import type { ParameterModalProps } from '@/types/parameterModal';
 import {
   VirtualParameterTypeEnum,
   VirtualPopulationMethodEnum,
   VirtualSyncMethodEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import type {
-  VirtualParam,
   VirtualParameterType,
   VirtualPopulationMethod,
   VirtualSyncMethod,
-  VirtualParameterStatus,
-  UpdateVirtualParameterPayload,
 } from '@ikxvxn/databi-sharedtypes';
 import { toEnumKey } from '@/lib/utils';
+import { getValidSyncMethods } from '@/lib/virtualParamEditorRules';
 import { toast } from 'sonner';
 
-function ParameterModal({
-  mode: initialMode,
-  parameterId: initialParameterId,
-  parameterData,
-  open,
-  onOpenChange,
-}: ParameterModalProps) {
+interface ParameterModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
   const locale = getLocaleTexts();
   const common = locale.common;
   const modal = locale.pages.parameters.modal;
   const dispatch = useAppDispatch();
 
-  // Estado interno para permitir transición Create → Edit después de guardar
-  const [mode, setMode] = useState<ParameterModalMode>(initialMode);
-  const [parameterId, setParameterId] = useState<string | undefined>(initialParameterId);
-
-  // Sincronizar con props cuando cambian externamente
-  useEffect(() => {
-    setMode(initialMode);
-    setParameterId(initialParameterId);
-    originalStateSetRef.current = false;
-  }, [initialMode, initialParameterId]);
-
-  const isOpenRef = useRef(open);
-  useEffect(() => {
-    isOpenRef.current = open;
-  }, [open]);
-
-  const isEditMode = mode === ParameterModalMode.Edit;
-
+  const [isDownloading, setIsDownloading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [defaultValue, setDefaultValue] = useState<unknown>(undefined);
-
-  // Ref para rastrear si el estado original ya fue establecido en modo Edit
-  const originalStateSetRef = useRef(false);
-
-  // Leer datos en vivo desde Redux para status y errorMessage
-  const liveParam = useAppSelector((state) =>
-    parameterId ? state.parameter.items.find((p: VirtualParam) => p.id === parameterId) : undefined
-  );
+  const [createdParameterId, setCreatedParameterId] = useState<string>();
 
   const formState = useParameterFormState();
   const {
@@ -111,138 +73,92 @@ function ParameterModal({
     resetFormState,
   } = formState;
 
-  // Pre-llenar campos al abrir en modo Edit (setters memoizados para estabilidad)
-  const prefillSetters = useMemo(
-    () => ({
-      setDataSourceId,
-      setTableName,
-      setParameterName,
-      setParameterType,
-      setPopulationMethod,
-      setSyncMethod,
-      setDiscreteCount,
-      setCategories,
-      setDefaultValue,
-    }),
-    [
-      setDataSourceId,
-      setTableName,
-      setParameterName,
-      setParameterType,
-      setPopulationMethod,
-      setSyncMethod,
-      setDiscreteCount,
-      setCategories,
-    ]
-  );
-  useParameterEditPrefill(mode, parameterData, open, prefillSetters);
-
-  // Estado en vivo para status y errorMessage
-  const effectiveStatus = (liveParam?.status ?? parameterData?.status) as
-    | VirtualParameterStatus
-    | undefined;
-
-  // Activación y estado read-only de pasos
-  const { isActive, readOnly } = useParameterStepActivation(
+  const { isActive } = useParameterStepActivation(
     dataSourceId,
     tableName,
     parameterType,
     parameterName,
     categories,
     discreteCount,
-    populationMethod,
-    isEditMode,
-    effectiveStatus
+    populationMethod
   );
 
   const [, step1IsActive, step2IsActive, step3IsActive] = isActive;
-  const [, , step2ReadOnly] = readOnly;
+  const isCreated = createdParameterId !== undefined;
 
-  // Estado editable para detectar cambios en modo Edit
-  // Forma siempre consistente para que JSON.stringify sea comparable correctamente
-  const editableState = useMemo(
-    () => ({
-      syncMethod,
-      defaultValue,
-      populationMethod,
-      selectedFileName: selectedFile?.name ?? null,
-    }),
-    [syncMethod, defaultValue, populationMethod, selectedFile]
-  );
-
-  // Detectar cambios en modo Edit
-  const { hasChanges, setOriginal: setOriginalState, resetOriginal } = useHasChanges(editableState);
-
-  // Puede guardar cuando todos los campos están completos
   const canSave = useMemo(
-    () => step2IsActive && syncMethod !== undefined && (!isEditMode || hasChanges),
-    [step2IsActive, syncMethod, isEditMode, hasChanges]
+    () =>
+      isCreated
+        ? populationMethod === VirtualPopulationMethodEnum.excel && selectedFile !== null
+        : step3IsActive && syncMethod !== undefined,
+    [isCreated, populationMethod, selectedFile, step3IsActive, syncMethod]
   );
 
   // Cerrar y limpiar
   useEffect(() => {
     if (!open) return;
 
-    if (mode === ParameterModalMode.Create) {
-      resetFormState();
-      setSelectedFile(null);
-      setDefaultValue(undefined);
-      setValidationErrors([]);
-      resetOriginal();
-      originalStateSetRef.current = false;
-      setParameterId(undefined);
-    }
-  }, [open, mode]);
+    resetFormState();
+    setSelectedFile(null);
+    setDefaultValue(undefined);
+    setValidationErrors([]);
+    setCreatedParameterId(undefined);
+  }, [open, resetFormState]);
 
   const handleClose = useCallback(() => {
     resetFormState();
     setSelectedFile(null);
     setDefaultValue(undefined);
     setValidationErrors([]);
-    resetOriginal();
-    originalStateSetRef.current = false;
-    setParameterId(undefined);
+    setCreatedParameterId(undefined);
 
     onOpenChange(false);
-  }, [onOpenChange, resetFormState, resetOriginal]);
-
-  // Establecer estado original después del prefill en modo Edit (solo una vez)
-  useEffect(() => {
-    if (!isEditMode || !open || !parameterData) return;
-    if (originalStateSetRef.current) return;
-
-    // Dar tiempo para que los estados se actualicen
-    const timeoutId = setTimeout(() => {
-      setOriginalState(editableState);
-      originalStateSetRef.current = true;
-    }, 100);
-    return () => clearTimeout(timeoutId);
-  }, [isEditMode, open, parameterData, editableState, setOriginalState]);
+  }, [onOpenChange, resetFormState]);
 
   // Leer todos los parámetros del estado
   const allParameters = useAppSelector((state) => state.parameter.items);
 
   const handleSave = useCallback(async () => {
-    if (
-      !canSave ||
-      parameterType === undefined ||
-      populationMethod === undefined ||
-      syncMethod === undefined
-    )
-      return;
+    if (!canSave) return;
 
-    // Limpiar errores previos
     setValidationErrors([]);
 
-    // Validar nombre duplicado
+    if (createdParameterId) {
+      if (!selectedFile) return;
+
+      setIsSaving(true);
+      setIsUploading(true);
+      try {
+        const updatedParam = await uploadVirtualParamExcel(
+          createdParameterId,
+          await selectedFile.arrayBuffer()
+        );
+        dispatch(updateParameter(updatedParam));
+        setSelectedFile(null);
+        if (updatedParam.status === 'error') {
+          toast.error(updatedParam.errorMessage ?? modal.errors.uploadExcel);
+        } else {
+          toast.success(modal.success.uploadExcel);
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : modal.errors.uploadExcel);
+      } finally {
+        setIsUploading(false);
+        setIsSaving(false);
+      }
+      return;
+    }
+
+    if (parameterType === undefined || populationMethod === undefined || syncMethod === undefined) {
+      return;
+    }
+
     const { validate: validateDuplicateName } = buildDuplicateNameValidator(locale);
     const duplicateCheck = validateDuplicateName({
-      isEditMode,
       dataSourceId,
       tableName,
       parameterName,
       allParameters,
-      currentParameterId: parameterId,
     });
     if (!duplicateCheck.success) {
       setValidationErrors([duplicateCheck.error ?? modal.errors.selectSource]);
@@ -275,44 +191,6 @@ function ParameterModal({
 
     setIsSaving(true);
     try {
-      if (isEditMode && parameterId) {
-        // Actualizar parámetro existente
-        // Opcionalmente subir archivo si está en paso 3 con excel
-        const updatePayload: Partial<UpdateVirtualParameterPayload> = {
-          syncMethod: syncMethodKey,
-          ...(defaultValue !== undefined && { defaultValue }),
-          ...(parameterType === VirtualParameterTypeEnum.category ? { categories } : {}),
-          ...(!step2ReadOnly && populationMethod && { populationMethod: populationMethodKey }),
-        };
-
-        const updated = await updateVirtualParam(parameterId, updatePayload);
-        dispatch(updateParameter(updated));
-
-        // Si hay archivo y es excel, subirlo
-        if (selectedFile && populationMethod === VirtualPopulationMethodEnum.excel && parameterId) {
-          setIsUploading(true);
-          try {
-            const arrayBuffer = await selectedFile.arrayBuffer();
-            const updatedParam = await uploadVirtualParamExcel(parameterId, arrayBuffer);
-            dispatch(updateParameter(updatedParam));
-            // Invalidar cache del visor para que se recarguen columnas y datos
-            dispatch(invalidateCache({ dbId: dataSourceId, tableName }));
-            toast.success(modal.success.uploadExcel);
-          } catch (uploadError) {
-            console.error('Error uploading Excel:', uploadError);
-          } finally {
-            setIsUploading(false);
-          }
-        } else {
-          toast.success(modal.success.updated);
-        }
-
-        // Actualizar el estado original después de guardar exitosamente
-        setOriginalState(editableState);
-        return;
-      }
-
-      // 1. Crear el parámetro
       const vp = await createVirtualParam({
         externalDbId: dataSourceId,
         tableName,
@@ -326,34 +204,27 @@ function ParameterModal({
         ...(defaultValue !== undefined && { defaultValue }),
       });
       dispatch(addParameter(vp));
-      // Invalidar cache del visor: el nuevo parámetro agrega una columna al schema
-      dispatch(invalidateCache({ dbId: dataSourceId, tableName }));
+      setCreatedParameterId(vp.id);
 
-      // 2. Si hay archivo seleccionado, subirlo
       if (selectedFile && populationMethod === VirtualPopulationMethodEnum.excel && vp.id) {
         setIsUploading(true);
         try {
           const arrayBuffer = await selectedFile.arrayBuffer();
           const updatedParam = await uploadVirtualParamExcel(vp.id, arrayBuffer);
           dispatch(updateParameter(updatedParam));
-          // Invalidar de nuevo para reflejar los datos poblados por el Excel
-          dispatch(invalidateCache({ dbId: dataSourceId, tableName }));
-          toast.success(modal.success.uploadExcel);
-        } catch (uploadError) {
-          console.error('Error uploading Excel:', uploadError);
+          setSelectedFile(null);
+          if (updatedParam.status === 'error') {
+            toast.error(updatedParam.errorMessage ?? modal.errors.uploadExcel);
+          } else {
+            toast.success(modal.success.uploadExcel);
+          }
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : modal.errors.uploadExcel);
         } finally {
           setIsUploading(false);
         }
       } else {
         toast.success(modal.success.created);
-      }
-
-      // Transicionar a modo Edit después de crear exitosamente
-      if (vp.id) {
-        setMode(ParameterModalMode.Edit);
-        setParameterId(vp.id);
-        // Establecer el estado original para el nuevo modo Edit
-        setTimeout(() => setOriginalState(editableState), 100);
       }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : modal.errors.selectSource;
@@ -363,9 +234,7 @@ function ParameterModal({
     }
   }, [
     canSave,
-    isEditMode,
-    parameterId,
-    step2ReadOnly,
+    createdParameterId,
     parameterName,
     dataSourceId,
     tableName,
@@ -379,44 +248,48 @@ function ParameterModal({
     dispatch,
     modal,
     locale,
-    editableState,
-    setOriginalState,
     allParameters,
   ]);
 
-  const parameterTemplateDownloadUrl = useMemo(() => {
-    if (!dataSourceId || !tableName || !parameterName.trim() || parameterType === undefined) {
-      return '';
-    }
-
-    const query = buildQueryString({
-      parameterName: parameterName.trim(),
-      parameterType: toEnumKey(VirtualParameterTypeEnum, parameterType)!,
-      ...(parameterType === VirtualParameterTypeEnum.category && categories.length > 0
-        ? { categories: categories.join(',') }
-        : {}),
-      ...(parameterType === VirtualParameterTypeEnum.numeric_discrete && discreteCount !== undefined
-        ? { discreteCount: String(discreteCount) }
-        : {}),
-    });
-
-    return `${API_BASE_URL}${TABLE_PARAMETER_TEMPLATE_PATH(dataSourceId, tableName)}${query ? `?${query}` : ''}`;
-  }, [dataSourceId, tableName, parameterName, parameterType, categories, discreteCount]);
-
-  const { download: downloadTemplate, isDownloading: isTemplateDownloading } = useDownloadFile(
-    parameterTemplateDownloadUrl,
-    `${parameterName.trim() || 'parameter'}_template.xlsx`,
-    {
-      defaultErrorMessage: modal.ui?.downloadTemplateError,
-      title: modal.ui?.downloadExcelButton,
-    }
-  );
-
   const handleDownloadTemplate = useCallback(async () => {
-    if (!isOpenRef.current || !parameterTemplateDownloadUrl) return;
+    const snapshot = {
+      dataSourceId,
+      tableName,
+      parameterName: parameterName.trim(),
+      parameterType,
+      categories,
+      discreteCount,
+    };
 
-    await downloadTemplate();
-  }, [downloadTemplate, parameterTemplateDownloadUrl]);
+    if (
+      !snapshot.dataSourceId ||
+      !snapshot.tableName ||
+      !snapshot.parameterName ||
+      snapshot.parameterType === undefined
+    )
+      return;
+
+    setIsDownloading(true);
+
+    try {
+      await downloadTemplateFileForParamters({
+        externalDbId: snapshot.dataSourceId,
+        tableName: snapshot.tableName,
+        parameterName: snapshot.parameterName,
+        parameterType: toEnumKey(VirtualParameterTypeEnum, snapshot.parameterType)!,
+        categories:
+          snapshot.parameterType === VirtualParameterTypeEnum.category
+            ? snapshot.categories
+            : undefined,
+        discreteCount:
+          snapshot.parameterType === VirtualParameterTypeEnum.numeric_discrete
+            ? snapshot.discreteCount
+            : undefined,
+      });
+    } finally {
+      setIsDownloading(false);
+    }
+  }, [dataSourceId, tableName, parameterName, parameterType, categories, discreteCount]);
 
   const { validateExcelFile } = useExcelUploadValidation();
 
@@ -433,8 +306,6 @@ function ParameterModal({
     [validateExcelFile]
   );
 
-  const modalTitle = isEditMode ? modal.editTitle : modal.title;
-
   // Al cambiar tipo, resetear datos específicos del tipo anterior
   const handleTypeChange = useCallback(
     (type: VirtualParameterTypeEnum) => {
@@ -442,9 +313,12 @@ function ParameterModal({
         setDiscreteCount(undefined);
         setCategories([]);
       }
+      if (!getValidSyncMethods(type).includes(syncMethod as VirtualSyncMethodEnum)) {
+        setSyncMethod(getValidSyncMethods(type)[0]);
+      }
       setParameterType(type);
     },
-    [parameterType, setDiscreteCount, setCategories, setParameterType]
+    [parameterType, setDiscreteCount, setCategories, setParameterType, setSyncMethod, syncMethod]
   );
 
   return (
@@ -453,9 +327,9 @@ function ParameterModal({
         <div className="w-full overflow-x-hidden">
           <DialogHeader>
             <DialogTitle id="param-modal-title" className="sr-only">
-              {modalTitle}
+              {modal.title}
             </DialogTitle>
-            <SeccionTitleGroup title={modalTitle} description={modal.description} Icon={Sliders} />
+            <SeccionTitleGroup title={modal.title} description={modal.description} Icon={Sliders} />
           </DialogHeader>
 
           <div className="flex flex-col gap-4 mt-2">
@@ -466,7 +340,7 @@ function ParameterModal({
               tableName={tableName}
               onDataSourceChange={setDataSourceId}
               onTableChange={setTableName}
-              readOnly={isEditMode}
+              readOnly={isCreated}
             />
 
             {/* Step 2: Tipo y nombre de parámetro */}
@@ -478,7 +352,7 @@ function ParameterModal({
               categories={categories}
               onNameChange={setParameterName}
               onTypeChange={handleTypeChange}
-              readOnly={isEditMode}
+              readOnly={isCreated}
               onDiscreteCountChange={setDiscreteCount}
               onCategoriesChange={setCategories}
             />
@@ -493,15 +367,9 @@ function ParameterModal({
               onPopulationMethodChange={setPopulationMethod}
               onDownloadTemplate={handleDownloadTemplate}
               onUploadExcel={handleUploadExcel}
-              isDownloading={isTemplateDownloading}
+              isDownloading={isDownloading}
               isUploading={isUploading}
-              currentStatus={effectiveStatus}
-              selectedFile={selectedFile}
-              //Corregir luego esto con el enum que convertia desde el texo
-              readOnly={
-                isEditMode &&
-                !(parameterData?.status === 'configuring' || parameterData?.status === 'error')
-              }
+              readOnly={isCreated}
             />
 
             {/* Step 4: Sincronización de filas nuevas */}
@@ -512,15 +380,10 @@ function ParameterModal({
               parameterType={parameterType}
               categories={categories}
               discreteCount={discreteCount}
-              readOnly={false}
+              readOnly={isCreated}
               defaultValue={defaultValue}
               onDefaultValueChange={setDefaultValue}
             />
-
-            {/* Error de procesamiento desde polling */}
-            {effectiveStatus === 'error' && liveParam?.errorMessage && (
-              <p className="hint-error-text">{liveParam.errorMessage}</p>
-            )}
 
             {/* Errores de validación del formulario */}
             {validationErrors.length > 0 && (
@@ -536,7 +399,7 @@ function ParameterModal({
 
           <ModalFooter
             secondaryText={common.cancel}
-            primaryText={isEditMode ? modal.buttons.update : modal.buttons.create}
+            primaryText={isCreated ? modal.ui.uploadExcelButton : modal.buttons.create}
             onSecondary={handleClose}
             onPrimary={handleSave}
             primaryDisabled={!canSave || isSaving}

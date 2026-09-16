@@ -11,7 +11,7 @@ export interface UseEntityEditPrefillOptions {
 
 /**
  * Generaliza el patrón "pre-llenar formulario al abrir un modal en modo Edit"
- * compartido por `useEditDataPrefill` y `useParameterEditPrefill`. La lógica de
+ * usado por `useEditDataPrefill`. La lógica de
  * qué campos llenar y desde qué entidad queda en `applyPrefill`, que puede
  * devolver `false` para indicar que el pre-llenado no debe marcarse como
  * completo todavía (p. ej. si faltan datos relacionados).

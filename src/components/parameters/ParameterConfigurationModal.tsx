@@ -1,137 +1,44 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Database, Plus, Sliders, Trash2 } from 'lucide-react';
+import {
+  Database,
+  FileSpreadsheet,
+  Hash,
+  MapPin,
+  RefreshCw,
+  SearchX,
+  Table2,
+  Tags,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
 import { getParameterPresentation } from '@/i18n/sourceAliases';
-import { updateVirtualParam } from '@/api/virtualParamService';
-import { updateParameter } from '@/store/parameterSlice';
-import { useAppDispatch } from '@/hooks/useStore';
 import { useDeleteParameter } from '@/hooks/useDeleteParameter';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
-import ParameterModal from '@/components/appModals/ParameterModal';
-import { ParameterModalMode } from '@/types/parameterModal';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
-
-export interface ParameterGroup {
-  key: string;
-  tableName: string;
-  tableLabel: string;
-  dataSourceName: string;
-  dataSourceOrigin?: string | number;
-  parameters: VirtualParam[];
-}
+import {
+  VirtualPopulationMethodEnum,
+  VirtualSyncMethodEnum,
+  type VirtualParam,
+} from '@ikxvxn/databi-sharedtypes';
+import { SearchInput } from '@/components/searchInput';
+import { FilterSelect } from '@/components/filters/FilterSelect';
+import { EmptyState } from '@/components/emptyState';
+import { StatItem } from '@/components/statItem';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { getParameterStatusConfig } from '@/config/pagesSchema';
+import { InlineParameterEditor } from '@/components/parameters/InlineParameterEditor';
+import type { ParameterGroup } from '@/components/parameters/parameterGrouping';
+import { toEnumKey } from '@/lib/utils';
 
 interface ParameterConfigurationModalProps {
   group: ParameterGroup | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}
-
-function CategoryEditor({ parameter }: { parameter: VirtualParam }) {
-  const dispatch = useAppDispatch();
-  const locale = getLocaleTexts();
-  const ui = locale.pages.parameters.modal.ui;
-  const [categories, setCategories] = useState(parameter.categories ?? []);
-  const [newCategory, setNewCategory] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setCategories(parameter.categories ?? []);
-  }, [parameter.categories]);
-
-  const persist = async (nextCategories: string[]) => {
-    setSaving(true);
-    try {
-      const updated = await updateVirtualParam(parameter.id, { categories: nextCategories });
-      setCategories(updated.categories ?? nextCategories);
-      dispatch(updateParameter(updated));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const addCategory = async () => {
-    const value = newCategory.trim();
-    if (!value || categories.includes(value)) return;
-    await persist([...categories, value]);
-    setNewCategory('');
-  };
-
-  const removeCategory = async (value: string) => {
-    await persist(categories.filter((category) => category !== value));
-    if (selectedCategory === value) setSelectedCategory('');
-  };
-
-  return (
-    <div className="flex flex-col gap-2">
-      <Label>{ui.categoriesLabel}</Label>
-      <div className="flex min-w-0 rounded-md border border-input focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 focus-within:ring-inset">
-        <Input
-          value={newCategory}
-          placeholder={ui.categoryNamePlaceholder}
-          onChange={(event) => setNewCategory(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              void addCategory();
-            }
-          }}
-          disabled={saving}
-          className="rounded-r-none border-0 shadow-none focus-visible:ring-0"
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={ui.addCategoryButton}
-          title={ui.addCategoryButton}
-          disabled={!newCategory.trim() || saving}
-          onClick={() => void addCategory()}
-          className="rounded-none"
-        >
-          <Plus className="size-4" />
-        </Button>
-        <Select value={selectedCategory} onValueChange={setSelectedCategory} disabled={saving}>
-          <SelectTrigger className="w-44 rounded-l-none border-0 border-l shadow-none focus-visible:ring-0">
-            <SelectValue placeholder={ui.defaultValuePlaceholderCategory} />
-          </SelectTrigger>
-          <SelectContent>
-            {categories.map((category) => (
-              <SelectItem key={category} value={category}>
-                {category}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {categories.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {categories.map((category) => (
-            <span key={category} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
-              {category}
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-destructive"
-                aria-label={`${ui.removeCategoryButton}: ${category}`}
-                onClick={() => void removeCategory(category)}
-                disabled={saving}
-              >
-                <Trash2 className="size-3" />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function ParameterConfigurationModal({
@@ -143,63 +50,269 @@ export function ParameterConfigurationModal({
   const modal = locale.pages.parameters.modal;
   const { remove } = useDeleteParameter();
   const [deleteId, setDeleteId] = useState<string>();
-  const [editParam, setEditParam] = useState<VirtualParam>();
+  const [expandedParameterId, setExpandedParameterId] = useState<string>();
   const [visibleParameters, setVisibleParameters] = useState<VirtualParam[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
 
   useEffect(() => {
     setVisibleParameters(group?.parameters ?? []);
-  }, [group?.key, group?.parameters]);
+  }, [group?.parameters]);
 
-  const sortedParameters = useMemo(
-    () => [...visibleParameters].sort((a, b) => a.name.localeCompare(b.name)),
-    [visibleParameters]
+  useEffect(() => {
+    setSearchQuery('');
+    setStatusFilter('');
+    setTypeFilter('');
+  }, [group?.key, open]);
+
+  useEffect(() => {
+    setExpandedParameterId(undefined);
+  }, [group?.key, open]);
+
+  const parameterStatusConfig = getParameterStatusConfig(locale.pages.parameters.status);
+  const availableStatusOptions = useMemo(
+    () =>
+      Object.keys(parameterStatusConfig).filter((status) =>
+        visibleParameters.some((parameter) => parameter.status === status)
+      ),
+    [parameterStatusConfig, visibleParameters]
+  );
+  const availableTypeOptions = useMemo(
+    () =>
+      Object.keys(locale.pages.parameters.modal.types).filter((type) =>
+        visibleParameters.some((parameter) => parameter.parameterType === type)
+      ),
+    [locale.pages.parameters.modal.types, visibleParameters]
   );
 
+  const sortedParameters = useMemo(
+    () =>
+      visibleParameters
+        .filter((parameter) => {
+          const presentation = getParameterPresentation(
+            group?.dataSourceOrigin,
+            parameter.tableName,
+            parameter.name
+          );
+          const name = presentation.name ?? parameter.name;
+          const matchesName = name
+            .toLocaleLowerCase()
+            .includes(searchQuery.trim().toLocaleLowerCase());
+          const matchesStatus = !statusFilter || parameter.status === statusFilter;
+          const matchesType = !typeFilter || parameter.parameterType === typeFilter;
+          return matchesName && matchesStatus && matchesType;
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [group?.dataSourceOrigin, searchQuery, statusFilter, typeFilter, visibleParameters]
+  );
+
+  const parameterTypeIcons = {
+    category: Tags,
+    numeric_continuous: Hash,
+    numeric_discrete: Hash,
+    geolocation: MapPin,
+    text: Type,
+  } as const;
   if (!group) return null;
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden w-[95vw] sm:w-full general-modal-container">
+        <DialogContent className="flex max-w-4xl min-h-[90vh] max-h-[90vh] flex-col overflow-hidden w-[95vw] sm:w-full general-modal-container">
           <DialogHeader>
             <DialogTitle className="sr-only">{group.tableLabel}</DialogTitle>
-            <SeccionTitleGroup
-              title={group.tableLabel}
-              description={`${group.dataSourceName} · ${group.tableName}`}
-              Icon={Database}
-            />
+            <div className="mb-2 mt-4 text-left">
+              <div className="flex items-center gap-2">
+                <Table2
+                  className="h-6 w-6 shrink-0 text-[var(--databi-primary)]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-xl font-bold tracking-tight text-foreground">
+                  {group.tableLabel}
+                </h2>
+              </div>
+              <p className="mt-2 flex items-center gap-2 text-base text-muted-foreground">
+                <Database className="size-4 shrink-0" aria-hidden="true" />
+                {group.dataSourceName}
+              </p>
+            </div>
           </DialogHeader>
-          <div className="flex flex-col gap-4">
-            {sortedParameters.map((parameter) => {
-              const presentation = getParameterPresentation(
-                group.dataSourceOrigin,
-                parameter.tableName,
-                parameter.name
-              );
-              const typeLabel =
-                (modal.types as Record<string, string>)[String(parameter.parameterType)] ??
-                String(parameter.parameterType);
-              return (
-                <div key={parameter.id} className="rounded-md border p-4">
-                  <div className="flex items-start gap-3">
-                    <Sliders className="mt-1 size-5 shrink-0 text-primary" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium">{presentation.name ?? parameter.name}</p>
-                      <p className="text-xs text-muted-foreground">{typeLabel}</p>
-                    </div>
-                    <div className="flex shrink-0 gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => setEditParam(parameter)} aria-label={`${modal.editTitle}: ${parameter.name}`}>
-                        <Sliders className="size-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => setDeleteId(parameter.id)} aria-label={`${locale.pages.parameters.ariaLabels.delete}: ${parameter.name}`}>
-                        <Trash2 className="size-4 text-destructive" />
-                      </Button>
-                    </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex flex-1 flex-col gap-1.5">
+                <Label htmlFor="parameter-modal-search">
+                  {locale.pages.parameters.ariaLabels.search}
+                </Label>
+                <SearchInput
+                  id="parameter-modal-search"
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder={locale.pages.parameters.searchPlaceholder}
+                  ariaLabel={locale.pages.parameters.ariaLabels.search}
+                  clearAriaLabel={locale.common.ariaLabels.clearSearch}
+                />
+              </div>
+              <div className="flex w-full flex-col gap-1.5 sm:w-auto">
+                <Label>{locale.pages.parameters.filterByCategory}</Label>
+                <div className="flex gap-2">
+                  <div className="w-48 min-w-0">
+                    <FilterSelect
+                      value={statusFilter}
+                      options={availableStatusOptions}
+                      onChange={setStatusFilter}
+                      label={locale.pages.parameters.ariaLabels.status}
+                      allLabel={locale.pages.parameters.allStatuses}
+                      optionLabels={locale.pages.parameters.status}
+                    />
                   </div>
-                  {String(parameter.parameterType) === 'category' && <CategoryEditor parameter={parameter} />}
+                  <div className="w-52 min-w-0">
+                    <FilterSelect
+                      value={typeFilter}
+                      options={availableTypeOptions}
+                      onChange={setTypeFilter}
+                      label={modal.ui.typeTitle}
+                      allLabel={locale.pages.parameters.allTypes}
+                      optionLabels={modal.types}
+                    />
+                  </div>
                 </div>
-              );
-            })}
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {sortedParameters.length === 0 ? (
+                <div className="flex h-full min-h-[16rem] items-center justify-center">
+                  <EmptyState
+                    text={locale.pages.parameters.noFilteredParameters}
+                    icon={<SearchX />}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {sortedParameters.map((parameter) => {
+                    const presentation = getParameterPresentation(
+                      group.dataSourceOrigin,
+                      parameter.tableName,
+                      parameter.name
+                    );
+                    const typeLabel =
+                      (modal.types as Record<string, string>)[String(parameter.parameterType)] ??
+                      String(parameter.parameterType);
+                    const typePresentation =
+                      parameterTypeIcons[
+                        parameter.parameterType as keyof typeof parameterTypeIcons
+                      ] ?? parameterTypeIcons.text;
+                    const ParameterTypeIcon = typePresentation;
+                    const statusPresentation = parameterStatusConfig[parameter.status];
+                    const typeIconBackground = statusPresentation?.bgColor ?? 'bg-muted';
+                    const typeIconColor = statusPresentation?.iconColor ?? 'text-muted-foreground';
+                    const populationMethodKey =
+                      typeof parameter.populationMethod === 'number'
+                        ? toEnumKey(VirtualPopulationMethodEnum, parameter.populationMethod)
+                        : parameter.populationMethod;
+                    const populationMethod =
+                      (modal.populationMethods as Record<string, string>)[
+                        populationMethodKey ?? ''
+                      ] ??
+                      modal.populationMethods.manual ??
+                      String(populationMethodKey);
+                    const syncMethodKey =
+                      typeof parameter.syncMethod === 'number'
+                        ? toEnumKey(VirtualSyncMethodEnum, parameter.syncMethod)
+                        : parameter.syncMethod;
+                    const syncMethod =
+                      (modal.syncMethods as Record<string, string>)[syncMethodKey ?? ''] ??
+                      modal.syncMethods.empty;
+                    return (
+                      <div
+                        key={parameter.id}
+                        className="no-active-scale cursor-pointer rounded-lg border bg-card px-3 py-1.5 shadow-none transition-colors hover:bg-muted/30"
+                        onClick={() =>
+                          setExpandedParameterId((current) =>
+                            current === parameter.id ? undefined : parameter.id
+                          )
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setExpandedParameterId((current) =>
+                              current === parameter.id ? undefined : parameter.id
+                            );
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={expandedParameterId === parameter.id}
+                        aria-controls={`parameter-editor-${parameter.id}`}
+                      >
+                        <div className="flex min-h-14 items-center">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span
+                                className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${typeIconBackground}`}
+                                aria-label={typeLabel}
+                              >
+                                <ParameterTypeIcon
+                                  className={`size-4 ${typeIconColor}`}
+                                  aria-hidden="true"
+                                />
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">{typeLabel}</TooltipContent>
+                          </Tooltip>
+                          <div className="ml-3 min-w-0 flex-1">
+                            <h3 className="truncate text-sm font-normal">
+                              {presentation.name ?? parameter.name}
+                            </h3>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StatItem
+                                icon={FileSpreadsheet}
+                                iconTooltip={modal.ui.populationMethodLabel}
+                              >
+                                {populationMethod}
+                              </StatItem>
+                              <StatItem icon={RefreshCw} iconTooltip={modal.ui.syncMethodLabel}>
+                                {syncMethod}
+                              </StatItem>
+                            </div>
+                          </div>
+                          <div className="mr-2 flex shrink-0 items-center gap-2">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setDeleteId(parameter.id);
+                                  }}
+                                  aria-label={`${locale.pages.parameters.ariaLabels.delete}: ${parameter.name}`}
+                                >
+                                  <Trash2 className="size-4 text-destructive" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">
+                                {locale.pages.parameters.ariaLabels.delete}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+                        </div>
+                        <div
+                          id={`parameter-editor-${parameter.id}`}
+                          className={`overflow-hidden transition-all duration-500 ${
+                            expandedParameterId === parameter.id
+                              ? 'max-h-[1200px] opacity-100'
+                              : 'max-h-0 opacity-0'
+                          }`}
+                        >
+                          <InlineParameterEditor parameter={parameter} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -210,20 +323,14 @@ export function ParameterConfigurationModal({
         onConfirm={async () => {
           if (deleteId) {
             await remove(deleteId);
-            setVisibleParameters((current) => current.filter((parameter) => parameter.id !== deleteId));
+            setVisibleParameters((current) =>
+              current.filter((parameter) => parameter.id !== deleteId)
+            );
           }
           setDeleteId(undefined);
         }}
         title={locale.common.confirmModal.title}
         description={locale.common.confirmModal.deleteDescription}
-      />
-
-      <ParameterModal
-        mode={ParameterModalMode.Edit}
-        parameterId={editParam?.id}
-        parameterData={editParam}
-        open={Boolean(editParam)}
-        onOpenChange={(nextOpen) => !nextOpen && setEditParam(undefined)}
       />
     </>
   );

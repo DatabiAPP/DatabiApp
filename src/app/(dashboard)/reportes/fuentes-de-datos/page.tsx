@@ -28,6 +28,9 @@ export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
+  const selectedCompanyId = useAppSelector((state) => state.auth.selectedCompanyId);
+  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const dataSourcesLoadedAt = useAppSelector((state) => state.dataSources.loadedAt);
   // Locale y textos
   const locale = getLocaleTexts();
   const pageDataSources = locale.pages.dataSources;
@@ -76,9 +79,12 @@ export default function DataSourcesPage() {
     isFilterValue(filters.status) ||
     isFilterValue(filters.typeOfOrigin) ||
     String(searchQuery).trim() !== '';
-  const noData = dataSources.length === 0;
+  const isInitialLoading =
+    !error &&
+    (!selectedCompanyId || loadedCompanyId !== selectedCompanyId || dataSourcesLoadedAt === null);
+  const noData = dataSources.length === 0 && !isInitialLoading;
   const noFilteredData = currentItems.length === 0;
-  const isDisabled = Boolean(noData || error);
+  const isDisabled = Boolean(isInitialLoading || noData || error);
 
   const handleAddDataSource = () => {
     setModalMode(DataSourceModalMode.Create);
@@ -159,9 +165,8 @@ export default function DataSourcesPage() {
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <DataSourceList
-            itemsPerPage={ITEMS_PER_PAGE}
             currentItems={currentItems}
-            isLoading={dataSourcesLoading}
+            isLoading={dataSourcesLoading || isInitialLoading}
             noData={noData}
             noFilteredData={noFilteredData}
             pageDataSources={pageDataSources}

@@ -5,24 +5,16 @@ import type { getLocaleTexts } from '@/i18n';
 type LocaleTexts = ReturnType<typeof getLocaleTexts>;
 
 interface DuplicateNameContext {
-  isEditMode: boolean;
   dataSourceId?: string;
   tableName?: string;
   parameterName: string;
   allParameters: VirtualParam[];
-  currentParameterId?: string;
 }
 
 export function buildDuplicateNameValidator(locale: LocaleTexts) {
   const errors = locale.pages.parameters.modal.errors;
 
   function validate(ctx: DuplicateNameContext): { success: boolean; error?: string } {
-    // Solo validar en modo Create
-    if (ctx.isEditMode) {
-      return { success: true };
-    }
-
-    // Necesitan estar definidos para validar
     if (!ctx.dataSourceId || !ctx.tableName) {
       return { success: true };
     }
@@ -37,7 +29,7 @@ export function buildDuplicateNameValidator(locale: LocaleTexts) {
         );
         return !duplicateParam;
       },
-      { message: errors.duplicateParameterName ?? 'Ya existe un parámetro con este nombre' }
+      { message: errors.duplicateParameterName }
     );
 
     const result = schema.safeParse(ctx.parameterName);

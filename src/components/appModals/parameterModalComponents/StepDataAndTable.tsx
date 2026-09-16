@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Database } from 'lucide-react';
+import { getTableAliasForSource } from '@/i18n/sourceAliases';
 
 interface Props {
   isActive?: boolean;
@@ -85,7 +86,11 @@ const StepDataAndTable = ({
               <SelectContent>
                 {tables.map((table) => (
                   <SelectItem key={table.name} value={table.name}>
-                    {table.name}
+                    {getTableAliasForSource(
+                      selectedDb?.typeOfOrigin,
+                      table.name,
+                      table.alias ?? table.name
+                    )}
                   </SelectItem>
                 ))}
               </SelectContent>

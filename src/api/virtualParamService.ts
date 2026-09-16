@@ -25,14 +25,6 @@ export async function createVirtualParam(
 }
 
 /**
- * Obtiene un VirtualParam por ID
- */
-export async function getVirtualParamById(id: string): Promise<VirtualParam> {
-  const endpoint = VIRTUAL_PARAM_BY_ID_PATH(id);
-  return apiFetch(endpoint, { method: 'GET' });
-}
-
-/**
  * Lista VirtualParams por tabla específica
  */
 export async function getVirtualParamsByExternalDb(externalDbId: string): Promise<VirtualParam[]> {

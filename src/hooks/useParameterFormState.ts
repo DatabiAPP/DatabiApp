@@ -24,7 +24,7 @@ const INITIAL_STATE: ParameterFormState = {
   parameterName: '',
   parameterType: undefined,
   populationMethod: undefined,
-  syncMethod: undefined,
+  syncMethod: VirtualSyncMethodEnum.empty,
   discreteCount: undefined,
   categories: [],
 };

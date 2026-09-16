@@ -1,4 +1,5 @@
 import { TypeOfOriginEnum } from "./externalDb";
+import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
 
 /**
  * Composición y orden de la vista "Información General" de una fila, por origen
@@ -42,6 +43,7 @@ export const generalInfoSchemaByOrigin: GeneralInfoByOrigin = {
       { kind: "geoPart", paramName: "location", part: "provincia" },
       { kind: "geoPart", paramName: "location", part: "canton" },
       { kind: "geoPart", paramName: "location", part: "distrito" },
+      { kind: "param", name: "location" },
       { kind: "param", name: "postalCode" },
       { kind: "field", key: "Phone" },
       { kind: "field", key: "Email" },
@@ -86,4 +88,27 @@ export function getGeneralInfoSchema(
 ): IGeneralInfoItem[] | undefined {
   if (origin === undefined) return undefined;
   return generalInfoSchemaByOrigin[origin]?.[tableName];
+}
+
+const NON_REPORTABLE_PARAM_NAMES = new Set(["contact", "observations"]);
+
+/** Devuelve los defaultParams permitidos en agrupaciones y filtros de reportes. */
+export function getReportableParamNames(
+  origin: TypeOfOriginEnum | undefined,
+  tableName: string
+): ReadonlySet<string> {
+  if (origin === undefined) return new Set();
+  const table = defaultTablesByExternalDb[origin]?.find((item) => item.table === tableName);
+  const names = new Set(
+    (table?.defaultParams ?? [])
+      .map((param) => param.name)
+      .filter((name): name is string => Boolean(name))
+      .filter((name) => !NON_REPORTABLE_PARAM_NAMES.has(name))
+  );
+  for (const item of generalInfoSchemaByOrigin[origin]?.[tableName] ?? []) {
+    if (item.kind === "geoPart") {
+      names.add(`${item.paramName}.${item.part}`);
+    }
+  }
+  return names;
 }

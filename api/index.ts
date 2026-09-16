@@ -11,6 +11,7 @@ try {
   console.error('[initGeoDb] Error:', error);
 }
 
+// Iniciar servidor y esperar a que MongoDB conecte antes de aceptar requests
 // Sincronizar bases de datos externas (esperando a que termine)
 try {
   await syncAllDatabases();
@@ -19,7 +20,6 @@ try {
   console.error('[API] Error sincronizando bases de datos:', error);
 }
 
-// Iniciar servidor y esperar a que MongoDB conecte antes de aceptar requests
 try {
   await startServer();
   console.log('[API] MongoDB conectado y servidor listo');

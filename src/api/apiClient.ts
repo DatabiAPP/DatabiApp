@@ -1,6 +1,6 @@
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
+import { API_BASE_URL } from '@/config/api';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const LANG = process.env.NEXT_PUBLIC_DEFAULT_LANG || 'es';
 const DEFAULT_API_TIMEOUT_MS = 15_000;
 
@@ -39,7 +39,7 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${endpoint}`, {
+    res = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...fetchOptions,
       cache: 'no-store',
       credentials: 'include',

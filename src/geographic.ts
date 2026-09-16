@@ -8,6 +8,8 @@ export interface IDistrito {
   idDistrito: number;
   idCanton: number;
   nombre: string;
+  /** Código postal costarricense (5 dígitos); no todos los distritos lo tienen cargado. */
+  codigoPostal?: number;
 }
 
 export interface ICanton {

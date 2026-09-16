@@ -1,4 +1,6 @@
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+// Todas las peticiones al backend pasan por el rewrite same-origin `/backend/*`
+// (ver next.config.ts) para que la cookie de sesión sea first-party en producción.
+export const API_BASE_URL = '/backend';
 export const COMPANY_PATH = process.env.NEXT_PUBLIC_COMPANY_PATH || '/companies';
 export const EXTERNAL_DBS_PATH = process.env.NEXT_PUBLIC_EXTERNAL_DBS_PATH || '/external-dbs';
 export const TABLE_DATA_PATH = process.env.NEXT_PUBLIC_TABLE_DATA_PATH || '/table-data';
@@ -46,6 +48,8 @@ export const GEO_DISTRITOS_PATH = (idCanton: number) =>
   `${GEO_PATH}/cantones/${idCanton}/distritos`;
 export const GEO_DISTRITO_ANCESTRY_PATH = (idDistrito: number) =>
   `${GEO_PATH}/distritos/${idDistrito}/ancestry`;
+export const GEO_CODIGO_POSTAL_ANCESTRY_PATH = (codigoPostal: number) =>
+  `${GEO_PATH}/codigos-postales/${codigoPostal}`;
 
 // Virtual Parameters
 export const VIRTUAL_PARAMS_PATH = process.env.NEXT_PUBLIC_VIRTUAL_PARAMS_PATH || '/virtual-params';

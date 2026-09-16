@@ -28,24 +28,28 @@ export async function getCantonesDeProvncia(idProvincia: number): Promise<ICanto
 export async function getDistritosDelCanton(idCanton: number): Promise<IDistrito[]> {
   const Distrito = getDistritoModel();
   const docs = await Distrito.find({ idCanton })
-    .select('idCanton nombre')
+    .select('idCanton nombre codigoPostal')
     .sort({ _id: 1 })
-    .lean<{ _id: number; idCanton: number; nombre: string }[]>();
-  return docs.map(d => ({ idDistrito: d._id, idCanton: d.idCanton, nombre: d.nombre }));
+    .lean<{ _id: number; idCanton: number; nombre: string; codigoPostal?: number }[]>();
+  return docs.map(d => ({
+    idDistrito: d._id,
+    idCanton: d.idCanton,
+    nombre: d.nombre,
+    codigoPostal: d.codigoPostal,
+  }));
 }
 
 /**
- * Resuelve la jerarquía completa (provincia + cantón + distrito) a partir del
- * código de distrito. Devuelve null si el distrito no existe o si su cantón/
- * provincia de referencia no se encuentran (dato geo inconsistente).
+ * Arma la jerarquía completa a partir de los documentos ya resueltos de
+ * distrito/cantón/provincia. Devuelve null si algún nivel no se encuentra
+ * (dato geo inconsistente).
  */
-export async function getDistritoAncestry(idDistrito: number): Promise<IDistritoAncestry | null> {
-  const Distrito = getDistritoModel();
-  const distritoDoc = await Distrito.findById(idDistrito)
-    .select('idCanton nombre')
-    .lean<{ _id: number; idCanton: number; nombre: string } | null>();
-  if (!distritoDoc) return null;
-
+async function buildAncestry(distritoDoc: {
+  _id: number;
+  idCanton: number;
+  nombre: string;
+  codigoPostal?: number;
+}): Promise<IDistritoAncestry | null> {
   const Canton = getCantonModel();
   const cantonDoc = await Canton.findById(distritoDoc.idCanton)
     .select('idProvincia nombre')
@@ -69,6 +73,40 @@ export async function getDistritoAncestry(idDistrito: number): Promise<IDistrito
       idDistrito: distritoDoc._id,
       idCanton: distritoDoc.idCanton,
       nombre: distritoDoc.nombre,
+      codigoPostal: distritoDoc.codigoPostal,
     },
   };
+}
+
+/**
+ * Resuelve la jerarquía completa (provincia + cantón + distrito) a partir del
+ * código de distrito. Devuelve null si el distrito no existe o si su cantón/
+ * provincia de referencia no se encuentran (dato geo inconsistente).
+ */
+export async function getDistritoAncestry(idDistrito: number): Promise<IDistritoAncestry | null> {
+  const Distrito = getDistritoModel();
+  const distritoDoc = await Distrito.findById(idDistrito)
+    .select('idCanton nombre codigoPostal')
+    .lean<{ _id: number; idCanton: number; nombre: string; codigoPostal?: number } | null>();
+  if (!distritoDoc) return null;
+
+  return buildAncestry(distritoDoc);
+}
+
+/**
+ * Resuelve la jerarquía completa a partir de un código postal. Devuelve null
+ * si ningún distrito tiene ese código postal cargado (ver
+ * services/postalCodeSyncService.ts) o si su cantón/provincia no se
+ * encuentran.
+ */
+export async function getAncestryByCodigoPostal(
+  codigoPostal: number
+): Promise<IDistritoAncestry | null> {
+  const Distrito = getDistritoModel();
+  const distritoDoc = await Distrito.findOne({ codigoPostal })
+    .select('idCanton nombre codigoPostal')
+    .lean<{ _id: number; idCanton: number; nombre: string; codigoPostal?: number } | null>();
+  if (!distritoDoc) return null;
+
+  return buildAncestry(distritoDoc);
 }

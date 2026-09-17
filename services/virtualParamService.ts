@@ -296,7 +296,7 @@ export const updateVirtualParam = async (
   const restrictedStates = ['initializing', 'running', 'deleting'];
 
   if (restrictedStates.includes(currentParam!.status)) {
-    const allowedFields = ['defaultValue', 'status', 'errorMessage'];
+    const allowedFields = ['defaultValue', 'syncMethod', 'status', 'errorMessage'];
     const filteredUpdates: Partial<VirtualParam> = {};
     for (const key of Object.keys(safeUpdates)) {
       if (allowedFields.includes(key)) {
@@ -628,13 +628,6 @@ async function processExcelUpload(
     await dataModel.bulkWrite(operations, { strict: false });
 
     const finalParam = await VirtualParamModel.findById(virtualParamId).exec();
-
-    // Reversión temporal: activar para pasar el parámetro exitoso a running.
-    // const finalParam = await VirtualParamModel.findByIdAndUpdate(
-    //   virtualParamId,
-    //   { status: 'running', errorMessage: undefined },
-    //   { new: true }
-    // ).exec();
 
     registry.removeModel(tenantConn, collectionName);
     return finalParam!;

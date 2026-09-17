@@ -14,8 +14,8 @@ import {
 } from '@/components/ui/select';
 import { getLocaleTexts } from '@/i18n';
 import { VirtualSyncMethodEnum, VirtualParameterTypeEnum } from '@ikxvxn/databi-sharedtypes';
-import type { VirtualParameterType } from '@ikxvxn/databi-sharedtypes';
 import { createEnumMap } from '@/lib/utils';
+import { getValidSyncMethods } from '@/lib/virtualParamEditorRules';
 
 interface Props {
   isActive?: boolean;
@@ -44,10 +44,12 @@ const StepSyncMethod = ({
   const modal = locale.pages.parameters.modal;
   const ui = modal.ui;
 
-  const syncMethodMap = React.useMemo(
-    () => createEnumMap(VirtualSyncMethodEnum, modal.syncMethods),
-    [modal.syncMethods]
-  );
+  const syncMethodMap = React.useMemo(() => {
+    const allMethods = createEnumMap(VirtualSyncMethodEnum, modal.syncMethods);
+    return new Map(
+      getValidSyncMethods(parameterType).map((method) => [method, allMethods.get(method)!])
+    );
+  }, [modal.syncMethods, parameterType]);
 
   const shouldShowDefaultValueInput = syncMethod === VirtualSyncMethodEnum.default_value;
 
@@ -161,7 +163,12 @@ const StepSyncMethod = ({
         <Label>{ui.syncMethodLabel}</Label>
         <Select
           value={syncMethod !== undefined ? String(syncMethod) : ''}
-          onValueChange={(value) => onSyncMethodChange(Number(value) as VirtualSyncMethodEnum)}
+          onValueChange={(value) => {
+            const nextMethod = Number(value) as VirtualSyncMethodEnum;
+            if (getValidSyncMethods(parameterType).includes(nextMethod)) {
+              onSyncMethodChange(nextMethod);
+            }
+          }}
           disabled={!isActive || readOnly}
         >
           <SelectTrigger className="w-full">

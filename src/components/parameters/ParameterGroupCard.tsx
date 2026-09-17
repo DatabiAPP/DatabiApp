@@ -1,49 +1,115 @@
-import { Database, Sliders } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
+import { CalendarPlus, Database, Table2 } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { StatItem } from '@/components/statItem';
-import { ENTITY_CARD_CLASS_NAME } from '@/components/entityCardStyles';
+import { ParameterCardShell } from '@/components/parameters/ParameterCardShell';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { VirtualParam, VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
+import type { StatusConfig } from '@/config/pagesSchema';
 
 interface ParameterGroupCardProps {
   tableLabel: string;
-  tableName: string;
   dataSourceName: string;
-  parameterCount: number;
+  dataSourceCreatedAt?: Date | string;
+  parameters: VirtualParam[];
+  statusConfig: Record<VirtualParameterStatus, StatusConfig>;
+  loading?: boolean;
   onOpen: () => void;
 }
 
 export function ParameterGroupCard({
   tableLabel,
-  tableName,
   dataSourceName,
-  parameterCount,
+  dataSourceCreatedAt,
+  parameters,
+  statusConfig,
+  loading = false,
   onOpen,
 }: ParameterGroupCardProps) {
+  const statusCounts = Object.fromEntries(
+    Object.keys(statusConfig).map((status) => [status, 0])
+  ) as Record<VirtualParameterStatus, number>;
+  const visibleStatuses = (Object.keys(statusConfig) as VirtualParameterStatus[]).filter(
+    (status) => status !== 'initializing' && status !== 'deleting'
+  );
+  for (const parameter of parameters) {
+    const status = parameter.status as VirtualParameterStatus;
+    if (status in statusCounts) statusCounts[status] += 1;
+  }
+
+  const dominantStatus =
+    statusCounts.error > 0
+      ? 'error'
+      : visibleStatuses.reduce(
+          (current, status) => (statusCounts[status] > statusCounts[current] ? status : current),
+          visibleStatuses[0] ?? 'configuring'
+        );
+  const dominantStatusConfig = statusConfig[dominantStatus];
+  const createdAtValue =
+    dataSourceCreatedAt instanceof Date ? dataSourceCreatedAt.toISOString() : dataSourceCreatedAt;
+  const createdAt = createdAtValue ? String(createdAtValue).slice(0, 10) : undefined;
+
   return (
-    <Card
-      className={`${ENTITY_CARD_CLASS_NAME} cursor-pointer transition-colors hover:border-primary/60`}
-      role="button"
-      tabIndex={0}
+    <ParameterCardShell
+      statusConfig={dominantStatusConfig}
+      statusIcon={Table2}
+      statusAriaLabel={`Estado predominante: ${dominantStatusConfig.label}`}
+      ariaLabel={`${tableLabel} · ${dataSourceName}`}
       onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
-      aria-label={`${tableLabel} · ${dataSourceName}`}
+      interactive
+      loading={loading}
     >
-      <CardContent className="flex items-center gap-4 p-4">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-          <Sliders className="size-5" aria-hidden="true" />
+      {loading ? (
+        <>
+          <Skeleton className="mb-1 h-4 w-52" />
+          <Skeleton className="mb-1 h-3 w-32" />
+          <Skeleton className="mb-1 h-3 w-24" />
+          <div className="mt-1 flex gap-2">
+            {visibleStatuses.map((status) => (
+              <Skeleton key={status} className="h-3 w-5" />
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="flex w-full min-w-0 items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-normal truncate text-sm">{tableLabel}</h3>
+            <StatItem icon={Database}>{dataSourceName}</StatItem>
+            {createdAt && (
+              <StatItem icon={CalendarPlus} dateTime={String(createdAtValue)}>
+                {createdAt}
+              </StatItem>
+            )}
+          </div>
+          <div
+            className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2"
+            aria-label="Estados de los parámetros"
+          >
+            {visibleStatuses.map((status) => {
+              const config = statusConfig[status];
+              const StatusIcon = config.icon;
+              const count = statusCounts[status];
+              return (
+                <Tooltip key={status}>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                      aria-label={`${config.label}: ${count}`}
+                    >
+                      <span
+                        className={`inline-flex size-5 items-center justify-center rounded-full ${config.bgColor}`}
+                      >
+                        <StatusIcon className={`size-3 ${config.iconColor}`} aria-hidden="true" />
+                      </span>
+                      <span>{count}</span>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">{config.label}</TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold">{tableLabel}</h3>
-          <StatItem icon={Database}>{dataSourceName} · {tableName}</StatItem>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {parameterCount} {parameterCount === 1 ? 'parámetro' : 'parámetros'}
-          </p>
-        </div>
-      </CardContent>
-    </Card>
+      )}
+    </ParameterCardShell>
   );
 }

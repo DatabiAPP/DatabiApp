@@ -1,12 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import {
-  AlertCircle,
-  Clipboard,
-  FileText,
-  SearchX,
-} from 'lucide-react';
+import { AlertCircle, Clipboard, FileText, SearchX } from 'lucide-react';
 import { DataPagination } from '@/components/dataPagination';
 import DataTable from '@/components/tableViewer/DataTable';
 import { TableState } from '@/components/tableState';
@@ -32,8 +27,9 @@ interface ReportResultsProps {
     descending: string;
     unsorted: string;
   };
-  sortState: { key: string; direction: 'asc' | 'desc' } | null;
-  onSortChange: (sortState: { key: string; direction: 'asc' | 'desc' } | null) => void;
+  sortStates: { key: string; direction: 'asc' | 'desc' }[];
+  persistentSortKeys: string[];
+  onSortColumnChange: (key: string, direction: 'asc' | 'desc' | null) => void;
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
@@ -92,8 +88,9 @@ export default function ReportResults({
   loadingText,
   boolLabels,
   sortLabels,
-  sortState,
-  onSortChange,
+  sortStates,
+  persistentSortKeys,
+  onSortColumnChange,
   currentPage,
   totalPages,
   onPageChange,
@@ -149,8 +146,9 @@ export default function ReportResults({
             sortData={false}
             sortStringColumns
             sortLabels={sortLabels}
-            sortState={sortState}
-            onSortChange={onSortChange}
+            sortStates={sortStates}
+            persistentSortKeys={persistentSortKeys}
+            onSortColumnChange={onSortColumnChange}
           />
         </>
       )}

@@ -54,6 +54,7 @@
 
   --background: #f7f8fa;
   --foreground: #1a1d23;
+  --tooltip-foreground: #f7f8fa;
   --card: #ffffff;
   --card-foreground: #1a1d23;
   --popover: #ffffff;
@@ -94,6 +95,7 @@
 .dark {
   --background: #0f1218;
   --foreground: #f1f3f5;
+  --tooltip-foreground: #0f1218;
   --card: #1a1d23;
   --card-foreground: #f1f3f5;
   --popover: #1a1d23;
@@ -171,6 +173,10 @@
   [data-slot='button']:active:not([aria-disabled='true']),
   [data-slot='pagination-link']:active:not([aria-disabled='true']) {
     transform: scale(var(--active-scale));
+  }
+
+  .no-active-scale:active {
+    transform: none;
   }
 
   button:disabled,
@@ -650,17 +656,16 @@
 /* 8. Entity cards (fuentes de datos, parámetros, etc.) */
 .entity-card {
   @apply w-full rounded-r-none flex flex-col shadow-none p-4 m-0 cursor-pointer overflow-hidden;
-  transition:
-    background-color 180ms cubic-bezier(0.4, 0, 0.2, 1),
-    transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 180ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .entity-card:hover {
   @apply bg-muted/50;
 }
 
-.entity-card:active {
-  transform: scale(0.99);
+.no-active-scale,
+.no-active-scale:active {
+  transform: none !important;
 }
 
 /* Navbar items */
@@ -690,4 +695,8 @@
 
 .general-modal-container {
   background-color: var(--general-modal-background);
+}
+
+[data-slot='tooltip-content'] {
+  color: var(--tooltip-foreground);
 }

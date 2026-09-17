@@ -9,9 +9,9 @@ import type { DataSourceStatus } from '@ikxvxn/databi-sharedtypes';
 
 type LocaleDataSources = ReturnType<typeof getLocaleTexts>['pages']['dataSources'];
 type LocaleCommon = ReturnType<typeof getLocaleTexts>['common'];
+const SKELETON_COUNT = 5;
 
 interface DataSourceListProps {
-  itemsPerPage: number;
   currentItems: NormalizedDataSource[];
   isLoading?: boolean;
   noData: boolean;
@@ -25,7 +25,6 @@ interface DataSourceListProps {
 }
 
 export function DataSourceList({
-  itemsPerPage,
   currentItems,
   isLoading,
   noData,
@@ -51,7 +50,7 @@ export function DataSourceList({
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {isLoading ? (
         <>
-          {Array.from({ length: itemsPerPage }).map((_, i) => (
+          {Array.from({ length: SKELETON_COUNT }).map((_, i) => (
             <DataSourceCard key={i} loading ariaLabels={cardAriaLabels} />
           ))}
         </>

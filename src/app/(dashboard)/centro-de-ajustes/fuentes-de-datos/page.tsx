@@ -5,7 +5,7 @@ import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { FloatingActionButton } from '@/components/floatingActionButton';
+import { ResponsivePageAction } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
@@ -18,7 +18,6 @@ import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
-import { ActionButton } from '@/components/ui/action-button';
 const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
 
 // Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
@@ -28,6 +27,9 @@ export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
+  const selectedCompanyId = useAppSelector((state) => state.auth.selectedCompanyId);
+  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const dataSourcesLoadedAt = useAppSelector((state) => state.dataSources.loadedAt);
   // Locale y textos
   const locale = getLocaleTexts();
   const pageDataSources = locale.pages.dataSources;
@@ -76,9 +78,12 @@ export default function DataSourcesPage() {
     isFilterValue(filters.status) ||
     isFilterValue(filters.typeOfOrigin) ||
     String(searchQuery).trim() !== '';
-  const noData = dataSources.length === 0;
+  const isInitialLoading =
+    !error &&
+    (!selectedCompanyId || loadedCompanyId !== selectedCompanyId || dataSourcesLoadedAt === null);
+  const noData = dataSources.length === 0 && !isInitialLoading;
   const noFilteredData = currentItems.length === 0;
-  const isDisabled = Boolean(noData || error);
+  const isDisabled = Boolean(isInitialLoading || noData || error);
 
   const handleAddDataSource = () => {
     setModalMode(DataSourceModalMode.Create);
@@ -112,14 +117,13 @@ export default function DataSourcesPage() {
         description={pageDataSources.description}
         Icon={Database}
         action={
-          <ActionButton
-            variant="primary"
-            icon={<DatabaseZap />}
+          <ResponsivePageAction
+            icon={DatabaseZap}
             onClick={handleAddDataSource}
-            aria-label={pageDataSources.addButton}
+            ariaLabel={pageDataSources.addButton}
           >
             {pageDataSources.addButtonShort}
-          </ActionButton>
+          </ResponsivePageAction>
         }
       />
 
@@ -159,9 +163,8 @@ export default function DataSourcesPage() {
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <DataSourceList
-            itemsPerPage={ITEMS_PER_PAGE}
             currentItems={currentItems}
-            isLoading={dataSourcesLoading}
+            isLoading={dataSourcesLoading || isInitialLoading}
             noData={noData}
             noFilteredData={noFilteredData}
             pageDataSources={pageDataSources}
@@ -186,13 +189,6 @@ export default function DataSourcesPage() {
           disabled={isDisabled}
         />
       </Card>
-
-      <FloatingActionButton
-        onClick={handleAddDataSource}
-        icon={DatabaseZap}
-        ariaLabel={pageDataSources.addButton}
-        className="sm:hidden"
-      />
 
       <Suspense fallback={null}>
         <DataSourceModal

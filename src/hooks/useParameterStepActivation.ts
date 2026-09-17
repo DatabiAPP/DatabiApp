@@ -1,10 +1,8 @@
 import { useMemo } from 'react';
 import { VirtualParameterTypeEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
-import type { VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
 
 interface StepState {
   isActive: boolean[];
-  readOnly: boolean[];
 }
 export function useParameterStepActivation(
   dataSourceId: string | undefined,
@@ -13,9 +11,7 @@ export function useParameterStepActivation(
   parameterName: string,
   categories: string[],
   discreteCount: number | undefined,
-  populationMethod: VirtualPopulationMethodEnum | undefined,
-  isEditMode: boolean = false,
-  effectiveStatus?: VirtualParameterStatus
+  populationMethod: VirtualPopulationMethodEnum | undefined
 ): StepState {
   return useMemo(() => {
     const typeExtraValid =
@@ -35,11 +31,10 @@ export function useParameterStepActivation(
       parameterName.trim().length > 0 &&
       typeExtraValid;
 
-    const step3Active = step2Active;
+    const step3Active = step2Active && populationMethod !== undefined;
 
     return {
       isActive: [step0Active, step1Active, step2Active, step3Active],
-      readOnly: [true, false, true, false], // Step 0 and Step 2 are always read-only, Step 1 and Step 3 can be editable
     };
   }, [
     dataSourceId,
@@ -49,7 +44,5 @@ export function useParameterStepActivation(
     categories,
     discreteCount,
     populationMethod,
-    effectiveStatus,
-    isEditMode,
   ]);
 }

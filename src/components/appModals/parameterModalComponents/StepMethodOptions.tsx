@@ -7,10 +7,9 @@ import { Label } from '@/components/ui/label';
 import { ActionButton } from '@/components/ui/action-button';
 import { getLocaleTexts } from '@/i18n';
 import { VirtualParameterTypeEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
-import type { VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
 import { SelectOptions } from '@/components/SelectOptions';
 import { createEnumMap } from '@/lib/utils';
-import { MAX_FILE_SIZE_BYTES, VALID_FILE_TYPES } from '@/config/api';
+import { getValidPopulationMethods } from '@/lib/virtualParamEditorRules';
 import { Download, Upload } from 'lucide-react';
 
 interface Props {
@@ -24,8 +23,6 @@ interface Props {
   onUploadExcel: (file: File) => Promise<void>;
   isDownloading?: boolean;
   isUploading?: boolean;
-  currentStatus?: VirtualParameterStatus;
-  selectedFile?: File | null;
   readOnly?: boolean;
 }
 
@@ -40,7 +37,6 @@ const StepMethodOptions = ({
   onUploadExcel,
   isDownloading = false,
   isUploading = false,
-  selectedFile,
   readOnly = false,
 }: Props) => {
   const locale = getLocaleTexts();
@@ -51,10 +47,10 @@ const StepMethodOptions = ({
   const downloadButtonText = isDownloading ? ui.downloadingExcelButton : ui.downloadExcelButton;
   const uploadButtonText = isUploading ? ui.uploadingExcelButton : ui.uploadExcelButton;
 
-  const populationMap = React.useMemo(
-    () => createEnumMap(VirtualPopulationMethodEnum, modal.populationMethods),
-    [modal.populationMethods]
-  );
+  const populationMap = React.useMemo(() => {
+    const allMethods = createEnumMap(VirtualPopulationMethodEnum, modal.populationMethods);
+    return new Map(getValidPopulationMethods().map((method) => [method, allMethods.get(method)!]));
+  }, [modal.populationMethods]);
 
   const showCategories =
     populationMethod !== undefined &&
@@ -75,16 +71,6 @@ const StepMethodOptions = ({
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    if (!VALID_FILE_TYPES.includes(file.type)) {
-      alert(ui.invalidFileType);
-      return;
-    }
-
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      alert(ui.fileTooLarge);
-      return;
-    }
 
     try {
       await onUploadExcel(file);
@@ -113,7 +99,12 @@ const StepMethodOptions = ({
             options={populationMap}
             value={populationMethod}
             onChange={(v) => {
-              if (v !== undefined) onPopulationMethodChange(v as VirtualPopulationMethodEnum);
+              if (
+                v !== undefined &&
+                getValidPopulationMethods().includes(v as VirtualPopulationMethodEnum)
+              ) {
+                onPopulationMethodChange(v as VirtualPopulationMethodEnum);
+              }
             }}
             disabled={!isActive || readOnly}
             placeholder={ui.populationMethodPlaceholder}
@@ -122,7 +113,7 @@ const StepMethodOptions = ({
         </div>
 
         {/* Excel: descargar plantilla y subir completado */}
-        {populationMethod === VirtualPopulationMethodEnum.excel && !readOnly && (
+        {populationMethod === VirtualPopulationMethodEnum.excel && (
           <div className="flex flex-col gap-1.5">
             <Label>{ui.ExcelSyncMethodLabel}</Label>
             <div className="flex flex-col sm:flex-row gap-4">
@@ -161,16 +152,6 @@ const StepMethodOptions = ({
                 disabled={isDownloading || isUploading}
               />
             </div>
-            {/* Indicador de archivo seleccionado */}
-            {selectedFile && (
-              <div className="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200 rounded-md text-sm text-amber-800 mt-3">
-                <Upload className="w-5 h-5 flex-shrink-0" />
-                <span>
-                  <strong>Archivo seleccionado:</strong> {selectedFile.name} (
-                  {(selectedFile.size / 1024).toFixed(2)} KB)
-                </span>
-              </div>
-            )}{' '}
           </div>
         )}
 

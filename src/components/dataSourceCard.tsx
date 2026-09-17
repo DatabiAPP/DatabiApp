@@ -1,10 +1,11 @@
 import { Card, CardContent } from '@/components/ui/card';
-import { Box, ClockArrowDown, Edit, Trash2 } from 'lucide-react';
+import { Box, CalendarPlus, Edit, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusConfig } from '@/config/pagesSchema';
 import { StatItem } from '@/components/statItem';
 import { ENTITY_CARD_CLASS_NAME } from '@/components/entityCardStyles';
+import { EntityStatusBar } from '@/components/entityStatusBar';
 import type { NormalizedDataSource } from '@/store/dataSourceSlice';
 
 interface DataSourceCardProps {
@@ -20,45 +21,6 @@ interface DataSourceCardProps {
   onEdit?: () => void;
   onDelete?: () => void;
   loading?: boolean;
-}
-
-interface StatusBarProps {
-  position: 'left' | 'right';
-  statusConfig?: StatusConfig;
-  ariaLabel?: string;
-  loading?: boolean;
-}
-
-function StatusBar({ position, statusConfig, ariaLabel, loading }: StatusBarProps) {
-  const isLeft = position === 'left';
-  const StatusIcon = statusConfig?.icon;
-
-  const baseClasses = 'self-stretch rounded-none flex items-center justify-center flex-shrink-0';
-  const sizeClasses = isLeft ? 'w-8 mr-4 -ml-4 -my-4 rounded-l-xl' : 'w-2 -mr-4 -my-4';
-
-  if (loading) {
-    return (
-      <div
-        className={`${baseClasses} ${sizeClasses} ${isLeft ? 'bg-muted' : 'bg-secondary'}`}
-        aria-hidden="true"
-      >
-        {isLeft && <Skeleton className="h-5 w-5 rounded-full" />}
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={`${baseClasses} ${sizeClasses} ${statusConfig?.bgColor}`}
-      role={isLeft ? 'status' : undefined}
-      aria-label={ariaLabel}
-      aria-hidden={!isLeft}
-    >
-      {isLeft && StatusIcon && (
-        <StatusIcon className={`icon-sm ${statusConfig?.iconColor}`} aria-hidden="true" />
-      )}
-    </div>
-  );
 }
 
 export function DataSourceCard({
@@ -89,8 +51,7 @@ export function DataSourceCard({
     >
       <CardContent className="p-0 m-0">
         <div className="flex items-stretch flex-1">
-          <StatusBar
-            position="left"
+          <EntityStatusBar
             statusConfig={safeStatusConfig}
             ariaLabel={loading ? undefined : `${ariaLabels?.status}: ${safeStatusConfig.label}`}
             loading={loading}
@@ -116,7 +77,7 @@ export function DataSourceCard({
                   <StatItem icon={Box}>
                     {source?.typeOfOriginFormatted ?? source?.typeOfOrigin}
                   </StatItem>
-                  <StatItem icon={ClockArrowDown} dateTime={String(source?.createdAt)}>
+                  <StatItem icon={CalendarPlus} dateTime={String(source?.createdAt)}>
                     {String(source?.createdAt)?.slice(0, 10)}
                   </StatItem>
                 </>
@@ -151,8 +112,6 @@ export function DataSourceCard({
               </div>
             )}
           </div>
-
-          <StatusBar position="right" statusConfig={safeStatusConfig} loading={loading} />
         </div>
       </CardContent>
     </Card>

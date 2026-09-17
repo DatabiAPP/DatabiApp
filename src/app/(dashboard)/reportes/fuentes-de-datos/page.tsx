@@ -5,7 +5,7 @@ import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { FloatingActionButton } from '@/components/floatingActionButton';
+import { ResponsivePageAction } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
@@ -18,7 +18,6 @@ import { DataSourceFilters } from '@/components/dataSources/DataSourceFilters';
 import { DataSourceList } from '@/components/dataSources/DataSourceList';
 import { DataSourceMobileFilters } from '@/components/dataSources/DataSourceMobileFilters';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
-import { ActionButton } from '@/components/ui/action-button';
 const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSourceModal'));
 
 // Listados generales paginan de a 50 en vez de ajustarse al alto del viewport
@@ -118,14 +117,13 @@ export default function DataSourcesPage() {
         description={pageDataSources.description}
         Icon={Database}
         action={
-          <ActionButton
-            variant="primary"
-            icon={<DatabaseZap />}
+          <ResponsivePageAction
+            icon={DatabaseZap}
             onClick={handleAddDataSource}
-            aria-label={pageDataSources.addButton}
+            ariaLabel={pageDataSources.addButton}
           >
             {pageDataSources.addButtonShort}
-          </ActionButton>
+          </ResponsivePageAction>
         }
       />
 
@@ -191,13 +189,6 @@ export default function DataSourcesPage() {
           disabled={isDisabled}
         />
       </Card>
-
-      <FloatingActionButton
-        onClick={handleAddDataSource}
-        icon={DatabaseZap}
-        ariaLabel={pageDataSources.addButton}
-        className="sm:hidden"
-      />
 
       <Suspense fallback={null}>
         <DataSourceModal

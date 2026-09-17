@@ -12,8 +12,19 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { TableState } from '@/components/tableState';
-import { ChevronDown, ChevronUp, ChevronsUpDown, Database, AlertCircle, Eye } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDown10,
+  ArrowDownAZ,
+  ArrowUp10,
+  ArrowUpAZ,
+  ArrowUpDown,
+  Database,
+  Eye,
+} from 'lucide-react';
 import type { TableColumn } from '@/types/tableViewer';
+
+type TableSortState = { key: string; direction: 'asc' | 'desc' };
 
 interface DataTableProps {
   columns: TableColumn[];
@@ -38,8 +49,11 @@ interface DataTableProps {
     descending: string;
     unsorted: string;
   };
-  sortState?: { key: string; direction: 'asc' | 'desc' } | null;
-  onSortChange?: (sortState: { key: string; direction: 'asc' | 'desc' } | null) => void;
+  sortState?: TableSortState | null;
+  sortStates?: TableSortState[];
+  persistentSortKeys?: string[];
+  onSortChange?: (sortState: TableSortState | null) => void;
+  onSortColumnChange?: (key: string, direction: 'asc' | 'desc' | null) => void;
 }
 
 /**
@@ -85,7 +99,8 @@ function getColumnType(column: TableColumn): string {
 }
 
 function isSortableColumn(column: TableColumn): boolean {
-  return ['number', 'numeric', 'decimal', 'integer'].includes(getColumnType(column));
+  const type = getColumnType(column);
+  return type.includes('numeric') || ['number', 'decimal', 'integer'].includes(type);
 }
 
 function isStringColumn(column: TableColumn): boolean {
@@ -116,7 +131,10 @@ function DataTable({
     unsorted: 'Ordenar columna',
   },
   sortState: controlledSortState,
+  sortStates = [],
+  persistentSortKeys = [],
   onSortChange,
+  onSortColumnChange,
 }: DataTableProps) {
   const [internalSortState, setInternalSortState] = useState<{
     key: string;
@@ -161,17 +179,22 @@ function DataTable({
     }
 
     const nextSortState: { key: string; direction: 'asc' | 'desc' } | null = (() => {
-      const current = sortState;
+      const current = sortStates.find((state) => state.key === column.key) ?? sortState;
       if (!current || current.key !== column.key) {
         return { key: column.key, direction: 'asc' };
       }
       if (current.direction === 'asc') {
         return { key: column.key, direction: 'desc' };
       }
+      if (persistentSortKeys.includes(column.key)) {
+        return { key: column.key, direction: 'asc' };
+      }
       return null;
     })();
 
-    if (onSortChange) {
+    if (onSortColumnChange) {
+      onSortColumnChange(column.key, nextSortState?.direction ?? null);
+    } else if (onSortChange) {
       onSortChange(nextSortState);
     } else {
       setInternalSortState(nextSortState);
@@ -221,7 +244,10 @@ function DataTable({
                 const sortable =
                   enableSorting &&
                   (isSortableColumn(col) || (sortStringColumns && isStringColumn(col)));
-                const sortDirection = sortState?.key === col.key ? sortState.direction : null;
+                const sortDirection =
+                  sortStates.find((state) => state.key === col.key)?.direction ??
+                  (sortState?.key === col.key ? sortState.direction : null);
+                const numeric = isSortableColumn(col);
 
                 return (
                   <TableHead
@@ -239,17 +265,29 @@ function DataTable({
                           sortDirection === 'asc'
                             ? `${col.label}: ${sortLabels.descending}`
                             : sortDirection === 'desc'
-                              ? `${col.label}: ${sortLabels.unsorted}`
+                              ? `${col.label}: ${
+                                  persistentSortKeys.includes(col.key)
+                                    ? sortLabels.ascending
+                                    : sortLabels.unsorted
+                                }`
                               : `${col.label}: ${sortLabels.ascending}`
                         }
                       >
                         {col.label}
                         {sortDirection === 'asc' ? (
-                          <ChevronUp className="size-4" aria-hidden="true" />
+                          numeric ? (
+                            <ArrowUp10 className="size-4" aria-hidden="true" />
+                          ) : (
+                            <ArrowDownAZ className="size-4" aria-hidden="true" />
+                          )
                         ) : sortDirection === 'desc' ? (
-                          <ChevronDown className="size-4" aria-hidden="true" />
+                          numeric ? (
+                            <ArrowDown10 className="size-4" aria-hidden="true" />
+                          ) : (
+                            <ArrowUpAZ className="size-4" aria-hidden="true" />
+                          )
                         ) : (
-                          <ChevronsUpDown className="size-4" aria-hidden="true" />
+                          <ArrowUpDown className="size-4" aria-hidden="true" />
                         )}
                       </button>
                     ) : (

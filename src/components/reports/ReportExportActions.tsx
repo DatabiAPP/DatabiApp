@@ -1,9 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { FileDown, FileSpreadsheet, Printer } from 'lucide-react';
+import { Download, FileDown, FileSpreadsheet, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActionButton } from '@/components/ui/action-button';
+import { FloatingActionButton } from '@/components/floatingActionButton';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   exportReportToExcel,
   exportReportToPdf,
@@ -18,6 +25,7 @@ interface ReportExportActionsProps {
   excelLabel: string;
   pdfLabel: string;
   printLabel: string;
+  exportLabel: string;
   errorMessage: string;
 }
 
@@ -31,13 +39,11 @@ export default function ReportExportActions({
   excelLabel,
   pdfLabel,
   printLabel,
+  exportLabel,
   errorMessage,
 }: ReportExportActionsProps) {
   const [activeFormat, setActiveFormat] = useState<ExportFormat | null>(null);
-
-  if (sections.length === 0 || sections.every((section) => section.rows.length === 0)) {
-    return null;
-  }
+  const hasExportableSections = sections.some((section) => section.rows.length > 0);
 
   const handleExport = async (format: ExportFormat) => {
     setActiveFormat(format);
@@ -67,35 +73,52 @@ export default function ReportExportActions({
     }
   };
 
-  return (
-    <div className="flex flex-wrap justify-end gap-2" data-print-hidden="true">
-      <ActionButton
-        variant="outline"
-        icon={<FileSpreadsheet />}
-        onClick={() => handleExport('excel')}
-        disabled={activeFormat !== null}
-        loading={activeFormat === 'excel'}
-      >
+  const menuContent = (align: 'start' | 'end') => (
+    <DropdownMenuContent align={align}>
+      <DropdownMenuItem onSelect={() => void handleExport('excel')}>
+        <FileSpreadsheet />
         {excelLabel}
-      </ActionButton>
-      <ActionButton
-        variant="outline"
-        icon={<FileDown />}
-        onClick={() => handleExport('pdf')}
-        disabled={activeFormat !== null}
-        loading={activeFormat === 'pdf'}
-      >
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void handleExport('pdf')}>
+        <FileDown />
         {pdfLabel}
-      </ActionButton>
-      <ActionButton
-        variant="outline"
-        icon={<Printer />}
-        onClick={handlePrint}
-        disabled={activeFormat !== null}
-        loading={activeFormat === 'print'}
-      >
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void handlePrint()}>
+        <Printer />
         {printLabel}
-      </ActionButton>
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
+
+  return (
+    <div data-print-hidden="true">
+      <div className="hidden md:block">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <ActionButton
+              variant="primary"
+              icon={<Download />}
+              disabled={activeFormat !== null || !hasExportableSections}
+              loading={activeFormat !== null}
+            >
+              {exportLabel}
+            </ActionButton>
+          </DropdownMenuTrigger>
+          {menuContent('end')}
+        </DropdownMenu>
+      </div>
+      <div className="md:hidden">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <FloatingActionButton
+              icon={Download}
+              ariaLabel={exportLabel}
+              disabled={activeFormat !== null || !hasExportableSections}
+            />
+          </DropdownMenuTrigger>
+          {menuContent('end')}
+        </DropdownMenu>
+      </div>
     </div>
   );
 }

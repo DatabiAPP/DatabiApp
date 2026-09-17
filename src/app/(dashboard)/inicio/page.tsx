@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { RefreshCw, Table2, List, Download, Upload } from 'lucide-react';
+import { RefreshCw, Table2, List, Download, Upload, FileSpreadsheet } from 'lucide-react';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ActionButton } from '@/components/ui/action-button';
 
 import { DataPagination } from '@/components/dataPagination';
 import { SearchInput } from '@/components/searchInput';
@@ -18,6 +20,12 @@ import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
 import TableSelector from '@/components/tableViewer/TableSelector';
 import { StatItem } from '@/components/statItem';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
 import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
@@ -60,6 +68,7 @@ export default function DataViewerPage() {
   // Estado para descarga/subida de plantilla de parámetros
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const [isUploadingExcel, setIsUploadingExcel] = useState(false);
+  const excelInputRef = useRef<HTMLInputElement>(null);
   const { validateExcelFile } = useExcelUploadValidation();
 
   const selectedDb = useMemo(
@@ -226,12 +235,6 @@ export default function DataViewerPage() {
     return () => clearTimeout(timer);
   }, [searchInput, canLoadData]);
 
-  const handleRefresh = useCallback(() => {
-    if (canLoadData) {
-      viewerResult.refresh();
-    }
-  }, [canLoadData, viewerResult]);
-
   // Determina si la tabla seleccionada tiene parámetros por defecto
   const tableHasDefaultParams = useMemo(() => {
     if (!selectedDb || !selectedTableName) return false;
@@ -318,13 +321,19 @@ export default function DataViewerPage() {
 
       <Card className="relative flex flex-1 flex-col gap-4 p-4 min-h-0">
         {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
-          <div className="pointer-events-none absolute right-4 top-4 flex flex-row gap-6">
+          <div className="absolute right-4 top-4 z-10 flex flex-row gap-6">
             {viewerResult.totalItems > 0 && (
-              <StatItem icon={Table2}>{viewerResult.totalItems}</StatItem>
+              <StatItem icon={Table2} iconTooltip="Número de elementos">
+                {viewerResult.totalItems}
+              </StatItem>
             )}
 
             {viewerResult.lastSync && (
-              <StatItem icon={RefreshCw} dateTime={String(viewerResult.lastSync)}>
+              <StatItem
+                icon={RefreshCw}
+                iconTooltip="Última actualización"
+                dateTime={String(viewerResult.lastSync)}
+              >
                 {new Date(viewerResult.lastSync).toLocaleDateString()}
               </StatItem>
             )}
@@ -354,40 +363,51 @@ export default function DataViewerPage() {
                   clearAriaLabel={common.ariaLabels.clearSearch}
                 />
               </div>
-              <div
-                className="flex items-center justify-center size-10 border rounded-md bg-background"
-                role="status"
-              >
-                <RefreshCw
-                  className={`size-4 ${viewerResult.loading ? 'animate-spin text-primary' : 'text-muted-foreground'}`}
-                />
-              </div>
               {canLoadData && tableHasDefaultParams && (
                 <>
-                  <button
-                    onClick={handleDownloadTemplate}
-                    disabled={isDownloadingTemplate || isUploadingExcel}
-                    className="flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors disabled:opacity-50"
-                    title={pageTexts.downloadTemplate}
-                  >
-                    <Download className="size-4" />
-                  </button>
-                  <label
-                    className={`flex items-center gap-2 px-3 h-10 text-sm border rounded-md bg-background hover:bg-muted transition-colors cursor-pointer ${isUploadingExcel || isDownloadingTemplate ? 'opacity-50 pointer-events-none' : ''}`}
-                    title={pageTexts.uploadExcel}
-                  >
-                    <Upload className="size-4" />
-                    <input
-                      type="file"
-                      accept=".xlsx,.xls,.csv"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) handleUploadExcel(file);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
+                  <input
+                    ref={excelInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleUploadExcel(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Tooltip>
+                    <DropdownMenu>
+                      <TooltipTrigger asChild>
+                        <DropdownMenuTrigger asChild>
+                          <ActionButton
+                            type="button"
+                            disabled={isDownloadingTemplate || isUploadingExcel}
+                            aria-label="Poblar tabla"
+                            variant="outline"
+                            icon={<FileSpreadsheet />}
+                          />
+                        </DropdownMenuTrigger>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">Poblar tabla</TooltipContent>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          disabled={isUploadingExcel || isDownloadingTemplate}
+                          onSelect={() => excelInputRef.current?.click()}
+                        >
+                          <Upload />
+                          Subir plantilla con datos
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={isDownloadingTemplate || isUploadingExcel}
+                          onSelect={() => void handleDownloadTemplate()}
+                        >
+                          <Download />
+                          Descargar plantilla Guía
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </Tooltip>
                 </>
               )}
             </div>

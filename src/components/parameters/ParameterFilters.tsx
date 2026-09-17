@@ -44,8 +44,8 @@ export function ParameterFilters({
   clearAriaLabel,
 }: ParameterFiltersProps) {
   return (
-    <div className="flex flex-row items-end gap-3">
-      <div className="flex flex-1 flex-col gap-1.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Label>{pageParameters.ariaLabels.search}</Label>
         <SearchInput
           value={searchQuery}
@@ -60,10 +60,10 @@ export function ParameterFilters({
           className="w-full"
         />
       </div>
-      <div className="hidden flex-col gap-1.5 lg:flex lg:flex-shrink-0">
+      <div className="hidden min-w-0 flex-col gap-1.5 lg:col-span-2 lg:row-start-2 lg:flex xl:col-span-1 xl:col-start-2 xl:row-start-1">
         <Label>{pageParameters.filterByCategory}</Label>
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-          <div className="w-[180px] min-w-0 flex-shrink-0">
+        <div className="grid grid-cols-3 gap-3 xl:grid-cols-[repeat(3,180px)]">
+          <div className="min-w-0">
             <FilterSelect
               value={filters.externalDbName || ''}
               options={filterOptions.externalDbName ?? []}
@@ -76,7 +76,7 @@ export function ParameterFilters({
               disabled={isDisabled}
             />
           </div>
-          <div className="w-[180px] min-w-0 flex-shrink-0">
+          <div className="min-w-0">
             <FilterSelect
               value={filters.tableName || ''}
               options={filterOptions.tableName ?? []}
@@ -90,7 +90,7 @@ export function ParameterFilters({
               disabled={isDisabled}
             />
           </div>
-          <div className="w-[180px] min-w-0 flex-shrink-0">
+          <div className="min-w-0">
             <FilterSelect
               value={filters.status || ''}
               options={filterOptions.status ?? []}
@@ -107,28 +107,30 @@ export function ParameterFilters({
         </div>
       </div>
 
-      <ActionButton
-        variant="outline"
-        color="primary"
-        icon={<FunnelPlus />}
-        onClick={() => setShowFilters(!showFilters)}
-        className="lg:hidden"
-        aria-label={showFilters ? 'Ocultar filtros' : 'Mostrar filtros'}
-      />
+      <div className="flex items-center gap-3 xl:col-start-3 xl:row-start-1">
+        <ActionButton
+          variant="outline"
+          color="primary"
+          icon={<FunnelPlus />}
+          onClick={() => setShowFilters(!showFilters)}
+          className="lg:hidden"
+          aria-label={showFilters ? pageParameters.hideFilters : pageParameters.showFilters}
+        />
 
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <ActionButton
-            variant="outline"
-            color="danger"
-            icon={<FilterX />}
-            onClick={resetFilters}
-            disabled={!hasActiveFilters}
-            aria-label={pageParameters.resetFilters}
-          />
-        </TooltipTrigger>
-        <TooltipContent side="top">{pageParameters.resetFilters}</TooltipContent>
-      </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <ActionButton
+              variant="outline"
+              color="danger"
+              icon={<FilterX />}
+              onClick={resetFilters}
+              disabled={!hasActiveFilters}
+              aria-label={pageParameters.resetFilters}
+            />
+          </TooltipTrigger>
+          <TooltipContent side="top">{pageParameters.resetFilters}</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
   );
 }

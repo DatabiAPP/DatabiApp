@@ -44,8 +44,8 @@ export function DataSourceFilters({
   clearAriaLabel,
 }: DataSourceFiltersProps) {
   return (
-    <div className="flex flex-row items-end gap-3">
-      <div className="flex flex-1 flex-col gap-1.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Label>{pageDataSources.ariaLabels.search}</Label>
         <SearchInput
           value={searchQuery}
@@ -60,10 +60,10 @@ export function DataSourceFilters({
           className="w-full"
         />
       </div>
-      <div className="hidden lg:flex lg:flex-col lg:gap-1.5">
+      <div className="hidden min-w-0 flex-col gap-1.5 lg:col-span-2 lg:row-start-2 lg:flex xl:col-span-1 xl:col-start-2 xl:row-start-1">
         <Label>{pageDataSources.filterByCategory}</Label>
-        <div className="flex gap-3">
-          <div className="w-[180px] flex-shrink-0">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-[repeat(2,180px)]">
+          <div className="min-w-0">
             <StatusFilter
               value={filters.status || ''}
               options={filterOptions.status}
@@ -76,7 +76,7 @@ export function DataSourceFilters({
               statusLabels={pageDataSources.status}
             />
           </div>
-          <div className="w-[180px] flex-shrink-0">
+          <div className="min-w-0">
             <OriginFilter
               value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}
               options={originTypeMap}
@@ -94,27 +94,29 @@ export function DataSourceFilters({
           </div>
         </div>
       </div>
-      <ActionButton
-        variant="outline"
-        color="primary"
-        icon={<FunnelPlus />}
-        onClick={() => setShowFilters(!showFilters)}
-        className="lg:hidden"
-        aria-label={showFilters ? pageDataSources.hideFilters : pageDataSources.showFilters}
-      />
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <ActionButton
-            variant="outline"
-            color="danger"
-            icon={<FilterX />}
-            onClick={resetFilters}
-            disabled={!hasActiveFilters}
-            aria-label={pageDataSources.resetFilters}
-          />
-        </TooltipTrigger>
-        <TooltipContent side="top">{pageDataSources.resetFilters}</TooltipContent>
-      </Tooltip>
+      <div className="flex items-center gap-3 xl:col-start-3 xl:row-start-1">
+        <ActionButton
+          variant="outline"
+          color="primary"
+          icon={<FunnelPlus />}
+          onClick={() => setShowFilters(!showFilters)}
+          className="lg:hidden"
+          aria-label={showFilters ? pageDataSources.hideFilters : pageDataSources.showFilters}
+        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <ActionButton
+              variant="outline"
+              color="danger"
+              icon={<FilterX />}
+              onClick={resetFilters}
+              disabled={!hasActiveFilters}
+              aria-label={pageDataSources.resetFilters}
+            />
+          </TooltipTrigger>
+          <TooltipContent side="top">{pageDataSources.resetFilters}</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { Sliders } from 'lucide-react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { FloatingActionButton } from '@/components/floatingActionButton';
+import { ResponsivePageAction } from '@/components/floatingActionButton';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { useAppSelector } from '@/hooks/useStore';
@@ -22,7 +22,6 @@ import { getParameterStatusConfig } from '@/config/pagesSchema';
 import { ParameterList } from '@/components/parameters/ParameterList';
 import { ParameterFilters } from '@/components/parameters/ParameterFilters';
 import { ParameterMobileFilters } from '@/components/parameters/ParameterMobileFilters';
-import { ActionButton } from '@/components/ui/action-button';
 import { getParameterPresentation } from '@/i18n/sourceAliases';
 import { useParameterDataSync } from '@/hooks/useParameterDataSync';
 import type { VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
@@ -151,14 +150,9 @@ export default function ParametrosPage() {
         description={page.description}
         Icon={Sliders}
         action={
-          <ActionButton
-            variant="primary"
-            icon={<Sliders />}
-            onClick={handleAdd}
-            aria-label={page.addButton}
-          >
+          <ResponsivePageAction icon={Sliders} onClick={handleAdd} ariaLabel={page.addButton}>
             {page.addButtonShort}
-          </ActionButton>
+          </ResponsivePageAction>
         }
       />
 
@@ -224,14 +218,6 @@ export default function ParametrosPage() {
           goToPageText={common.ariaLabels.goToPage}
         />
       </Card>
-
-      {/* Botón flotante (mobile) */}
-      <FloatingActionButton
-        onClick={handleAdd}
-        icon={Sliders}
-        ariaLabel={page.addButton}
-        className="sm:hidden"
-      />
 
       {/* Modal de creación */}
       <Suspense fallback={null}>

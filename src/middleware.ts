@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
  */
 
 const PUBLIC_EXACT = ['/login'];
-const PUBLIC_PREFIXES = ['/auth', '/api'];
+const PUBLIC_PREFIXES = ['/auth', '/api', '/backend'];
 // Debe ser distinto de la cookie HttpOnly del backend. En localhost las
 // cookies comparten host aunque frontend y backend usen puertos distintos.
 const SESSION_MARKER_COOKIE_NAME =

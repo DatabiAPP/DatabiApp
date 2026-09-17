@@ -1,5 +1,4 @@
 import { ActionButton } from '@/components/ui/action-button';
-import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -7,11 +6,10 @@ interface FloatingActionButtonProps {
   onClick?: () => void;
   icon: LucideIcon;
   ariaLabel: string;
-  className?: string;
   disabled?: boolean;
 }
 
-interface ResponsivePageActionProps extends Omit<FloatingActionButtonProps, 'className'> {
+interface ResponsivePageActionProps extends FloatingActionButtonProps {
   children: ReactNode;
 }
 
@@ -19,7 +17,6 @@ export function FloatingActionButton({
   onClick,
   icon: Icon,
   ariaLabel,
-  className = '',
   disabled = false,
 }: FloatingActionButtonProps) {
   return (
@@ -29,7 +26,7 @@ export function FloatingActionButton({
       icon={<Icon className="h-6 w-6" />}
       onClick={onClick}
       disabled={disabled}
-      className={cn('fixed bottom-6 right-6 shadow-lg', className)}
+      className="fixed bottom-6 right-6 shadow-lg"
       aria-label={ariaLabel}
     />
   );

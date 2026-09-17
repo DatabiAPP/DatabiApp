@@ -273,8 +273,13 @@ export interface ReportViewerLabels {
   filtersTitle: string;
   filtersDescription: string;
   filterOperatorPlaceholder: string;
+  dateInputPlaceholder: string;
+  secondFilterValuePlaceholder: string;
+  sortAscending: string;
+  sortDescending: string;
+  addGrouping: string;
+  addFilter: string;
   filterOperators: Record<ReportFilterOperator, string>;
-  add: string;
   remove: string;
   close: string;
   clearFilters: string;
@@ -1011,8 +1016,13 @@ export default function ReportViewer({
                   noGrouping: labels.noGrouping,
                   filterValuePlaceholder: labels.filterValuePlaceholder,
                   filterOperatorPlaceholder: labels.filterOperatorPlaceholder,
+                  dateInputPlaceholder: labels.dateInputPlaceholder,
+                  secondFilterValuePlaceholder: labels.secondFilterValuePlaceholder,
+                  sortAscending: labels.sortAscending,
+                  sortDescending: labels.sortDescending,
+                  addGrouping: labels.addGrouping,
+                  addFilter: labels.addFilter,
                   remove: labels.remove,
-                  add: labels.add,
                   close: labels.close,
                   comparePreviousYear: labels.comparePreviousYear,
                   operators: labels.filterOperators,

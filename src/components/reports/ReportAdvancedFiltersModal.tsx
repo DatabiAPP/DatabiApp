@@ -75,8 +75,13 @@ interface ReportAdvancedFiltersModalProps {
     noGrouping: string;
     filterValuePlaceholder: string;
     filterOperatorPlaceholder: string;
+    dateInputPlaceholder: string;
+    secondFilterValuePlaceholder: string;
+    sortAscending: string;
+    sortDescending: string;
+    addGrouping: string;
+    addFilter: string;
     remove: string;
-    add: string;
     close: string;
     comparePreviousYear: string;
     operators: Record<ReportFilterOperator, string>;
@@ -246,7 +251,7 @@ export default function ReportAdvancedFiltersModal({
                       value={startDateInput}
                       onChange={(event) => onStartDateChange(event.target.value)}
                       disabled={disabled}
-                      placeholder="DD/MM/YYYY"
+                      placeholder={labels.dateInputPlaceholder}
                     />
                   </div>
                 )}
@@ -257,7 +262,7 @@ export default function ReportAdvancedFiltersModal({
                       value={endDateInput}
                       onChange={(event) => onEndDateChange(event.target.value)}
                       disabled={disabled}
-                      placeholder="DD/MM/YYYY"
+                      placeholder={labels.dateInputPlaceholder}
                     />
                   </div>
                 )}
@@ -332,8 +337,8 @@ export default function ReportAdvancedFiltersModal({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="asc">A-Z</SelectItem>
-                        <SelectItem value="desc">Z-A</SelectItem>
+                        <SelectItem value="asc">{labels.sortAscending}</SelectItem>
+                        <SelectItem value="desc">{labels.sortDescending}</SelectItem>
                       </SelectContent>
                     </Select>
                     <Button
@@ -351,7 +356,7 @@ export default function ReportAdvancedFiltersModal({
                 ))}
                 {groupBy.length < parameters.length && (
                   <Button type="button" variant="outline" onClick={addGroup} disabled={disabled}>
-                    {labels.add} {labels.groupBy.toLowerCase()}
+                    {labels.addGrouping}
                   </Button>
                 )}
                 {groupBy.length === 0 && (
@@ -457,7 +462,7 @@ export default function ReportAdvancedFiltersModal({
                               )
                             )
                           }
-                          placeholder="Hasta"
+                          placeholder={labels.secondFilterValuePlaceholder}
                           disabled={disabled}
                         />
                       )}
@@ -477,7 +482,7 @@ export default function ReportAdvancedFiltersModal({
                 })}
                 {filters.length < parameters.length && (
                   <Button type="button" variant="outline" onClick={addFilter} disabled={disabled}>
-                    {labels.add} filtro
+                    {labels.addFilter}
                   </Button>
                 )}
               </div>

@@ -343,6 +343,12 @@ export const es = {
       filtersDescription:
         'Muestra solo los registros que cumplen todas las condiciones seleccionadas.',
       filterOperatorPlaceholder: 'Elegir condición',
+      dateInputPlaceholder: 'DD/MM/YYYY',
+      secondFilterValuePlaceholder: 'Hasta',
+      sortAscending: 'A-Z',
+      sortDescending: 'Z-A',
+      addGrouping: 'Agregar agrupación',
+      addFilter: 'Agregar filtro',
       filterOperators: {
         equals: 'Es igual a',
         notEquals: 'No es igual a',
@@ -357,7 +363,6 @@ export const es = {
         endsWith: 'Termina con',
         caseSensitiveEquals: 'Coincide respetando mayúsculas',
       },
-      add: 'Agregar',
       remove: 'Quitar',
       close: 'Aplicar filtros',
       clearFilters: 'Limpiar filtros',

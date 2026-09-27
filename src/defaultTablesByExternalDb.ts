@@ -617,13 +617,6 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "AverageCost", type: "number" },
         { name: "QuantityOnOrder", type: "number" },
         { name: "QuantityOnSalesOrder", type: "number" },
-        {
-          name: "totalQuantity",
-          alias: "Cantidad Total",
-          type: "number",
-          visible: true,
-          computed: true,
-        },
       ],
       defaultParams: [
         {
@@ -675,6 +668,13 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
           name: "publicPrice",
           parameterType: "numeric_continuous",
           populationMethod: "logical_rule",
+          expression: "SalesPrice * (1 + clientMargin / 100)",
+        },
+        {
+          name: "totalQuantity",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "QuantityOnHand + QuantityOnOrder",
         },
       ],
     },

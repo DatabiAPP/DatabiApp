@@ -55,7 +55,7 @@ export interface IParam {
   isKey?: boolean;
   visible?: boolean; // visibilidad del parámetro en columnas de tablas y en filtros de consultas
   configurationParam?: boolean; // si true, cliente no lo muestra ni en columna ni en vista avanzada
-  computed?: boolean; // si true, es un campo calculado de solo lectura
+  populationMethod?: import("./virtualparam").VirtualPopulationMethod;
 }
 
 export interface ITable {

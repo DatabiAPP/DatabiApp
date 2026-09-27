@@ -1,3 +1,5 @@
+import type { LogicalRuleExpression } from './logicalRule';
+
 export enum VirtualParameterTypeEnum {
   numeric_continuous = 0,
   numeric_discrete = 1,
@@ -43,6 +45,7 @@ export interface CreateVirtualParameterPayload {
   discreteCount?: number;
   syncMethod?: VirtualSyncMethod;
   defaultValue?: unknown;
+  expression?: LogicalRuleExpression;
 }
 
 export interface UpdateVirtualParameterPayload {
@@ -55,6 +58,7 @@ export interface UpdateVirtualParameterPayload {
   syncMethod?: VirtualSyncMethod;
   errorMessage?: string;
   defaultValue?: unknown;
+  expression?: LogicalRuleExpression;
 }
 
 // Entidad de parámetro virtual (único modelo compartido)
@@ -71,6 +75,7 @@ export interface VirtualParam {
   defaultValue?: unknown;
   status: VirtualParameterStatus;
   errorMessage?: string;
+  expression?: LogicalRuleExpression;
   createdAt: Date | string;
   updatedAt: Date | string;
 }

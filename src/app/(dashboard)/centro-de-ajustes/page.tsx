@@ -15,7 +15,7 @@ export default function CentroDeAjustesPage() {
   const cardsConfig = locale.configurationCenter;
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 mx-2">
+    <div className="flex flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup title={pageConfig.title} description={pageConfig.description} Icon={Cog} />
       <div className="grid auto-rows-fr gap-4 sm:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
         {configurationCenterSchema.map((item: ConfigurationCenterItem, i: number) => {

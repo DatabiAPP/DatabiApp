@@ -94,6 +94,17 @@ function formatCellValue(value: unknown, boolLabels: { true: string; false: stri
   return String(value);
 }
 
+function getCellValue(row: Record<string, unknown>, key: string): unknown {
+  if (key in row) return row[key];
+
+  const virtualParams = row.virtualParams;
+  if (virtualParams && typeof virtualParams === 'object' && !Array.isArray(virtualParams)) {
+    return (virtualParams as Record<string, unknown>)[key];
+  }
+
+  return undefined;
+}
+
 function getColumnType(column: TableColumn): string {
   return column.type?.toLowerCase() ?? '';
 }
@@ -148,16 +159,16 @@ function DataTable({
     const sortColumn = columns.find((column) => column.key === sortState.key);
     return [...data].sort((left, right) => {
       if (sortStringColumns && sortColumn && isStringColumn(sortColumn)) {
-        const result = String(left[sortState.key] ?? '').localeCompare(
-          String(right[sortState.key] ?? ''),
+        const result = String(getCellValue(left, sortState.key) ?? '').localeCompare(
+          String(getCellValue(right, sortState.key) ?? ''),
           undefined,
           { numeric: true, sensitivity: 'base' }
         );
         return sortState.direction === 'asc' ? result : -result;
       }
 
-      const leftValue = Number(left[sortState.key]);
-      const rightValue = Number(right[sortState.key]);
+      const leftValue = Number(getCellValue(left, sortState.key));
+      const rightValue = Number(getCellValue(right, sortState.key));
       const leftIsInvalid = Number.isNaN(leftValue);
       const rightIsInvalid = Number.isNaN(rightValue);
 
@@ -336,8 +347,8 @@ function DataTable({
                     className={isSortableColumn(col) ? 'text-right' : undefined}
                   >
                     {col.render
-                      ? col.render(row[col.key], row)
-                      : formatCellValue(row[col.key], boolLabels)}
+                      ? col.render(getCellValue(row, col.key), row)
+                      : formatCellValue(getCellValue(row, col.key), boolLabels)}
                   </TableCell>
                 ))}
                 {onRowDetail && (

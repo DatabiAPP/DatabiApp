@@ -12,7 +12,7 @@ export default function ReportesPage() {
   const cardsConfig = locale.pages.reports.availableReports;
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 mx-2">
+    <div className="flex flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup
         title={pageConfig.title}
         description={pageConfig.description}

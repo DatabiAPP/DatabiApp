@@ -1,4 +1,4 @@
-import type { IParam, IPaginationInfo } from '@ikxvxn/databi-sharedtypes';
+import type { IParam, IPaginationInfo, VirtualPopulationMethod } from '@ikxvxn/databi-sharedtypes';
 import type { ReactNode } from 'react';
 
 export type { IPaginationInfo };
@@ -32,7 +32,7 @@ export interface TableColumn {
   key: string;
   label: string;
   type?: string;
-  computed?: boolean;
+  populationMethod?: VirtualPopulationMethod;
   render?: (value: unknown, row: Record<string, unknown>) => ReactNode;
 }
 

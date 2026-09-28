@@ -33,6 +33,7 @@ export interface UpdateRowParamsError {
 export interface UpdateRowParamsResult {
   updated: string[];
   errors: UpdateRowParamsError[];
+  values: Record<string, unknown>;
 }
 
 /**

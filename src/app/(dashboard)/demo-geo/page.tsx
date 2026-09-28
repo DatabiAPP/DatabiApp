@@ -60,7 +60,7 @@ export default function DemoGeoPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 mx-2">
+    <div className="flex flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup
         title="Demo: catálogo geográfico y códigos postales"
         description="Muestra en vivo los endpoints /geo: cascada provincia/cantón/distrito y búsqueda por código postal."

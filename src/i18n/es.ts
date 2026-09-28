@@ -510,6 +510,7 @@ export const es = {
       refreshButton: 'Refrescar datos',
       showingResults: 'Mostrando {count} de {total} registros',
       notSyncedTooltip: 'Esta tabla aún no ha sido sincronizada',
+      lastSyncTooltip: 'Última actualización',
       boolTrue: 'Sí',
       boolFalse: 'No',
       downloadTemplate: 'Descargar plantilla',

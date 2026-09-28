@@ -14,7 +14,7 @@ import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
-import { invalidateTableData, invalidateCache } from '@/store/tableViewerSlice';
+import { updateCachedRow, invalidateCache } from '@/store/tableViewerSlice';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
@@ -32,7 +32,7 @@ import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { downloadAllParamsTemplate } from '@/api/tableDataService';
 import { toast } from 'sonner';
-import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import { TypeOfOriginEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
 import type { TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 
@@ -171,15 +171,17 @@ export default function DataViewerPage() {
       const origin = (selectedDb?.typeOfOrigin ?? -1) as TypeOfOriginEnum;
       const tableInfo = getTableInfo(origin, selectedTableName);
       const physicalCols: TableColumn[] = tableInfo
-        ? Array.from(tableInfo.fieldsByName.values())
-            .filter((f) => f.computed !== true)
-            .map((f) => ({
-              key: f.name,
-              label: f.displayName,
-              type: f.type,
-            }))
+        ? Array.from(tableInfo.fieldsByName.values()).map((f) => ({
+            key: f.name,
+            label: f.displayName,
+            type: f.type,
+          }))
         : [];
-      const calculatedCols = viewerResult.columns.filter((col) => col.computed === true);
+      const calculatedCols = viewerResult.columns.filter(
+        (col) =>
+          col.populationMethod ===
+          VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule]
+      );
       const allCols: TableColumn[] = tableInfo
         ? [...physicalCols, ...calculatedCols]
         : viewerResult.columns.length > 0
@@ -218,10 +220,19 @@ export default function DataViewerPage() {
             }
           : prev
       );
-      dispatch(invalidateTableData({ dbId: selectedDbId, tableName: selectedTableName }));
-      viewerResult.refresh();
+      if (detailRowKey && viewerResult.keyField) {
+        dispatch(
+          updateCachedRow({
+            dbId: selectedDbId,
+            tableName: selectedTableName,
+            keyField: viewerResult.keyField,
+            rowKey: detailRowKey,
+            values: updatedValues,
+          })
+        );
+      }
     },
-    [dispatch, selectedDbId, selectedTableName, viewerResult]
+    [detailRowKey, dispatch, selectedDbId, selectedTableName, viewerResult.keyField]
   );
 
   // Debounce búsqueda
@@ -310,7 +321,10 @@ export default function DataViewerPage() {
     const tableInfo = getTableInfo(origin, selectedTableName);
     if (!tableInfo) return viewerResult.columns;
     const curated = viewerResult.columns.filter(
-      (col) => col.computed === true || tableInfo.fieldsByName.get(col.key)?.visible === true
+      (col) =>
+        col.populationMethod ===
+          VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] ||
+        tableInfo.fieldsByName.get(col.key)?.visible === true
     );
     return curated.length > 0 ? curated : viewerResult.columns;
   }, [viewerResult.columns, selectedDb, selectedTableName]);
@@ -331,7 +345,7 @@ export default function DataViewerPage() {
             {viewerResult.lastSync && (
               <StatItem
                 icon={RefreshCw}
-                iconTooltip="Última actualización"
+                iconTooltip={pageTexts.lastSyncTooltip}
                 dateTime={String(viewerResult.lastSync)}
               >
                 {new Date(viewerResult.lastSync).toLocaleDateString()}

@@ -111,7 +111,7 @@ export default function DataSourcesPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 mx-2 relative">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 relative">
       <SeccionTitleGroup
         title={pageDataSources.title}
         description={pageDataSources.description}

@@ -187,6 +187,33 @@ const tableViewerSlice = createSlice({
         }
       });
     },
+    updateCachedRow(
+      state,
+      action: PayloadAction<{
+        dbId: string;
+        tableName: string;
+        keyField: string;
+        rowKey: string;
+        values: Record<string, unknown>;
+      }>
+    ) {
+      const { dbId, tableName, keyField, rowKey, values } = action.payload;
+      const prefix = `${dbId}:${tableName}:`;
+
+      Object.entries(state.tableCache).forEach(([key, entry]) => {
+        if (!key.startsWith(prefix)) return;
+        entry.data = entry.data.map((row) => {
+          if (String(row[keyField]) !== rowKey) return row;
+          return {
+            ...row,
+            virtualParams: {
+              ...(row.virtualParams as Record<string, unknown> | undefined),
+              ...values,
+            },
+          };
+        });
+      });
+    },
     clearError(state) {
       state.error = null;
     },
@@ -236,6 +263,7 @@ export const {
   invalidateCache,
   invalidateSearchCache,
   invalidateTableData,
+  updateCachedRow,
   clearError,
 } = tableViewerSlice.actions;
 

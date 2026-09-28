@@ -1,7 +1,7 @@
 ﻿'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { FileText, Sliders } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Info, Sliders } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -16,8 +16,13 @@ import type { TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import { getGeneralInfoSchema, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
+import {
+  getLogicalExpressionsByName,
+  localizeLogicalExpression as getLocalizedLogicalExpression,
+} from '@/lib/utils';
 import { resolveOriginKey } from '@/config/visibleSchema';
 import type { IGeoAncestry } from '@/api/geoService';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 type Tab = 'general' | 'params';
 
@@ -123,6 +128,7 @@ export function RowDetailModal({
   // en la cascada, para reflejarlos de inmediato en "Información General" tras guardar sin
   // esperar a que el backend los vuelva a resolver.
   const [resolvedGeoByParam, setResolvedGeoByParam] = useState<Record<string, IGeoAncestry>>({});
+  const savedParamValuesRef = useRef<Record<string, unknown>>({});
 
   useEffect(() => {
     if (!open) setActiveTab('general');
@@ -145,6 +151,7 @@ export function RowDetailModal({
       initial[vp.name] = getParamValue(row, vp.name);
     }
     setParamValues(initial);
+    savedParamValuesRef.current = initial;
     setTouchedParams(new Set());
     setFieldErrors({});
     setResolvedGeoByParam({});
@@ -183,7 +190,25 @@ export function RowDetailModal({
   }
 
   const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
-  const calculatedColumns = columns.filter((col) => col.computed === true);
+  const logicalExpressionsByName = useMemo(
+    () => getLogicalExpressionsByName(origin, tableName, virtualParams),
+    [origin, tableName, virtualParams]
+  );
+  const generalItems = useMemo(() => {
+    if (!generalSpec) return undefined;
+
+    const items = [...generalSpec];
+    const includedParams = new Set(
+      items.filter((item) => item.kind === 'param').map((item) => item.name)
+    );
+    for (const name of logicalExpressionsByName.keys()) {
+      if (!includedParams.has(name)) items.push({ kind: 'param', name });
+    }
+    return items;
+  }, [generalSpec, logicalExpressionsByName]);
+  const editableVirtualParams = virtualParams.filter(
+    (param) => param.populationMethod !== 'logical_rule'
+  );
 
   const hasPendingChanges = touchedParams.size > 0;
 
@@ -216,21 +241,38 @@ export function RowDetailModal({
       const result =
         Object.keys(values).length > 0
           ? await updateRowParams(externalDbId, tableName, rowKey, values)
-          : { updated: [], errors: [] };
+          : { updated: [], errors: [], values: {} };
 
       if (result.updated.length > 0) {
         const savedValues = Object.fromEntries(
-          result.updated.map((name) => [name, resolvedGeoByParam[name] ?? paramValues[name]])
+          result.updated.map((name) => [name, resolvedGeoByParam[name] ?? result.values[name]])
         );
+        const allSavedValues = { ...result.values, ...savedValues };
+        setParamValues((prev) => ({ ...prev, ...allSavedValues }));
         setTouchedParams((prev) => {
           const next = new Set(prev);
           result.updated.forEach((name) => next.delete(name));
           return next;
         });
-        onSaved?.(savedValues);
+        result.updated.forEach((name) => {
+          savedParamValuesRef.current[name] = paramValues[name];
+        });
+        onSaved?.(allSavedValues);
       }
 
       if (result.errors.length > 0) {
+        setParamValues((prev) => {
+          const next = { ...prev };
+          result.errors.forEach(({ paramName }) => {
+            next[paramName] = savedParamValuesRef.current[paramName];
+          });
+          return next;
+        });
+        setTouchedParams((prev) => {
+          const next = new Set(prev);
+          result.errors.forEach(({ paramName }) => next.delete(paramName));
+          return next;
+        });
         setFieldErrors((prev) => {
           const next = { ...prev };
           result.errors.forEach((e) => {
@@ -248,6 +290,8 @@ export function RowDetailModal({
         toast.success(editUi.saveSuccess);
       }
     } catch {
+      setParamValues((prev) => ({ ...prev, ...savedParamValuesRef.current }));
+      setTouchedParams(new Set());
       toast.error(editUi.saveError);
     } finally {
       setSaving(false);
@@ -291,13 +335,13 @@ export function RowDetailModal({
             {/* Tab: Información General */}
             {activeTab === 'general' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
-                {generalSpec
-                  ? generalSpec.map((item) => {
+                {generalItems
+                  ? generalItems.map((item) => {
                       const value =
                         item.kind === 'field'
                           ? formatValue(row?.[item.key])
                           : item.kind === 'param'
-                            ? formatValue(getParamValue(row, item.name))
+                            ? formatValue(paramValues[item.name])
                             : formatValue(getGeoPartValue(row, item.paramName, item.part));
                       const label =
                         item.kind === 'field'
@@ -313,7 +357,28 @@ export function RowDetailModal({
                             : item.name;
                       return (
                         <div key={itemKey} className="flex flex-col gap-1">
-                          <p className="text-xs text-muted-foreground">{label}</p>
+                          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                            {label}
+                            {item.kind === 'param' && logicalExpressionsByName.has(item.name) && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span
+                                    className="inline-flex text-muted-foreground"
+                                    aria-label="Regla lógica"
+                                  >
+                                    <Info className="size-3.5" aria-hidden="true" />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  {getLocalizedLogicalExpression(
+                                    logicalExpressionsByName.get(item.name)!,
+                                    sourceKey,
+                                    tableName
+                                  )}
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </p>
                           <p className="text-sm font-medium">{value}</p>
                         </div>
                       );
@@ -326,14 +391,7 @@ export function RowDetailModal({
                         <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
                       </div>
                     ))}
-                {generalSpec &&
-                  calculatedColumns.map((col) => (
-                    <div key={col.key} className="flex flex-col gap-1">
-                      <p className="text-xs text-muted-foreground">{col.label}</p>
-                      <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
-                    </div>
-                  ))}
-                {!generalSpec && visibleColumns.length === 0 && (
+                {!generalItems && visibleColumns.length === 0 && (
                   <p className="col-span-2 text-sm text-muted-foreground">
                     {pageTexts.noAdditionalFields}
                   </p>
@@ -344,7 +402,7 @@ export function RowDetailModal({
             {/* Tab: Parámetros (editable) */}
             {activeTab === 'params' && (
               <div className="flex flex-col flex-1 min-h-0">
-                {virtualParams.length === 0 ? (
+                {editableVirtualParams.length === 0 ? (
                   <div className="flex flex-col flex-1 items-center justify-center">
                     <EmptyState text={pageTexts.noConfiguredParams} icon={<Sliders />} />
                   </div>
@@ -357,57 +415,63 @@ export function RowDetailModal({
                         {rowKeyLoading ? editUi.loadingRowKey : editUi.noRowKey}
                       </p>
                     )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto p-1 min-h-0 flex-1">
-                      {virtualParams.map((vp, index) => (
-                        // key incluye rowKey para remontar los editores y resetear su estado
-                        // interno de cascada geo al cambiar de fila.
-                        <div
-                          key={`${rowKey ?? 'pending'}-${vp.id}`}
-                          className={`flex flex-col gap-1.5 ${getParameterGridClass(virtualParams, index)}`}
-                        >
-                          <Label>{paramLabel(vp.name)}</Label>
-                          {vp.parameterType === 'geolocation' ? (
-                            <GeoParamEditor
-                              value={paramValues[vp.name]}
-                              onChange={(v) => handleParamChange(vp.name, v)}
-                              onResolvedChange={(ancestry) =>
-                                setResolvedGeoByParam((prev) => {
-                                  if (!ancestry) {
-                                    const next = { ...prev };
-                                    delete next[vp.name];
-                                    return next;
-                                  }
-                                  return { ...prev, [vp.name]: ancestry };
-                                })
-                              }
-                              disabled={saving || !rowKey}
-                              error={fieldErrors[vp.name]}
-                            />
-                          ) : (
-                            <ParamValueEditor
-                              vp={vp}
-                              value={paramValues[vp.name]}
-                              onChange={(v) => handleParamChange(vp.name, v)}
-                              disabled={saving || !rowKey}
-                              error={fieldErrors[vp.name]}
-                            />
-                          )}
-                        </div>
-                      ))}
+                    <div className="grid grid-cols-1 content-start sm:grid-cols-2 gap-4 overflow-y-auto p-1 min-h-0 flex-1">
+                      {editableVirtualParams.map((vp, index) => {
+                        return (
+                          // key incluye rowKey para remontar los editores y resetear su estado
+                          // interno de cascada geo al cambiar de fila.
+                          <div
+                            key={`${rowKey ?? 'pending'}-${vp.id}`}
+                            className={`flex flex-col gap-1.5 ${getParameterGridClass(editableVirtualParams, index)}`}
+                          >
+                            <Label className="flex items-center gap-1.5">
+                              {paramLabel(vp.name)}
+                            </Label>
+                            {vp.parameterType === 'geolocation' ? (
+                              <GeoParamEditor
+                                value={paramValues[vp.name]}
+                                onChange={(v) => handleParamChange(vp.name, v)}
+                                onResolvedChange={(ancestry) =>
+                                  setResolvedGeoByParam((prev) => {
+                                    if (!ancestry) {
+                                      const next = { ...prev };
+                                      delete next[vp.name];
+                                      return next;
+                                    }
+                                    return { ...prev, [vp.name]: ancestry };
+                                  })
+                                }
+                                disabled={saving || !rowKey}
+                                error={fieldErrors[vp.name]}
+                              />
+                            ) : (
+                              <ParamValueEditor
+                                vp={vp}
+                                value={paramValues[vp.name]}
+                                onChange={(v) => handleParamChange(vp.name, v)}
+                                disabled={saving || !rowKey}
+                                error={fieldErrors[vp.name]}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
 
-                    <div className="flex justify-end pt-4 mt-auto">
-                      <ActionButton
-                        variant="primary"
-                        color="primary"
-                        onClick={handleSave}
-                        disabled={!canSave}
-                        loading={saving}
-                        type="button"
-                      >
-                        {saving ? editUi.savingButton : editUi.saveButton}
-                      </ActionButton>
-                    </div>
+                    {editableVirtualParams.length > 0 && (
+                      <div className="flex justify-end pt-4 mt-auto">
+                        <ActionButton
+                          variant="primary"
+                          color="primary"
+                          onClick={handleSave}
+                          disabled={!canSave}
+                          loading={saving}
+                          type="button"
+                        >
+                          {saving ? editUi.savingButton : editUi.saveButton}
+                        </ActionButton>
+                      </div>
+                    )}
                   </>
                 )}
               </div>

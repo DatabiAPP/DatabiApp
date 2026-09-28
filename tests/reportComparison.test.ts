@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildComparisonResult } from './comparisonData.js';
-import { getComparisonPeriod } from './reportComparison.js';
-import type { ServerReportDefinition } from './reportTypes.js';
+import { buildComparisonResult } from '../reports/comparisonData.js';
+import { getComparisonPeriod } from '../reports/reportComparison.js';
+import type { ServerReportDefinition } from '../reports/reportTypes.js';
 
 const definition: ServerReportDefinition = {
   key: 'test',

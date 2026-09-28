@@ -41,12 +41,34 @@ function sanitizeParams(params: any[] | undefined): any[] | undefined {
  * a su valor numérico de `TypeOfOriginEnum`, usado como clave en los catálogos
  * de sharedtypes (`defaultTablesByExternalDb`, `tableAliasesByExternalDb`).
  */
-export function resolveOriginKey(typeOfOrigin: string | undefined): TypeOfOriginEnum | undefined {
-  return typeOfOrigin
-    ? (TypeOfOriginEnum as unknown as Record<string, number | undefined>)[typeOfOrigin] as
-        | TypeOfOriginEnum
-        | undefined
-    : undefined;
+export function resolveOriginKey(
+  typeOfOrigin: string | number | undefined
+): TypeOfOriginEnum | undefined {
+  if (typeOfOrigin === undefined || typeOfOrigin === null) return undefined;
+
+  if (typeof typeOfOrigin === 'number') {
+    return Object.values(TypeOfOriginEnum).includes(typeOfOrigin)
+      ? (typeOfOrigin as TypeOfOriginEnum)
+      : undefined;
+  }
+
+  const numericOrigin = Number(typeOfOrigin);
+  if (typeOfOrigin.trim() !== '' && Number.isInteger(numericOrigin)) {
+    return Object.values(TypeOfOriginEnum).includes(numericOrigin)
+      ? (numericOrigin as TypeOfOriginEnum)
+      : undefined;
+  }
+
+  const namedOrigin = (TypeOfOriginEnum as unknown as Record<string, number | undefined>)[
+    typeOfOrigin
+  ];
+  return namedOrigin === undefined ? undefined : (namedOrigin as TypeOfOriginEnum);
+}
+
+//NOTA: Esto debe borrarse a futuro
+export function normalizeTypeOfOrigin(typeOfOrigin: unknown): string | undefined {
+  if (typeOfOrigin === 'quick_books_desktop') return 'quickbooks_desktop';
+  return typeof typeOfOrigin === 'string' ? typeOfOrigin : undefined;
 }
 
 /**
@@ -64,7 +86,9 @@ export function getConfigurationParamFieldNames(
   const origin = resolveOriginKey(typeOfOrigin);
   if (origin === undefined) return new Set();
 
-  const table = defaultTablesByExternalDb[origin as TypeOfOriginEnum]?.find(t => t.table === tableName);
+  const table = defaultTablesByExternalDb[origin as TypeOfOriginEnum]?.find(
+    t => t.table === tableName
+  );
   const hidden = new Set<string>();
   for (const field of table?.fields ?? []) {
     if (field.configurationParam === true) hidden.add(field.name);
@@ -83,7 +107,9 @@ export function getVisibleFieldNames(
   const origin = resolveOriginKey(typeOfOrigin);
   if (origin === undefined) return new Set();
 
-  const table = defaultTablesByExternalDb[origin as TypeOfOriginEnum]?.find(t => t.table === tableName);
+  const table = defaultTablesByExternalDb[origin as TypeOfOriginEnum]?.find(
+    t => t.table === tableName
+  );
   const visible = new Set<string>();
   for (const field of table?.fields ?? []) {
     if (field.visible === true) visible.add(field.name);
@@ -98,7 +124,7 @@ export function filterConfigurationParams<T extends { name: string }>(
   tableName: string
 ): T[] {
   const hidden = getConfigurationParamFieldNames(typeOfOrigin, tableName);
-  return hidden.size === 0 ? (params ?? []) : (params ?? []).filter(p => !hidden.has(p.name));
+  return hidden.size === 0 ? params ?? [] : (params ?? []).filter(p => !hidden.has(p.name));
 }
 
 /**
@@ -210,7 +236,6 @@ export function externalBdTransformer(schema: Schema) {
       if (ret && typeof ret.companyType === 'number') {
         ret.companyType = enumNumToKey(CompanyTypeEnum, ret.companyType);
       }
-
       // Sanitizar tablas y params (eliminar alias redundantes y campos ocultos)
       if (ret && ret.tables) {
         ret.tables = (sanitizeTables(ret.tables) ?? [])

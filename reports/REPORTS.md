@@ -1184,7 +1184,6 @@ actual de fecha responde errores de formato o rango, por ejemplo:
 reports/
   reportTypes.ts
   reportRegistry.ts
-  reportRegistry.test.ts
   REPORTS.md
   CLIENT_QUESTIONS.md
   REPORT_EXAMPLES.md
@@ -1198,6 +1197,8 @@ reports/
     itemListReportStrategy.ts
     itemCostsReportStrategy.ts
     itemsWithoutSalesReportStrategy.ts
+tests/
+  reportRegistry.test.ts
 ```
 
 ### Contrato de una Strategy

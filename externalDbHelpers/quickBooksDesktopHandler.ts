@@ -69,9 +69,7 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
   const db = arg1 as IExternalDb;
   const table = arg2 as ITable;
 
-  const paramsToFetch = (table.params || [])
-    .filter((p: IParam) => p.computed !== true)
-    .map((p: IParam) => p.name);
+  const paramsToFetch = (table.params || []).map((p: IParam) => p.name);
 
   const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];
   const sql = generateSQL(finalParams, table);

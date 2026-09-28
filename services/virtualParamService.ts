@@ -6,8 +6,9 @@ import type {
   ITable,
   IParam,
   ITablexParamsSuggestions,
+  LogicalRuleExpression,
 } from '@ikxvxn/databi-sharedtypes';
-import { getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
+import { getTableAliasEntry, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
 import VirtualParamModel from '../models/virtualParamModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
@@ -34,6 +35,11 @@ import {
   buildParamColumns,
 } from '../utils/excelColumnStrategies.js';
 import type { TableSuggestionExt } from '../utils/fileUtils.js';
+import { buildLogicalRuleSetStage, LogicalRuleError } from '../utils/logicalRuleCompiler.js';
+import {
+  getCalculatedLogicalRules,
+  getSharedLogicalRuleParams,
+} from '../utils/logicalRuleMetadata.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
 
@@ -45,6 +51,29 @@ type DefaultParamConfig = {
   discreteCount?: number;
 };
 
+function validateLogicalRule(
+  populationMethod: VirtualParam['populationMethod'],
+  expression: LogicalRuleExpression | undefined,
+  externalDbId: string,
+  tableName: string
+): void {
+  if (populationMethod !== VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule]) {
+    return;
+  }
+  assertOrThrow(expression, 400, 'logical_rule requiere una expresión');
+  try {
+    buildLogicalRuleSetStage(new Map([['__validation__', expression]]), {
+      databaseId: externalDbId,
+      tableName,
+    });
+  } catch (error) {
+    if (error instanceof LogicalRuleError) {
+      assertOrThrow(false, 400, error.message);
+    }
+    throw error;
+  }
+}
+
 function getEffectiveDefaultParams(
   defaultParams: Array<Partial<VirtualParam>>,
   persistedParams: VirtualParam[]
@@ -52,7 +81,14 @@ function getEffectiveDefaultParams(
   const persistedByName = new Map(persistedParams.map(param => [param.name, param]));
 
   return defaultParams.flatMap(defaultParam => {
-    if (!defaultParam.name || !defaultParam.parameterType) return [];
+    if (
+      !defaultParam.name ||
+      !defaultParam.parameterType ||
+      defaultParam.populationMethod !==
+        VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.excel]
+    ) {
+      return [];
+    }
 
     const persistedParam = persistedByName.get(defaultParam.name);
     const categories =
@@ -180,6 +216,13 @@ export const createVirtualParam = async (
 ): Promise<VirtualParam> => {
   const t = getServerTexts(lang);
 
+  validateLogicalRule(
+    payload.populationMethod as VirtualParam['populationMethod'],
+    payload.expression,
+    String(payload.externalDbId),
+    String(payload.tableName)
+  );
+
   // Si ya existe un parámetro con la misma identidad (externalDbId + tableName + name),
   // reutilizarlo cuando aún no se ha finalizado ('configuring'/'error'): esto permite
   // reintentar la configuración o volver a subir el Excel sin chocar con el índice único.
@@ -250,8 +293,33 @@ export const getVirtualParamById = async (id: string, lang?: string) => {
 /**
  * Obtiene todos los VirtualParams de una tabla específica.
  */
-export const getVirtualParamsByTable = async (externalDbId: string, tableName: string) => {
-  return VirtualParamModel.find({ externalDbId, tableName }).exec();
+export const getVirtualParamsByTable = async (
+  externalDbId: string,
+  tableName: string,
+  typeOfOrigin?: string
+) => {
+  const [virtualParams, resolvedTypeOfOrigin] = await Promise.all([
+    VirtualParamModel.find({ externalDbId, tableName }).exec(),
+    typeOfOrigin === undefined
+      ? ExternalDb.findById(externalDbId).select('typeOfOrigin').lean().exec()
+      : Promise.resolve(undefined),
+  ]);
+  const origin =
+    typeOfOrigin ??
+    String(
+      (resolvedTypeOfOrigin as { typeOfOrigin?: unknown } | null | undefined)?.typeOfOrigin ?? ''
+    );
+  const logicalExpressions = new Map(
+    getSharedLogicalRuleParams(origin, tableName).map(param => [param.name, param.expression])
+  );
+
+  return virtualParams.map(param => {
+    if (param.populationMethod === 'logical_rule' && !param.expression) {
+      const expression = logicalExpressions.get(param.name);
+      if (expression) param.set('expression', expression);
+    }
+    return param;
+  });
 };
 
 /**
@@ -294,6 +362,13 @@ export const updateVirtualParam = async (
   } = updates;
 
   const restrictedStates = ['initializing', 'running', 'deleting'];
+
+  validateLogicalRule(
+    (updates.populationMethod ?? currentParam.populationMethod) as VirtualParam['populationMethod'],
+    updates.expression ?? currentParam.expression,
+    String(currentParam.externalDbId),
+    currentParam.tableName
+  );
 
   if (restrictedStates.includes(currentParam!.status)) {
     const allowedFields = ['defaultValue', 'syncMethod', 'status', 'errorMessage'];
@@ -672,7 +747,11 @@ export const generateAllParamsTemplate = async (
     400,
     'La tabla no tiene parámetros por defecto definidos'
   );
-  const persistedParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const persistedParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
   const effectiveDefaultParams = getEffectiveDefaultParams(defaultParams, persistedParams);
 
   const refColumns = buildAliasedTableColumns(
@@ -774,7 +853,11 @@ export const processAllParamsUpload = async (
     400,
     'La tabla no tiene parámetros por defecto definidos'
   );
-  const persistedParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const persistedParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
   const effectiveDefaultParams = getEffectiveDefaultParams(defaultParams, persistedParams);
 
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
@@ -948,6 +1031,7 @@ export const countMissingParamValues = async (
 export interface RowParamUpdateResult {
   updated: string[];
   errors: { paramName: string; message: string }[];
+  values: Record<string, unknown>;
 }
 
 /**
@@ -973,7 +1057,11 @@ export const updateRowParamValues = async (
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
 
-  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
   const paramsByName = new Map(virtualParams.map(vp => [vp.name, vp]));
   const aliasEntry = getTableAliasEntry(
     resolveOriginKey(String(externalDb.typeOfOrigin)),
@@ -985,20 +1073,12 @@ export const updateRowParamValues = async (
   );
 
   const setOps: Record<string, unknown> = {};
-  const result: RowParamUpdateResult = { updated: [], errors: [] };
+  const result: RowParamUpdateResult = { updated: [], errors: [], values: {} };
 
   const geoCache = GeoDataCache.getInstance();
   let geoCacheLoaded = false;
 
   for (const [inputParamName, rawValue] of Object.entries(values)) {
-    if (inputParamName === 'totalQuantity') {
-      result.errors.push({
-        paramName: inputParamName,
-        message: 'El campo calculado "totalQuantity" no es editable',
-      });
-      continue;
-    }
-
     const paramName = paramsByName.has(inputParamName)
       ? inputParamName
       : paramNameByAlias.get(inputParamName);
@@ -1008,6 +1088,16 @@ export const updateRowParamValues = async (
       continue;
     }
     const canonicalParamName = paramName!;
+
+    if (
+      vp.populationMethod === VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule]
+    ) {
+      result.errors.push({
+        paramName: canonicalParamName,
+        message: t.VIRTUALPARAM_LOGICAL_RULE_NOT_EDITABLE(canonicalParamName),
+      });
+      continue;
+    }
 
     try {
       if (vp.parameterType === 'geolocation') {
@@ -1041,6 +1131,30 @@ export const updateRowParamValues = async (
     { strict: false }
   );
   assertOrThrow(updateResult.matchedCount > 0, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+
+  const calculatedFields = getCalculatedLogicalRules(
+    externalDb.typeOfOrigin,
+    tableName,
+    virtualParams
+  );
+  const calculatedStage = buildLogicalRuleSetStage(calculatedFields, {
+    databaseId: externalDbId,
+    tableName,
+  });
+  const refreshedRow = await dataModel
+    .aggregate<Record<string, unknown>>([
+      ...(calculatedStage ? [calculatedStage] : []),
+      { $match: { [uniqueKeyParam.name]: rowKey } },
+      { $limit: 1 },
+    ])
+    .exec();
+  const updatedRow = refreshedRow[0];
+  for (const name of result.updated) {
+    if (updatedRow && name in updatedRow) result.values[name] = updatedRow[name];
+  }
+  for (const name of calculatedFields.keys()) {
+    if (updatedRow && name in updatedRow) result.values[name] = updatedRow[name];
+  }
 
   // Reversión temporal: activar para pasar los parámetros actualizados a running.
   // const updatedIds = result.updated

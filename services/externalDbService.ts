@@ -8,10 +8,12 @@ import {
   type IExternalDb,
   type ITable,
   type TypeOfOrigin,
+  type LogicalRuleExpression,
   defaultTablesByExternalDb,
   TypeOfOriginEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { validateAndGetUniqueKey } from '../utils/dbUtils.js';
+import { normalizeTypeOfOrigin } from '../utils/modelUtils.js';
 import { getOriginHandler } from '../externalDbHelpers/originStrategyHandlers.js';
 import SyncLockManager from '../utils/syncLockManager.js';
 import DeletionQueue from '../utils/deletionQueue.js';
@@ -20,17 +22,6 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 
 type ExternalDbPayload = Partial<IExternalDb>;
 type TablePayload = Partial<ITable>;
-
-function removeComputedParams(table: ITable): ITable {
-  return {
-    ...table,
-    params: table.params?.filter(param => param.computed !== true),
-  };
-}
-
-function removeComputedParamsFromTables(tables: ITable[]): ITable[] {
-  return tables.map(removeComputedParams);
-}
 
 // Convertir id a ObjectId; rechaza formatos inválidos con 400 en vez de dejar
 // que el BSONError se propague como un 500 sin contexto.
@@ -50,6 +41,11 @@ export async function getExternalDbOrThrow(
   const t = getServerTexts(lang);
   const db = await ExternalDb.findById(oid(externalDbId)).exec();
   assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
+  const normalizedOrigin = normalizeTypeOfOrigin(db.typeOfOrigin);
+  if (normalizedOrigin && normalizedOrigin !== db.typeOfOrigin) {
+    db.typeOfOrigin = normalizedOrigin as IExternalDb['typeOfOrigin'];
+    await db.save();
+  }
   return db;
 }
 
@@ -99,7 +95,7 @@ async function atomicTableUpdate(
   if (updated) return updated;
 
   await ensureDbExists(externalDbId);
-  assertOrThrow(false, 404, 'Tabla no encontrada');
+  assertOrThrow(false, 404, getServerTexts().ERR_TABLE_NOT_FOUND_GENERIC);
 }
 
 // CRUD ExternalDb ---------------------------------------------
@@ -123,21 +119,18 @@ export const createExternalDb = async (
 };
 
 export const updateExternalDb = async (id: string, updates: ExternalDbPayload) => {
-  const sanitizedUpdates = updates.tables
-    ? { ...updates, tables: removeComputedParamsFromTables(updates.tables) }
-    : updates;
-  const updated = await ExternalDb.findByIdAndUpdate(id, sanitizedUpdates, {
+  const updated = await ExternalDb.findByIdAndUpdate(id, updates, {
     new: true,
     runValidators: true,
   }).exec();
 
-  assertOrThrow(updated, 404, 'Base externa no encontrada');
+  assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
   return updated;
 };
 
 export const deleteExternalDb = async (id: string) => {
   const db = await ExternalDb.findById(id).exec();
-  assertOrThrow(db, 404, 'Base externa no encontrada');
+  assertOrThrow(db, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
 
   // Eliminar colecciones dinámicas de la BD del tenant, no de la BD central.
   // Si no hay companyId/dataDbName (entrada muy antigua sin backfill), se omite
@@ -179,7 +172,6 @@ export const addTableToExternalDb = async (
   table: ITable,
   session?: mongoose.ClientSession
 ) => {
-  table = removeComputedParams(table);
   validateAndGetUniqueKey(table);
 
   return atomicTableUpdate(
@@ -198,7 +190,6 @@ export const updateTableToExternalDb = async (
 ) => {
   // Si el payload incluye cambios en params, validar uniqueKey
   if (updates.params) {
-    updates = { ...updates, params: updates.params.filter(param => param.computed !== true) };
     const temp: ITable = { name: tableName, params: updates.params } as ITable;
     validateAndGetUniqueKey(temp);
   }
@@ -250,7 +241,8 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
   const payloadWithOwner: ExternalDbPayload = { ...payload, companyId: oid(companyId) };
 
   const session = await mongoose.startSession();
-  assertOrThrow(session, 503, 'No se pudo iniciar sesión de base de datos');
+  const t = getServerTexts();
+  assertOrThrow(session, 503, t.ERR_SESSION_FAILED);
 
   try {
     let createdDb: IExternalDb | null = null;
@@ -258,7 +250,7 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
     await session.withTransaction(async () => {
       // Paso 1: Crear la base externa sin tablas (con companyId)
       const newDb = await createExternalDb(payloadWithOwner, session);
-      assertOrThrow(newDb, 500, 'Error al crear la base externa');
+      assertOrThrow(newDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
 
       const dbId = String(newDb._id);
 
@@ -310,6 +302,7 @@ type TableSuggestionExt = {
     populationMethod?: string;
     categories?: string[];
     discreteCount?: number;
+    expression?: LogicalRuleExpression;
   }>;
 };
 
@@ -351,6 +344,7 @@ async function autoCreateDefaultVirtualParams(externalDb: IExternalDb): Promise<
           populationMethod: (dp.populationMethod as 'manual' | 'excel' | 'logical_rule') ?? 'excel',
           categories: dp.categories,
           discreteCount: dp.discreteCount,
+          expression: dp.expression,
         });
       } catch (err) {
         console.warn(

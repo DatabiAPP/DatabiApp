@@ -5,9 +5,9 @@ process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
 const { getReportCatalog, getReportCatalogForTables, getReportStrategy } = await import(
-  './reportRegistry.js'
+  '../reports/reportRegistry.js'
 );
-const { parseReportDate } = await import('./dateUtils.js');
+const { parseReportDate } = await import('../reports/dateUtils.js');
 
 test('expone el catálogo de reportes registrados', () => {
   const catalog = getReportCatalog();

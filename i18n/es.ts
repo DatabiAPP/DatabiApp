@@ -11,6 +11,7 @@ export const es = {
   ERR_EXTERNAL_DB_DATA_REQUIRED: 'Datos de base externa requeridos',
   ERR_EXTERNAL_DB_UPDATE_REQUIRED: 'Datos de actualización requeridos',
   ERR_EXTERNAL_DB_COMPANY_MISMATCH: 'La conexión no pertenece a la compañía indicada',
+  ERR_EXTERNAL_DB_CREATE_FAILED: 'Error al crear la base externa',
   ERR_TABLE_NOT_FOUND: (tableName: string) =>
     `Tabla "${tableName}" no encontrada en la base de datos`,
   ERR_TABLE_NOT_FOUND_GENERIC: 'Tabla no encontrada',
@@ -23,6 +24,8 @@ export const es = {
 
   // VirtualParams
   VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
+  VIRTUALPARAM_LOGICAL_RULE_NOT_EDITABLE: (paramName: string) =>
+    `El parámetro calculado "${paramName}" no es editable`,
   VIRTUALPARAM_DUPLICATE_NAME: 'Ya existe un parámetro enriquecido con ese nombre en esta tabla',
   VIRTUALPARAM_NAME_REQUIRED: 'El nombre del parámetro enriquecido es requerido',
   VIRTUALPARAM_TYPE_REQUIRED: 'El tipo del parámetro enriquecido es requerido',

@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { Types, type PipelineStage } from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
@@ -15,12 +15,19 @@ import {
 import type {
   ITable,
   IParam,
+  VirtualParam,
   IPaginatedRequest,
   IPaginationInfo,
   IPaginatedResponse,
   ITableDataRequest,
 } from '@ikxvxn/databi-sharedtypes';
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
+import { buildLogicalRuleSetStage } from '../utils/logicalRuleCompiler.js';
+import {
+  getCalculatedLogicalRules,
+  getSharedLogicalRuleParams,
+} from '../utils/logicalRuleMetadata.js';
+import { getUtcDayRangeFromDisplayDate } from '../utils/dateUtils.js';
 
 export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
@@ -49,47 +56,49 @@ function buildSearchFilter(
   for (const param of targetParams) {
     const type = param.type.toLowerCase();
 
-    if (type === 'string') {
+    if (type === 'date' || type === 'datetime' || type === 'timestamp') {
+      const dayRange = getUtcDayRangeFromDisplayDate(searchTrimmed);
+      if (dayRange) {
+        conditions.push({ [param.name]: { $gte: dayRange.start, $lt: dayRange.end } });
+      }
+    } else if (type === 'string') {
       conditions.push({ [param.name]: { $regex: searchTrimmed, $options: 'i' } });
     } else if ((type === 'number' || type === 'int' || type === 'float') && isNumericSearch) {
       conditions.push({ [param.name]: searchAsNumber });
     }
-    // Nota: se puede expandir para date y boolean en el futuro
   }
 
   if (conditions.length === 0) return {};
   return { $or: conditions };
 }
 
-function addItemInventoryCalculatedFields(
-  rows: Record<string, unknown>[],
-  tableName: string
-): Record<string, unknown>[] {
-  if (tableName !== 'ItemInventory') return rows;
-
-  const toNumber = (value: unknown): number => {
-    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-    if (typeof value === 'string' && value.trim() !== '') {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : 0;
-    }
-    return 0;
-  };
-
-  return rows.map(row => ({
-    ...row,
-    totalQuantity: toNumber(row.QuantityOnHand) + toNumber(row.QuantityOnOrder),
+// Combina parámetros persistidos con reglas lógicas disponibles por defecto.
+function mergeVirtualParamSchema(
+  persistedParams: Awaited<ReturnType<typeof getVirtualParamsByTable>>,
+  defaultRules: ReturnType<typeof getSharedLogicalRuleParams>,
+  aliases: Record<string, string> | undefined
+): IParam[] {
+  const params: IParam[] = persistedParams.map(param => ({
+    name: param.name,
+    alias: aliases?.[param.name] ?? param.name,
+    type: param.parameterType,
+    isKey: false,
+    populationMethod: param.populationMethod,
   }));
-}
 
-const itemInventoryTotalQuantityParam: IParam = {
-  name: 'totalQuantity',
-  alias: 'Cantidad Total',
-  type: 'number',
-  visible: true,
-  computed: true,
-  isKey: false,
-};
+  for (const rule of defaultRules) {
+    if (!params.some(param => param.name === rule.name)) {
+      params.push({
+        name: rule.name,
+        alias: aliases?.[rule.name] ?? rule.name,
+        type: rule.parameterType,
+        isKey: false,
+        populationMethod: 'logical_rule',
+      });
+    }
+  }
+  return params;
+}
 
 /**
  * Obtiene los datos paginados de una tabla dinámica.
@@ -128,6 +137,22 @@ export async function getTableData(
   const registry = DynamicModelRegistry.getInstance();
   const collectionName = registry.getCollectionName(tableName, externalDbId);
   const DynModel = registry.getDynamicModel(tenantConn, collectionName, table.params);
+  const virtualParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
+  const defaultLogicalRules = getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName);
+  const calculatedFields = getCalculatedLogicalRules(
+    externalDb.typeOfOrigin,
+    tableName,
+    virtualParams
+  );
+
+  const calculatedFieldsStage = buildLogicalRuleSetStage(calculatedFields, {
+    databaseId: externalDbId,
+    tableName,
+  });
 
   // Construir query de MongoDB
   const mongoQuery: Record<string, unknown> = {};
@@ -136,10 +161,14 @@ export async function getTableData(
     externalDb.typeOfOrigin,
     table.name
   );
+  const searchableParams = [
+    ...visibleTableParams,
+    ...mergeVirtualParamSchema(virtualParams, defaultLogicalRules, undefined),
+  ];
 
   // Búsqueda en campos (multi-tipo con nueva función)
-  if (search && visibleTableParams.length > 0) {
-    const searchFilter = buildSearchFilter(search, visibleTableParams, searchColumns);
+  if (search && searchableParams.length > 0) {
+    const searchFilter = buildSearchFilter(search, searchableParams, searchColumns);
     Object.assign(mongoQuery, searchFilter);
   }
 
@@ -154,18 +183,33 @@ export async function getTableData(
     sortOptions[sortBy] = sortOrder === 'asc' ? 1 : -1;
   }
 
-  // Ejecutar consulta paginada en paralelo con count
-  const [data, totalItems] = await Promise.all([
-    DynModel.find(mongoQuery).sort(sortOptions).skip(skip).limit(safeLimit).lean().exec(),
-    DynModel.countDocuments(mongoQuery).exec(),
+  const dataPipeline: PipelineStage[] = [];
+  if (calculatedFieldsStage) dataPipeline.push(calculatedFieldsStage);
+  dataPipeline.push({ $match: mongoQuery });
+  if (Object.keys(sortOptions).length > 0) dataPipeline.push({ $sort: sortOptions });
+  dataPipeline.push({ $skip: skip }, { $limit: safeLimit });
+
+  const countPipeline: PipelineStage[] = [];
+  if (calculatedFieldsStage) countPipeline.push(calculatedFieldsStage);
+  countPipeline.push({ $match: mongoQuery }, { $count: 'total' });
+
+  // El cálculo ocurre en MongoDB antes de filtrar, ordenar y paginar.
+  const [data, countRows] = await Promise.all([
+    DynModel.aggregate<Record<string, unknown>>(dataPipeline).exec(),
+    DynModel.aggregate<{ total: number }>(countPipeline).exec(),
   ]);
+  const totalItems = countRows[0]?.total ?? 0;
 
   // Mover cada VirtualParam a row.virtualParams[name] (fuera del top-level del row).
   // geolocation se resuelve a { provincia, canton, distrito } (mismo shape que
   // GET /geo/distritos/:idDistrito/ancestry) para que el cliente pre-seleccione
   // el editor en cascada sin parsear strings ni resolver IDs por su cuenta.
-  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
-  const virtualParamNames = virtualParams.map(vp => vp.name);
+  const virtualParamNames = Array.from(
+    new Set([
+      ...virtualParams.map(param => param.name),
+      ...defaultLogicalRules.map(rule => rule.name),
+    ])
+  );
   const geoParamNames = new Set(
     virtualParams.filter(vp => vp.parameterType === 'geolocation').map(vp => vp.name)
   );
@@ -207,7 +251,6 @@ export async function getTableData(
   resolvedData = resolvedData.map(row =>
     removeConfigurationParamFields(row, externalDb.typeOfOrigin, table.name)
   );
-  resolvedData = addItemInventoryCalculatedFields(resolvedData, tableName);
 
   const totalPages = Math.ceil(totalItems / safeLimit);
 
@@ -241,29 +284,25 @@ export async function getTableSchema(
     table.params ?? [],
     externalDb.typeOfOrigin,
     table.name
-  ).filter(param => param.computed !== true);
+  );
 
   // Obtener parámetros enriquecidos y convertirlos a IParam para que el cliente
   // los vea como columnas del visor.
-  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
   const aliasEntry = getTableAliasEntry(
     resolveOriginKey(String(externalDb.typeOfOrigin)),
     tableName,
     lang
   );
-  const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
-    name: vp.name,
-    alias: aliasEntry?.paramAliases?.[vp.name] ?? vp.name,
-    type: vp.parameterType,
-    isKey: false,
-  }));
-
-  if (
-    tableName === 'ItemInventory' &&
-    !virtualParamsAsIParam.some(p => p.name === 'totalQuantity')
-  ) {
-    virtualParamsAsIParam.push(itemInventoryTotalQuantityParam);
-  }
+  const virtualParamsAsIParam = mergeVirtualParamSchema(
+    virtualParams,
+    getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName),
+    aliasEntry?.paramAliases
+  );
 
   return {
     ...table,
@@ -307,30 +346,26 @@ export async function getTableFullSchema(
     (table.params ?? []) as Array<IParam & { visible?: boolean }>,
     externalDb.typeOfOrigin,
     table.name
-  ).filter(param => param.computed !== true);
+  );
 
   const visible = allParams.filter(p => p.visible === true);
   const hidden = allParams.filter(p => p.visible !== true);
 
-  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName);
+  const virtualParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
   const aliasEntry = getTableAliasEntry(
     resolveOriginKey(String(externalDb.typeOfOrigin)),
     tableName,
     lang
   );
-  const virtualParamsAsIParam: IParam[] = virtualParams.map(vp => ({
-    name: vp.name,
-    alias: aliasEntry?.paramAliases?.[vp.name] ?? vp.name,
-    type: vp.parameterType,
-    isKey: false,
-  }));
-
-  if (
-    tableName === 'ItemInventory' &&
-    !virtualParamsAsIParam.some(p => p.name === 'totalQuantity')
-  ) {
-    virtualParamsAsIParam.push(itemInventoryTotalQuantityParam);
-  }
+  const virtualParamsAsIParam = mergeVirtualParamSchema(
+    virtualParams,
+    getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName),
+    aliasEntry?.paramAliases
+  );
 
   return { visible: [...visible, ...virtualParamsAsIParam], hidden };
 }

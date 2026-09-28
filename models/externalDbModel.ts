@@ -45,7 +45,7 @@ const ExternalDbSchema = new Schema({
   typeOfOrigin: {
     type: String,
     enum: Object.keys(TypeOfOriginEnum) as TypeOfOrigin[],
-    default: 'quick_books_desktop' as TypeOfOrigin,
+    default: 'quickbooks_desktop' as TypeOfOrigin,
   },
   endpointUrl: { type: String, required: true },
   auth: { type: Schema.Types.Mixed }, // ej: { type: ('basic', 'user', ...), credentials: (user/password, token, ...) }

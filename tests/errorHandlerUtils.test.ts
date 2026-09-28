@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { asyncHandler, assertOrThrow } from './errorHandlerUtils.js';
+import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 
 test('assertOrThrow no lanza cuando la condición es verdadera', () => {
   assert.doesNotThrow(() => assertOrThrow(true, 400, 'no debería lanzar'));

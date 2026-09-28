@@ -51,6 +51,9 @@ const VirtualParamSchema = new Schema<VirtualParam>(
     defaultValue: {
       type: Schema.Types.Mixed,
     },
+    expression: {
+      type: String,
+    },
   },
   {
     timestamps: true,

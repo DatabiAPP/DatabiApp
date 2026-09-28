@@ -7,7 +7,7 @@ export interface ITablexParamsSuggestions {
   fields: IParam[];
   defaultParams?: Partial<VirtualParam>[];
   visible?: boolean;
-  progressiveSyncField: string;
+  progressiveSyncField?: string;
 }
 
 export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSuggestions[]> = {
@@ -46,7 +46,6 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
     {
       table: "AccountTaxLineInfo",
       alias: "Información de línea de impuesto de cuenta",
-      progressiveSyncField: "",
       fields: [
         { name: "TaxLineID", type: "number", isKey: true },
         { name: "TaxLineName", type: "string" },
@@ -330,7 +329,6 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "zone", parameterType: "text", populationMethod: "excel" },
         { name: "route", parameterType: "text", populationMethod: "excel" },
         { name: "category", parameterType: "text", populationMethod: "excel" },
-        { name: "clientType", parameterType: "text", populationMethod: "excel" },
         { name: "executive", parameterType: "text", populationMethod: "excel" },
         { name: "activeAnalysis", parameterType: "text", populationMethod: "excel" },
         { name: "contact", parameterType: "text", populationMethod: "excel" },

@@ -124,7 +124,6 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           TotalValue: "Valor Total",
           InventoryDate: "Fecha de Inventario",
           QuantityOnSalesOrder: "Cantidad en Orden de Venta",
-          totalQuantity: "Cantidad Total",
         },
         paramAliases: {
           businessLine: "Línea de negocio",
@@ -137,6 +136,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           VATRate: "Tasa de IVA",
           clientMargin: "Margen del Cliente",
           publicPrice: "Precio Público",
+          totalQuantity: "Cantidad Total",
         },
       },
       Account: {

@@ -1,4 +1,5 @@
 import { Document, Types } from "mongoose";
+import type { VirtualPopulationMethod } from "./virtualparam";
 
 export enum DataSourceStatusEnum {
   inactive = 0,
@@ -55,7 +56,7 @@ export interface IParam {
   isKey?: boolean;
   visible?: boolean; // visibilidad del parámetro en columnas de tablas y en filtros de consultas
   configurationParam?: boolean; // si true, cliente no lo muestra ni en columna ni en vista avanzada
-  populationMethod?: import("./virtualparam").VirtualPopulationMethod;
+  populationMethod?: VirtualPopulationMethod;
 }
 
 export interface ITable {

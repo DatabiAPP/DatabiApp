@@ -74,6 +74,7 @@ export const generalInfoSchemaByOrigin: GeneralInfoByOrigin = {
       { kind: "field", key: "AverageCost" },
       { kind: "field", key: "QuantityOnHand" },
       { kind: "field", key: "QuantityOnOrder" },
+      { kind: "param", name: "publicPrice" },
       { kind: "param", name: "totalQuantity" },
       { kind: "field", key: "ReorderPoint" },
       { kind: "field", key: "IsActive" },

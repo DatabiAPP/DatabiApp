@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import type { ReportParameterDefinition } from '@/api/reportServices';
 import type { ReportFilterDefinition } from '@ikxvxn/databi-sharedtypes';
+import { isValidDisplayDateRange } from '@/components/reports/reportDatePresets';
 
 export type ReportFilterOperator =
   | 'equals'
@@ -110,8 +111,6 @@ interface ReportAdvancedFiltersProps extends Omit<
   | 'open'
   | 'onOpenChange'
   | 'onApply'
-  | 'startDate'
-  | 'endDate'
   | 'startDateInput'
   | 'endDateInput'
   | 'datePreset'
@@ -182,6 +181,8 @@ export default function ReportAdvancedFiltersModal({
   onComparePreviousYearChange,
   disabled = false,
 }: ReportAdvancedFiltersModalProps) {
+  const canApply = !dateFilters.length || isValidDisplayDateRange(startDateInput, endDateInput);
+
   const addGroup = () => {
     const next = parameters.find(
       (parameter) => !groupBy.some((group) => group.key === parameter.key)
@@ -244,41 +245,35 @@ export default function ReportAdvancedFiltersModal({
                     </SelectContent>
                   </Select>
                 </div>
-                {customPeriodActive && (
-                  <div className="space-y-1.5">
-                    <Label>{dateLabels.start}</Label>
-                    <Input
-                      value={startDateInput}
-                      onChange={(event) => onStartDateChange(event.target.value)}
-                      disabled={disabled}
-                      placeholder={labels.dateInputPlaceholder}
-                    />
-                  </div>
-                )}
-                {customPeriodActive && (
-                  <div className="space-y-1.5">
-                    <Label>{dateLabels.end}</Label>
-                    <Input
-                      value={endDateInput}
-                      onChange={(event) => onEndDateChange(event.target.value)}
-                      disabled={disabled}
-                      placeholder={labels.dateInputPlaceholder}
-                    />
-                  </div>
-                )}
-              </div>
-              {dateFilters.length > 0 && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={comparePreviousYear}
-                    onChange={(event) => onComparePreviousYearChange(event.target.checked)}
+                <div className="space-y-1.5">
+                  <Label>{dateLabels.start}</Label>
+                  <Input
+                    value={startDateInput}
+                    onChange={(event) => onStartDateChange(event.target.value)}
                     disabled={disabled}
-                    className="size-4 rounded border-input accent-primary"
+                    placeholder={labels.dateInputPlaceholder}
                   />
-                  <span>{labels.comparePreviousYear}</span>
-                </label>
-              )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{dateLabels.end}</Label>
+                  <Input
+                    value={endDateInput}
+                    onChange={(event) => onEndDateChange(event.target.value)}
+                    disabled={disabled}
+                    placeholder={labels.dateInputPlaceholder}
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={comparePreviousYear}
+                  onChange={(event) => onComparePreviousYearChange(event.target.checked)}
+                  disabled={disabled}
+                  className="size-4 rounded border-input accent-primary"
+                />
+                <span>{labels.comparePreviousYear}</span>
+              </label>
             </section>
           )}
 
@@ -491,7 +486,7 @@ export default function ReportAdvancedFiltersModal({
         </div>
 
         <div className="flex justify-end border-t pt-4">
-          <Button type="button" onClick={onApply}>
+          <Button type="button" onClick={onApply} disabled={disabled || !canApply}>
             {labels.close}
           </Button>
         </div>
@@ -541,8 +536,13 @@ export function ReportAdvancedFilters({
         open={open}
         onOpenChange={setOpen}
         onApply={() => {
-          onApply(draft);
-          setOpen(false);
+          if (
+            !modalProps.dateFilters.length ||
+            isValidDisplayDateRange(draft.startDateInput, draft.endDateInput)
+          ) {
+            onApply(draft);
+            setOpen(false);
+          }
         }}
         startDateInput={draft.startDateInput}
         endDateInput={draft.endDateInput}
@@ -561,9 +561,21 @@ export function ReportAdvancedFilters({
           }))
         }
         onStartDateChange={(startDateInput) =>
-          setDraft((current) => ({ ...current, startDateInput }))
+          setDraft((current) => ({
+            ...current,
+            startDateInput,
+            datePreset: '',
+            customPeriodActive: true,
+          }))
         }
-        onEndDateChange={(endDateInput) => setDraft((current) => ({ ...current, endDateInput }))}
+        onEndDateChange={(endDateInput) =>
+          setDraft((current) => ({
+            ...current,
+            endDateInput,
+            datePreset: '',
+            customPeriodActive: true,
+          }))
+        }
         onGroupByChange={(groupBy) => setDraft((current) => ({ ...current, groupBy }))}
         onFiltersChange={(filters) => setDraft((current) => ({ ...current, filters }))}
       />

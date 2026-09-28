@@ -7,6 +7,7 @@ import { StatItem } from '@/components/statItem';
 import { ENTITY_CARD_CLASS_NAME } from '@/components/entityCardStyles';
 import { EntityStatusBar } from '@/components/entityStatusBar';
 import type { NormalizedDataSource } from '@/store/dataSourceSlice';
+import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 
 interface DataSourceCardProps {
   source?: NormalizedDataSource & { typeOfOriginFormatted?: string };
@@ -78,7 +79,7 @@ export function DataSourceCard({
                     {source?.typeOfOriginFormatted ?? source?.typeOfOrigin}
                   </StatItem>
                   <StatItem icon={CalendarPlus} dateTime={String(source?.createdAt)}>
-                    {String(source?.createdAt)?.slice(0, 10)}
+                    {source?.createdAt ? formatDateDDMMYYYY(String(source.createdAt)) : '-'}
                   </StatItem>
                 </>
               )}

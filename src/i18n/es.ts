@@ -503,7 +503,7 @@ export const es = {
       selectFilters: 'Seleccione filtros',
       dbPlaceholder: 'Seleccionar base de datos...',
       tablePlaceholder: 'Seleccionar tabla...',
-      searchPlaceholder: 'Buscar en los datos...',
+      searchPlaceholder: 'Buscar en los resultados...',
       noSelection: 'Selecciona una base de datos y tabla para ver sus datos',
       noData: 'No hay datos para mostrar',
       loadingText: 'Cargando datos...',

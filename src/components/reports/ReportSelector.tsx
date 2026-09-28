@@ -61,6 +61,7 @@ function ReportSelector({
       <div className="flex-1">
         <SubseccionTitleGroup title={labels.selectReport} ordinal={2} />
         <Select
+          key={selectedSourceId || 'no-source'}
           value={selectedReportKey || undefined}
           onValueChange={onReportChange}
           disabled={disabled || !selectedSourceId || reports.length === 0}

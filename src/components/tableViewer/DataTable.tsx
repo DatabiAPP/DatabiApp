@@ -16,6 +16,9 @@ import {
   AlertCircle,
   ArrowDown10,
   ArrowDownAZ,
+  CalendarArrowDown,
+  CalendarArrowUp,
+  CalendarDays,
   ArrowUp10,
   ArrowUpAZ,
   ArrowUpDown,
@@ -23,6 +26,7 @@ import {
   Eye,
 } from 'lucide-react';
 import type { TableColumn } from '@/types/tableViewer';
+import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
 
 type TableSortState = { key: string; direction: 'asc' | 'desc' };
 
@@ -38,6 +42,7 @@ interface DataTableProps {
   onRowDetail?: (row: Record<string, unknown>) => void;
   rowDetailTooltip?: string;
   stickyHeader?: boolean;
+  summaryRow?: Record<string, unknown>;
   fillEmptyRows?: boolean;
   loadingMode?: 'auto' | 'skeleton' | 'spinner';
   fitContent?: boolean;
@@ -59,8 +64,18 @@ interface DataTableProps {
 /**
  * Formatea el valor de una celda para mostrar.
  */
-function formatCellValue(value: unknown, boolLabels: { true: string; false: string }): string {
+function formatCellValue(
+  value: unknown,
+  boolLabels: { true: string; false: string },
+  columnType = ''
+): string {
   if (value === null || value === undefined) return '-';
+
+  if (columnType.toLowerCase().includes('date') || value instanceof Date) {
+    if (typeof value === 'string' || typeof value === 'number' || value instanceof Date) {
+      return formatDateDDMMYYYY(value);
+    }
+  }
 
   if (typeof value === 'boolean') {
     return value ? boolLabels.true : boolLabels.false;
@@ -70,18 +85,14 @@ function formatCellValue(value: unknown, boolLabels: { true: string; false: stri
     return String(value);
   }
 
-  if (value instanceof Date) {
-    return value.toLocaleDateString();
-  }
-
   if (Array.isArray(value)) {
-    return value.map((item) => formatCellValue(item, boolLabels)).join(', ');
+    return value.map((item) => formatCellValue(item, boolLabels, columnType)).join(', ');
   }
 
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>;
     if ('value' in record && Object.keys(record).length === 1) {
-      return formatCellValue(record.value, boolLabels);
+      return formatCellValue(record.value, boolLabels, columnType);
     }
 
     if ('name' in record && typeof record.name === 'string') {
@@ -111,7 +122,20 @@ function getColumnType(column: TableColumn): string {
 
 function isSortableColumn(column: TableColumn): boolean {
   const type = getColumnType(column);
+  return (
+    type.includes('numeric') ||
+    type.includes('date') ||
+    ['number', 'decimal', 'integer'].includes(type)
+  );
+}
+
+function isNumericColumn(column: TableColumn): boolean {
+  const type = getColumnType(column);
   return type.includes('numeric') || ['number', 'decimal', 'integer'].includes(type);
+}
+
+function isDateColumn(column: TableColumn): boolean {
+  return getColumnType(column).includes('date');
 }
 
 function isStringColumn(column: TableColumn): boolean {
@@ -130,6 +154,7 @@ function DataTable({
   onRowDetail,
   rowDetailTooltip = 'Ver detalle del registro',
   stickyHeader = true,
+  summaryRow,
   fillEmptyRows = true,
   loadingMode = 'auto',
   fitContent = false,
@@ -158,6 +183,24 @@ function DataTable({
 
     const sortColumn = columns.find((column) => column.key === sortState.key);
     return [...data].sort((left, right) => {
+      if (sortColumn && isDateColumn(sortColumn)) {
+        const leftValue = getDateTimestamp(
+          getCellValue(left, sortState.key) as Date | string | number
+        );
+        const rightValue = getDateTimestamp(
+          getCellValue(right, sortState.key) as Date | string | number
+        );
+        const leftIsInvalid = leftValue === null;
+        const rightIsInvalid = rightValue === null;
+
+        if (leftIsInvalid && rightIsInvalid) return 0;
+        if (leftIsInvalid) return 1;
+        if (rightIsInvalid) return -1;
+
+        const result = leftValue - rightValue;
+        return sortState.direction === 'asc' ? result : -result;
+      }
+
       if (sortStringColumns && sortColumn && isStringColumn(sortColumn)) {
         const result = String(getCellValue(left, sortState.key) ?? '').localeCompare(
           String(getCellValue(right, sortState.key) ?? ''),
@@ -258,7 +301,8 @@ function DataTable({
                 const sortDirection =
                   sortStates.find((state) => state.key === col.key)?.direction ??
                   (sortState?.key === col.key ? sortState.direction : null);
-                const numeric = isSortableColumn(col);
+                const numeric = isNumericColumn(col);
+                const date = isDateColumn(col);
 
                 return (
                   <TableHead
@@ -286,17 +330,23 @@ function DataTable({
                       >
                         {col.label}
                         {sortDirection === 'asc' ? (
-                          numeric ? (
+                          date ? (
+                            <CalendarArrowUp className="size-4" aria-hidden="true" />
+                          ) : numeric ? (
                             <ArrowUp10 className="size-4" aria-hidden="true" />
                           ) : (
                             <ArrowDownAZ className="size-4" aria-hidden="true" />
                           )
                         ) : sortDirection === 'desc' ? (
-                          numeric ? (
+                          date ? (
+                            <CalendarArrowDown className="size-4" aria-hidden="true" />
+                          ) : numeric ? (
                             <ArrowDown10 className="size-4" aria-hidden="true" />
                           ) : (
                             <ArrowUpAZ className="size-4" aria-hidden="true" />
                           )
+                        ) : date ? (
+                          <CalendarDays className="size-4" aria-hidden="true" />
                         ) : (
                           <ArrowUpDown className="size-4" aria-hidden="true" />
                         )}
@@ -317,7 +367,7 @@ function DataTable({
               {columns.map((col) => (
                 <TableCell
                   key={col.key}
-                  className={isSortableColumn(col) ? 'text-right' : undefined}
+                  className={isNumericColumn(col) ? 'text-right' : undefined}
                 >
                   <Skeleton className="h-5 w-full" />
                 </TableCell>
@@ -327,11 +377,13 @@ function DataTable({
           ))
         ) : (
           <>
-            {sortedData.map((row, rowIdx) => (
+            {(summaryRow ? [summaryRow, ...sortedData] : sortedData).map((row, rowIdx) => (
               <TableRow
-                key={rowIdx}
+                key={row.rowType === 'summary' ? 'summary-row' : `data-row-${rowIdx}`}
                 className={[
-                  row.rowType === 'summary' ? 'font-bold' : '',
+                  row.rowType === 'summary'
+                    ? 'sticky top-10 z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
+                    : '',
                   row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
                   onRowDetail
                     ? 'cursor-pointer hover:bg-primary/10 transition-colors'
@@ -344,11 +396,11 @@ function DataTable({
                 {columns.map((col) => (
                   <TableCell
                     key={col.key}
-                    className={isSortableColumn(col) ? 'text-right' : undefined}
+                    className={isNumericColumn(col) ? 'text-right' : undefined}
                   >
                     {col.render
                       ? col.render(getCellValue(row, col.key), row)
-                      : formatCellValue(getCellValue(row, col.key), boolLabels)}
+                      : formatCellValue(getCellValue(row, col.key), boolLabels, col.type)}
                   </TableCell>
                 ))}
                 {onRowDetail && (

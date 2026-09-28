@@ -62,8 +62,6 @@ export default function ClientReportsPage() {
         groupTotal: texts.groupTotal,
         emptyGroup: texts.emptyGroup,
         noGrouping: texts.noGrouping,
-        filterBy: texts.filterBy,
-        noFilter: texts.noFilter,
         filterValuePlaceholder: texts.filterValuePlaceholder,
         loading: texts.loading,
         noResults: texts.noResults,

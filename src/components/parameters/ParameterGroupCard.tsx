@@ -5,6 +5,7 @@ import { ParameterCardShell } from '@/components/parameters/ParameterCardShell';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { VirtualParam, VirtualParameterStatus } from '@ikxvxn/databi-sharedtypes';
 import type { StatusConfig } from '@/config/pagesSchema';
+import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 
 interface ParameterGroupCardProps {
   tableLabel: string;
@@ -46,7 +47,7 @@ export function ParameterGroupCard({
   const dominantStatusConfig = statusConfig[dominantStatus];
   const createdAtValue =
     dataSourceCreatedAt instanceof Date ? dataSourceCreatedAt.toISOString() : dataSourceCreatedAt;
-  const createdAt = createdAtValue ? String(createdAtValue).slice(0, 10) : undefined;
+  const createdAt = createdAtValue ? formatDateDDMMYYYY(createdAtValue) : undefined;
 
   return (
     <ParameterCardShell

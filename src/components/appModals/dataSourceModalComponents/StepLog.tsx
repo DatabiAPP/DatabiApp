@@ -6,6 +6,7 @@ import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
 import { LogEventType } from '@/types/dataSourceModal';
 import type { LogEntry } from '@/types/dataSourceModal';
+import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 import { PlugZap, RefreshCw, CheckCircle, XCircle, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -83,13 +84,7 @@ const MOCK_LOGS: LogEntry[] = [
 ];
 
 const formatDate = (date: Date): string => {
-  return new Intl.DateTimeFormat('es', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return formatDateDDMMYYYY(date);
 };
 
 const StepLog = ({ isActive = true, logs }: Props) => {

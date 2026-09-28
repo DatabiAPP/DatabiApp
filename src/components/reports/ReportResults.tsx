@@ -7,6 +7,7 @@ import DataTable from '@/components/tableViewer/DataTable';
 import { TableState } from '@/components/tableState';
 import type { TableColumn } from '@/types/tableViewer';
 import type { ReportSummary } from '@/api/reportServices';
+import { buildSummaryRow } from '@/components/reports/reportViewUtils';
 
 interface ReportResultsProps {
   error: string | null;
@@ -39,10 +40,6 @@ interface ReportResultsProps {
     nextText: string;
     goToPageText: string;
   };
-}
-
-function isNumericColumn(column: TableColumn): boolean {
-  return ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '');
 }
 
 function getStateContent({
@@ -106,23 +103,7 @@ export default function ReportResults({
     emptyText,
     initialStateText,
   });
-  const summaryRow = summary
-    ? columns.reduce<Record<string, unknown>>(
-        (row, column) => {
-          const labelColumn = columns.find((candidate) => !isNumericColumn(candidate));
-          if (column.key === labelColumn?.key) {
-            row[column.key] = summary.label;
-          } else if (column.key in summary.values) {
-            row[column.key] = summary.values[column.key];
-          } else {
-            row[column.key] = '-';
-          }
-          return row;
-        },
-        { rowType: 'summary' }
-      )
-    : null;
-  const tableRows = currentPage === 1 && summaryRow ? [summaryRow, ...rows] : rows;
+  const summaryRow = buildSummaryRow(columns, summary);
 
   return (
     <>
@@ -132,7 +113,7 @@ export default function ReportResults({
         <>
           <DataTable
             columns={columns}
-            data={tableRows}
+            data={rows}
             loading={loading}
             loadingMode="spinner"
             emptyText={emptyText}
@@ -142,6 +123,7 @@ export default function ReportResults({
             fillEmptyRows={false}
             fitContent
             stickyHeader
+            summaryRow={summaryRow ?? undefined}
             enableSorting
             sortData={false}
             sortStringColumns

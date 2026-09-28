@@ -12,6 +12,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SearchInput } from '@/components/searchInput';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { ActionButton } from '@/components/ui/action-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -25,13 +27,11 @@ import {
   type ReportFilterState,
 } from '@/components/reports/ReportAdvancedFiltersModal';
 import ReportResults from '@/components/reports/ReportResults';
-import type { ReportExportSection } from '@/components/reports/export';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import {
   fetchReports,
   type ClientReportDefinition,
-  type ReportColumnDefinition,
   type ReportRequest,
   type ReportExecutionResponse,
   type ReportComparisonResponse,
@@ -39,216 +39,31 @@ import {
 } from '@/api/reportServices';
 import { useErrorHandler } from '@/hooks/useErrorHandler';
 import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
-import type { TableColumn } from '@/types/tableViewer';
 import {
   DATE_PRESET_KEYS,
   getDateRangeForPreset,
+  toDisplayDate,
+  toIsoDateFromDisplay,
   type DatePresetKey,
 } from '@/components/reports/reportDatePresets';
+import {
+  applyLocalFilters,
+  buildLocalReportRows,
+  calculateLocalSummary,
+  getGroupColumnKey,
+  REPORT_GROUP_COLUMN_PREFIX,
+  type ReportSortState,
+} from '@/components/reports/reportViewUtils';
+import {
+  mapReportAliases,
+  type ReportAliasDefinition,
+} from '@/components/reports/reportCatalogUtils';
+import { buildComparisonColumns, buildReportColumns } from '@/components/reports/reportColumnUtils';
+import { buildExportSections } from '@/components/reports/reportExportSections';
 
 const ITEMS_PER_PAGE = 50;
-const REPORT_GROUP_COLUMN_PREFIX = '__reportGroupColumn';
 
-type ReportSortState = { key: string; direction: 'asc' | 'desc' };
-
-function getGroupColumnKey(index: number): string {
-  return `${REPORT_GROUP_COLUMN_PREFIX}${index}`;
-}
-
-function normalizeValue(value: unknown): string {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('es-CR');
-}
-
-function getRowValue(row: Record<string, unknown>, key: string): unknown {
-  return key.split('.').reduce<unknown>((value, part) => {
-    if (!value || typeof value !== 'object') return undefined;
-    return (value as Record<string, unknown>)[part];
-  }, row);
-}
-
-function compareValues(leftValue: unknown, rightValue: unknown, direction: 'asc' | 'desc'): number {
-  const leftNumber = Number(leftValue);
-  const rightNumber = Number(rightValue);
-  const result =
-    Number.isFinite(leftNumber) && Number.isFinite(rightNumber)
-      ? leftNumber - rightNumber
-      : normalizeValue(leftValue).localeCompare(normalizeValue(rightValue), 'es');
-
-  return direction === 'desc' ? -result : result;
-}
-
-function compareRows(
-  left: Record<string, unknown>,
-  right: Record<string, unknown>,
-  sortState: ReportSortState
-): number {
-  return compareValues(
-    getRowValue(left, sortState.key),
-    getRowValue(right, sortState.key),
-    sortState.direction
-  );
-}
-
-function matchesFilter(value: unknown, filter: ReportFilterState): boolean {
-  if (!filter.value.trim()) return true;
-  const rawValue = String(value ?? '');
-  const normalizedValue = normalizeValue(rawValue);
-  const normalizedFilter = normalizeValue(filter.value);
-  const numericValue = Number(value);
-  const numericFilter = Number(filter.value);
-  const isNumeric = Number.isFinite(numericValue) && Number.isFinite(numericFilter);
-
-  switch (filter.operator) {
-    case 'equals':
-      return isNumeric ? numericValue === numericFilter : normalizedValue === normalizedFilter;
-    case 'notEquals':
-      return isNumeric ? numericValue !== numericFilter : normalizedValue !== normalizedFilter;
-    case 'greaterThan':
-      return isNumeric && numericValue > numericFilter;
-    case 'greaterThanOrEqual':
-      return isNumeric && numericValue >= numericFilter;
-    case 'lessThan':
-      return isNumeric && numericValue < numericFilter;
-    case 'lessThanOrEqual':
-      return isNumeric && numericValue <= numericFilter;
-    case 'between': {
-      const secondValue = Number(filter.secondValue);
-      return (
-        isNumeric &&
-        Number.isFinite(secondValue) &&
-        numericValue >= numericFilter &&
-        numericValue <= secondValue
-      );
-    }
-    case 'contains':
-      return normalizedValue.includes(normalizedFilter);
-    case 'notContains':
-      return !normalizedValue.includes(normalizedFilter);
-    case 'startsWith':
-      return normalizedValue.startsWith(normalizedFilter);
-    case 'endsWith':
-      return normalizedValue.endsWith(normalizedFilter);
-    case 'caseSensitiveEquals':
-      return rawValue === filter.value;
-    default:
-      return false;
-  }
-}
-
-function applyLocalGrouping(
-  sourceRows: Record<string, unknown>[],
-  groupBy: ReportSortState[],
-  columns: ReportColumnDefinition[],
-  groupTotalLabel: string,
-  emptyGroupLabel: string,
-  sortState: ReportSortState | null
-): Record<string, unknown>[] {
-  if (groupBy.length === 0) return sourceRows;
-
-  const rowsWithGroupValues = sourceRows.map((row) => ({
-    ...row,
-    ...Object.fromEntries(
-      groupBy.map((group, index) => [
-        getGroupColumnKey(index),
-        String(getRowValue(row, group.key) ?? emptyGroupLabel),
-      ])
-    ),
-  }));
-
-  const buildGroups = (
-    rows: Record<string, unknown>[],
-    level: number
-  ): Record<string, unknown>[] => {
-    const groups = new Map<string, { value: string; rows: Record<string, unknown>[] }>();
-    const group = groupBy[level];
-    const groupColumnKey = getGroupColumnKey(level);
-
-    rows.forEach((sourceRow) => {
-      const groupValue = String(sourceRow[groupColumnKey] ?? emptyGroupLabel);
-      const normalizedGroupValue = normalizeValue(groupValue);
-      const current = groups.get(normalizedGroupValue) ?? { value: groupValue, rows: [] };
-      current.rows.push(sourceRow);
-      groups.set(normalizedGroupValue, current);
-    });
-
-    return [...groups.values()]
-      .sort((left, right) => {
-        const leftIsEmpty = normalizeValue(left.value) === normalizeValue(emptyGroupLabel);
-        const rightIsEmpty = normalizeValue(right.value) === normalizeValue(emptyGroupLabel);
-        if (leftIsEmpty !== rightIsEmpty) return leftIsEmpty ? 1 : -1;
-        return compareValues(left.value, right.value, group.direction);
-      })
-      .flatMap((group) => {
-        const details: Record<string, unknown>[] =
-          level === groupBy.length - 1
-            ? group.rows
-                .map((row) => ({
-                  ...row,
-                  rowType: 'detail',
-                }))
-                .sort((left, right) => (sortState ? compareRows(left, right, sortState) : 0))
-            : buildGroups(group.rows, level + 1);
-        const totals = columns.reduce<Record<string, number>>((result, column) => {
-          if (column.type !== 'number') return result;
-          const total = group.rows.reduce((sum, row) => {
-            const value = Number(row[column.key]);
-            return Number.isFinite(value) ? sum + value : sum;
-          }, 0);
-          if (total !== 0) result[column.key] = total;
-          return result;
-        }, {});
-        const subtotal = {
-          [groupColumnKey]: `${groupTotalLabel} ${group.value}`,
-          ...totals,
-          rowType: 'subtotal',
-        };
-        return [...details, subtotal];
-      });
-  };
-
-  return buildGroups(rowsWithGroupValues, 0);
-}
-
-function applyLocalReportView(
-  sourceRows: Record<string, unknown>[],
-  options: {
-    groupBy: ReportSortState[];
-    filters: ReportFilterState[];
-    search: string;
-    sortState: { key: string; direction: 'asc' | 'desc' } | null;
-    groupTotalLabel: string;
-    emptyGroupLabel: string;
-  },
-  columns: ReportColumnDefinition[]
-): Record<string, unknown>[] {
-  const normalizedSearch = normalizeValue(options.search.trim());
-  const filteredRows = sourceRows.filter((row) => {
-    const matchesFilters = options.filters.every((filter) =>
-      matchesFilter(getRowValue(row, filter.key), filter)
-    );
-    const matchesSearch =
-      !normalizedSearch ||
-      Object.values(row).some((value) => normalizeValue(value).includes(normalizedSearch));
-    return matchesFilters && matchesSearch;
-  });
-  const groupedRows = applyLocalGrouping(
-    filteredRows,
-    options.groupBy,
-    columns,
-    options.groupTotalLabel,
-    options.emptyGroupLabel,
-    options.sortState
-  );
-
-  const sortState = options.sortState;
-  if (options.groupBy.length > 0 || !sortState) return groupedRows;
-  return [...groupedRows].sort((left, right) => compareRows(left, right, sortState));
-}
-
-export interface ReportViewerLabels {
+interface ReportViewerLabels {
   title: string;
   description: string;
   selectSource: string;
@@ -298,8 +113,6 @@ export interface ReportViewerLabels {
   groupTotal: string;
   emptyGroup: string;
   noGrouping: string;
-  filterBy: string;
-  noFilter: string;
   filterValuePlaceholder: string;
   loading: string;
   noResults: string;
@@ -308,7 +121,7 @@ export interface ReportViewerLabels {
   pagination: { ariaLabel: string };
 }
 
-export interface ReportViewerCommonLabels {
+interface ReportViewerCommonLabels {
   search: string;
   previous: string;
   next: string;
@@ -323,17 +136,11 @@ export interface ReportViewerCommonLabels {
   };
 }
 
-export interface ReportValidator {
+interface ReportValidator {
   validate(values: { sourceId: string; reportKey: string; startDate: string; endDate: string }): {
     success: boolean;
     fieldErrors: Record<string, string | null>;
   };
-}
-
-export interface ReportAliasDefinition {
-  name?: string;
-  columns?: Record<string, string>;
-  parameters?: Record<string, string>;
 }
 
 interface ReportViewerProps {
@@ -359,34 +166,8 @@ function toBackendDate(isoDate: string): string {
   return `${day}-${month}-${year}`;
 }
 
-function toDisplayDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-');
-  return year && month && day ? `${day}/${month}/${year}` : '';
-}
-
 function formatComparisonDateRange(startDate: string, endDate: string): string {
-  return `${startDate.replaceAll('-', '/')} - ${endDate.replaceAll('-', '/')}`;
-}
-
-function isNumericColumn(column: TableColumn): boolean {
-  return ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '');
-}
-
-function toIsoDateFromDisplay(displayDate: string): string {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(displayDate);
-  if (!match) return '';
-
-  const [, day, month, year] = match;
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  if (
-    date.getUTCFullYear() !== Number(year) ||
-    date.getUTCMonth() !== Number(month) - 1 ||
-    date.getUTCDate() !== Number(day)
-  ) {
-    return '';
-  }
-
-  return `${year}-${month}-${day}`;
+  return `${toDisplayDate(startDate)} - ${toDisplayDate(endDate)}`;
 }
 
 function getInitialDateRange(): { startDate: string; endDate: string } {
@@ -418,8 +199,6 @@ export default function ReportViewer({
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
-  const [startDateInput, setStartDateInput] = useState(toDisplayDate(initialRange.startDate));
-  const [endDateInput, setEndDateInput] = useState(toDisplayDate(initialRange.endDate));
   const [datePreset, setDatePreset] = useState<DatePresetKey | ''>('');
   const [customPeriodActive, setCustomPeriodActive] = useState(false);
   const [datePresetRefreshKey, setDatePresetRefreshKey] = useState(0);
@@ -452,39 +231,13 @@ export default function ReportViewer({
     [selectedReport]
   );
   const groupingOptions = useMemo(() => selectedReport?.parameters ?? [], [selectedReport]);
-  const parameterColumnKeys = useMemo(
-    () => new Set(groupingOptions.map((option) => option.key)),
-    [groupingOptions]
-  );
   const currencyFormatter = useMemo(
     () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     []
   );
-  const reportColumns = useMemo<TableColumn[]>(
-    () => [
-      ...groupBy.map((group, index) => {
-        const parameter = groupingOptions.find((option) => option.key === group.key);
-        return {
-          key: getGroupColumnKey(index),
-          label: parameter?.name ?? group.key,
-          type: parameter?.type,
-        };
-      }),
-      ...(selectedReport?.columns ?? [])
-        .filter((column: ReportColumnDefinition) => {
-          return column.key !== 'groupValue' && !parameterColumnKeys.has(column.key);
-        })
-        .map((column: ReportColumnDefinition) => ({
-          key: column.key,
-          label: column.label,
-          type: column.type,
-          render:
-            column.type === 'number'
-              ? (value: unknown) => currencyFormatter.format(Number(value))
-              : undefined,
-        })),
-    ],
-    [currencyFormatter, groupBy, groupingOptions, parameterColumnKeys, selectedReport]
+  const reportColumns = useMemo(
+    () => buildReportColumns(selectedReport, groupBy, currencyFormatter),
+    [currencyFormatter, groupBy, selectedReport]
   );
   const activeSortStates = useMemo(
     () => [
@@ -496,52 +249,31 @@ export default function ReportViewer({
     ],
     [groupBy, sortState]
   );
-  const comparisonColumns = useMemo<TableColumn[]>(() => {
-    if (!comparison) return [];
-    const baseColumns = (selectedReport?.columns ?? []).filter(
-      (column) => column.type === 'number'
-    );
-    return [
-      { key: 'comparisonLabel', label: labels.comparison },
-      ...baseColumns.flatMap((column) => {
-        return [
-          {
-            key: `current_${column.key}`,
-            label: `${column.label} (${labels.currentPeriod} ${comparison.periods.current.key})`,
-            type: 'number',
-            render: (value: unknown) => currencyFormatter.format(Number(value)),
-          },
-          {
-            key: `previous_${column.key}`,
-            label: `${column.label} (${labels.previousPeriod} ${comparison.periods.previous.key})`,
-            type: 'number',
-            render: (value: unknown) => currencyFormatter.format(Number(value)),
-          },
-          {
-            key: `change_${column.key}`,
-            label: `${labels.change} ${column.label}`,
-            type: 'number',
-            render: (value: unknown) => currencyFormatter.format(Number(value)),
-          },
-          {
-            key: `changePercent_${column.key}`,
-            label: `${labels.changePercent} ${column.label}`,
-            type: 'number',
-            render: (value: unknown) => (value == null ? '-' : `${Number(value).toFixed(2)}%`),
-          },
-        ];
-      }),
-    ];
-  }, [
-    comparison,
-    currencyFormatter,
-    labels.change,
-    labels.changePercent,
-    labels.comparison,
-    labels.currentPeriod,
-    labels.previousPeriod,
-    selectedReport,
-  ]);
+  const comparisonColumns = useMemo(
+    () =>
+      buildComparisonColumns(
+        selectedReport,
+        comparison,
+        {
+          comparison: labels.comparison,
+          currentPeriod: labels.currentPeriod,
+          previousPeriod: labels.previousPeriod,
+          change: labels.change,
+          changePercent: labels.changePercent,
+        },
+        currencyFormatter
+      ),
+    [
+      comparison,
+      currencyFormatter,
+      labels.change,
+      labels.changePercent,
+      labels.comparison,
+      labels.currentPeriod,
+      labels.previousPeriod,
+      selectedReport,
+    ]
+  );
 
   useEffect(() => {
     if (!selectedSourceId) {
@@ -558,22 +290,7 @@ export default function ReportViewer({
       .then((catalog) => {
         if (!cancelled) {
           setReports(
-            catalog.reports.map((report) => {
-              const aliases = reportAliases[report.key];
-
-              return {
-                ...report,
-                name: aliases?.name ?? report.name,
-                columns: report.columns?.map((column) => ({
-                  ...column,
-                  label: aliases?.columns?.[column.key] ?? column.label,
-                })),
-                parameters: report.parameters?.map((parameter) => ({
-                  ...parameter,
-                  name: aliases?.parameters?.[parameter.key] ?? parameter.name,
-                })),
-              };
-            })
+            catalog.reports.map((report) => mapReportAliases(report, reportAliases[report.key]))
           );
         }
       })
@@ -663,30 +380,32 @@ export default function ReportViewer({
     exportReport,
   ]);
 
+  const filteredSourceRows = useMemo(
+    () =>
+      applyLocalFilters(allRows, {
+        filters: filterStates,
+        search: debouncedSearch,
+        columns: selectedReport?.columns,
+      }),
+    [allRows, debouncedSearch, filterStates, selectedReport]
+  );
   const filteredRows = useMemo(
     () =>
-      applyLocalReportView(
-        allRows,
+      buildLocalReportRows(
+        filteredSourceRows,
         {
           groupBy,
-          filters: filterStates,
-          search: debouncedSearch,
           sortState,
           groupTotalLabel: labels.groupTotal,
           emptyGroupLabel: labels.emptyGroup,
         },
         selectedReport?.columns ?? []
       ),
-    [
-      allRows,
-      debouncedSearch,
-      filterStates,
-      groupBy,
-      labels.emptyGroup,
-      labels.groupTotal,
-      selectedReport,
-      sortState,
-    ]
+    [filteredSourceRows, groupBy, labels.emptyGroup, labels.groupTotal, selectedReport, sortState]
+  );
+  const displayedSummary = useMemo(
+    () => calculateLocalSummary(summary, filteredSourceRows, selectedReport?.columns ?? []),
+    [filteredSourceRows, selectedReport, summary]
   );
   const totalLocalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
   const visibleRows = filteredRows.slice(
@@ -718,48 +437,14 @@ export default function ReportViewer({
     fieldErrors.startDate || fieldErrors.endDate || (startDate && endDate && startDate > endDate)
   );
 
-  const buildExportSections = (
-    sourceRows: Record<string, unknown>[],
-    sourceSummary: ReportSummary | null,
-    sourceComparison: ReportComparisonResponse | null
-  ): ReportExportSection[] => {
-    const summaryExportRow = sourceSummary
-      ? reportColumns.reduce<Record<string, unknown>>(
-          (row, column) => {
-            const labelColumn = reportColumns.find((candidate) => !isNumericColumn(candidate));
-            if (column.key === labelColumn?.key) {
-              row[column.key] = sourceSummary.label;
-            } else if (column.key in sourceSummary.values) {
-              row[column.key] = sourceSummary.values[column.key];
-            } else {
-              row[column.key] = '-';
-            }
-            return row;
-          },
-          { rowType: 'summary' }
-        )
-      : null;
-    const exportRows = summaryExportRow ? [summaryExportRow, ...sourceRows] : sourceRows;
-    return [
-      {
-        title: labels.title,
-        columns: reportColumns.map(({ key, label }) => ({ key, label })),
-        rows: exportRows,
-      },
-      ...(sourceComparison?.data.length && comparisonColumns.length
-        ? [
-            {
-              title: labels.comparison,
-              columns: comparisonColumns.map(({ key, label }) => ({ key, label })),
-              rows: sourceComparison.data,
-              kind: 'comparison' as const,
-            },
-          ]
-        : []),
-    ];
-  };
-
-  const exportSections = buildExportSections(filteredRows, summary, comparison);
+  const exportSections = buildExportSections(
+    filteredRows,
+    displayedSummary,
+    comparison,
+    reportColumns,
+    comparisonColumns,
+    { title: labels.title, comparison: labels.comparison }
+  );
 
   const loadExportSections = async () => {
     if (!selectedReport || !selectedSourceId) return [];
@@ -776,9 +461,12 @@ export default function ReportViewer({
   const handleSourceChange = (sourceId: string) => {
     setSelectedSourceId(sourceId);
     setSelectedReportKey('');
+    setReports([]);
+    setReportsLoading(false);
     setAllRows([]);
     setSummary(null);
     setComparison(null);
+    setLoading(false);
     setDatePreset('');
     setCustomPeriodActive(false);
     setCurrentPage(1);
@@ -792,6 +480,7 @@ export default function ReportViewer({
     setComparison(null);
     setGroupBy([]);
     setDatePreset('');
+    setCustomPeriodActive(false);
     setComparePreviousYear(false);
     setFilterStates([]);
     setCurrentPage(1);
@@ -799,31 +488,46 @@ export default function ReportViewer({
   };
 
   const handleDatePresetChange = (value: string) => {
+    if (value === '__custom__') {
+      setCustomPeriodActive(true);
+      setDatePreset('');
+      return;
+    }
+
     if (value === '__none__') {
       setStartDate(initialRange.startDate);
       setEndDate(initialRange.endDate);
-      setStartDateInput(toDisplayDate(initialRange.startDate));
-      setEndDateInput(toDisplayDate(initialRange.endDate));
       setDatePreset('');
+      setCustomPeriodActive(false);
       setDatePresetRefreshKey((currentKey) => currentKey + 1);
       return;
     }
 
     const nextPreset = value as DatePresetKey;
     const nextRange = getDateRangeForPreset(nextPreset);
+    setCustomPeriodActive(false);
     setDatePreset(nextPreset);
     setStartDate(nextRange.startDate);
     setEndDate(nextRange.endDate);
-    setStartDateInput(toDisplayDate(nextRange.startDate));
-    setEndDateInput(toDisplayDate(nextRange.endDate));
+    setCurrentPage(1);
+  };
+
+  const handleDateInputChange = (field: 'start' | 'end', value: string) => {
+    const nextStart = field === 'start' ? value : startDate;
+    const nextEnd = field === 'end' ? value : endDate;
+
+    if (!nextStart || !nextEnd || nextStart > nextEnd) return;
+
+    setCustomPeriodActive(true);
+    setDatePreset('');
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
     setCurrentPage(1);
   };
 
   const handleClearFilters = () => {
     setStartDate(initialRange.startDate);
     setEndDate(initialRange.endDate);
-    setStartDateInput(toDisplayDate(initialRange.startDate));
-    setEndDateInput(toDisplayDate(initialRange.endDate));
     setDatePreset('');
     setCustomPeriodActive(false);
     setDatePresetRefreshKey((currentKey) => currentKey + 1);
@@ -836,21 +540,15 @@ export default function ReportViewer({
   };
 
   const handleAdvancedFiltersApply = (value: ReportAdvancedFiltersValue) => {
-    setCustomPeriodActive(value.customPeriodActive);
     if (value.customPeriodActive) {
+      setCustomPeriodActive(true);
       setDatePreset('');
-      setStartDateInput(value.startDateInput);
       setStartDate(toIsoDateFromDisplay(value.startDateInput));
-      setEndDateInput(value.endDateInput);
       setEndDate(toIsoDateFromDisplay(value.endDateInput));
     } else if (value.datePreset) {
       handleDatePresetChange(value.datePreset);
     } else {
       handleDatePresetChange('__none__');
-      setStartDateInput(value.startDateInput);
-      setStartDate(toIsoDateFromDisplay(value.startDateInput));
-      setEndDateInput(value.endDateInput);
-      setEndDate(toIsoDateFromDisplay(value.endDateInput));
     }
     setGroupBy(value.groupBy);
     setFilterStates(value.filters);
@@ -866,6 +564,76 @@ export default function ReportViewer({
     filterStates.length > 0 ||
     comparePreviousYear ||
     sortState
+  );
+
+  const filterActions = (
+    <div className="flex items-center gap-2">
+      <ReportAdvancedFilters
+        value={{
+          startDateInput: toDisplayDate(startDate),
+          endDateInput: toDisplayDate(endDate),
+          datePreset,
+          customPeriodActive,
+          groupBy,
+          filters: filterStates,
+          comparePreviousYear,
+        }}
+        triggerLabel={labels.advancedFilters}
+        onApply={handleAdvancedFiltersApply}
+        dateFilters={dateFilters}
+        parameters={groupingOptions}
+        datePresetOptions={DATE_PRESET_KEYS.map((preset) => ({
+          value: preset,
+          label: labels.datePresets[preset],
+        }))}
+        datePresetPlaceholder={labels.datePresetPlaceholder}
+        datePresetClear={labels.datePresetClear}
+        dateLabels={{
+          start: labels.startDate,
+          end: labels.endDate,
+          period: labels.datePreset,
+          customPeriod: labels.customPeriod,
+        }}
+        labels={{
+          title: labels.advancedFilters,
+          description: labels.advancedFiltersDescription,
+          timeTitle: labels.timeFiltersTitle,
+          timeDescription: labels.timeFiltersDescription,
+          groupingTitle: labels.groupingTitle,
+          groupingDescription: labels.groupingDescription,
+          filtersTitle: labels.filtersTitle,
+          filtersDescription: labels.filtersDescription,
+          groupBy: labels.groupBy,
+          noGrouping: labels.noGrouping,
+          filterValuePlaceholder: labels.filterValuePlaceholder,
+          filterOperatorPlaceholder: labels.filterOperatorPlaceholder,
+          dateInputPlaceholder: labels.dateInputPlaceholder,
+          secondFilterValuePlaceholder: labels.secondFilterValuePlaceholder,
+          sortAscending: labels.sortAscending,
+          sortDescending: labels.sortDescending,
+          addGrouping: labels.addGrouping,
+          addFilter: labels.addFilter,
+          remove: labels.remove,
+          close: labels.close,
+          comparePreviousYear: labels.comparePreviousYear,
+          operators: labels.filterOperators,
+        }}
+        disabled={!selectedSourceId || !selectedReportKey || loading}
+      />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <ActionButton
+            variant="outline"
+            color="danger"
+            icon={<FilterX />}
+            onClick={handleClearFilters}
+            disabled={loading || !hasActiveFilters}
+            aria-label={labels.clearFilters}
+          />
+        </TooltipTrigger>
+        <TooltipContent side="top">{labels.clearFilters}</TooltipContent>
+      </Tooltip>
+    </div>
   );
 
   return (
@@ -915,50 +683,73 @@ export default function ReportViewer({
         )}
 
         <div className="space-y-1">
-          <SubseccionTitleGroup title={labels.selectFilters} ordinal={3} />
+          <SubseccionTitleGroup title={labels.selectFilters} ordinal={3} action={filterActions} />
           <div
             className={`grid items-end gap-3 ${
               dateFilters.length > 0
-                ? 'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(11rem,0.8fr)_minmax(16rem,4fr)_auto]'
-                : 'grid-cols-[minmax(0,1fr)_auto]'
+                ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
+                : ''
             }`}
           >
             {dateFilters.length > 0 && (
-              <div className="min-w-0 space-y-2">
-                <span className="text-sm font-medium">{labels.datePreset}</span>
-                {customPeriodActive ? (
-                  <div className="flex h-9 items-center rounded-md border bg-muted/30 px-3 text-sm text-muted-foreground">
-                    {labels.customPeriod}
+              <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                  <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
+                    <Label>{labels.datePreset}</Label>
+                    <Select
+                      value={customPeriodActive ? '__custom__' : datePreset || '__none__'}
+                      onValueChange={handleDatePresetChange}
+                      disabled={!selectedSourceId || !selectedReportKey || loading}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder={labels.datePresetPlaceholder} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
+                        <SelectItem value="__custom__">{labels.customPeriod}</SelectItem>
+                        {DATE_PRESET_KEYS.map((preset) => (
+                          <SelectItem key={preset} value={preset}>
+                            {labels.datePresets[preset]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                ) : (
-                  <Select
-                    value={datePreset || '__none__'}
-                    onValueChange={handleDatePresetChange}
-                    disabled={!selectedSourceId || !selectedReportKey || loading}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={labels.datePresetPlaceholder} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
-                      {DATE_PRESET_KEYS.map((preset) => (
-                        <SelectItem key={preset} value={preset}>
-                          {labels.datePresets[preset]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
+                      {labels.startDate}
+                    </Label>
+                    <Input
+                      id={`${idPrefix}-start-date`}
+                      type="date"
+                      value={startDate}
+                      className="font-light"
+                      onChange={(event) => handleDateInputChange('start', event.target.value)}
+                      disabled={!selectedSourceId || !selectedReportKey || loading}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
+                      {labels.endDate}
+                    </Label>
+                    <Input
+                      id={`${idPrefix}-end-date`}
+                      type="date"
+                      value={endDate}
+                      className="font-light"
+                      onChange={(event) => handleDateInputChange('end', event.target.value)}
+                      disabled={!selectedSourceId || !selectedReportKey || loading}
+                    />
+                  </div>
+                </div>
               </div>
             )}
             <div
               className={`min-w-0 space-y-2 ${
-                dateFilters.length > 0
-                  ? 'col-span-2 row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1'
-                  : 'col-start-1 row-start-1'
+                dateFilters.length > 0 ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1' : ''
               }`}
             >
-              <span className="text-sm font-medium">{commonLabels.search}</span>
+              <Label htmlFor={`${idPrefix}-search`}>{commonLabels.search}</Label>
               <SearchInput
                 id={`${idPrefix}-search`}
                 placeholder={labels.searchPlaceholder}
@@ -967,81 +758,8 @@ export default function ReportViewer({
                 value={searchQuery}
                 onChange={setSearchQuery}
                 disabled={loading || allRows.length === 0}
-                className="w-full"
+                className="w-full min-w-0"
               />
-            </div>
-            <div
-              className={`flex shrink-0 items-center gap-2 ${
-                dateFilters.length > 0
-                  ? 'col-start-2 row-start-1 lg:col-start-3'
-                  : 'col-start-2 row-start-1'
-              }`}
-            >
-              <ReportAdvancedFilters
-                value={{
-                  startDateInput,
-                  endDateInput,
-                  datePreset,
-                  customPeriodActive,
-                  groupBy,
-                  filters: filterStates,
-                  comparePreviousYear,
-                }}
-                triggerLabel={labels.advancedFilters}
-                onApply={handleAdvancedFiltersApply}
-                dateFilters={dateFilters}
-                parameters={groupingOptions}
-                datePresetOptions={DATE_PRESET_KEYS.map((preset) => ({
-                  value: preset,
-                  label: labels.datePresets[preset],
-                }))}
-                datePresetPlaceholder={labels.datePresetPlaceholder}
-                datePresetClear={labels.datePresetClear}
-                dateLabels={{
-                  start: labels.startDate,
-                  end: labels.endDate,
-                  period: labels.datePreset,
-                  customPeriod: labels.customPeriod,
-                }}
-                labels={{
-                  title: labels.advancedFilters,
-                  description: labels.advancedFiltersDescription,
-                  timeTitle: labels.timeFiltersTitle,
-                  timeDescription: labels.timeFiltersDescription,
-                  groupingTitle: labels.groupingTitle,
-                  groupingDescription: labels.groupingDescription,
-                  filtersTitle: labels.filtersTitle,
-                  filtersDescription: labels.filtersDescription,
-                  groupBy: labels.groupBy,
-                  noGrouping: labels.noGrouping,
-                  filterValuePlaceholder: labels.filterValuePlaceholder,
-                  filterOperatorPlaceholder: labels.filterOperatorPlaceholder,
-                  dateInputPlaceholder: labels.dateInputPlaceholder,
-                  secondFilterValuePlaceholder: labels.secondFilterValuePlaceholder,
-                  sortAscending: labels.sortAscending,
-                  sortDescending: labels.sortDescending,
-                  addGrouping: labels.addGrouping,
-                  addFilter: labels.addFilter,
-                  remove: labels.remove,
-                  close: labels.close,
-                  comparePreviousYear: labels.comparePreviousYear,
-                  operators: labels.filterOperators,
-                }}
-                disabled={!selectedSourceId || !selectedReportKey || loading}
-              />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <ActionButton
-                    variant="outline"
-                    color="danger"
-                    icon={<FilterX />}
-                    onClick={handleClearFilters}
-                    disabled={loading || !hasActiveFilters}
-                    aria-label={labels.clearFilters}
-                  />
-                </TooltipTrigger>
-                <TooltipContent side="top">{labels.clearFilters}</TooltipContent>
-              </Tooltip>
             </div>
           </div>
         </div>
@@ -1063,7 +781,7 @@ export default function ReportViewer({
               filteredRowCount={printRows?.length ?? filteredRows.length}
               columns={reportColumns}
               rows={printRows ?? visibleRows}
-              summary={summary}
+              summary={displayedSummary}
               loading={loading}
               emptyText={labels.noResults}
               initialStateText={labels.initialState}

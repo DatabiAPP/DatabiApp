@@ -15,6 +15,7 @@ import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { updateCachedRow, invalidateCache } from '@/store/tableViewerSlice';
+import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import DataTable from '@/components/tableViewer/DataTable';
@@ -348,7 +349,7 @@ export default function DataViewerPage() {
                 iconTooltip={pageTexts.lastSyncTooltip}
                 dateTime={String(viewerResult.lastSync)}
               >
-                {new Date(viewerResult.lastSync).toLocaleDateString()}
+                {formatDateDDMMYYYY(viewerResult.lastSync)}
               </StatItem>
             )}
           </div>

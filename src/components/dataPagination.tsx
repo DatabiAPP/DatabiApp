@@ -72,7 +72,7 @@ export function DataPagination({
   const pageNumbers = getPageNumbers(currentPage, totalPages);
 
   return (
-    <div className="flex items-center justify-center gap-3" data-print-hidden="true">
+    <div className="my-4 flex items-center justify-center gap-3" data-print-hidden="true">
       <Pagination aria-label={ariaLabel} className="mx-0">
         <PaginationContent>
           <PaginationItem>

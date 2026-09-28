@@ -19,6 +19,34 @@ function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function toDisplayDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : '';
+}
+
+export function toIsoDateFromDisplay(displayDate: string): string {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(displayDate);
+  if (!match) return '';
+
+  const [, day, month, year] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() !== Number(month) - 1 ||
+    date.getUTCDate() !== Number(day)
+  ) {
+    return '';
+  }
+
+  return `${year}-${month}-${day}`;
+}
+
+export function isValidDisplayDateRange(startDate: string, endDate: string): boolean {
+  const start = toIsoDateFromDisplay(startDate);
+  const end = toIsoDateFromDisplay(endDate);
+  return Boolean(start && end && start <= end);
+}
+
 export function getDateRangeForPreset(
   preset: DatePresetKey,
   currentDate = new Date()

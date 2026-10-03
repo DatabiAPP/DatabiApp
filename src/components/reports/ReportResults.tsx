@@ -7,7 +7,7 @@ import DataTable from '@/components/tableViewer/DataTable';
 import { TableState } from '@/components/tableState';
 import type { TableColumn } from '@/types/tableViewer';
 import type { ReportSummary } from '@/api/reportServices';
-import { buildSummaryRow } from '@/components/reports/reportViewUtils';
+import { buildSummaryRows } from '@/components/reports/reportViewUtils';
 
 interface ReportResultsProps {
   error: string | null;
@@ -103,7 +103,7 @@ export default function ReportResults({
     emptyText,
     initialStateText,
   });
-  const summaryRow = buildSummaryRow(columns, summary);
+  const summaryRows = buildSummaryRows(columns, summary);
 
   return (
     <>
@@ -123,7 +123,7 @@ export default function ReportResults({
             fillEmptyRows={false}
             fitContent
             stickyHeader
-            summaryRow={summaryRow ?? undefined}
+            summaryRows={summaryRows}
             enableSorting
             sortData={false}
             sortStringColumns

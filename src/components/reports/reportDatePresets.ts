@@ -47,6 +47,15 @@ export function isValidDisplayDateRange(startDate: string, endDate: string): boo
   return Boolean(start && end && start <= end);
 }
 
+export function isCurrentYearDateRange(startDate: string, endDate: string): boolean {
+  const currentYear = new Date().getFullYear().toString();
+  return (
+    isValidDisplayDateRange(startDate, endDate) &&
+    startDate.slice(-4) === currentYear &&
+    endDate.slice(-4) === currentYear
+  );
+}
+
 export function getDateRangeForPreset(
   preset: DatePresetKey,
   currentDate = new Date()

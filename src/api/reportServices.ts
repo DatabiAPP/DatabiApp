@@ -18,6 +18,8 @@ export interface ReportExecutionResponse {
   summary?: ReportSummary;
   pagination?: ReportPagination;
   comparison?: ReportComparisonResponse;
+  comparisons?: Array<{ year: number; result: ReportComparisonResponse }>;
+  comparisonOptions?: { currentYear: number; availableYears: number[] };
   [key: string]: unknown;
 }
 
@@ -38,6 +40,7 @@ export interface ReportComparisonResponse {
 export interface ReportSummary {
   label: string;
   values: Record<string, number>;
+  valuesByCurrency?: Record<string, Record<string, number>>;
 }
 
 export interface ReportPagination {
@@ -56,9 +59,11 @@ export type ClientReportDefinition = ReportDefinition & {
 export interface ReportRequest {
   externalDbId: string;
   filters: Record<string, unknown>;
+  currency?: string;
   comparison?: {
     enabled: boolean;
     offsetYears?: number;
+    years?: number[];
   };
   groupBy?: string;
   filterBy?: Record<string, unknown>;

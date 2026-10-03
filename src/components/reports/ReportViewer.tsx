@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { FilterX } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilterX, Loader2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -18,7 +19,8 @@ import { ActionButton } from '@/components/ui/action-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
-import ReportComparison from '@/components/reports/ReportComparison';
+import ReportComparisonTable from '@/components/reports/ReportComparisonTable';
+import ReportComparisonTotals from '@/components/reports/ReportComparisonTotals';
 import ReportExportActions from '@/components/reports/ReportExportActions';
 import {
   ReportAdvancedFilters,
@@ -42,6 +44,7 @@ import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
 import {
   DATE_PRESET_KEYS,
   getDateRangeForPreset,
+  isCurrentYearDateRange,
   toDisplayDate,
   toIsoDateFromDisplay,
   type DatePresetKey,
@@ -58,8 +61,13 @@ import {
   mapReportAliases,
   type ReportAliasDefinition,
 } from '@/components/reports/reportCatalogUtils';
-import { buildComparisonColumns, buildReportColumns } from '@/components/reports/reportColumnUtils';
+import {
+  buildComparisonColumns,
+  buildMultiComparisonResponse,
+  buildReportColumns,
+} from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
+import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
 
 const ITEMS_PER_PAGE = 50;
 
@@ -101,6 +109,7 @@ interface ReportViewerLabels {
   export: string;
   comparison: string;
   comparePreviousYear: string;
+  comparePreviousYearDescription: string;
   currentPeriod: string;
   previousPeriod: string;
   change: string;
@@ -119,6 +128,8 @@ interface ReportViewerLabels {
   initialState: string;
   noEligibleSources: string;
   pagination: { ariaLabel: string };
+  currency: string;
+  allCurrencies: string;
 }
 
 interface ReportViewerCommonLabels {
@@ -170,6 +181,12 @@ function formatComparisonDateRange(startDate: string, endDate: string): string {
   return `${toDisplayDate(startDate)} - ${toDisplayDate(endDate)}`;
 }
 
+function shiftIsoDateYear(isoDate: string, year: number): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCFullYear(year);
+  return toIsoDate(date);
+}
+
 function getInitialDateRange(): { startDate: string; endDate: string } {
   const end = new Date();
   const start = new Date(end);
@@ -213,7 +230,12 @@ export default function ReportViewer({
     null
   );
   const [pendingPrint, setPendingPrint] = useState(false);
-  const [comparePreviousYear, setComparePreviousYear] = useState(false);
+  const [comparisonYears, setComparisonYears] = useState<number[]>([]);
+  const [activeComparisonYear, setActiveComparisonYear] = useState<number | null>(null);
+  const [showAllComparisonYears, setShowAllComparisonYears] = useState(false);
+  const [availableComparisonYears, setAvailableComparisonYears] = useState<number[]>([]);
+  const [currencyFilter, setCurrencyFilter] = useState(ALL_CURRENCIES_VALUE);
+  const [availableCurrencies, setAvailableCurrencies] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortState, setSortState] = useState<{
@@ -230,14 +252,24 @@ export default function ReportViewer({
     () => selectedReport?.filters.filter((filter) => filter.type === 'date') ?? [],
     [selectedReport]
   );
+  const canComparePreviousYear = Boolean(
+    dateFilters.length > 0 && selectedReport?.columns?.some((column) => column.type === 'number')
+  );
+  const shouldShowAllComparisonYears = showAllComparisonYears && comparisonYears.length > 0;
   const groupingOptions = useMemo(() => selectedReport?.parameters ?? [], [selectedReport]);
   const currencyFormatter = useMemo(
     () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     []
   );
   const reportColumns = useMemo(
-    () => buildReportColumns(selectedReport, groupBy, currencyFormatter),
-    [currencyFormatter, groupBy, selectedReport]
+    () =>
+      buildReportColumns(
+        selectedReport,
+        groupBy,
+        currencyFormatter,
+        allRows.some((row) => Object.prototype.hasOwnProperty.call(row, 'currency'))
+      ),
+    [allRows, currencyFormatter, groupBy, selectedReport]
   );
   const activeSortStates = useMemo(
     () => [
@@ -261,7 +293,8 @@ export default function ReportViewer({
           change: labels.change,
           changePercent: labels.changePercent,
         },
-        currencyFormatter
+        currencyFormatter,
+        shouldShowAllComparisonYears ? undefined : (activeComparisonYear ?? undefined)
       ),
     [
       comparison,
@@ -272,6 +305,9 @@ export default function ReportViewer({
       labels.currentPeriod,
       labels.previousPeriod,
       selectedReport,
+      activeComparisonYear,
+      shouldShowAllComparisonYears,
+      showAllComparisonYears,
     ]
   );
 
@@ -336,19 +372,43 @@ export default function ReportViewer({
 
     const request: ReportRequest = {
       externalDbId: selectedSourceId,
+      currency: currencyFilter,
       filters: {
         startDate: toBackendDate(startDate),
         endDate: toBackendDate(endDate),
       },
-      ...(comparePreviousYear ? { comparison: { enabled: true, offsetYears: -1 } } : {}),
+      ...(comparisonYears.length > 0 &&
+      isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
+        ? { comparison: { enabled: true, years: comparisonYears } }
+        : {}),
     };
 
     exportReport(selectedReport, request)
       .then((response) => {
         if (!cancelled) {
+          const responseComparisonYears = response.comparisonOptions?.availableYears ?? [];
           setAllRows(response.data);
+          setAvailableComparisonYears(responseComparisonYears);
+          if (currencyFilter === ALL_CURRENCIES_VALUE) {
+            setAvailableCurrencies(
+              [
+                ...new Set(response.data.map((row) => String(row.currency ?? '')).filter(Boolean)),
+              ].sort()
+            );
+          }
           setSummary(response.summary ?? null);
-          setComparison(response.comparison ?? null);
+          setComparison(
+            response.comparisons?.length
+              ? buildMultiComparisonResponse(response.comparisons)
+              : (response.comparison ?? null)
+          );
+          if (comparisonYears.length > 0) {
+            setActiveComparisonYear((currentYear) =>
+              currentYear && responseComparisonYears.includes(currentYear)
+                ? currentYear
+                : (responseComparisonYears[0] ?? null)
+            );
+          }
         }
       })
       .catch((requestError: unknown) => {
@@ -368,6 +428,7 @@ export default function ReportViewer({
     };
   }, [
     clearError,
+    currencyFilter,
     endDate,
     handleError,
     selectedReport,
@@ -376,7 +437,7 @@ export default function ReportViewer({
     startDate,
     validator,
     datePresetRefreshKey,
-    comparePreviousYear,
+    comparisonYears,
     exportReport,
   ]);
 
@@ -399,9 +460,9 @@ export default function ReportViewer({
           groupTotalLabel: labels.groupTotal,
           emptyGroupLabel: labels.emptyGroup,
         },
-        selectedReport?.columns ?? []
+        reportColumns
       ),
-    [filteredSourceRows, groupBy, labels.emptyGroup, labels.groupTotal, selectedReport, sortState]
+    [filteredSourceRows, groupBy, labels.emptyGroup, labels.groupTotal, reportColumns, sortState]
   );
   const displayedSummary = useMemo(
     () => calculateLocalSummary(summary, filteredSourceRows, selectedReport?.columns ?? []),
@@ -445,6 +506,33 @@ export default function ReportViewer({
     comparisonColumns,
     { title: labels.title, comparison: labels.comparison }
   );
+  const renderedComparisonRows = printComparisonRows ?? comparison?.data ?? [];
+  const comparisonTotalRows = renderedComparisonRows.filter(
+    (row) => row.comparisonType === 'total'
+  );
+  const comparisonDetailRows = renderedComparisonRows.filter((row) => row.comparisonType === 'row');
+  const comparisonPeriods = comparison
+    ? {
+        current: {
+          label: labels.currentPeriod,
+          range: formatComparisonDateRange(
+            comparison.periods.current.startDate,
+            comparison.periods.current.endDate
+          ),
+        },
+        previous: {
+          label: labels.previousPeriod,
+          range: formatComparisonDateRange(
+            activeComparisonYear
+              ? toBackendDate(shiftIsoDateYear(startDate, activeComparisonYear))
+              : comparison.periods.previous.startDate,
+            activeComparisonYear
+              ? toBackendDate(shiftIsoDateYear(endDate, activeComparisonYear))
+              : comparison.periods.previous.endDate
+          ),
+        },
+      }
+    : null;
 
   const loadExportSections = async () => {
     if (!selectedReport || !selectedSourceId) return [];
@@ -464,13 +552,18 @@ export default function ReportViewer({
     setReports([]);
     setReportsLoading(false);
     setAllRows([]);
+    setAvailableCurrencies([]);
+    setCurrencyFilter(ALL_CURRENCIES_VALUE);
     setSummary(null);
     setComparison(null);
+    setActiveComparisonYear(null);
+    setShowAllComparisonYears(false);
     setLoading(false);
     setDatePreset('');
     setCustomPeriodActive(false);
     setCurrentPage(1);
     setSortState(null);
+    setCurrencyFilter(ALL_CURRENCIES_VALUE);
     clearError();
   };
 
@@ -478,10 +571,15 @@ export default function ReportViewer({
     setSelectedReportKey(reportKey);
     setSummary(null);
     setComparison(null);
+    setActiveComparisonYear(null);
+    setShowAllComparisonYears(false);
     setGroupBy([]);
     setDatePreset('');
     setCustomPeriodActive(false);
-    setComparePreviousYear(false);
+    setComparisonYears([]);
+    setCurrencyFilter(ALL_CURRENCIES_VALUE);
+    setAvailableComparisonYears([]);
+    setAvailableCurrencies([]);
     setFilterStates([]);
     setCurrentPage(1);
     setSortState(null);
@@ -534,7 +632,12 @@ export default function ReportViewer({
     setGroupBy([]);
     setFilterStates([]);
     setSearchQuery('');
-    setComparePreviousYear(false);
+    setComparisonYears([]);
+    setComparison(null);
+    setPrintComparisonRows(null);
+    setActiveComparisonYear(null);
+    setShowAllComparisonYears(false);
+    setCurrencyFilter(ALL_CURRENCIES_VALUE);
     setSortState(null);
     setCurrentPage(1);
   };
@@ -552,7 +655,10 @@ export default function ReportViewer({
     }
     setGroupBy(value.groupBy);
     setFilterStates(value.filters);
-    setComparePreviousYear(value.comparePreviousYear);
+    setComparisonYears(value.comparisonYears);
+    const hasComparisonYears = value.comparisonYears.length > 0;
+    setShowAllComparisonYears(hasComparisonYears);
+    if (hasComparisonYears) setActiveComparisonYear(null);
     setCurrentPage(1);
   };
 
@@ -562,7 +668,7 @@ export default function ReportViewer({
     customPeriodActive ||
     groupBy.length > 0 ||
     filterStates.length > 0 ||
-    comparePreviousYear ||
+    comparisonYears.length > 0 ||
     sortState
   );
 
@@ -576,11 +682,13 @@ export default function ReportViewer({
           customPeriodActive,
           groupBy,
           filters: filterStates,
-          comparePreviousYear,
+          comparisonYears,
         }}
         triggerLabel={labels.advancedFilters}
         onApply={handleAdvancedFiltersApply}
         dateFilters={dateFilters}
+        canComparePreviousYear={canComparePreviousYear}
+        availableComparisonYears={availableComparisonYears}
         parameters={groupingOptions}
         datePresetOptions={DATE_PRESET_KEYS.map((preset) => ({
           value: preset,
@@ -616,6 +724,7 @@ export default function ReportViewer({
           remove: labels.remove,
           close: labels.close,
           comparePreviousYear: labels.comparePreviousYear,
+          comparePreviousYearDescription: labels.comparePreviousYearDescription,
           operators: labels.filterOperators,
         }}
         disabled={!selectedSourceId || !selectedReportKey || loading}
@@ -637,7 +746,7 @@ export default function ReportViewer({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup
         title={labels.title}
         description={labels.description}
@@ -657,7 +766,7 @@ export default function ReportViewer({
         }
       />
 
-      <Card className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+      <Card className="flex h-auto min-h-0 w-full min-w-0 max-w-full flex-none flex-col gap-4 overflow-hidden p-4">
         <ReportSelector
           dataSources={dataSources}
           selectedSourceId={selectedSourceId}
@@ -761,89 +870,189 @@ export default function ReportViewer({
                 className="w-full min-w-0"
               />
             </div>
+            {availableCurrencies.length > 0 && (
+              <CurrencySelector
+                options={availableCurrencies}
+                value={currencyFilter}
+                label={labels.currency}
+                allLabel={labels.allCurrencies}
+                className="w-full justify-self-start sm:w-48 lg:w-52"
+                disabled={loading || !selectedSourceId || !selectedReportKey}
+                onChange={(value) => {
+                  setCurrencyFilter(value);
+                  setCurrentPage(1);
+                }}
+              />
+            )}
           </div>
         </div>
 
-        <div className="report-print-area flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="report-print-header">
-            <h1>{labels.title}</h1>
-            <p>{labels.description}</p>
-          </div>
+        {loading && (
           <div
-            className="report-table-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-lg border"
+            className="flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-primary"
+            role="status"
             aria-live="polite"
           >
-            <ReportResults
-              error={error}
-              selected={Boolean(selectedSourceId && selectedReportKey)}
-              hasDateError={hasDateError}
-              rowCount={printRows?.length ?? allRows.length}
-              filteredRowCount={printRows?.length ?? filteredRows.length}
-              columns={reportColumns}
-              rows={printRows ?? visibleRows}
-              summary={displayedSummary}
-              loading={loading}
-              emptyText={labels.noResults}
-              initialStateText={labels.initialState}
-              loadingText={labels.loading}
-              boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
-              sortLabels={{
-                ascending: commonLabels.ariaLabels.sortAscending,
-                descending: commonLabels.ariaLabels.sortDescending,
-                unsorted: commonLabels.ariaLabels.sortUnsorted,
-              }}
-              sortStates={activeSortStates}
-              persistentSortKeys={groupBy.map((_, index) => getGroupColumnKey(index))}
-              onSortColumnChange={(key, direction) => {
-                if (key.startsWith(REPORT_GROUP_COLUMN_PREFIX)) {
-                  const groupIndex = Number(key.slice(REPORT_GROUP_COLUMN_PREFIX.length));
-                  setGroupBy((current) =>
-                    current.map((group, index) =>
-                      index === groupIndex ? { ...group, direction: direction ?? 'asc' } : group
-                    )
-                  );
-                } else {
-                  setSortState(direction ? { key, direction } : null);
-                }
-                setCurrentPage(1);
-              }}
-              currentPage={printRows ? 1 : currentPage}
-              totalPages={totalLocalPages}
-              onPageChange={setCurrentPage}
-              pagination={{
-                ariaLabel: labels.pagination.ariaLabel,
-                previousText: commonLabels.previous,
-                nextText: commonLabels.next,
-                goToPageText: commonLabels.ariaLabels.goToPage,
-              }}
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            <span>{labels.loading}</span>
+          </div>
+        )}
+
+        {comparisonYears.length > 0 && comparisonTotalRows.length > 0 && comparisonPeriods && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
+              <div>
+                <p className="text-sm font-medium">Año comparado</p>
+                <p className="text-xs text-muted-foreground">
+                  Cambia el año visible sin cargar una tabla por cada selección.
+                </p>
+              </div>
+              <div className="flex max-w-full items-center gap-1 overflow-x-auto">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Año anterior"
+                  disabled={
+                    activeComparisonYear === null ||
+                    comparisonYears.indexOf(activeComparisonYear) <= 0
+                  }
+                  onClick={() => {
+                    if (activeComparisonYear === null) return;
+                    const index = comparisonYears.indexOf(activeComparisonYear);
+                    if (index > 0) setActiveComparisonYear(comparisonYears[index - 1]);
+                  }}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Select
+                  value={
+                    shouldShowAllComparisonYears
+                      ? 'all'
+                      : activeComparisonYear
+                        ? String(activeComparisonYear)
+                        : ''
+                  }
+                  onValueChange={(value) => {
+                    if (value === 'all') {
+                      setShowAllComparisonYears(true);
+                      setActiveComparisonYear(null);
+                    } else {
+                      setShowAllComparisonYears(false);
+                      setActiveComparisonYear(Number(value));
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-64 max-w-full sm:w-72">
+                    <SelectValue placeholder="Seleccionar año" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los años seleccionados</SelectItem>
+                    {comparisonYears.map((year) => (
+                      <SelectItem key={year} value={String(year)}>
+                        Mismo período de {year}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Año siguiente"
+                  disabled={
+                    activeComparisonYear === null ||
+                    comparisonYears.indexOf(activeComparisonYear) >= comparisonYears.length - 1
+                  }
+                  onClick={() => {
+                    if (activeComparisonYear === null) return;
+                    const index = comparisonYears.indexOf(activeComparisonYear);
+                    if (index < comparisonYears.length - 1)
+                      setActiveComparisonYear(comparisonYears[index + 1]);
+                  }}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            </div>
+            <ReportComparisonTotals
+              title={labels.comparison}
+              columns={comparisonColumns}
+              rows={comparisonTotalRows}
+              currencyLabel={labels.currency}
+              periods={comparisonPeriods}
             />
           </div>
-          <ReportComparison
-            title={labels.comparison}
-            columns={comparisonColumns}
-            rows={printComparisonRows ?? comparison?.data ?? []}
-            periods={
-              comparison
-                ? {
-                    current: {
-                      label: labels.currentPeriod,
-                      range: formatComparisonDateRange(
-                        comparison.periods.current.startDate,
-                        comparison.periods.current.endDate
-                      ),
-                    },
-                    previous: {
-                      label: labels.previousPeriod,
-                      range: formatComparisonDateRange(
-                        comparison.periods.previous.startDate,
-                        comparison.periods.previous.endDate
-                      ),
-                    },
+        )}
+
+        {comparisonYears.length === 0 && (
+          <div className="report-print-area flex h-auto min-h-0 w-full min-w-0 max-w-full flex-none flex-col overflow-visible">
+            <div className="report-print-header">
+              <h1>{labels.title}</h1>
+              <p>{labels.description}</p>
+            </div>
+            <div
+              className="report-table-scroll relative z-0 flex max-h-[28rem] min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-lg border"
+              aria-live="polite"
+            >
+              <ReportResults
+                error={error}
+                selected={Boolean(selectedSourceId && selectedReportKey)}
+                hasDateError={hasDateError}
+                rowCount={printRows?.length ?? allRows.length}
+                filteredRowCount={printRows?.length ?? filteredRows.length}
+                columns={reportColumns}
+                rows={printRows ?? visibleRows}
+                summary={displayedSummary}
+                loading={loading}
+                emptyText={labels.noResults}
+                initialStateText={labels.initialState}
+                loadingText={labels.loading}
+                boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
+                sortLabels={{
+                  ascending: commonLabels.ariaLabels.sortAscending,
+                  descending: commonLabels.ariaLabels.sortDescending,
+                  unsorted: commonLabels.ariaLabels.sortUnsorted,
+                }}
+                sortStates={activeSortStates}
+                persistentSortKeys={groupBy.map((_, index) => getGroupColumnKey(index))}
+                onSortColumnChange={(key, direction) => {
+                  if (key.startsWith(REPORT_GROUP_COLUMN_PREFIX)) {
+                    const groupIndex = Number(key.slice(REPORT_GROUP_COLUMN_PREFIX.length));
+                    setGroupBy((current) =>
+                      current.map((group, index) =>
+                        index === groupIndex ? { ...group, direction: direction ?? 'asc' } : group
+                      )
+                    );
+                  } else {
+                    setSortState(direction ? { key, direction } : null);
                   }
-                : null
-            }
-          />
-        </div>
+                  setCurrentPage(1);
+                }}
+                currentPage={printRows ? 1 : currentPage}
+                totalPages={totalLocalPages}
+                onPageChange={setCurrentPage}
+                pagination={{
+                  ariaLabel: labels.pagination.ariaLabel,
+                  previousText: commonLabels.previous,
+                  nextText: commonLabels.next,
+                  goToPageText: commonLabels.ariaLabels.goToPage,
+                }}
+              />
+            </div>
+          </div>
+        )}
+        <ReportComparisonTable
+          columns={comparisonColumns}
+          rows={comparisonDetailRows}
+          boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
+          pagination={{
+            ariaLabel: labels.pagination.ariaLabel,
+            previousText: commonLabels.previous,
+            nextText: commonLabels.next,
+            goToPageText: commonLabels.ariaLabels.goToPage,
+          }}
+        />
       </Card>
     </div>
   );

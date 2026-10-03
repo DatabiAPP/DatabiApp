@@ -23,7 +23,10 @@ import {
 } from '@/components/ui/select';
 import type { ReportParameterDefinition } from '@/api/reportServices';
 import type { ReportFilterDefinition } from '@ikxvxn/databi-sharedtypes';
-import { isValidDisplayDateRange } from '@/components/reports/reportDatePresets';
+import {
+  isCurrentYearDateRange,
+  isValidDisplayDateRange,
+} from '@/components/reports/reportDatePresets';
 
 export type ReportFilterOperator =
   | 'equals'
@@ -60,7 +63,9 @@ interface ReportAdvancedFiltersModalProps {
   datePresetPlaceholder: string;
   datePresetClear: string;
   dateLabels: { start: string; end: string; period: string; customPeriod: string };
-  comparePreviousYear: boolean;
+  canComparePreviousYear: boolean;
+  availableComparisonYears: number[];
+  comparisonYears: number[];
   groupBy: { key: string; direction: 'asc' | 'desc' }[];
   filters: ReportFilterState[];
   labels: {
@@ -85,6 +90,7 @@ interface ReportAdvancedFiltersModalProps {
     remove: string;
     close: string;
     comparePreviousYear: string;
+    comparePreviousYearDescription: string;
     operators: Record<ReportFilterOperator, string>;
   };
   onDatePresetChange: (value: string) => void;
@@ -92,7 +98,7 @@ interface ReportAdvancedFiltersModalProps {
   onEndDateChange: (value: string) => void;
   onGroupByChange: (groups: { key: string; direction: 'asc' | 'desc' }[]) => void;
   onFiltersChange: (filters: ReportFilterState[]) => void;
-  onComparePreviousYearChange: (value: boolean) => void;
+  onComparisonYearsChange: (value: number[]) => void;
   disabled?: boolean;
 }
 
@@ -103,7 +109,7 @@ export interface ReportAdvancedFiltersValue {
   customPeriodActive: boolean;
   groupBy: { key: string; direction: 'asc' | 'desc' }[];
   filters: ReportFilterState[];
-  comparePreviousYear: boolean;
+  comparisonYears: number[];
 }
 
 interface ReportAdvancedFiltersProps extends Omit<
@@ -117,13 +123,13 @@ interface ReportAdvancedFiltersProps extends Omit<
   | 'customPeriodActive'
   | 'groupBy'
   | 'filters'
-  | 'comparePreviousYear'
+  | 'comparisonYears'
   | 'onDatePresetChange'
   | 'onStartDateChange'
   | 'onEndDateChange'
   | 'onGroupByChange'
   | 'onFiltersChange'
-  | 'onComparePreviousYearChange'
+  | 'onComparisonYearsChange'
 > {
   value: ReportAdvancedFiltersValue;
   triggerLabel: string;
@@ -169,7 +175,9 @@ export default function ReportAdvancedFiltersModal({
   datePresetPlaceholder,
   datePresetClear,
   dateLabels,
-  comparePreviousYear,
+  canComparePreviousYear,
+  availableComparisonYears,
+  comparisonYears,
   groupBy,
   filters,
   labels,
@@ -178,10 +186,12 @@ export default function ReportAdvancedFiltersModal({
   onEndDateChange,
   onGroupByChange,
   onFiltersChange,
-  onComparePreviousYearChange,
+  onComparisonYearsChange,
   disabled = false,
 }: ReportAdvancedFiltersModalProps) {
   const canApply = !dateFilters.length || isValidDisplayDateRange(startDateInput, endDateInput);
+  const canCompareCurrentRange = isCurrentYearDateRange(startDateInput, endDateInput);
+  const [comparisonYearPickerOpen, setComparisonYearPickerOpen] = useState(false);
 
   const addGroup = () => {
     const next = parameters.find(
@@ -264,11 +274,111 @@ export default function ReportAdvancedFiltersModal({
                   />
                 </div>
               </div>
+              {canComparePreviousYear && (
+                <div className="space-y-2 border-t pt-3">
+                  <div>
+                    <p className="text-sm font-medium">{labels.comparePreviousYear}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Selecciona uno o varios años para comparar este mismo período.
+                    </p>
+                  </div>
+                  {canCompareCurrentRange && availableComparisonYears.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm text-muted-foreground">Comparar con:</span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="justify-between font-normal sm:w-72"
+                          aria-expanded={comparisonYearPickerOpen}
+                          disabled={disabled || !canCompareCurrentRange}
+                          onClick={() => setComparisonYearPickerOpen((open) => !open)}
+                        >
+                          {comparisonYears.length === 0
+                            ? 'Seleccionar años'
+                            : `${comparisonYears.length} año${comparisonYears.length === 1 ? '' : 's'} seleccionado${comparisonYears.length === 1 ? '' : 's'}`}
+                        </Button>
+                        {comparisonYears.length > 0 && (
+                          <span className="text-xs text-muted-foreground">
+                            {comparisonYears.slice().sort((a, b) => b - a).join(', ')}
+                          </span>
+                        )}
+                      </div>
+                      {comparisonYearPickerOpen && (
+                        <div className="space-y-2 rounded-md border bg-background p-2">
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onComparisonYearsChange(availableComparisonYears)}
+                              disabled={disabled}
+                            >
+                              Todos
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onComparisonYearsChange([])}
+                              disabled={disabled || comparisonYears.length === 0}
+                            >
+                              Limpiar
+                            </Button>
+                          </div>
+                          <div className="grid max-h-52 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-4">
+                            {availableComparisonYears.map((year) => {
+                              const selected = comparisonYears.includes(year);
+                              return (
+                                <label
+                                  key={year}
+                                  className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${
+                                    selected ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={(event) =>
+                                      onComparisonYearsChange(
+                                        event.target.checked
+                                          ? [...comparisonYears, year]
+                                          : comparisonYears.filter(
+                                              (selectedYear) => selectedYear !== year
+                                            )
+                                      )
+                                    }
+                                    disabled={disabled}
+                                    className="size-4 rounded border-input accent-primary"
+                                  />
+                                  {year}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {!canCompareCurrentRange && (
+                    <p className="text-xs text-muted-foreground">
+                      {labels.comparePreviousYearDescription}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {!dateFilters.length && canComparePreviousYear && (
+            <section className="rounded-lg border p-4">
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  checked={comparePreviousYear}
-                  onChange={(event) => onComparePreviousYearChange(event.target.checked)}
+                  checked={comparisonYears.length > 0}
+                  onChange={(event) =>
+                    onComparisonYearsChange(event.target.checked ? availableComparisonYears : [])
+                  }
                   disabled={disabled}
                   className="size-4 rounded border-input accent-primary"
                 />
@@ -530,15 +640,19 @@ export function ReportAdvancedFilters({
         datePresetPlaceholder={modalProps.datePresetPlaceholder}
         datePresetClear={modalProps.datePresetClear}
         dateLabels={modalProps.dateLabels}
-        comparePreviousYear={draft.comparePreviousYear}
+        canComparePreviousYear={modalProps.canComparePreviousYear}
+        availableComparisonYears={modalProps.availableComparisonYears}
+        comparisonYears={draft.comparisonYears}
         disabled={modalProps.disabled}
         labels={labels}
         open={open}
         onOpenChange={setOpen}
         onApply={() => {
           if (
-            !modalProps.dateFilters.length ||
-            isValidDisplayDateRange(draft.startDateInput, draft.endDateInput)
+            (!modalProps.dateFilters.length ||
+              isValidDisplayDateRange(draft.startDateInput, draft.endDateInput)) &&
+            (!draft.comparisonYears.length ||
+              isCurrentYearDateRange(draft.startDateInput, draft.endDateInput))
           ) {
             onApply(draft);
             setOpen(false);
@@ -550,8 +664,8 @@ export function ReportAdvancedFilters({
         customPeriodActive={draft.customPeriodActive}
         groupBy={draft.groupBy}
         filters={draft.filters}
-        onComparePreviousYearChange={(comparePreviousYear) =>
-          setDraft((current) => ({ ...current, comparePreviousYear }))
+        onComparisonYearsChange={(comparisonYears) =>
+          setDraft((current) => ({ ...current, comparisonYears }))
         }
         onDatePresetChange={(datePreset) =>
           setDraft((current) => ({

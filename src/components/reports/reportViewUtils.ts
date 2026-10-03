@@ -2,6 +2,7 @@ import type { ReportColumnDefinition, ReportSummary } from '@/api/reportServices
 import type { ReportFilterState } from '@/components/reports/ReportAdvancedFiltersModal';
 import type { TableColumn } from '@/types/tableViewer';
 import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
+import { getCurrencyLabel } from '@/components/reports/reportCurrencyUtils';
 
 export const REPORT_GROUP_COLUMN_PREFIX = '__reportGroupColumn';
 
@@ -195,23 +196,33 @@ function applyLocalGrouping(
                   sortState ? compareRows(left, right, sortState, columns) : 0
                 )
             : buildGroups(group.rows, level + 1);
-        const totals = columns.reduce<Record<string, number>>((result, column) => {
-          if (column.type !== 'number') return result;
-          const total = group.rows.reduce((sum, row) => {
-            const value = Number(row[column.key]);
-            return Number.isFinite(value) ? sum + value : sum;
-          }, 0);
-          if (total !== 0) result[column.key] = total;
-          return result;
-        }, {});
-        return [
-          ...details,
-          {
-            [groupColumnKey]: `${groupTotalLabel} ${group.value}`,
+        const currencyColumn = columns.find((column) => column.key === 'currency');
+        const currencyGroups = currencyColumn
+          ? [...new Set(group.rows.map((row) => String(row[currencyColumn.key] ?? '')))]
+          : [undefined];
+        const subtotalRows = currencyGroups.map((currency) => {
+          const rowsForCurrency = currencyColumn
+            ? group.rows.filter((row) => String(row[currencyColumn.key] ?? '') === currency)
+            : group.rows;
+          const totals = columns.reduce<Record<string, unknown>>((result, column) => {
+            if (column.type !== 'number') return result;
+            const total = rowsForCurrency.reduce((sum, row) => {
+              const value = Number(row[column.key]);
+              return Number.isFinite(value) ? sum + value : sum;
+            }, 0);
+            if (total !== 0) result[column.key] = total;
+            return result;
+          }, {});
+          if (currencyColumn) totals[currencyColumn.key] = getCurrencyLabel(currency);
+          return {
+            [groupColumnKey]: currencyColumn
+              ? `${groupTotalLabel} ${group.value} (${getCurrencyLabel(currency)})`
+              : `${groupTotalLabel} ${group.value}`,
             ...totals,
             rowType: 'subtotal',
-          },
-        ];
+          };
+        });
+        return [...details, ...subtotalRows];
       });
   };
 
@@ -249,17 +260,32 @@ export function calculateLocalSummary(
 ): ReportSummary | null {
   if (!summary) return null;
 
-  const values = { ...summary.values };
+  const values: Record<string, number> = {};
+  const valuesByCurrency: Record<string, Record<string, number>> | undefined =
+    summary.valuesByCurrency
+      ? Object.fromEntries(Object.keys(summary.valuesByCurrency).map((currency) => [currency, {}]))
+      : undefined;
   columns.forEach((column) => {
     if (column.type !== 'number') return;
 
-    values[column.key] = sourceRows.reduce((total, row) => {
-      const value = Number(getRowValue(row, column.key));
-      return Number.isFinite(value) ? total + value : total;
-    }, 0);
+    if (valuesByCurrency) {
+      sourceRows.forEach((row) => {
+        const currency = String(getRowValue(row, 'currency') ?? '');
+        const currencyValues = (valuesByCurrency[currency] ??= {});
+        const value = Number(getRowValue(row, column.key));
+        if (Number.isFinite(value)) {
+          currencyValues[column.key] = (currencyValues[column.key] ?? 0) + value;
+        }
+      });
+    } else {
+      values[column.key] = sourceRows.reduce((total, row) => {
+        const value = Number(getRowValue(row, column.key));
+        return Number.isFinite(value) ? total + value : total;
+      }, 0);
+    }
   });
 
-  return { ...summary, values };
+  return { ...summary, values, valuesByCurrency };
 }
 
 export function buildSummaryRow(
@@ -282,4 +308,29 @@ export function buildSummaryRow(
     },
     { rowType: 'summary' }
   );
+}
+
+export function buildSummaryRows(
+  columns: TableColumn[],
+  summary: ReportSummary | null
+): Record<string, unknown>[] {
+  if (!summary?.valuesByCurrency) {
+    const row = buildSummaryRow(columns, summary);
+    return row ? [row] : [];
+  }
+
+  return Object.entries(summary.valuesByCurrency).map(([currency, values]) => {
+    const labelColumn = columns[0];
+    const summaryLabel = `${summary.label} (${getCurrencyLabel(currency)})`;
+    return columns.reduce<Record<string, unknown>>(
+      (row, column) => {
+        if (column.key === 'currency') row[column.key] = summaryLabel;
+        else if (column.key === labelColumn?.key) row[column.key] = summaryLabel;
+        else if (column.key in values) row[column.key] = values[column.key];
+        else row[column.key] = '-';
+        return row;
+      },
+      { rowType: 'summary' }
+    );
+  });
 }

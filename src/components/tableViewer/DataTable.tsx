@@ -43,6 +43,7 @@ interface DataTableProps {
   rowDetailTooltip?: string;
   stickyHeader?: boolean;
   summaryRow?: Record<string, unknown>;
+  summaryRows?: Record<string, unknown>[];
   fillEmptyRows?: boolean;
   loadingMode?: 'auto' | 'skeleton' | 'spinner';
   fitContent?: boolean;
@@ -57,6 +58,7 @@ interface DataTableProps {
   sortState?: TableSortState | null;
   sortStates?: TableSortState[];
   persistentSortKeys?: string[];
+  stickyColumnKeys?: string[];
   onSortChange?: (sortState: TableSortState | null) => void;
   onSortColumnChange?: (key: string, direction: 'asc' | 'desc' | null) => void;
 }
@@ -155,6 +157,7 @@ function DataTable({
   rowDetailTooltip = 'Ver detalle del registro',
   stickyHeader = true,
   summaryRow,
+  summaryRows = [],
   fillEmptyRows = true,
   loadingMode = 'auto',
   fitContent = false,
@@ -169,6 +172,7 @@ function DataTable({
   sortState: controlledSortState,
   sortStates = [],
   persistentSortKeys = [],
+  stickyColumnKeys = [],
   onSortChange,
   onSortColumnChange,
 }: DataTableProps) {
@@ -254,6 +258,15 @@ function DataTable({
       setInternalSortState(nextSortState);
     }
   };
+
+  const getStickyColumnClass = (columnKey: string) => {
+    const stickyIndex = stickyColumnKeys.indexOf(columnKey);
+    if (stickyIndex < 0) return '';
+    if (stickyIndex === 0) {
+      return 'sticky left-0 z-20 w-64 min-w-64 bg-card shadow-[2px_0_0_var(--border)]';
+    }
+    return 'sticky left-64 z-20 w-24 min-w-24 bg-card shadow-[2px_0_0_var(--border)]';
+  };
   // Función reutilizable para manejar detalle de fila
   const handleRowDetailClick = React.useCallback(
     (e: React.MouseEvent, row: Record<string, unknown>) => {
@@ -280,7 +293,13 @@ function DataTable({
   }
 
   return (
-    <Table className={fitContent ? 'h-auto' : undefined}>
+    <Table
+      className={
+        [fitContent ? 'h-auto' : '', stickyColumnKeys.length > 0 ? 'min-w-max' : '']
+          .filter(Boolean)
+          .join(' ') || undefined
+      }
+    >
       <TableHeader
         className={
           stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined
@@ -307,7 +326,9 @@ function DataTable({
                 return (
                   <TableHead
                     key={col.key}
-                    className={sortDirection ? 'bg-primary/10 text-primary' : undefined}
+                    className={`${getStickyColumnClass(col.key)} ${
+                      sortDirection ? 'bg-primary/10 text-primary' : ''
+                    }`}
                   >
                     {loading ? (
                       <Skeleton className="h-4 w-20" />
@@ -377,45 +398,54 @@ function DataTable({
           ))
         ) : (
           <>
-            {(summaryRow ? [summaryRow, ...sortedData] : sortedData).map((row, rowIdx) => (
-              <TableRow
-                key={row.rowType === 'summary' ? 'summary-row' : `data-row-${rowIdx}`}
-                className={[
-                  row.rowType === 'summary'
-                    ? 'sticky top-10 z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
-                    : '',
-                  row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
-                  onRowDetail
-                    ? 'cursor-pointer hover:bg-primary/10 transition-colors'
-                    : 'transition-colors',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={onRowDetail ? () => onRowDetail(row) : undefined}
-              >
-                {columns.map((col) => (
-                  <TableCell
-                    key={col.key}
-                    className={isNumericColumn(col) ? 'text-right' : undefined}
+            {(() => {
+              const stickyRows = [...summaryRows, ...(summaryRow ? [summaryRow] : [])];
+              return [...stickyRows, ...sortedData].map((row, rowIdx) => {
+                const summaryIndex = row.rowType === 'summary' ? stickyRows.indexOf(row) : -1;
+                return (
+                  <TableRow
+                    key={row.rowType === 'summary' ? `summary-row-${rowIdx}` : `data-row-${rowIdx}`}
+                    className={[
+                      row.rowType === 'summary'
+                        ? 'sticky z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
+                        : '',
+                      row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
+                      onRowDetail
+                        ? 'cursor-pointer hover:bg-primary/10 transition-colors'
+                        : 'transition-colors',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={
+                      summaryIndex >= 0 ? { top: `${2.5 + summaryIndex * 2.5}rem` } : undefined
+                    }
+                    onClick={onRowDetail ? () => onRowDetail(row) : undefined}
                   >
-                    {col.render
-                      ? col.render(getCellValue(row, col.key), row)
-                      : formatCellValue(getCellValue(row, col.key), boolLabels, col.type)}
-                  </TableCell>
-                ))}
-                {onRowDetail && (
-                  <TableCell className="w-10 p-2" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={(e) => handleRowDetailClick(e, row)}
-                      className="p-1 rounded hover:bg-primary/20 transition-colors text-primary"
-                      aria-label={rowDetailTooltip}
-                    >
-                      <Eye className="size-5" />
-                    </button>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
+                    {columns.map((col) => (
+                      <TableCell
+                        key={col.key}
+                        className={`${isNumericColumn(col) ? 'text-right' : ''} ${getStickyColumnClass(col.key)}`}
+                      >
+                        {col.render
+                          ? col.render(getCellValue(row, col.key), row)
+                          : formatCellValue(getCellValue(row, col.key), boolLabels, col.type)}
+                      </TableCell>
+                    ))}
+                    {onRowDetail && (
+                      <TableCell className="w-10 p-2" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={(e) => handleRowDetailClick(e, row)}
+                          className="p-1 rounded hover:bg-primary/20 transition-colors text-primary"
+                          aria-label={rowDetailTooltip}
+                        >
+                          <Eye className="size-5" />
+                        </button>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              });
+            })()}
 
             {fillEmptyRows && columns.length > 0 && sortedData.length < skeletonRows ? (
               <TableRow>

@@ -59,3 +59,12 @@ export function withComparisonPeriod(
 export function hasDateRange(filters: Record<string, unknown>): boolean {
   return DATE_FILTERS.every(key => typeof filters[key] === 'string');
 }
+
+export function isCurrentYearDateRange(filters: Record<string, unknown>, lang?: string): boolean {
+  if (!hasDateRange(filters)) return false;
+  const currentYear = new Date().getUTCFullYear();
+  return (
+    parseReportDate(filters.startDate, 'startDate', lang).getUTCFullYear() === currentYear &&
+    parseReportDate(filters.endDate, 'endDate', lang).getUTCFullYear() === currentYear
+  );
+}

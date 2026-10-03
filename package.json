@@ -16,13 +16,14 @@
     "start": "node dist/index.js",
     "test": "node --import tsx --test tests/reportRegistry.test.ts tests/reportComparison.test.ts tests/errorHandlerUtils.test.ts tests/logicalRuleCompiler.test.ts tests/dateUtils.test.ts",
     "seed:customer-grouping-demo": "tsx scripts/seed-customer-grouping-demo.ts",
+    "assign:customer-currencies": "tsx scripts/assign-customer-currencies.ts",
     "format": "prettier --write \"**/*.{ts,js,json,md}\""
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.93",
+    "@ikxvxn/databi-sharedtypes": "^0.0.95",
     "@types/cookie-parser": "^1.4.10",
     "axios": "^1.12.2",
     "bcryptjs": "^3.0.3",

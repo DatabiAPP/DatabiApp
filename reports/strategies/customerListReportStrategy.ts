@@ -4,6 +4,7 @@ import { getServerTexts } from '../../i18n/index.js';
 import { resolveOriginKey } from '../../utils/modelUtils.js';
 import { buildReportSummary } from '../reportSummary.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { normalizeCurrency } from '../currency.js';
 import type mongoose from 'mongoose';
 import type { ReportStrategy } from '../reportTypes.js';
 
@@ -15,6 +16,7 @@ export interface CustomerListReportRow {
   contact: string | null;
   phone: string | null;
   email: string | null;
+  currency: string;
   balance: number;
   creditLimit: number;
   available: number;
@@ -32,6 +34,7 @@ function addGroupSubtotals(
 ): CustomerListReportRow[] {
   const groupedRows: CustomerListReportRow[] = [];
   let currentGroup: string | undefined;
+  let currentCurrency: string | undefined;
   let balance = 0;
   let creditLimit = 0;
 
@@ -39,6 +42,7 @@ function addGroupSubtotals(
     if (currentGroup === undefined) return;
     groupedRows.push({
       groupValue: currentGroup,
+      currency: currentCurrency ?? labels.emptyGroup,
       alias: `${labels.total} ${currentGroup}`,
       name: null,
       contact: null,
@@ -53,12 +57,16 @@ function addGroupSubtotals(
 
   for (const row of rows) {
     const rowGroup = row.groupValue ?? labels.emptyGroup;
-    if (currentGroup !== undefined && rowGroup !== currentGroup) {
+    if (
+      currentGroup !== undefined &&
+      (rowGroup !== currentGroup || row.currency !== currentCurrency)
+    ) {
       appendSubtotal();
       balance = 0;
       creditLimit = 0;
     }
     currentGroup = rowGroup;
+    currentCurrency = row.currency;
     balance += row.balance;
     creditLimit += row.creditLimit;
     groupedRows.push({ ...row, rowType: 'detail' });
@@ -150,6 +158,10 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         'email',
         'balance',
         'creditLimit',
+        'currency',
+        'CurrencyId',
+        'CurrencyName',
+        'CurrencyCode',
       ]);
       const parameterNames = [...reportableParams].filter(parameterName => {
         if (
@@ -184,6 +196,7 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
           contact: { $ifNull: ['$contact', null] },
           phone: { $ifNull: ['$Phone', null] },
           email: { $ifNull: ['$Email', null] },
+          currency: { $ifNull: ['$CurrencyName', { $ifNull: ['$CurrencyCode', '$CurrencyId'] }] },
           balance: numberExpression('Balance'),
           creditLimit: numberExpression('CreditLimit'),
           ...parameterProjection,
@@ -200,6 +213,9 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       const detailRows = await model
         .aggregate<CustomerListReportRow>(pipeline as unknown as mongoose.PipelineStage[])
         .exec();
+      detailRows.forEach(row => {
+        row.currency = normalizeCurrency(row.currency, context.lang);
+      });
       const data = groupBy
         ? addGroupSubtotals(detailRows, {
             total: t.REPORT_GROUP_TOTAL,

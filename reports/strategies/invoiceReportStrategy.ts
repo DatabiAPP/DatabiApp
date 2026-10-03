@@ -3,10 +3,12 @@ import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { normalizeCurrency } from '../currency.js';
 
 type InvoiceReportFilters = ReportFilters & Record<string, unknown>;
+type CurrencyInvoiceReportRow = InvoiceReportRow & { currency: string };
 
-const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, InvoiceReportRow> = {
+const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoiceReportRow> = {
   definition: {
     key: 'invoices',
     name: 'invoices',
@@ -42,11 +44,14 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, InvoiceReportR
     };
 
     const data = await invoiceModel
-      .aggregate<InvoiceReportRow>([
+      .aggregate<CurrencyInvoiceReportRow>([
         { $match: match },
         {
           $group: {
-            _id: '$CustomerName',
+            _id: {
+              customerName: '$CustomerName',
+              currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
+            },
             subtotal: {
               $sum: { $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 } },
             },
@@ -75,7 +80,8 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, InvoiceReportR
         {
           $project: {
             _id: 0,
-            customerName: { $ifNull: ['$_id', 'Sin cliente'] },
+            customerName: { $ifNull: ['$_id.customerName', 'Sin cliente'] },
+            currency: '$_id.currency',
             subtotal: 1,
             iva: 1,
             total: { $add: ['$subtotal', '$iva'] },
@@ -84,6 +90,10 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, InvoiceReportR
         { $sort: { customerName: 1 } },
       ])
       .exec();
+
+    data.forEach(row => {
+      row.currency = normalizeCurrency(row.currency, context.lang);
+    });
 
     return { report: this.definition.key, filters, data };
   },

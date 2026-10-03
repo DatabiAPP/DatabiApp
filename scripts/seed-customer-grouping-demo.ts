@@ -49,6 +49,7 @@ try {
     const customerTypes = ['Corporativo', 'Regular', 'Preferente'];
     const segments = ['Premium', 'Base', 'Oportunidad'];
     const executives = ['Ana', 'Bruno', 'Carla', 'Diego', 'Elena'];
+    const currencies = ['CRC', 'USD'];
     const documents = Array.from({ length: 70 }, (_, index) => {
       const provinceIndex = Math.floor(index / 10);
       const [provincia, cantons, geoZone] = provinces[provinceIndex]!;
@@ -63,6 +64,7 @@ try {
         Email: `demo-${index + 1}@example.test`,
         Balance: 1000 + index * 125,
         CreditLimit: 5000 + index * 250,
+        CurrencyName: currencies[index % currencies.length],
         alias: `Alias ${(index % 4) + 1}`,
         personalIdType: ['Cedula', 'DIMEX', 'Pasaporte'][index % 3],
         personalId: `DEMO-ID-${index + 1}`,

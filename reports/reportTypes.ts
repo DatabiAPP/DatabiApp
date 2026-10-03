@@ -24,12 +24,17 @@ export interface ReportExecutionResult<TRow = unknown, TSummary = unknown> {
   data: TRow[];
   summary?: TSummary;
   comparison?: ReportComparisonResult;
+  comparisons?: Array<{ year: number; result: ReportComparisonResult }>;
+  comparisonOptions?: { currentYear: number; availableYears: number[] };
 }
 
 export interface ReportComparisonRequest {
   enabled: boolean;
   offsetYears?: number;
+  years?: number[];
 }
+
+export type ReportCurrencyFilter = string;
 
 export interface ReportComparisonPeriod {
   key: string;

@@ -2,6 +2,7 @@ import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { normalizeCurrency } from '../currency.js';
 
 export interface TotalBillingReportFilters extends Record<string, unknown> {
   startDate: string;
@@ -15,6 +16,7 @@ export interface TotalBillingReportRow {
   subtotal: number;
   iva: number;
   total: number;
+  currency: string;
 }
 
 const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, TotalBillingReportRow> =
@@ -79,6 +81,7 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
               date: '$TxnDate',
               number: { $ifNull: ['$RefNumber', 'Sin número'] },
               customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
+              currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
               subtotal: subtotalExpression,
               iva: ivaExpression,
               total: { $add: [subtotalExpression, ivaExpression] },
@@ -87,6 +90,10 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
           { $sort: { date: 1, number: 1 } },
         ])
         .exec();
+
+      data.forEach(row => {
+        row.currency = normalizeCurrency(row.currency, context.lang);
+      });
 
       return { report: this.definition.key, filters, data };
     },

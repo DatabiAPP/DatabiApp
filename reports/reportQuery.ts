@@ -1,5 +1,7 @@
 import type { ServerReportDefinition, ReportExecutionResult } from './reportTypes.js';
 import { buildReportSummary } from './reportSummary.js';
+import { sumNumericValuesByCurrency } from './currency.js';
+import { hasCurrencyRows } from './currency.js';
 
 const PAGE_SIZE = 50;
 
@@ -12,6 +14,7 @@ type QueryFilters = Record<string, unknown> & {
   page?: unknown;
   pageSize?: unknown;
   groupBy?: unknown;
+  currency?: unknown;
 };
 
 function normalizeText(value: unknown): string {
@@ -81,17 +84,37 @@ function sortRows(rows: ReportRow[], filters: QueryFilters, definition: ServerRe
 
 function filterRows(rows: ReportRow[], filters: QueryFilters): ReportRow[] {
   const search = normalizeText(filters.search);
-  if (!search) return rows;
-  return rows.filter(row =>
-    Object.values(row).some(value => normalizeText(value).includes(search))
-  );
+  const currency = normalizeText(filters.currency);
+  const hasCurrencyFilter = Boolean(currency) && currency !== 'todos' && currency !== 'all';
+  return rows.filter(row => {
+    const matchesSearch =
+      !search || Object.values(row).some(value => normalizeText(value).includes(search));
+    const matchesCurrency = !hasCurrencyFilter || normalizeText(row.currency) === currency;
+    return matchesSearch && matchesCurrency;
+  });
 }
 
 function updateSummary(summary: unknown, rows: ReportRow[]): unknown {
   if (!summary || typeof summary !== 'object') return summary;
-  const current = summary as { label?: unknown; values?: Record<string, unknown> };
+  const current = summary as {
+    label?: unknown;
+    values?: Record<string, unknown>;
+    valuesByCurrency?: Record<string, Record<string, number>>;
+  };
   if (!current.values || typeof current.values !== 'object') return summary;
   const detailRows = rows.filter(row => !isSubtotal(row));
+  if (current.valuesByCurrency || hasCurrencyRows(detailRows)) {
+    return {
+      ...current,
+      values: {},
+      valuesByCurrency: sumNumericValuesByCurrency(
+        detailRows,
+        Object.keys(current.values),
+        'currency'
+      ),
+    };
+  }
+
   const values = Object.fromEntries(
     Object.keys(current.values).map(key => [
       key,

@@ -3,6 +3,7 @@ import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { normalizeCurrency } from '../currency.js';
 
 export interface AccountsReceivableAgingFilters extends Record<string, unknown> {
   startDate: string;
@@ -12,6 +13,7 @@ export interface AccountsReceivableAgingFilters extends Record<string, unknown> 
 export interface AccountsReceivableAgingInvoice {
   date: Date;
   number: string;
+  currency: string;
   amount: number;
   payments: number;
   balance: number;
@@ -21,6 +23,7 @@ export interface AccountsReceivableAgingInvoice {
 
 export interface AccountsReceivableAgingRow {
   customer: string;
+  currency: string;
   invoices: AccountsReceivableAgingInvoice[];
   totalAmount: number;
   totalPayments: number;
@@ -97,6 +100,7 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
             date: '$TxnDate',
             number: { $ifNull: ['$RefNumber', 'Sin número'] },
             customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
+            currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
             dueDate: { $ifNull: ['$DueDate', null] },
             amount: { $add: [numberExpression('Subtotal'), numberExpression('SalesTaxTotal')] },
             payments: numberExpression('AppliedAmount'),
@@ -109,6 +113,7 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
 
     const customers = new Map<string, AccountsReceivableAgingRow>();
     for (const invoice of rawInvoices) {
+      const currency = normalizeCurrency(invoice.currency, context.lang);
       const daysOverdue = invoice.dueDate
         ? Math.max(
             0,
@@ -118,14 +123,17 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       const agingInvoice: AccountsReceivableAgingInvoice = {
         date: invoice.date,
         number: invoice.number,
+        currency,
         amount: invoice.amount,
         payments: invoice.payments,
         balance: invoice.balance,
         daysOverdue,
         agingCategory: classifyAging(daysOverdue),
       };
-      const row: AccountsReceivableAgingRow = customers.get(invoice.customer) ?? {
+      const rowKey = `${invoice.customer}|${currency}`;
+      const row: AccountsReceivableAgingRow = customers.get(rowKey) ?? {
         customer: invoice.customer,
+        currency,
         invoices: [],
         totalAmount: 0,
         totalPayments: 0,
@@ -135,7 +143,7 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       row.totalAmount += invoice.amount;
       row.totalPayments += invoice.payments;
       row.totalBalance += invoice.balance;
-      customers.set(invoice.customer, row);
+      customers.set(rowKey, row);
     }
 
     return { report: this.definition.key, filters, data: [...customers.values()] };

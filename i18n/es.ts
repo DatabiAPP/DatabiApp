@@ -156,6 +156,7 @@ export const es = {
   REPORT_GROUP_EMPTY_VALUE: 'Sin valor',
   REPORT_GROUP_TOTAL: 'Total',
   REPORT_TOTAL_GENERAL: 'Total general',
+  REPORT_UNKNOWN_CURRENCY: 'Moneda no encontrada',
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',
   REPORT_PAYMENT_TABLE_NOT_FOUND:
     'No se encontró una tabla de pagos configurada para ejecutar este reporte',

@@ -5,6 +5,7 @@ import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { normalizeCurrency } from '../currency.js';
 
 export interface BillingPaymentsByCustomerFilters extends Record<string, unknown> {
   startDate: string;
@@ -13,6 +14,7 @@ export interface BillingPaymentsByCustomerFilters extends Record<string, unknown
 
 export interface BillingPaymentsByCustomerRow {
   customer: string;
+  currency: string;
   totalBilling: number;
   paymentsReceived: number;
   paymentRelationPercentage: number;
@@ -20,6 +22,7 @@ export interface BillingPaymentsByCustomerRow {
 
 interface CustomerAmountRow {
   customer: string;
+  currency: string;
   amount: number;
 }
 
@@ -33,6 +36,7 @@ const paymentAmountCandidates = [
   'PaymentAmount',
   'ReceivedAmount',
 ];
+const paymentCurrencyCandidates = ['CurrencyName', 'CurrencyCode', 'CurrencyId'];
 
 function findConfiguredField(table: ITable, candidates: string[]): string | undefined {
   return table.params?.find(param => candidates.includes(param.name))?.name;
@@ -90,6 +94,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     const paymentDateField = findConfiguredField(paymentTable, paymentDateCandidates);
     const paymentCustomerField = findConfiguredField(paymentTable, paymentCustomerCandidates);
     const paymentAmountField = findConfiguredField(paymentTable, paymentAmountCandidates);
+    const paymentCurrencyField = findConfiguredField(paymentTable, paymentCurrencyCandidates);
 
     assertOrThrow(
       paymentDateField && paymentCustomerField && paymentAmountField,
@@ -108,7 +113,10 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
           { $match: { TxnDate: { $gte: startDate, $lt: endExclusive } } },
           {
             $group: {
-              _id: { $ifNull: ['$CustomerName', 'Sin cliente'] },
+              _id: {
+                customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
+                currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
+              },
               amount: {
                 $sum: {
                   $add: [
@@ -136,7 +144,14 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               },
             },
           },
-          { $project: { _id: 0, customer: '$_id', amount: 1 } },
+          {
+            $project: {
+              _id: 0,
+              customer: '$_id.customer',
+              currency: '$_id.currency',
+              amount: 1,
+            },
+          },
         ])
         .exec(),
       paymentModel
@@ -144,7 +159,12 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
           { $match: { [paymentDateField]: { $gte: startDate, $lt: endExclusive } } },
           {
             $group: {
-              _id: { $ifNull: [`$${paymentCustomerField}`, 'Sin cliente'] },
+              _id: {
+                customer: { $ifNull: [`$${paymentCustomerField}`, 'Sin cliente'] },
+                currency: paymentCurrencyField
+                  ? { $ifNull: [`$${paymentCurrencyField}`, `$CurrencyId`] }
+                  : null,
+              },
               amount: {
                 $sum: {
                   $convert: {
@@ -157,16 +177,30 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               },
             },
           },
-          { $project: { _id: 0, customer: '$_id', amount: 1 } },
+          {
+            $project: {
+              _id: 0,
+              customer: '$_id.customer',
+              currency: '$_id.currency',
+              amount: 1,
+            },
+          },
         ])
         .exec(),
     ]);
 
-    const paymentsByCustomer = new Map(paymentRows.map(row => [row.customer, row.amount]));
+    const paymentsByCustomer = new Map(
+      paymentRows.map(row => [
+        `${row.customer}|${normalizeCurrency(row.currency, context.lang)}`,
+        row.amount,
+      ])
+    );
     const data = billingRows.map(row => {
-      const paymentsReceived = paymentsByCustomer.get(row.customer) ?? 0;
+      const currency = normalizeCurrency(row.currency, context.lang);
+      const paymentsReceived = paymentsByCustomer.get(`${row.customer}|${currency}`) ?? 0;
       return {
         customer: row.customer,
+        currency,
         totalBilling: row.amount,
         paymentsReceived,
         paymentRelationPercentage: row.amount > 0 ? (paymentsReceived / row.amount) * 100 : 0,

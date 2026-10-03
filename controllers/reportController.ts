@@ -7,9 +7,10 @@ import { getAuthSessionFromCookie } from '../utils/authSession.js';
 import type { InvoiceReportRequest, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
 
 type ReportRequestPayload = Partial<InvoiceReportRequest> & {
+  currency?: string;
   groupBy?: string;
   filterBy?: Record<string, unknown>;
-  comparison?: { enabled?: boolean; offsetYears?: number };
+  comparison?: { enabled?: boolean; offsetYears?: number; years?: number[] };
   search?: string;
   sortBy?: string;
   sortDirection?: 'asc' | 'desc';
@@ -20,6 +21,7 @@ type ReportRequestPayload = Partial<InvoiceReportRequest> & {
 function getReportFilters(payload: ReportRequestPayload): Record<string, unknown> {
   return {
     ...((payload.filters ?? {}) as Record<string, unknown>),
+    ...(payload.currency ? { currency: payload.currency } : {}),
     ...(payload.groupBy ? { groupBy: payload.groupBy } : {}),
     ...(payload.filterBy ? { filterBy: payload.filterBy } : {}),
     ...(payload.comparison ? { comparison: payload.comparison } : {}),

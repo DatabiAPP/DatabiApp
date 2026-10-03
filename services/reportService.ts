@@ -15,6 +15,7 @@ import {
   getComparisonPeriod,
   getCurrentPeriod,
   hasDateRange,
+  isCurrentYearDateRange,
   withComparisonPeriod,
 } from '../reports/reportComparison.js';
 import type { ReportExecutionResult, ServerReportDefinition } from '../reports/reportTypes.js';
@@ -222,11 +223,83 @@ export async function executeReport(
           { paginate: false }
         );
   const comparisonRequest = filters.comparison;
+  const comparisonEligible =
+    hasDateRange(filters) &&
+    isCurrentYearDateRange(filters, lang) &&
+    (strategy.definition.columns ?? []).some(column =>
+      ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '')
+    );
+
+  if (comparisonEligible) {
+    const currentPeriod = getCurrentPeriod(filters, lang);
+    const availablePeriods = new Map<
+      number,
+      { period: ReturnType<typeof getComparisonPeriod>; result: typeof queriedResult }
+    >();
+    for (let offset = -1; offset >= -10; offset -= 1) {
+      const period = getComparisonPeriod(filters, offset, lang);
+      const yearFilters = withComparisonPeriod(filters, period);
+      delete yearFilters.comparison;
+      const yearResult = await strategy.execute(
+        strategy.validateFilters(yearFilters, lang),
+        context
+      );
+      const queriedYear = applyReportQuery(
+        yearResult,
+        yearFilters,
+        strategy.definition,
+        getServerTexts(lang).REPORT_TOTAL_GENERAL,
+        { paginate: false }
+      );
+      if (queriedYear.data.length > 0)
+        availablePeriods.set(Number(period.key), { period, result: queriedYear });
+    }
+
+    const comparisonOptions = {
+      currentYear: Number(currentPeriod.key),
+      availableYears: [...availablePeriods.keys()].sort((a, b) => b - a),
+    };
+    const requestedYears =
+      comparisonRequest &&
+      typeof comparisonRequest === 'object' &&
+      Array.isArray((comparisonRequest as { years?: unknown }).years)
+        ? (comparisonRequest as { years: unknown[] }).years
+            .map(year => Number(year))
+            .filter(year => Number.isInteger(year))
+            .filter(year => comparisonOptions.availableYears.includes(year))
+        : [];
+
+    const selectedYears = requestedYears.length > 0 ? [...new Set(requestedYears.map(Number))] : [];
+    if (selectedYears.length > 0) {
+      const comparisons = selectedYears.flatMap(year => {
+        const selected = availablePeriods.get(year);
+        if (!selected) return [];
+        const result = buildComparisonResult(
+          currentComparisonResult.data as Record<string, unknown>[],
+          selected.result.data as Record<string, unknown>[],
+          strategy.definition,
+          getServerTexts(lang).REPORT_TOTAL_GENERAL,
+          { current: currentPeriod, previous: selected.period }
+        );
+        return result ? [{ year, result }] : [];
+      });
+      return {
+        ...queriedResult,
+        comparison: comparisons[0]?.result,
+        comparisons,
+        comparisonOptions,
+      };
+    }
+
+    return { ...queriedResult, comparisonOptions };
+  }
+
   if (
     comparisonRequest &&
     typeof comparisonRequest === 'object' &&
     (comparisonRequest as { enabled?: unknown }).enabled === true &&
-    hasDateRange(filters)
+    hasDateRange(filters) &&
+    isCurrentYearDateRange(filters, lang)
   ) {
     const offsetYears = Number((comparisonRequest as { offsetYears?: unknown }).offsetYears ?? -1);
     const previousPeriod = getComparisonPeriod(

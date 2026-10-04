@@ -469,6 +469,28 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           Country: "País",
         },
       },
+      CreditMemo: {
+        alias: "Nota de crédito",
+        fields: {
+          Id: "Id Nota de Crédito",
+          TimeCreated: "Fecha Creación",
+          TimeModified: "Fecha Modificación",
+          TxnDate: "Fecha Transacción",
+          RefNumber: "Número Referencia",
+          CustomerId: "Id Cliente",
+          CustomerName: "Cliente",
+          Subtotal: "Subtotal",
+          SalesTaxTotal: "Total Impuesto Ventas",
+          TotalAmount: "Monto Total",
+          CurrencyId: "Id Moneda",
+          CurrencyName: "Moneda",
+          TotalAmountInHomeCurrency: "Monto Total en Moneda Local",
+          Memo: "Nota",
+        },
+        paramAliases: {
+          creditMemoBilling: "Facturación de Notas de Crédito",
+        },
+      },
       Invoice: {
         alias: "Factura",
         fields: {
@@ -497,6 +519,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           ShipState: "Estado Envío",
           ShipPostalCode: "Código Postal Envío",
           ShipCountry: "País Envío",
+          TotalAmount: "Monto Total",
           IsPending: "Pendiente",
           IsFinanceCharge: "Cargo Financiero",
           PONumber: "Número Orden de Compra",
@@ -529,6 +552,9 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           IsTaxIncluded: "Impuesto Incluido",
           CustomerSalesTaxCodeId: "Id Código Impuesto Cliente",
           CustomerSalesTaxCodeName: "Código Impuesto Cliente",
+        },
+        paramAliases: {
+          invoiceBilling: "Facturación de Facturas",
         },
       },
       InvoiceLineItem: {
@@ -716,6 +742,9 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           DepositToAccountId: "Id Cuenta de Depósito",
           DepositToAccountName: "Cuenta de Depósito",
           ExchangeRate: "Tipo de Cambio",
+        },
+        paramAliases: {
+          salesReceiptBilling: "Facturación de Recibos de Venta",
         },
       },
       SalesReceiptLineItem: {

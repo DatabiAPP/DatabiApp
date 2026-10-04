@@ -474,6 +474,35 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
       ],
     },
     {
+      table: "CreditMemo",
+      alias: "Nota de crédito",
+      progressiveSyncField: "TimeModified",
+      fields: [
+        { name: "Id", type: "string", isKey: true },
+        { name: "TimeCreated", type: "date" },
+        { name: "TimeModified", type: "date" },
+        { name: "TxnDate", type: "date" },
+        { name: "RefNumber", type: "string" },
+        { name: "CustomerId", type: "string" },
+        { name: "CustomerName", type: "string" },
+        { name: "Subtotal", type: "number" },
+        { name: "SalesTaxTotal", type: "number" },
+        { name: "TotalAmount", type: "number" },
+        { name: "CurrencyId", type: "string" },
+        { name: "CurrencyName", type: "string" },
+        { name: "TotalAmountInHomeCurrency", type: "number" },
+        { name: "Memo", type: "string" },
+      ],
+      defaultParams: [
+        {
+          name: "creditMemoBilling",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "Subtotal + SalesTaxTotal",
+        },
+      ],
+    },
+    {
       table: "Invoice",
       alias: "Factura",
       progressiveSyncField: "TimeModified",
@@ -520,6 +549,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "ItemSalesTaxName", type: "string" },
         { name: "SalesTaxPercentage", type: "number" },
         { name: "SalesTaxTotal", type: "number" },
+        { name: "TotalAmount", type: "number" },
         { name: "AppliedAmount", type: "number" },
         { name: "BalanceRemaining", type: "number" },
         { name: "CurrencyId", type: "string" },
@@ -535,6 +565,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "IsTaxIncluded", type: "boolean" },
         { name: "CustomerSalesTaxCodeId", type: "string" },
         { name: "CustomerSalesTaxCodeName", type: "string" },
+      ],
+      defaultParams: [
+        {
+          name: "invoiceBilling",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "Subtotal + SalesTaxTotal",
+        },
       ],
     },
     {
@@ -842,6 +880,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "DepositToAccountId", type: "string" },
         { name: "DepositToAccountName", type: "string" },
         { name: "ExchangeRate", type: "number" },
+      ],
+      defaultParams: [
+        {
+          name: "salesReceiptBilling",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "TotalAmount",
+        },
       ],
     },
     {

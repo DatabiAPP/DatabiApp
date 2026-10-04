@@ -29,6 +29,7 @@ export interface ReportDefinition {
   name: string;
   endpoint: string;
   requiredSourceTable?: string;
+  requiredSourceTables?: string[];
   filters: ReportFilterDefinition[];
   parameterTables?: string[];
   parameters?: ReportParameterDefinition[];

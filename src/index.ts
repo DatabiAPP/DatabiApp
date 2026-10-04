@@ -9,4 +9,5 @@ export * from "./auth";
 export * from "./geographic";
 export * from "./virtualparam";
 export * from "./logicalRule";
+export * from "./indicators";
 export * from "./reports";

@@ -18,7 +18,11 @@ import {
   isCurrentYearDateRange,
   withComparisonPeriod,
 } from '../reports/reportComparison.js';
-import type { ReportExecutionResult, ServerReportDefinition } from '../reports/reportTypes.js';
+import type {
+  ReportExecutionResult,
+  ServerReportDefinition,
+  ServerReportParameterDefinition,
+} from '../reports/reportTypes.js';
 import type {
   ClientReportsResponse,
   IExternalDb,
@@ -34,11 +38,10 @@ import { resolveOriginKey } from '../utils/modelUtils.js';
 import { User } from '../models/userModel.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
 
-interface ReportParameterDefinition {
-  key: string;
-  name: string;
-  type: string;
-  tableName: string;
+function isPivotableParameterType(type: string): boolean {
+  return !['number', 'numeric', 'decimal', 'integer', 'boolean', 'date'].includes(
+    type.toLowerCase()
+  );
 }
 
 const customerReportColumnSourceFields: Record<string, string> = {
@@ -88,7 +91,7 @@ async function enrichReportCatalog(
       const persistedByTableAndName = new Map(
         virtualParameters.map(param => [`${param.tableName}:${param.name}`, param])
       );
-      const parameters: ReportParameterDefinition[] = tableNames.flatMap(tableName => {
+      const parameters: ServerReportParameterDefinition[] = tableNames.flatMap(tableName => {
         const table = defaultTablesByExternalDb[origin ?? 0]?.find(
           item => item.table === tableName
         );
@@ -109,6 +112,10 @@ async function enrichReportCatalog(
           .filter(name => name !== 'location' || geoPartNames.length === 0)
           .map(name => {
             const persisted = persistedByTableAndName.get(`${tableName}:${name}`);
+            const type =
+              persisted?.parameterType ??
+              table?.defaultParams?.find(param => param.name === name)?.parameterType ??
+              'text';
             return {
               key: name,
               name:
@@ -116,11 +123,9 @@ async function enrichReportCatalog(
                 (name.startsWith('location.')
                   ? name.replace('location.', '').replace(/^./, value => value.toUpperCase())
                   : name),
-              type:
-                persisted?.parameterType ??
-                table?.defaultParams?.find(param => param.name === name)?.parameterType ??
-                'text',
+              type,
               tableName,
+              pivotable: isPivotableParameterType(type),
             };
           });
       });

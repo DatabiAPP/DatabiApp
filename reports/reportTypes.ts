@@ -1,14 +1,27 @@
 import type mongoose from 'mongoose';
 import type {
   IExternalDb,
-  ReportDefinition,
+  ReportColumnDefinition,
+  ReportDefinition as SharedReportDefinition,
   ReportFilterDefinition,
+  ReportParameterDefinition,
 } from '@ikxvxn/databi-sharedtypes';
 
-export type ServerReportDefinition = ReportDefinition & {
+export interface ServerReportColumnDefinition extends ReportColumnDefinition {
+  pivotable?: boolean;
+}
+
+export interface ServerReportParameterDefinition extends ReportParameterDefinition {
+  pivotable?: boolean;
+}
+
+export type ServerReportDefinition = Omit<
+  SharedReportDefinition,
+  'columns' | 'parameters'
+> & {
   parameterTables?: string[];
-  parameters?: Array<{ key: string; name: string; type: string; tableName: string }>;
-  columns?: Array<{ key: string; label: string; type?: string }>;
+  columns?: ServerReportColumnDefinition[];
+  parameters?: ServerReportParameterDefinition[];
 };
 
 export interface ReportContext {
@@ -50,7 +63,7 @@ export interface ReportComparisonResult {
   data: Record<string, unknown>[];
 }
 
-export type { ReportDefinition, ReportFilterDefinition };
+export type { SharedReportDefinition as ReportDefinition, ReportFilterDefinition };
 
 export interface ReportStrategy<
   TFilters extends Record<string, unknown>,

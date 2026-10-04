@@ -206,7 +206,7 @@
 }
 
 .report-screen-only {
-  display: block;
+  display: flex;
 }
 
 @media print {

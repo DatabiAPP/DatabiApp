@@ -200,6 +200,15 @@
   display: none;
 }
 
+.report-print-meta,
+.report-print-only {
+  display: none;
+}
+
+.report-screen-only {
+  display: block;
+}
+
 @media print {
   @page {
     size: landscape;
@@ -217,8 +226,13 @@
 
   .report-print-area {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    left: 0;
+    bottom: auto;
     width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
     padding: 0;
   }
 
@@ -239,6 +253,25 @@
     font-size: 10pt;
   }
 
+  .report-print-meta {
+    display: block;
+    margin-bottom: 12px;
+    font-size: 9pt;
+  }
+
+  .report-print-meta p {
+    margin: 2px 0;
+  }
+
+  .report-print-only {
+    display: block !important;
+    margin-top: 18px;
+  }
+
+  .report-screen-only {
+    display: none !important;
+  }
+
   .report-table-scroll {
     overflow: visible !important;
     min-height: 0 !important;
@@ -248,6 +281,58 @@
   .report-print-area table {
     width: 100% !important;
     min-width: 0 !important;
+  }
+
+  .report-print-table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    page-break-inside: auto;
+  }
+
+  .report-print-table thead {
+    display: table-header-group;
+  }
+
+  .report-print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-print-table th,
+  .report-print-table td {
+    border: 1px solid #cbd5e1;
+    padding: 4px 6px;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+    text-align: left;
+  }
+
+  .report-print-table th {
+    background: #e2e8f0;
+    font-weight: 700;
+  }
+
+  .report-print-table .numeric {
+    text-align: right;
+  }
+
+  .report-print-table .report-print-summary {
+    font-weight: 700;
+  }
+
+  .report-print-table .subtotal {
+    font-weight: 600;
+    border-top: 2px solid #64748b;
+  }
+
+  .report-print-area .report-table-scroll {
+    max-height: none !important;
+  }
+
+  .report-print-table-area {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 
   .report-print-area [data-print-hidden='true'] {

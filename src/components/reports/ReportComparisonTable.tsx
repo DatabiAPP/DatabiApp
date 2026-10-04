@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type CSSProperties } from 'react';
 import { DataPagination } from '@/components/dataPagination';
+import { TableState } from '@/components/tableState';
+import { Spinner } from '@/components/ui/spinner';
 import type { TableColumn } from '@/types/tableViewer';
 
 const COMPARISON_PAGE_SIZE = 50;
@@ -9,6 +11,9 @@ const COMPARISON_PAGE_SIZE = 50;
 interface ReportComparisonTableProps {
   columns: TableColumn[];
   rows: Record<string, unknown>[];
+  loading?: boolean;
+  loadingText?: string;
+  printMode?: boolean;
   boolLabels: { true: string; false: string };
   pagination: {
     ariaLabel: string;
@@ -21,20 +26,30 @@ interface ReportComparisonTableProps {
 export default function ReportComparisonTable({
   columns,
   rows,
+  loading = false,
+  loadingText = '',
+  printMode = false,
   boolLabels,
   pagination,
 }: ReportComparisonTableProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const totalPages = Math.ceil(rows.length / COMPARISON_PAGE_SIZE);
-  const visibleRows = rows.slice(
-    (currentPage - 1) * COMPARISON_PAGE_SIZE,
-    currentPage * COMPARISON_PAGE_SIZE
-  );
+  const visibleRows = printMode
+    ? rows
+    : rows.slice((currentPage - 1) * COMPARISON_PAGE_SIZE, currentPage * COMPARISON_PAGE_SIZE);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [rows]);
 
+  if (loading) {
+    return (
+      <TableState
+        icon={<Spinner className="size-8 text-muted-foreground" />}
+        text={loadingText}
+      />
+    );
+  }
   if (rows.length === 0) return null;
   void boolLabels;
 
@@ -128,15 +143,17 @@ export default function ReportComparisonTable({
           </tbody>
         </table>
       </div>
-      <DataPagination
-        currentPage={currentPage}
-        totalPages={totalPages}
-        onPageChange={setCurrentPage}
-        ariaLabel={pagination.ariaLabel}
-        previousText={pagination.previousText}
-        nextText={pagination.nextText}
-        goToPageText={pagination.goToPageText}
-      />
+      {!printMode && (
+        <DataPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          onPageChange={setCurrentPage}
+          ariaLabel={pagination.ariaLabel}
+          previousText={pagination.previousText}
+          nextText={pagination.nextText}
+          goToPageText={pagination.goToPageText}
+        />
+      )}
     </section>
   );
 }

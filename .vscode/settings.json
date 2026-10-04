@@ -1,4 +1,6 @@
 {
+  "chat.editing.autoAcceptDelay": 0,
+  "chat.permissions.default": "manual",
   "editor.formatOnSave": true,
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "[typescript]": {

@@ -341,6 +341,18 @@ export const es = {
         'Elige el período que quieres consultar y ajusta sus fechas si hace falta.',
       groupingTitle: 'Agrupaciones',
       groupingDescription: 'Ordena el reporte por varios parámetros, de izquierda a derecha.',
+      pivotBy: 'Mostrar por columnas',
+      pivotDescription: 'Convierte los valores de una variable categórica en columnas.',
+      pivotNone: 'Sin pivoteo',
+      pivotAggregation: 'Operación',
+      pivotAggregations: {
+        sum: 'Suma',
+      },
+      pivotRowMode: 'Filas',
+      pivotRowModes: {
+        detail: 'Detalle',
+        columnTotals: 'Total por columnas',
+      },
       filtersTitle: 'Filtros',
       filtersDescription:
         'Muestra solo los registros que cumplen todas las condiciones seleccionadas.',

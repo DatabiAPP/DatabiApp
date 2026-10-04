@@ -19,7 +19,7 @@ function normalizeValue(value: unknown): string {
     .toLocaleLowerCase('es-CR');
 }
 
-function getRowValue(row: Record<string, unknown>, key: string): unknown {
+export function getRowValue(row: Record<string, unknown>, key: string): unknown {
   return key.split('.').reduce<unknown>((value, part) => {
     if (!value || typeof value !== 'object') return undefined;
     return (value as Record<string, unknown>)[part];
@@ -117,6 +117,32 @@ function matchesFilter(value: unknown, filter: ReportFilterState): boolean {
   }
 }
 
+function containsSearchValue(
+  value: unknown,
+  normalizedSearch: string,
+  key: string,
+  dateColumns: Set<string>
+): boolean {
+  if (value == null) return false;
+  if (dateColumns.has(key)) {
+    return normalizeValue(formatDateDDMMYYYY(value as Date | string | number)).includes(
+      normalizedSearch
+    );
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return normalizeValue(value).includes(normalizedSearch);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => containsSearchValue(item, normalizedSearch, key, dateColumns));
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value).some(([nestedKey, nestedValue]) =>
+      containsSearchValue(nestedValue, normalizedSearch, nestedKey, dateColumns)
+    );
+  }
+  return false;
+}
+
 export function applyLocalFilters(
   sourceRows: Record<string, unknown>[],
   options: { filters: ReportFilterState[]; search: string; columns?: ReportColumnDefinition[] }
@@ -134,12 +160,9 @@ export function applyLocalFilters(
     );
     const matchesSearch =
       !normalizedSearch ||
-      Object.entries(row).some(([key, value]) => {
-        const searchableValue = dateColumns.has(key)
-          ? formatDateDDMMYYYY(value as Date | string | number)
-          : value;
-        return normalizeValue(searchableValue).includes(normalizedSearch);
-      });
+      Object.entries(row).some(([key, value]) =>
+        key !== 'rowType' && containsSearchValue(value, normalizedSearch, key, dateColumns)
+      );
     return matchesFilters && matchesSearch;
   });
 }
@@ -294,7 +317,7 @@ export function buildSummaryRow(
 ): Record<string, unknown> | null {
   if (!summary) return null;
 
-  const labelColumn = columns[0];
+  const labelColumn = columns.find((column) => column.key !== 'currency') ?? columns[0];
   return columns.reduce<Record<string, unknown>>(
     (row, column) => {
       if (column.key === labelColumn?.key) {
@@ -320,12 +343,12 @@ export function buildSummaryRows(
   }
 
   return Object.entries(summary.valuesByCurrency).map(([currency, values]) => {
-    const labelColumn = columns[0];
+    const labelColumn = columns.find((column) => column.key !== 'currency') ?? columns[0];
     const summaryLabel = `${summary.label} (${getCurrencyLabel(currency)})`;
     return columns.reduce<Record<string, unknown>>(
       (row, column) => {
-        if (column.key === 'currency') row[column.key] = summaryLabel;
-        else if (column.key === labelColumn?.key) row[column.key] = summaryLabel;
+        if (column.key === labelColumn?.key) row[column.key] = summaryLabel;
+        else if (column.key === 'currency') row[column.key] = getCurrencyLabel(currency);
         else if (column.key in values) row[column.key] = values[column.key];
         else row[column.key] = '-';
         return row;

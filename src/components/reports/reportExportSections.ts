@@ -17,11 +17,14 @@ export function buildExportSections(
   labels: ExportSectionLabels
 ): ReportExportSection[] {
   const summaryRows = buildSummaryRows(reportColumns, summary);
+  const exportColumns = reportColumns
+    .filter((column) => column.key !== 'rowType')
+    .map(({ key, label }) => ({ key, label }));
 
   return [
     {
       title: labels.title,
-      columns: reportColumns.map(({ key, label }) => ({ key, label })),
+      columns: exportColumns,
       rows: [...summaryRows, ...rows],
     },
     ...(comparison?.data.length && comparisonColumns.length

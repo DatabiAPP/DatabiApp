@@ -1,17 +1,27 @@
 import { apiFetch } from './apiClient';
-import type { ClientReportsResponse, ReportDefinition } from '@ikxvxn/databi-sharedtypes';
+import type {
+  ClientReportsResponse as SharedClientReportsResponse,
+  ReportColumnDefinition as SharedReportColumnDefinition,
+  ReportDefinition as SharedReportDefinition,
+  ReportParameterDefinition as SharedReportParameterDefinition,
+} from '@ikxvxn/databi-sharedtypes';
 
-export interface ReportColumnDefinition {
-  key: string;
-  label: string;
-  type?: string;
+export interface ReportColumnDefinition extends SharedReportColumnDefinition {
+  pivotable?: boolean;
 }
-export interface ReportParameterDefinition {
-  key: string;
-  name: string;
-  type: string;
-  tableName: string;
+
+export interface ReportParameterDefinition extends SharedReportParameterDefinition {
+  pivotable?: boolean;
 }
+
+export type ReportDefinition = Omit<SharedReportDefinition, 'columns' | 'parameters'> & {
+  columns?: ReportColumnDefinition[];
+  parameters?: ReportParameterDefinition[];
+};
+
+export type ClientReportsResponse = Omit<SharedClientReportsResponse, 'reports'> & {
+  reports: ReportDefinition[];
+};
 
 export interface ReportExecutionResponse {
   data: Record<string, unknown>[];
@@ -50,11 +60,7 @@ export interface ReportPagination {
   totalPages: number;
 }
 
-export type ClientReportDefinition = ReportDefinition & {
-  parameterTables?: string[];
-  parameters?: ReportParameterDefinition[];
-  columns?: ReportColumnDefinition[];
-};
+export type ClientReportDefinition = ReportDefinition;
 
 export interface ReportRequest {
   externalDbId: string;
@@ -75,9 +81,7 @@ export interface ReportRequest {
 }
 
 export type {
-  ClientReportsResponse,
   InvoiceReportResponse,
-  ReportDefinition,
 } from '@ikxvxn/databi-sharedtypes';
 
 export function fetchReports(

@@ -170,7 +170,6 @@ export default function ReportAdvancedFiltersModal({
   startDateInput,
   endDateInput,
   datePreset,
-  customPeriodActive,
   datePresetOptions,
   datePresetPlaceholder,
   datePresetClear,
@@ -191,6 +190,7 @@ export default function ReportAdvancedFiltersModal({
 }: ReportAdvancedFiltersModalProps) {
   const canApply = !dateFilters.length || isValidDisplayDateRange(startDateInput, endDateInput);
   const canCompareCurrentRange = isCurrentYearDateRange(startDateInput, endDateInput);
+  const datesDisabled = disabled || Boolean(datePreset);
   const [comparisonYearPickerOpen, setComparisonYearPickerOpen] = useState(false);
 
   const addGroup = () => {
@@ -237,7 +237,7 @@ export default function ReportAdvancedFiltersModal({
                 <div className="space-y-1.5 sm:col-span-1">
                   <Label>{dateLabels.period}</Label>
                   <Select
-                    value={customPeriodActive ? '__custom__' : datePreset || '__none__'}
+                    value={datePreset || '__none__'}
                     onValueChange={onDatePresetChange}
                     disabled={disabled}
                   >
@@ -246,7 +246,6 @@ export default function ReportAdvancedFiltersModal({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">{datePresetClear}</SelectItem>
-                      <SelectItem value="__custom__">{dateLabels.customPeriod}</SelectItem>
                       {datePresetOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
@@ -260,7 +259,7 @@ export default function ReportAdvancedFiltersModal({
                   <Input
                     value={startDateInput}
                     onChange={(event) => onStartDateChange(event.target.value)}
-                    disabled={disabled}
+                    disabled={datesDisabled}
                     placeholder={labels.dateInputPlaceholder}
                   />
                 </div>
@@ -269,7 +268,7 @@ export default function ReportAdvancedFiltersModal({
                   <Input
                     value={endDateInput}
                     onChange={(event) => onEndDateChange(event.target.value)}
-                    disabled={disabled}
+                    disabled={datesDisabled}
                     placeholder={labels.dateInputPlaceholder}
                   />
                 </div>
@@ -679,7 +678,7 @@ export function ReportAdvancedFilters({
             ...current,
             startDateInput,
             datePreset: '',
-            customPeriodActive: true,
+            customPeriodActive: false,
           }))
         }
         onEndDateChange={(endDateInput) =>
@@ -687,7 +686,7 @@ export function ReportAdvancedFilters({
             ...current,
             endDateInput,
             datePreset: '',
-            customPeriodActive: true,
+            customPeriodActive: false,
           }))
         }
         onGroupByChange={(groupBy) => setDraft((current) => ({ ...current, groupBy }))}

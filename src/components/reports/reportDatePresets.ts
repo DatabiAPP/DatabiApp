@@ -15,6 +15,13 @@ export const DATE_PRESET_KEYS: DatePresetKey[] = [
   'currentYear',
 ];
 
+export function getAvailableDatePresetKeys(currentDate = new Date()): DatePresetKey[] {
+  const month = currentDate.getMonth();
+  return DATE_PRESET_KEYS.filter(
+    (preset) => preset !== 'currentYearPreviousMonth' || month > 0
+  );
+}
+
 function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -74,6 +81,9 @@ export function getDateRangeForPreset(
     case 'previousYearPreviousMonth':
       return { startDate: date(year - 1, 0, 1), endDate: date(year - 1, month, 0) };
     case 'currentYearPreviousMonth':
+      if (month === 0) {
+        return { startDate: date(year, 0, 1), endDate: date(year, 0, 0) };
+      }
       return { startDate: date(year, 0, 1), endDate: date(year, month, 0) };
     case 'previousYear':
       return { startDate: date(year - 1, 0, 1), endDate: date(year, 0, 0) };

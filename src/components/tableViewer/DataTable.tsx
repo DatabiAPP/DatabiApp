@@ -47,6 +47,7 @@ interface DataTableProps {
   fillEmptyRows?: boolean;
   loadingMode?: 'auto' | 'skeleton' | 'spinner';
   fitContent?: boolean;
+  stableLayout?: boolean;
   enableSorting?: boolean;
   sortData?: boolean;
   sortStringColumns?: boolean;
@@ -161,6 +162,7 @@ function DataTable({
   fillEmptyRows = true,
   loadingMode = 'auto',
   fitContent = false,
+  stableLayout = false,
   enableSorting = false,
   sortData = true,
   sortStringColumns = false,
@@ -295,11 +297,32 @@ function DataTable({
   return (
     <Table
       className={
-        [fitContent ? 'h-auto' : '', stickyColumnKeys.length > 0 ? 'min-w-max' : '']
+        [
+          fitContent ? 'h-auto' : '',
+          stableLayout ? 'table-fixed min-w-max' : '',
+          stickyColumnKeys.length > 0 ? 'min-w-max' : '',
+        ]
           .filter(Boolean)
           .join(' ') || undefined
       }
     >
+      {stableLayout && (
+        <colgroup>
+          {columns.map((column) => (
+            <col
+              key={column.key}
+              style={{
+                width: isNumericColumn(column)
+                  ? '11rem'
+                  : isDateColumn(column)
+                    ? '10rem'
+                    : '12rem',
+              }}
+            />
+          ))}
+          {onRowDetail && <col style={{ width: '3rem' }} />}
+        </colgroup>
+      )}
       <TableHeader
         className={
           stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined
@@ -402,6 +425,17 @@ function DataTable({
               const stickyRows = [...summaryRows, ...(summaryRow ? [summaryRow] : [])];
               return [...stickyRows, ...sortedData].map((row, rowIdx) => {
                 const summaryIndex = row.rowType === 'summary' ? stickyRows.indexOf(row) : -1;
+                const isSummaryRow = row.rowType === 'summary';
+                const firstNumericIndex = columns.findIndex((column) => isNumericColumn(column));
+                const summarySpan =
+                  firstNumericIndex >= 0 ? firstNumericIndex : Math.max(columns.length, 1);
+                const summaryLabel =
+                  columns.find(
+                    (column) =>
+                      column.key !== 'currency' &&
+                      !isNumericColumn(column) &&
+                      getCellValue(row, column.key) !== '-'
+                  )?.key ?? columns.find((column) => column.key !== 'currency')?.key;
                 return (
                   <TableRow
                     key={row.rowType === 'summary' ? `summary-row-${rowIdx}` : `data-row-${rowIdx}`}
@@ -421,16 +455,40 @@ function DataTable({
                     }
                     onClick={onRowDetail ? () => onRowDetail(row) : undefined}
                   >
-                    {columns.map((col) => (
-                      <TableCell
-                        key={col.key}
-                        className={`${isNumericColumn(col) ? 'text-right' : ''} ${getStickyColumnClass(col.key)}`}
-                      >
-                        {col.render
-                          ? col.render(getCellValue(row, col.key), row)
-                          : formatCellValue(getCellValue(row, col.key), boolLabels, col.type)}
-                      </TableCell>
-                    ))}
+                    {columns.map((col, columnIndex) => {
+                      if (isSummaryRow && columnIndex < summarySpan) {
+                        if (columnIndex > 0) return null;
+                        return (
+                          <TableCell
+                            key={col.key}
+                            colSpan={summarySpan}
+                            className={`font-semibold ${getStickyColumnClass(col.key)}`}
+                          >
+                            {summaryLabel
+                              ? formatCellValue(
+                                  getCellValue(row, summaryLabel),
+                                  boolLabels,
+                                  columns.find((column) => column.key === summaryLabel)?.type
+                                )
+                              : formatCellValue(
+                                  getCellValue(row, 'currency'),
+                                  boolLabels,
+                                  'string'
+                                )}
+                          </TableCell>
+                        );
+                      }
+                      return (
+                        <TableCell
+                          key={col.key}
+                          className={`${isNumericColumn(col) ? 'text-right' : ''} ${getStickyColumnClass(col.key)}`}
+                        >
+                          {col.render
+                            ? col.render(getCellValue(row, col.key), row)
+                            : formatCellValue(getCellValue(row, col.key), boolLabels, col.type)}
+                        </TableCell>
+                      );
+                    })}
                     {onRowDetail && (
                       <TableCell className="w-10 p-2" onClick={(e) => e.stopPropagation()}>
                         <button

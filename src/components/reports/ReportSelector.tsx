@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import type { NormalizedDataSource } from '@/store/dataSourceSlice';
-import type { ReportDefinition } from '@ikxvxn/databi-sharedtypes';
+import type { ReportDefinition } from '@/api/reportServices';
 
 interface ReportSelectorProps {
   dataSources: NormalizedDataSource[];

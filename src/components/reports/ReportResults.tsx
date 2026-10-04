@@ -122,6 +122,7 @@ export default function ReportResults({
             skeletonRows={50}
             fillEmptyRows={false}
             fitContent
+            stableLayout
             stickyHeader
             summaryRows={summaryRows}
             enableSorting

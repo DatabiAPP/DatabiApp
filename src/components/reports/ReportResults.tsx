@@ -106,11 +106,15 @@ export default function ReportResults({
   const summaryRows = buildSummaryRows(columns, summary);
 
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col">
       {stateContent ? (
-        <TableState icon={stateContent.icon} text={stateContent.text} />
+        <TableState
+          icon={stateContent.icon}
+          text={stateContent.text}
+          className="min-h-0 flex-1"
+        />
       ) : (
-        <>
+        <div className="min-h-0 flex-1 overflow-auto">
           <DataTable
             columns={columns}
             data={rows}
@@ -133,21 +137,23 @@ export default function ReportResults({
             persistentSortKeys={persistentSortKeys}
             onSortColumnChange={onSortColumnChange}
           />
-        </>
+        </div>
       )}
 
       {totalPages > 0 && (
-        <DataPagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPageChange={onPageChange}
-          ariaLabel={pagination.ariaLabel}
-          previousText={pagination.previousText}
-          nextText={pagination.nextText}
-          goToPageText={pagination.goToPageText}
-          disabled={loading}
-        />
+        <div className="shrink-0">
+          <DataPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={onPageChange}
+            ariaLabel={pagination.ariaLabel}
+            previousText={pagination.previousText}
+            nextText={pagination.nextText}
+            goToPageText={pagination.goToPageText}
+            disabled={loading}
+          />
+        </div>
       )}
-    </>
+    </div>
   );
 }

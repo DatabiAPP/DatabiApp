@@ -1003,7 +1003,7 @@ export default function ReportViewer({
         }
       />
 
-      <Card className="flex h-auto min-h-0 w-full min-w-0 max-w-full flex-none flex-col gap-4 overflow-hidden p-4">
+      <Card className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
         <ReportSelector
           dataSources={dataSources}
           selectedSourceId={selectedSourceId}
@@ -1215,7 +1215,7 @@ export default function ReportViewer({
         )}
 
         {comparisonYears.length === 0 && (
-          <div className="report-print-area flex h-auto min-h-0 w-full min-w-0 max-w-full flex-none flex-col overflow-visible">
+          <div className="report-print-area flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
             <div className="report-print-header">
               <h1>{selectedReport?.name ?? labels.title}</h1>
               <p>{labels.description}</p>
@@ -1262,10 +1262,10 @@ export default function ReportViewer({
               )}
             </div>
             <div
-              className="report-table-scroll relative z-0 flex max-h-[28rem] min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-lg border"
+              className="report-table-scroll relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border"
               aria-live="polite"
             >
-              <div className="report-screen-only">
+              <div className="report-screen-only flex min-h-0 flex-1 flex-col">
                 <ReportResults
                   error={error}
                   selected={Boolean(selectedSourceId && selectedReportKey)}

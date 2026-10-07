@@ -260,11 +260,15 @@ export function buildComparisonColumns(
       )
     ),
   ];
+  const selectedYear =
+    activeComparisonYear !== undefined && comparisonYears.includes(String(activeComparisonYear))
+      ? String(activeComparisonYear)
+      : undefined;
   const years =
     comparisonYears.length > 0
-      ? activeComparisonYear === undefined
+      ? selectedYear === undefined
         ? comparisonYears
-        : [String(activeComparisonYear)]
+        : [selectedYear]
       : [comparison.periods.previous.key];
   return [
     { key: 'comparisonLabel', label: labels.comparison },

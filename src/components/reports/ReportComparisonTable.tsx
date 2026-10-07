@@ -79,12 +79,12 @@ export default function ReportComparisonTable({
   return (
     <section
       aria-label="Detalle de comparación"
-      className="w-full min-w-0 max-w-full flex-none space-y-2"
+      className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col space-y-2"
     >
-      <div className="max-h-[28rem] w-full min-w-0 max-w-full overflow-auto rounded-lg border">
+      <div className="min-h-0 w-full min-w-0 max-w-full flex-1 overflow-auto rounded-lg border">
         <table
-          className="w-max min-w-full border-collapse text-xs"
-          style={{ minWidth: `${tableMinWidth}px` }}
+          className="w-full min-w-full border-collapse text-xs"
+          style={{ minWidth: `${tableMinWidth}px`, width: '100%' }}
         >
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="border-b">

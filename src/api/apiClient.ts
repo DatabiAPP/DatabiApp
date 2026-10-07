@@ -78,5 +78,48 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
     }
     throw new ApiError(message, res.status, code);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+export async function apiFetchBlob(
+  endpoint: string,
+  options: ApiFetchOptions = {}
+): Promise<Blob> {
+  const { timeoutMs = DEFAULT_API_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort('timeout'), timeoutMs);
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort(externalSignal.reason);
+    else
+      externalSignal.addEventListener('abort', () => controller.abort(externalSignal.reason), {
+        once: true,
+      });
+  }
+  try {
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...fetchOptions,
+      cache: 'no-store',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept-Language': LANG,
+        ...fetchOptions.headers,
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      let message = `${res.status}: ${res.statusText}`;
+      try {
+        const body = (await res.json()) as { error?: string; message?: string };
+        message = body.error ?? body.message ?? message;
+      } catch {
+        // Preserve the HTTP status when the response is not JSON.
+      }
+      throw new ApiError(message, res.status);
+    }
+    return res.blob();
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }

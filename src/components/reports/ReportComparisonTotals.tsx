@@ -2,6 +2,8 @@
 
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Spinner } from '@/components/ui/spinner';
+import { TableState } from '@/components/tableState';
 import type { TableColumn } from '@/types/tableViewer';
 
 interface ReportComparisonTotalsProps {
@@ -9,6 +11,8 @@ interface ReportComparisonTotalsProps {
   columns: TableColumn[];
   rows: Record<string, unknown>[];
   currencyLabel: string;
+  loading?: boolean;
+  loadingText?: string;
   periods: {
     current: { label: string; range: string };
     previous: { label: string; range: string };
@@ -20,6 +24,8 @@ export default function ReportComparisonTotals({
   columns,
   rows,
   currencyLabel,
+  loading = false,
+  loadingText = '',
   periods,
 }: ReportComparisonTotalsProps) {
   const changeLabel = 'Variación';
@@ -46,6 +52,13 @@ export default function ReportComparisonTotals({
       className="sticky top-0 z-20 min-w-0 max-w-full space-y-3 border-t bg-card pb-3 pt-5"
       aria-label={title}
     >
+      {loading ? (
+        <TableState
+          icon={<Spinner className="size-8 text-muted-foreground" />}
+          text={loadingText}
+        />
+      ) : (
+        <>
       <div>
         <h3 className="text-base font-semibold">{title}</h3>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
@@ -151,6 +164,8 @@ export default function ReportComparisonTotals({
           </div>
         </div>
       ))}
+        </>
+      )}
     </section>
   );
 }

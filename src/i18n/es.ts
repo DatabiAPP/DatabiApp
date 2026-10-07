@@ -386,6 +386,9 @@ export const es = {
       templateName: 'Nombre de la plantilla',
       templateNamePlaceholder: 'Ej. Ventas mensuales',
       templateSaved: 'La plantilla se guardó correctamente.',
+      saveAsNewTemplate: 'Guardar como nueva plantilla',
+      saveWithDifferentName: 'Guardar con otro nombre',
+      templateNameAlreadyExists: 'Ya existe una plantilla con ese nombre.',
       savedConfiguration: 'Esta configuración se guardará',
       savedReport: 'Reporte',
       savedDateRange: 'Periodo',
@@ -412,7 +415,7 @@ export const es = {
       confirmDeleteTemplate: 'Eliminar plantilla',
       duplicateTemplateTitle: 'Configuración duplicada',
       duplicateTemplateDescription:
-        'Ya existe otra plantilla con los mismos filtros y parámetros. ¿Deseas guardarla con un nombre diferente?',
+        'Ya existe otra plantilla con los mismos filtros y parámetros. Para crear otra, utiliza un nombre diferente.',
       saveAnyway: 'Guardar de todas formas',
       export: 'Exportar',
       datePresets: {

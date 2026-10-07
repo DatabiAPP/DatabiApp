@@ -172,6 +172,9 @@ interface ReportViewerLabels {
   templateName: string;
   templateNamePlaceholder: string;
   templateSaved: string;
+  saveAsNewTemplate: string;
+  saveWithDifferentName: string;
+  templateNameAlreadyExists: string;
   savedConfiguration: string;
   savedReport: string;
   savedDateRange: string;
@@ -317,6 +320,7 @@ export default function ReportViewer({
   const [templates, setTemplates] = useState<ReportTemplate[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
+  const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
   const [templateToDelete, setTemplateToDelete] = useState<ReportTemplate | null>(null);
   const [duplicateTemplateWarning, setDuplicateTemplateWarning] = useState<ReportTemplate | null>(
@@ -777,10 +781,25 @@ export default function ReportViewer({
     return exportSections;
   };
 
-  const handleSaveTemplate = async (skipDuplicateWarning = false) => {
+  const handleSaveTemplate = async ({
+    saveAsNew = false,
+    skipDuplicateWarning = false,
+  }: { saveAsNew?: boolean; skipDuplicateWarning?: boolean } = {}) => {
     if (!selectedReport || !selectedSourceId || !templateName.trim()) return;
     setSavingTemplate(true);
     try {
+      const shouldCreateNew = saveAsNew || !loadedTemplateId;
+      const normalizedName = templateName.trim().toLocaleLowerCase();
+      const duplicateName = templates.some(
+        (template) =>
+          template.name.trim().toLocaleLowerCase() === normalizedName &&
+          (shouldCreateNew || template.id !== loadedTemplateId)
+      );
+      if (duplicateName) {
+        toast.error(labels.templateNameAlreadyExists);
+        setSavingTemplate(false);
+        return;
+      }
       const payload: CreateReportTemplatePayload = {
         name: templateName.trim(),
         module: 'reports',
@@ -802,7 +821,7 @@ export default function ReportViewer({
       };
       if (
         !skipDuplicateWarning &&
-        !loadedTemplateId &&
+        shouldCreateNew &&
         (templates.find(
           (template) =>
             template.reportKey === payload.reportKey &&
@@ -823,10 +842,11 @@ export default function ReportViewer({
                 [...payload.visibleColumns].sort().join('|')
           ) ?? null
         );
+        setDuplicateSaveAsNew(saveAsNew);
         setSavingTemplate(false);
         return;
       }
-      const saved = loadedTemplateId
+      const saved = !shouldCreateNew && loadedTemplateId
         ? await updateReportTemplate(loadedTemplateId, payload)
         : await createReportTemplate(payload);
       setTemplates((items) => {
@@ -835,9 +855,10 @@ export default function ReportViewer({
       });
       setLoadedTemplateId(saved.id);
       toast.success(labels.templateSaved);
-      setTemplateName('');
+      setTemplateName(saved.name);
       setIsSaveTemplateOpen(false);
       setDuplicateTemplateWarning(null);
+      setDuplicateSaveAsNew(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : labels.downloadError);
     } finally {
@@ -1439,8 +1460,17 @@ export default function ReportViewer({
               onClick={() => void handleSaveTemplate()}
               disabled={savingTemplate || !templateName.trim()}
             >
-              {labels.saveTemplate}
+              {loadedTemplateId ? labels.overwriteTemplate : labels.saveTemplate}
             </Button>
+            {loadedTemplateId && (
+              <Button
+                variant="outline"
+                onClick={() => void handleSaveTemplate({ saveAsNew: true })}
+                disabled={savingTemplate || !templateName.trim()}
+              >
+                {labels.saveAsNewTemplate}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1463,7 +1493,16 @@ export default function ReportViewer({
             <Button variant="outline" onClick={() => setDuplicateTemplateWarning(null)}>
               {commonLabels.cancel}
             </Button>
-            <Button onClick={() => void handleSaveTemplate(true)}>{labels.saveAnyway}</Button>
+            <Button
+              onClick={() =>
+                void handleSaveTemplate({
+                  saveAsNew: duplicateSaveAsNew,
+                  skipDuplicateWarning: true,
+                })
+              }
+            >
+              {labels.saveWithDifferentName}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

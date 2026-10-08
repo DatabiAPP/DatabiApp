@@ -1,8 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronLeft, ChevronRight, FilterX, FolderOpen, Save, Trash2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileDown,
+  FileSpreadsheet,
+  FilterX,
+  FolderOpen,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -32,6 +42,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
 import ReportComparisonTable from '@/components/reports/ReportComparisonTable';
@@ -53,9 +64,15 @@ import {
   createReportTemplate,
   deleteReportTemplate,
   fetchReportTemplates,
+  createReportSnapshot,
+  fetchReportSnapshots,
+  deleteReportSnapshot,
+  downloadReportSnapshot,
   updateReportTemplate,
   type CreateReportTemplatePayload,
   type ReportTemplate,
+  type ReportSnapshot,
+  type ReportSnapshotFormat,
   type ClientReportDefinition,
   type ReportRequest,
   type ReportExecutionResponse,
@@ -202,6 +219,24 @@ interface ReportViewerLabels {
   duplicateTemplateTitle: string;
   duplicateTemplateDescription: string;
   saveAnyway: string;
+  generateFile: string;
+  reportFiles: string;
+  noReportFiles: string;
+  reportFileStatus: string;
+  reportFilePending: string;
+  reportFileCompleted: string;
+  reportFileFailed: string;
+  reportFileDownload: string;
+  reportFileDelete: string;
+  reportFileGenerated: string;
+  reportFileDeleted: string;
+  reportFileError: string;
+  reportFileFormat: string;
+  reportFileDate: string;
+  reportFileName: string;
+  generateFileTitle: string;
+  generateFileDescription: string;
+  confirmGenerateFile: string;
 }
 
 interface ReportViewerCommonLabels {
@@ -322,10 +357,17 @@ export default function ReportViewer({
   const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
   const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
+  const pendingTemplateLoadRef = useRef<string | null>(null);
   const [templateToDelete, setTemplateToDelete] = useState<ReportTemplate | null>(null);
   const [duplicateTemplateWarning, setDuplicateTemplateWarning] = useState<ReportTemplate | null>(
     null
   );
+  const [snapshots, setSnapshots] = useState<ReportSnapshot[]>([]);
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [pendingSnapshotFormat, setPendingSnapshotFormat] =
+    useState<ReportSnapshotFormat | null>(null);
+  const [snapshotName, setSnapshotName] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
   const [allRows, setAllRows] = useState<Record<string, unknown>[]>([]);
   const [summary, setSummary] = useState<ReportSummary | null>(null);
@@ -368,10 +410,56 @@ export default function ReportViewer({
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    setSnapshotsLoading(true);
+    fetchReportSnapshots()
+      .then((items) => {
+        if (!cancelled) setSnapshots(items);
+      })
+      .catch(() => {
+        if (!cancelled) setSnapshots([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSnapshotsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!snapshots.some((snapshot) => snapshot.status === 'pending')) return;
+    let cancelled = false;
+    const interval = window.setInterval(async () => {
+      try {
+        const items = await fetchReportSnapshots();
+        if (cancelled) return;
+        setSnapshots((current) => {
+          const currentSignature = current
+            .map((snapshot) => `${snapshot.id}:${snapshot.status}`)
+            .join('|');
+          const nextSignature = items
+            .map((snapshot) => `${snapshot.id}:${snapshot.status}`)
+            .join('|');
+          return currentSignature === nextSignature ? current : items;
+        });
+      } catch {
+        // Preserve the current history while a transient polling request fails.
+      }
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [snapshots]);
+
   const selectedReport = useMemo(
     () => reports.find((report) => report.key === selectedReportKey),
     [reports, selectedReportKey]
   );
+  const reportActionsDisabled =
+    loading || reportsLoading || dataSourcesLoading || !selectedReport || !selectedSourceId;
   const dateFilters = useMemo(
     () => selectedReport?.filters.filter((filter) => filter.type === 'date') ?? [],
     [selectedReport]
@@ -631,6 +719,10 @@ export default function ReportViewer({
               ? buildMultiComparisonResponse(response.comparisons)
               : (response.comparison ?? null)
           );
+          if (pendingTemplateLoadRef.current) {
+            toast.success(labels.templateLoaded);
+            pendingTemplateLoadRef.current = null;
+          }
           if (comparisonYears.length > 0) {
             setActiveComparisonYear((currentYear) =>
               currentYear && responseComparisonYears.includes(currentYear)
@@ -642,6 +734,7 @@ export default function ReportViewer({
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
+          pendingTemplateLoadRef.current = null;
           setAllRows([]);
           setSummary(null);
           setComparison(null);
@@ -664,6 +757,7 @@ export default function ReportViewer({
     selectedReportKey,
     selectedSourceId,
     startDate,
+    labels.templateLoaded,
     validator,
     datePresetRefreshKey,
     comparisonYears,
@@ -781,6 +875,83 @@ export default function ReportViewer({
     return exportSections;
   };
 
+  const snapshotFilters = {
+    startDate: toBackendDate(startDate),
+    endDate: toBackendDate(endDate),
+    currency: currencyFilter,
+    search: searchQuery,
+    groupBy,
+    filterBy: filterStates,
+    pivotBy,
+    comparison:
+      comparisonYears.length > 0
+        ? { enabled: true, years: comparisonYears }
+        : { enabled: false },
+  };
+
+  const handleGenerateSnapshot = (format: ReportSnapshotFormat) => {
+    setSnapshotName(selectedReport?.name ?? '');
+    setPendingSnapshotFormat(format);
+  };
+
+  const handleConfirmSnapshot = async () => {
+    if (!pendingSnapshotFormat || !selectedReport || !selectedSourceId) return;
+    const trimmedSnapshotName = snapshotName.trim();
+    if (!trimmedSnapshotName) {
+      toast.error(labels.reportFileName);
+      return;
+    }
+    setSnapshotBusy(true);
+    try {
+      await createReportSnapshot({
+        format: pendingSnapshotFormat,
+        reportName: trimmedSnapshotName,
+        reportKey: selectedReport.key,
+        externalDbId: selectedSourceId,
+        filters: snapshotFilters,
+        visibleColumns: reportColumns.map((column) => column.key),
+        rows: filteredRows,
+        columns: reportColumns.map((column) => ({
+          key: column.key,
+          label: column.label,
+        })),
+        sections: exportSections,
+      });
+      toast.success(labels.reportFileGenerated);
+      const items = await fetchReportSnapshots();
+      setSnapshots(items);
+    } catch (requestError: unknown) {
+      handleError(requestError);
+    } finally {
+      setSnapshotBusy(false);
+      setPendingSnapshotFormat(null);
+    }
+  };
+
+  const handleDownloadSnapshot = async (snapshot: ReportSnapshot) => {
+    try {
+      const blob = await downloadReportSnapshot(snapshot.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = snapshot.fileName ?? `${snapshot.reportName}.${snapshot.format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (requestError: unknown) {
+      handleError(requestError);
+    }
+  };
+
+  const handleDeleteSnapshot = async (snapshot: ReportSnapshot) => {
+    try {
+      await deleteReportSnapshot(snapshot.id);
+      setSnapshots((current) => current.filter((item) => item.id !== snapshot.id));
+      toast.success(labels.reportFileDeleted);
+    } catch (requestError: unknown) {
+      handleError(requestError);
+    }
+  };
+
   const handleSaveTemplate = async ({
     saveAsNew = false,
     skipDuplicateWarning = false,
@@ -891,7 +1062,7 @@ export default function ReportViewer({
     );
     setTemplateName(template.name);
     setLoadedTemplateId(template.id);
-    toast.success(labels.templateLoaded);
+    pendingTemplateLoadRef.current = template.id;
     setPendingTemplate(null);
   };
 
@@ -1312,7 +1483,7 @@ export default function ReportViewer({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <ActionButton
-                  variant="outline"
+                  variant="primary"
                   icon={<FolderOpen />}
                   loading={templatesLoading}
                   disabled={templatesLoading || templates.length === 0}
@@ -1348,7 +1519,7 @@ export default function ReportViewer({
             <ActionButton
               variant="outline"
               icon={<Save />}
-              disabled={!selectedReport || !selectedSourceId}
+              disabled={reportActionsDisabled}
               onClick={() => setIsSaveTemplateOpen(true)}
             >
               {loadedTemplateId ? labels.overwriteTemplate : labels.saveTemplate}
@@ -1363,10 +1534,205 @@ export default function ReportViewer({
               printLabel={labels.printReport}
               errorMessage={labels.downloadError}
               exportLabel={labels.export}
+              disabled={reportActionsDisabled}
             />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <ActionButton
+                  variant="outline"
+                  icon={<Save />}
+                  loading={snapshotBusy}
+                  disabled={reportActionsDisabled || snapshotBusy}
+                >
+                  {labels.generateFile}
+                </ActionButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void handleGenerateSnapshot('xlsx')}>
+                  <FileSpreadsheet />
+                  {labels.downloadExcel}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void handleGenerateSnapshot('pdf')}>
+                  <FileDown />
+                  PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         }
       />
+
+      <Collapsible className="min-h-0 overflow-hidden rounded-lg border border-border">
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            className="group flex w-full justify-between rounded-none px-4 py-3"
+          >
+            <span className="text-sm font-semibold">{labels.reportFiles}</span>
+            <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="overflow-x-auto border-t border-border">
+            {snapshotsLoading && snapshots.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">{labels.loading}</p>
+            ) : snapshots.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">{labels.noReportFiles}</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    <th className="px-4 py-2">{labels.savedReport}</th>
+                    <th className="px-4 py-2">{labels.reportFileFormat}</th>
+                    <th className="px-4 py-2">{labels.reportFileDate}</th>
+                    <th className="px-4 py-2">{labels.reportFileStatus}</th>
+                    <th className="px-4 py-2">{labels.reportFileDownload}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshots.map((snapshot) => (
+                    <tr key={snapshot.id} className="border-b border-border last:border-0">
+                      <td className="px-4 py-2">{snapshot.reportName}</td>
+                      <td className="px-4 py-2">
+                        {snapshot.format === 'xlsx' ? labels.downloadExcel : 'PDF'}
+                      </td>
+                      <td className="px-4 py-2">
+                        {new Intl.DateTimeFormat('es-CR', {
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        }).format(new Date(snapshot.generatedAt ?? snapshot.createdAt))}
+                      </td>
+                      <td className="px-4 py-2">
+                        {snapshot.status === 'pending'
+                          ? labels.reportFilePending
+                          : snapshot.status === 'completed'
+                            ? labels.reportFileCompleted
+                            : labels.reportFileFailed}
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center gap-1">
+                          <ActionButton
+                            variant="outline"
+                            icon={<Download />}
+                            aria-label={`${labels.reportFileDownload}: ${snapshot.reportName}`}
+                            disabled={snapshot.status !== 'completed'}
+                            onClick={() => void handleDownloadSnapshot(snapshot)}
+                          />
+                          <ActionButton
+                            variant="outline"
+                            color="danger"
+                            icon={<Trash2 />}
+                            aria-label={`${labels.reportFileDelete}: ${snapshot.reportName}`}
+                            onClick={() => void handleDeleteSnapshot(snapshot)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+
+      <Dialog
+        open={pendingSnapshotFormat !== null}
+        onOpenChange={(open) => {
+          if (!open && !snapshotBusy) setPendingSnapshotFormat(null);
+        }}
+      >
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader>
+            <DialogTitle>{labels.generateFileTitle}</DialogTitle>
+            <DialogDescription>{labels.generateFileDescription}</DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-border bg-muted/40 p-3">
+            <dl className="grid gap-1 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.reportFileName}</dt>
+                <dd className="w-2/3">
+                  <Input
+                    value={snapshotName}
+                    onChange={(event) => setSnapshotName(event.target.value)}
+                    placeholder={labels.reportFileName}
+                    maxLength={120}
+                    autoFocus
+                  />
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedReport}</dt>
+                <dd className="text-right font-medium">{selectedReport?.name ?? labels.notConfigured}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedDateRange}</dt>
+                <dd className="text-right font-medium">
+                  {startDate || labels.notConfigured} - {endDate || labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedCurrency}</dt>
+                <dd className="text-right font-medium">
+                  {currencyFilter === ALL_CURRENCIES_VALUE ? labels.allCurrencies : currencyFilter}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedSearch}</dt>
+                <dd className="text-right font-medium">{searchQuery || labels.notConfigured}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedGrouping}</dt>
+                <dd className="text-right font-medium">
+                  {groupBy.length > 0
+                    ? groupBy.map((group) => groupingOptions.find((option) => option.key === group.key)?.name ?? group.key).join(', ')
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedPivot}</dt>
+                <dd className="text-right font-medium">
+                  {pivotBy
+                    ? groupingOptions.find((option) => option.key === pivotBy)?.name ?? pivotBy
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedComparison}</dt>
+                <dd className="text-right font-medium">
+                  {comparisonYears.length > 0 ? comparisonYears.join(', ') : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="border-t border-border pt-2">
+                <dt className="text-muted-foreground">{labels.savedAdvancedFilters}</dt>
+                <dd className="mt-1 text-sm font-medium">
+                  {filterStates.length > 0
+                    ? filterStates.map((filter) => `${filter.key}: ${labels.filterOperators[filter.operator]} ${filter.value}`).join('; ')
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4 border-t border-border pt-2">
+                <dt className="text-muted-foreground">{labels.reportFileFormat}</dt>
+                <dd className="font-medium">
+                  {pendingSnapshotFormat === 'xlsx' ? labels.downloadExcel : 'PDF'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setPendingSnapshotFormat(null)}
+              disabled={snapshotBusy}
+            >
+              {commonLabels.cancel}
+            </Button>
+            <Button onClick={() => void handleConfirmSnapshot()} disabled={snapshotBusy}>
+              {labels.confirmGenerateFile}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={isSaveTemplateOpen} onOpenChange={setIsSaveTemplateOpen}>
         <DialogContent className="bg-card text-foreground">

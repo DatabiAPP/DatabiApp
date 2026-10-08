@@ -417,6 +417,24 @@ export const es = {
       duplicateTemplateDescription:
         'Ya existe otra plantilla con los mismos filtros y parámetros. Para crear otra, utiliza un nombre diferente.',
       saveAnyway: 'Guardar de todas formas',
+      generateFile: 'Generar archivo',
+      reportFiles: 'Archivos de reportes',
+      noReportFiles: 'No hay archivos generados.',
+      reportFileStatus: 'Estado',
+      reportFilePending: 'En proceso',
+      reportFileCompleted: 'Disponible',
+      reportFileFailed: 'Falló',
+      reportFileDownload: 'Descargar',
+      reportFileDelete: 'Eliminar archivo',
+      reportFileGenerated: 'El archivo se está generando.',
+      reportFileDeleted: 'El archivo se eliminó correctamente.',
+      reportFileError: 'No se pudo procesar el archivo.',
+      reportFileFormat: 'Formato',
+      reportFileDate: 'Fecha y hora',
+      reportFileName: 'Nombre del archivo',
+      generateFileTitle: 'Confirmar generación de archivo',
+      generateFileDescription: 'Revise los filtros y parámetros antes de generar el archivo.',
+      confirmGenerateFile: 'Generar archivo',
       export: 'Exportar',
       datePresets: {
         currentMonth: 'Mes actual',
@@ -488,6 +506,12 @@ export const es = {
             balance: 'Saldo',
             creditLimit: 'Límite de crédito',
             available: 'Disponible',
+          },
+          // Workaround temporal: retirar cuando sharedtypes publique estos alias.
+          parameters: {
+            'location.provincia': 'Provincia',
+            'location.canton': 'Cantón',
+            'location.distrito': 'Distrito',
           },
         },
         'accounts-receivable-aging': {

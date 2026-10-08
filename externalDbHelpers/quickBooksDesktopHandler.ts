@@ -19,6 +19,21 @@ async function executeGet<T>(url: string, token?: string): Promise<T> {
 
 const QB_PAGE_SIZE = process.env.QB_PAGE_SIZE ? parseInt(process.env.QB_PAGE_SIZE, 10) : 5000;
 
+// Keep this fallback local while the sharedtypes fix is not published. Existing
+// connections may already contain these fields in their persisted params.
+const NON_SELECTABLE_FIELDS: Record<string, readonly string[]> = {
+  CreditMemo: ['TotalAmountInHomeCurrency'],
+  ItemInventory: ['Max'],
+  ItemService: ['Desc'],
+  ItemNonInventory: ['Desc'],
+  ItemOtherCharge: ['Desc'],
+};
+
+// Skyvia rejects valid field combinations for this table (for example,
+// UnitOfMeasureSetId together with UnitOfMeasureSetName). SELECT * is accepted
+// and the dynamic model keeps only the configured fields.
+const TABLES_REQUIRING_WILDCARD_QUERY = new Set(['ItemOtherCharge']);
+
 async function executeQuery(
   db: IExternalDb,
   sql: string,
@@ -69,9 +84,28 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
   const db = arg1 as IExternalDb;
   const table = arg2 as ITable;
 
-  const paramsToFetch = (table.params || []).map((p: IParam) => p.name);
+  const nonSelectableFields = new Set(NON_SELECTABLE_FIELDS[table.name] || []);
+  const paramsToFetch = (table.params || [])
+    .map((p: IParam) => p.name)
+    .filter((name) => !nonSelectableFields.has(name));
 
-  const finalParams = paramsToFetch.length ? paramsToFetch : ['*'];
+  const removedFields = (table.params || [])
+    .map((p: IParam) => p.name)
+    .filter((name) => nonSelectableFields.has(name));
+  if (removedFields.length > 0) {
+    console.warn(
+      `[QuickBooks Desktop] Campos omitidos de la consulta ${table.name}: ${removedFields.join(', ')}`
+    );
+  }
+
+  const finalParams = TABLES_REQUIRING_WILDCARD_QUERY.has(table.name)
+    ? ['*']
+    : paramsToFetch.length
+      ? paramsToFetch
+      : ['*'];
+  if (TABLES_REQUIRING_WILDCARD_QUERY.has(table.name)) {
+    console.warn(`[QuickBooks Desktop] Usando SELECT * para ${table.name} por compatibilidad con Skyvia`);
+  }
   const sql = generateSQL(finalParams, table);
 
   return await executeQuery(db, sql);

@@ -130,6 +130,14 @@ export async function createSnapshot(
     reportName?: string;
     filters?: Record<string, unknown>;
     visibleColumns?: string[];
+    exportRows?: Record<string, unknown>[];
+    exportColumns?: Array<{ key: string; label: string }>;
+    exportSections?: Array<{
+      title: string;
+      columns: Array<{ key: string; label: string }>;
+      rows: Record<string, unknown>[];
+      kind?: 'table' | 'comparison';
+    }>;
   },
   format: ReportTemplateSnapshotFormat,
   session: AuthSession,
@@ -152,7 +160,8 @@ export async function createSnapshot(
     filters = template.filters;
     visibleColumns = template.visibleColumns;
   } else {
-    assertOrThrow(input.reportKey?.trim(), 400, texts.ERR_REQUIRED_FIELD('reportKey'));
+    const requestedReportKey = input.reportKey?.trim();
+    assertOrThrow(requestedReportKey, 400, texts.ERR_REQUIRED_FIELD('reportKey'));
     externalDbId = objectId(input.externalDbId, texts.ERR_EXTERNAL_DB_ID_INVALID);
     await assertUserOwnsExternalDb(session, String(externalDbId), lang);
     const externalDb = await ExternalDb.findById(externalDbId).select('companyId').lean().exec() as {
@@ -160,7 +169,7 @@ export async function createSnapshot(
     } | null;
     assertOrThrow(externalDb, 404, texts.REPORT_EXTERNAL_DB_NOT_FOUND);
     companyId = externalDb.companyId;
-    reportKey = input.reportKey.trim();
+    reportKey = requestedReportKey;
     reportName = input.reportName?.trim() || reportKey;
     filters = input.filters ?? {};
     visibleColumns = input.visibleColumns ?? [];

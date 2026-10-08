@@ -321,6 +321,14 @@ export default function DataViewerPage() {
     const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
     const tableInfo = getTableInfo(origin, selectedTableName);
     if (!tableInfo) return viewerResult.columns;
+    const hasVisiblePhysicalField = viewerResult.columns.some(
+      (col) =>
+        col.populationMethod !==
+          VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] &&
+        tableInfo.fieldsByName.get(col.key)?.visible === true
+    );
+    if (!hasVisiblePhysicalField) return viewerResult.columns;
+
     const curated = viewerResult.columns.filter(
       (col) =>
         col.populationMethod ===

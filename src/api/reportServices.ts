@@ -1,10 +1,100 @@
-import { apiFetch } from './apiClient';
+import { apiFetch, apiFetchBlob } from './apiClient';
 import type {
   ClientReportsResponse as SharedClientReportsResponse,
   ReportColumnDefinition as SharedReportColumnDefinition,
   ReportDefinition as SharedReportDefinition,
   ReportParameterDefinition as SharedReportParameterDefinition,
 } from '@ikxvxn/databi-sharedtypes';
+
+export interface CreateReportTemplatePayload {
+  name: string;
+  module: string;
+  reportKey: string;
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+}
+
+export interface ReportTemplate {
+  id: string;
+  companyId: string;
+  name: string;
+  module: string;
+  reportKey: string;
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ReportSnapshotFormat = 'xlsx' | 'pdf';
+export type ReportSnapshotStatus = 'pending' | 'completed' | 'failed';
+export interface ReportSnapshotExportSection {
+  title: string;
+  columns: Array<{ key: string; label: string }>;
+  rows: Record<string, unknown>[];
+  kind?: 'table' | 'comparison';
+}
+
+export interface ReportSnapshot {
+  id: string;
+  templateId?: string;
+  companyId: string;
+  requestedBy: string;
+  reportKey: string;
+  externalDbId: string;
+  reportName: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+  format: ReportSnapshotFormat;
+  status: ReportSnapshotStatus;
+  fileName?: string;
+  fileSize?: number;
+  generatedAt?: string;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type ReportSnapshotApiResponse = Omit<ReportSnapshot, 'id'> & {
+  id?: string;
+  _id?: string;
+};
+
+function normalizeReportSnapshot(snapshot: ReportSnapshotApiResponse): ReportSnapshot {
+  const id = snapshot.id ?? snapshot._id;
+  if (!id) {
+    throw new Error('La respuesta del archivo no contiene un identificador válido.');
+  }
+  return { ...snapshot, id };
+}
+
+export interface CreateReportSnapshotPayload {
+  format: ReportSnapshotFormat;
+  templateId?: string;
+  reportKey?: string;
+  externalDbId?: string;
+  reportName?: string;
+  filters?: Record<string, unknown>;
+  visibleColumns?: string[];
+  rows?: Record<string, unknown>[];
+  columns?: Array<{ key: string; label: string }>;
+  sections?: ReportSnapshotExportSection[];
+}
+
+type ReportTemplateApiResponse = Omit<ReportTemplate, 'id'> & {
+  id?: string;
+  _id?: string;
+};
+
+function normalizeReportTemplate(template: ReportTemplateApiResponse): ReportTemplate {
+  const id = template.id ?? template._id;
+  if (!id) {
+    throw new Error('La respuesta de la plantilla no contiene un identificador válido.');
+  }
+  return { ...template, id };
+}
 
 export interface ReportColumnDefinition extends SharedReportColumnDefinition {
   pivotable?: boolean;
@@ -80,6 +170,58 @@ export interface ReportRequest {
   pageSize?: number;
 }
 
+export function createReportTemplate(
+  payload: CreateReportTemplatePayload
+): Promise<ReportTemplate> {
+  return apiFetch<ReportTemplateApiResponse>('/report-templates', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }).then(normalizeReportTemplate);
+}
+
+export async function fetchReportTemplates(): Promise<ReportTemplate[]> {
+  const templates = await apiFetch<ReportTemplateApiResponse[]>('/report-templates');
+  return templates.map(normalizeReportTemplate);
+}
+
+export function updateReportTemplate(
+  id: string,
+  payload: CreateReportTemplatePayload
+): Promise<ReportTemplate> {
+  return apiFetch<ReportTemplateApiResponse>(`/report-templates/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  }).then(normalizeReportTemplate);
+}
+
+export function deleteReportTemplate(id: string): Promise<void> {
+  return apiFetch<void>(`/report-templates/${id}`, { method: 'DELETE' });
+}
+
+export function createReportSnapshot(payload: CreateReportSnapshotPayload): Promise<ReportSnapshot> {
+  const endpoint = payload.templateId
+    ? `/report-templates/${payload.templateId}/snapshots`
+    : '/report-templates/snapshots';
+  return apiFetch<ReportSnapshot>(endpoint, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchReportSnapshots(): Promise<ReportSnapshot[]> {
+  return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots').then((snapshots) =>
+    snapshots.map(normalizeReportSnapshot)
+  );
+}
+
+export function deleteReportSnapshot(id: string): Promise<void> {
+  return apiFetch<void>(`/report-templates/snapshots/${id}`, { method: 'DELETE' });
+}
+
+export function downloadReportSnapshot(id: string): Promise<Blob> {
+  return apiFetchBlob(`/report-templates/snapshots/${id}/download`);
+}
+
 export type {
   InvoiceReportResponse,
 } from '@ikxvxn/databi-sharedtypes';
@@ -110,6 +252,25 @@ export function exportInvoiceReport(
     method: 'POST',
     body: JSON.stringify(request),
   });
+}
+
+export async function printReport(
+  report: ReportDefinition,
+  request: ReportRequest,
+  visibleColumns?: string[]
+): Promise<void> {
+  const endpoint = report.endpoint.replace(/\/run$/, '/export-file');
+  const blob = await apiFetchBlob(endpoint, {
+    method: 'POST',
+    body: JSON.stringify({ ...request, format: 'print', visibleColumns }),
+  });
+  const url = URL.createObjectURL(blob);
+  const printWindow = window.open(url, '_blank', 'width=1200,height=800');
+  if (!printWindow) {
+    URL.revokeObjectURL(url);
+    throw new Error('No se pudo abrir la ventana de impresión.');
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function fetchInvoices(dbId: string) {

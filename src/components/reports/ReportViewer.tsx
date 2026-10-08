@@ -1,10 +1,29 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FilterX } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileDown,
+  FileSpreadsheet,
+  FilterX,
+  FolderOpen,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
@@ -16,7 +35,14 @@ import { SearchInput } from '@/components/searchInput';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ActionButton } from '@/components/ui/action-button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
 import ReportComparisonTable from '@/components/reports/ReportComparisonTable';
@@ -34,6 +60,19 @@ import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import {
   fetchReports,
+  printReport,
+  createReportTemplate,
+  deleteReportTemplate,
+  fetchReportTemplates,
+  createReportSnapshot,
+  fetchReportSnapshots,
+  deleteReportSnapshot,
+  downloadReportSnapshot,
+  updateReportTemplate,
+  type CreateReportTemplatePayload,
+  type ReportTemplate,
+  type ReportSnapshot,
+  type ReportSnapshotFormat,
   type ClientReportDefinition,
   type ReportRequest,
   type ReportExecutionResponse,
@@ -72,7 +111,6 @@ import {
   type ReportPivotState,
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
-import { printReportDocument } from '@/components/reports/export/reportPrintDocument';
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
 
 const ITEMS_PER_PAGE = 50;
@@ -114,6 +152,8 @@ interface ReportViewerLabels {
   clearFilters: string;
   export: string;
   comparison: string;
+  comparisonByRows: string;
+  comparisonTotals: string;
   comparePreviousYear: string;
   comparePreviousYearDescription: string;
   currentPeriod: string;
@@ -143,12 +183,67 @@ interface ReportViewerLabels {
   pagination: { ariaLabel: string };
   currency: string;
   allCurrencies: string;
+  saveTemplate: string;
+  saveTemplateTitle: string;
+  saveTemplateDescription: string;
+  templateName: string;
+  templateNamePlaceholder: string;
+  templateSaved: string;
+  saveAsNewTemplate: string;
+  saveWithDifferentName: string;
+  templateNameAlreadyExists: string;
+  savedConfiguration: string;
+  savedReport: string;
+  savedDateRange: string;
+  savedCurrency: string;
+  savedSearch: string;
+  savedGrouping: string;
+  savedPivot: string;
+  savedComparison: string;
+  savedAdvancedFilters: string;
+  notConfigured: string;
+  templates: string;
+  noTemplates: string;
+  loadTemplate: string;
+  deleteTemplate: string;
+  templateLoaded: string;
+  templateDeleted: string;
+  templateDeleteError: string;
+  overwriteTemplate: string;
+  loadTemplateTitle: string;
+  loadTemplateDescription: string;
+  confirmLoadTemplate: string;
+  deleteTemplateTitle: string;
+  deleteTemplateDescription: string;
+  confirmDeleteTemplate: string;
+  duplicateTemplateTitle: string;
+  duplicateTemplateDescription: string;
+  saveAnyway: string;
+  generateFile: string;
+  reportFiles: string;
+  noReportFiles: string;
+  reportFileStatus: string;
+  reportFilePending: string;
+  reportFileCompleted: string;
+  reportFileFailed: string;
+  reportFileDownload: string;
+  reportFileDelete: string;
+  reportFileGenerated: string;
+  reportFileDeleted: string;
+  reportFileError: string;
+  reportFileFormat: string;
+  reportFileDate: string;
+  reportFileName: string;
+  generateFileTitle: string;
+  generateFileDescription: string;
+  confirmGenerateFile: string;
 }
 
 interface ReportViewerCommonLabels {
   search: string;
   previous: string;
   next: string;
+  cancel: string;
   boolTrue: string;
   boolFalse: string;
   ariaLabels: {
@@ -188,6 +283,23 @@ function toIsoDate(date: Date): string {
 function toBackendDate(isoDate: string): string {
   const [year, month, day] = isoDate.split('-');
   return `${day}-${month}-${year}`;
+}
+
+function fromBackendDate(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const [day, month, year] = value.split('-');
+  return day && month && year ? `${year}-${month}-${day}` : '';
+}
+
+function stableSerialize(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableSerialize(item)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
 }
 
 function formatComparisonDateRange(startDate: string, endDate: string): string {
@@ -237,6 +349,25 @@ export default function ReportViewer({
   const [pivotAggregation, setPivotAggregation] = useState<ReportPivotAggregation>('sum');
   const [pivotRowMode, setPivotRowMode] = useState<'detail' | 'columnTotals'>('detail');
   const [filterStates, setFilterStates] = useState<ReportFilterState[]>([]);
+  const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templates, setTemplates] = useState<ReportTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
+  const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
+  const pendingTemplateLoadRef = useRef<string | null>(null);
+  const [templateToDelete, setTemplateToDelete] = useState<ReportTemplate | null>(null);
+  const [duplicateTemplateWarning, setDuplicateTemplateWarning] = useState<ReportTemplate | null>(
+    null
+  );
+  const [snapshots, setSnapshots] = useState<ReportSnapshot[]>([]);
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [pendingSnapshotFormat, setPendingSnapshotFormat] =
+    useState<ReportSnapshotFormat | null>(null);
+  const [snapshotName, setSnapshotName] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
   const [allRows, setAllRows] = useState<Record<string, unknown>[]>([]);
   const [summary, setSummary] = useState<ReportSummary | null>(null);
@@ -249,6 +380,7 @@ export default function ReportViewer({
   const [comparisonYears, setComparisonYears] = useState<number[]>([]);
   const [activeComparisonYear, setActiveComparisonYear] = useState<number | null>(null);
   const [showAllComparisonYears, setShowAllComparisonYears] = useState(false);
+  const [comparisonTab, setComparisonTab] = useState<'table' | 'totals'>('table');
   const [availableComparisonYears, setAvailableComparisonYears] = useState<number[]>([]);
   const [currencyFilter, setCurrencyFilter] = useState(ALL_CURRENCIES_VALUE);
   const [availableCurrencies, setAvailableCurrencies] = useState<string[]>([]);
@@ -260,10 +392,74 @@ export default function ReportViewer({
   } | null>(null);
   const { searchQuery, setSearchQuery, debouncedSearch } = useDebouncedSearch('', 300);
 
+  useEffect(() => {
+    let cancelled = false;
+    setTemplatesLoading(true);
+    fetchReportTemplates()
+      .then((items) => {
+        if (!cancelled) setTemplates(items);
+      })
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTemplatesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSnapshotsLoading(true);
+    fetchReportSnapshots()
+      .then((items) => {
+        if (!cancelled) setSnapshots(items);
+      })
+      .catch(() => {
+        if (!cancelled) setSnapshots([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSnapshotsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!snapshots.some((snapshot) => snapshot.status === 'pending')) return;
+    let cancelled = false;
+    const interval = window.setInterval(async () => {
+      try {
+        const items = await fetchReportSnapshots();
+        if (cancelled) return;
+        setSnapshots((current) => {
+          const currentSignature = current
+            .map((snapshot) => `${snapshot.id}:${snapshot.status}`)
+            .join('|');
+          const nextSignature = items
+            .map((snapshot) => `${snapshot.id}:${snapshot.status}`)
+            .join('|');
+          return currentSignature === nextSignature ? current : items;
+        });
+      } catch {
+        // Preserve the current history while a transient polling request fails.
+      }
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [snapshots]);
+
   const selectedReport = useMemo(
     () => reports.find((report) => report.key === selectedReportKey),
     [reports, selectedReportKey]
   );
+  const reportActionsDisabled =
+    loading || reportsLoading || dataSourcesLoading || !selectedReport || !selectedSourceId;
   const dateFilters = useMemo(
     () => selectedReport?.filters.filter((filter) => filter.type === 'date') ?? [],
     [selectedReport]
@@ -512,11 +708,10 @@ export default function ReportViewer({
           setAllRows(response.data);
           setAvailableComparisonYears(responseComparisonYears);
           if (currencyFilter === ALL_CURRENCIES_VALUE) {
-            setAvailableCurrencies(
-              [
-                ...new Set(response.data.map((row) => String(row.currency ?? '')).filter(Boolean)),
-              ].sort()
-            );
+            const responseCurrencies = [
+              ...new Set(response.data.map((row) => String(row.currency ?? '')).filter(Boolean)),
+            ].sort();
+            if (responseCurrencies.length > 0) setAvailableCurrencies(responseCurrencies);
           }
           setSummary(response.summary ?? null);
           setComparison(
@@ -524,6 +719,10 @@ export default function ReportViewer({
               ? buildMultiComparisonResponse(response.comparisons)
               : (response.comparison ?? null)
           );
+          if (pendingTemplateLoadRef.current) {
+            toast.success(labels.templateLoaded);
+            pendingTemplateLoadRef.current = null;
+          }
           if (comparisonYears.length > 0) {
             setActiveComparisonYear((currentYear) =>
               currentYear && responseComparisonYears.includes(currentYear)
@@ -535,6 +734,7 @@ export default function ReportViewer({
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
+          pendingTemplateLoadRef.current = null;
           setAllRows([]);
           setSummary(null);
           setComparison(null);
@@ -557,6 +757,7 @@ export default function ReportViewer({
     selectedReportKey,
     selectedSourceId,
     startDate,
+    labels.templateLoaded,
     validator,
     datePresetRefreshKey,
     comparisonYears,
@@ -674,50 +875,338 @@ export default function ReportViewer({
     return exportSections;
   };
 
+  const snapshotFilters = {
+    startDate: toBackendDate(startDate),
+    endDate: toBackendDate(endDate),
+    currency: currencyFilter,
+    search: searchQuery,
+    groupBy,
+    filterBy: filterStates,
+    pivotBy,
+    comparison:
+      comparisonYears.length > 0
+        ? { enabled: true, years: comparisonYears }
+        : { enabled: false },
+  };
+
+  const handleGenerateSnapshot = (format: ReportSnapshotFormat) => {
+    setSnapshotName(selectedReport?.name ?? '');
+    setPendingSnapshotFormat(format);
+  };
+
+  const handleConfirmSnapshot = async () => {
+    if (!pendingSnapshotFormat || !selectedReport || !selectedSourceId) return;
+    const trimmedSnapshotName = snapshotName.trim();
+    if (!trimmedSnapshotName) {
+      toast.error(labels.reportFileName);
+      return;
+    }
+    setSnapshotBusy(true);
+    try {
+      await createReportSnapshot({
+        format: pendingSnapshotFormat,
+        reportName: trimmedSnapshotName,
+        reportKey: selectedReport.key,
+        externalDbId: selectedSourceId,
+        filters: snapshotFilters,
+        visibleColumns: reportColumns.map((column) => column.key),
+        rows: filteredRows,
+        columns: reportColumns.map((column) => ({
+          key: column.key,
+          label: column.label,
+        })),
+        sections: exportSections,
+      });
+      toast.success(labels.reportFileGenerated);
+      const items = await fetchReportSnapshots();
+      setSnapshots(items);
+    } catch (requestError: unknown) {
+      handleError(requestError);
+    } finally {
+      setSnapshotBusy(false);
+      setPendingSnapshotFormat(null);
+    }
+  };
+
+  const handleDownloadSnapshot = async (snapshot: ReportSnapshot) => {
+    try {
+      const blob = await downloadReportSnapshot(snapshot.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = snapshot.fileName ?? `${snapshot.reportName}.${snapshot.format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (requestError: unknown) {
+      handleError(requestError);
+    }
+  };
+
+  const handleDeleteSnapshot = async (snapshot: ReportSnapshot) => {
+    try {
+      await deleteReportSnapshot(snapshot.id);
+      setSnapshots((current) => current.filter((item) => item.id !== snapshot.id));
+      toast.success(labels.reportFileDeleted);
+    } catch (requestError: unknown) {
+      handleError(requestError);
+    }
+  };
+
+  const handleSaveTemplate = async ({
+    saveAsNew = false,
+    skipDuplicateWarning = false,
+  }: { saveAsNew?: boolean; skipDuplicateWarning?: boolean } = {}) => {
+    if (!selectedReport || !selectedSourceId || !templateName.trim()) return;
+    setSavingTemplate(true);
+    try {
+      const shouldCreateNew = saveAsNew || !loadedTemplateId;
+      const normalizedName = templateName.trim().toLocaleLowerCase();
+      const duplicateName = templates.some(
+        (template) =>
+          template.name.trim().toLocaleLowerCase() === normalizedName &&
+          (shouldCreateNew || template.id !== loadedTemplateId)
+      );
+      if (duplicateName) {
+        toast.error(labels.templateNameAlreadyExists);
+        setSavingTemplate(false);
+        return;
+      }
+      const payload: CreateReportTemplatePayload = {
+        name: templateName.trim(),
+        module: 'reports',
+        reportKey: selectedReport.key,
+        externalDbId: selectedSourceId,
+        filters: {
+          startDate: toBackendDate(startDate),
+          endDate: toBackendDate(endDate),
+          currency: currencyFilter,
+          search: searchQuery,
+          groupBy,
+          filterBy: filterStates,
+          pivotBy,
+          comparison: comparisonYears.length > 0
+            ? { enabled: true, years: comparisonYears }
+            : { enabled: false },
+        },
+        visibleColumns: reportColumns.map((column) => column.key),
+      };
+      if (
+        !skipDuplicateWarning &&
+        shouldCreateNew &&
+        (templates.find(
+          (template) =>
+            template.reportKey === payload.reportKey &&
+            template.externalDbId === payload.externalDbId &&
+            stableSerialize(template.filters) === stableSerialize(payload.filters) &&
+            [...template.visibleColumns].sort().join('|') ===
+              [...payload.visibleColumns].sort().join('|')
+        ) ??
+          null)
+      ) {
+        setDuplicateTemplateWarning(
+          templates.find(
+            (template) =>
+              template.reportKey === payload.reportKey &&
+              template.externalDbId === payload.externalDbId &&
+              stableSerialize(template.filters) === stableSerialize(payload.filters) &&
+              [...template.visibleColumns].sort().join('|') ===
+                [...payload.visibleColumns].sort().join('|')
+          ) ?? null
+        );
+        setDuplicateSaveAsNew(saveAsNew);
+        setSavingTemplate(false);
+        return;
+      }
+      const saved = !shouldCreateNew && loadedTemplateId
+        ? await updateReportTemplate(loadedTemplateId, payload)
+        : await createReportTemplate(payload);
+      setTemplates((items) => {
+        const withoutSaved = items.filter((item) => item.id !== saved.id);
+        return [saved, ...withoutSaved];
+      });
+      setLoadedTemplateId(saved.id);
+      toast.success(labels.templateSaved);
+      setTemplateName(saved.name);
+      setIsSaveTemplateOpen(false);
+      setDuplicateTemplateWarning(null);
+      setDuplicateSaveAsNew(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : labels.downloadError);
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const applyTemplate = (template: ReportTemplate) => {
+    setSelectedSourceId(template.externalDbId);
+    setSelectedReportKey(template.reportKey);
+    const filters = template.filters;
+    setStartDate(fromBackendDate(filters.startDate) || initialRange.startDate);
+    setEndDate(fromBackendDate(filters.endDate) || initialRange.endDate);
+    setCurrencyFilter(typeof filters.currency === 'string' ? filters.currency : ALL_CURRENCIES_VALUE);
+    setSearchQuery(typeof filters.search === 'string' ? filters.search : '');
+    setGroupBy(Array.isArray(filters.groupBy) ? (filters.groupBy as ReportSortState[]) : []);
+    setFilterStates(
+      Array.isArray(filters.filterBy) ? (filters.filterBy as ReportFilterState[]) : []
+    );
+    setPivotBy(typeof filters.pivotBy === 'string' ? filters.pivotBy : '');
+    const comparison = filters.comparison;
+    const savedComparisonYears =
+      comparison && typeof comparison === 'object'
+        ? (comparison as { years?: unknown }).years
+        : undefined;
+    setComparisonYears(
+      Array.isArray(savedComparisonYears)
+        ? savedComparisonYears.filter((year): year is number => typeof year === 'number')
+        : []
+    );
+    setTemplateName(template.name);
+    setLoadedTemplateId(template.id);
+    pendingTemplateLoadRef.current = template.id;
+    setPendingTemplate(null);
+  };
+
+  const handleDeleteTemplate = async () => {
+    if (!templateToDelete) return;
+    try {
+      await deleteReportTemplate(templateToDelete.id);
+      setTemplates((items) => items.filter((item) => item.id !== templateToDelete.id));
+      if (loadedTemplateId === templateToDelete.id) {
+        setLoadedTemplateId(null);
+        setTemplateName('');
+      }
+      toast.success(labels.templateDeleted);
+      setTemplateToDelete(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : labels.templateDeleteError);
+    }
+  };
+
   const handlePrint = async () => {
     if (!selectedReport || !selectedSourceId) return;
-    printReportDocument({
-      title: selectedReport.name,
-      description: labels.description,
-      metadata: [
-        `${labels.startDate}: ${startDate || '-'}`,
-        `${labels.endDate}: ${endDate || '-'}`,
-        `${labels.currency}: ${
-          currencyFilter === ALL_CURRENCIES_VALUE ? labels.allCurrencies : currencyFilter
-        }`,
-        ...(groupBy.length > 0
-          ? [
-              `${labels.groupBy}: ${groupBy
-                .map(
-                  (group) =>
-                    groupingOptions.find((option) => option.key === group.key)?.name ?? group.key
-                )
-                .join(', ')}`,
-            ]
-          : []),
-        ...(pivotBy
-          ? [
-              `${labels.pivotBy}: ${
-                groupingOptions.find((option) => option.key === pivotBy)?.name ?? pivotBy
-              }`,
-            ]
-          : []),
-      ],
-      report: {
-        columns: reportColumns,
-        rows: filteredRows,
-        summary: displayedSummary,
+    await printReport(
+      selectedReport,
+      {
+        externalDbId: selectedSourceId,
+        currency: currencyFilter,
+        filters: {
+          startDate: toBackendDate(startDate),
+          endDate: toBackendDate(endDate),
+        },
+        ...(comparisonYears.length > 0
+          ? { comparison: { enabled: true, years: comparisonYears } }
+          : {}),
       },
-      ...(comparison
-        ? {
-            comparison: {
-              columns: comparisonColumns,
-              rows: comparisonDetailRows,
-              summary: null,
-            },
-          }
-        : {}),
-    });
+      reportColumns.map((column) => column.key)
+    );
+  };
+
+  const getTemplateFieldLabel = (reportKey: string, key: string) =>
+    reportAliases[reportKey]?.columns?.[key] ??
+    reportAliases[reportKey]?.parameters?.[key] ??
+    reports
+      .find((report) => report.key === reportKey)
+      ?.columns?.find((column) => column.key === key)?.label ??
+    reports
+      .find((report) => report.key === reportKey)
+      ?.parameters?.find((parameter) => parameter.key === key)?.name ??
+    key;
+
+  const renderTemplateSummary = (template: ReportTemplate) => {
+    const comparison = template.filters.comparison;
+    const comparisonYears =
+      comparison && typeof comparison === 'object' && 'years' in comparison
+        ? comparison.years
+        : undefined;
+    const groupBy = Array.isArray(template.filters.groupBy) ? template.filters.groupBy : [];
+    const filterBy = Array.isArray(template.filters.filterBy) ? template.filters.filterBy : [];
+
+    return (
+      <div className="rounded-md border border-border bg-muted/40 p-3">
+        <p className="mb-2 font-semibold">{template.name}</p>
+        <dl className="grid gap-1 text-sm">
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedReport}</dt>
+            <dd className="text-right font-medium">
+              {reportAliases[template.reportKey]?.name ??
+                reports.find((report) => report.key === template.reportKey)?.name ??
+                reportLabels[template.reportKey] ??
+                template.reportKey}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedDateRange}</dt>
+            <dd className="text-right font-medium">
+              {String(template.filters.startDate ?? labels.notConfigured)} -{' '}
+              {String(template.filters.endDate ?? labels.notConfigured)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedCurrency}</dt>
+            <dd className="text-right font-medium">
+              {template.filters.currency === ALL_CURRENCIES_VALUE
+                ? labels.allCurrencies
+                : String(template.filters.currency ?? labels.notConfigured)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedSearch}</dt>
+            <dd className="text-right font-medium">
+              {String(template.filters.search ?? labels.notConfigured)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedGrouping}</dt>
+            <dd className="text-right font-medium">
+              {groupBy.length > 0
+                ? groupBy
+                    .map((group) => {
+                      const key =
+                        typeof group === 'object' && group && 'key' in group
+                          ? String(group.key)
+                          : String(group);
+                      return getTemplateFieldLabel(template.reportKey, key);
+                    })
+                    .join(', ')
+                : labels.notConfigured}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedPivot}</dt>
+            <dd className="text-right font-medium">
+              {typeof template.filters.pivotBy === 'string' && template.filters.pivotBy
+                ? getTemplateFieldLabel(template.reportKey, template.filters.pivotBy)
+                : labels.notConfigured}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{labels.savedComparison}</dt>
+            <dd className="text-right font-medium">
+              {Array.isArray(comparisonYears) && comparisonYears.length > 0
+                ? comparisonYears.join(', ')
+                : labels.notConfigured}
+            </dd>
+          </div>
+          <div className="border-t border-border pt-2">
+            <dt className="text-muted-foreground">{labels.savedAdvancedFilters}</dt>
+            <dd className="mt-1 grid gap-1 text-sm font-medium">
+              {filterBy.length > 0
+                ? filterBy.map((filter) => {
+                    if (typeof filter !== 'object' || !filter) return String(filter);
+                    const item = filter as {
+                      key?: unknown;
+                      operator?: unknown;
+                      value?: unknown;
+                      secondValue?: unknown;
+                    };
+                    return `${getTemplateFieldLabel(template.reportKey, String(item.key ?? ''))}: ${String(item.value ?? '')}${item.secondValue ? ` - ${String(item.secondValue)}` : ''}`;
+                  })
+                : labels.notConfigured}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    );
   };
 
   const handleSourceChange = (sourceId: string) => {
@@ -829,6 +1318,7 @@ export default function ReportViewer({
     setFilterStates(value.filters);
     setComparisonYears(value.comparisonYears);
     const hasComparisonYears = value.comparisonYears.length > 0;
+    setComparisonTab('table');
     setShowAllComparisonYears(hasComparisonYears);
     if (hasComparisonYears) setActiveComparisonYear(null);
     setCurrentPage(1);
@@ -989,21 +1479,455 @@ export default function ReportViewer({
         description={labels.description}
         Icon={Icon}
         action={
-          <ReportExportActions
-            sections={exportSections}
-            loadSections={loadExportSections}
-            onPrint={handlePrint}
-            fileName={`${selectedReport?.key ?? 'reporte'}-${new Date().toISOString().slice(0, 10)}`}
-            excelLabel={labels.downloadExcel}
-            pdfLabel={labels.downloadPdf}
-            printLabel={labels.printReport}
-            errorMessage={labels.downloadError}
-            exportLabel={labels.export}
-          />
+          <div className="flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <ActionButton
+                  variant="primary"
+                  icon={<FolderOpen />}
+                  loading={templatesLoading}
+                  disabled={templatesLoading || templates.length === 0}
+                >
+                  {labels.templates}
+                </ActionButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72">
+                {templates.length === 0 ? (
+                  <DropdownMenuItem disabled>{labels.noTemplates}</DropdownMenuItem>
+                ) : (
+                  templates.map((template) => (
+                    <div key={template.id} className="flex items-center gap-1 px-1">
+                      <DropdownMenuItem
+                        className="min-w-0 flex-1"
+                        onSelect={() => setPendingTemplate(template)}
+                      >
+                        <span className="truncate">{template.name}</span>
+                      </DropdownMenuItem>
+                      <button
+                        type="button"
+                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                        aria-label={`${labels.deleteTemplate}: ${template.name}`}
+                        onClick={() => setTemplateToDelete(template)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <ActionButton
+              variant="outline"
+              icon={<Save />}
+              disabled={reportActionsDisabled}
+              onClick={() => setIsSaveTemplateOpen(true)}
+            >
+              {loadedTemplateId ? labels.overwriteTemplate : labels.saveTemplate}
+            </ActionButton>
+            <ReportExportActions
+              sections={exportSections}
+              loadSections={loadExportSections}
+              onPrint={handlePrint}
+              fileName={`${selectedReport?.key ?? 'reporte'}-${new Date().toISOString().slice(0, 10)}`}
+              excelLabel={labels.downloadExcel}
+              pdfLabel={labels.downloadPdf}
+              printLabel={labels.printReport}
+              errorMessage={labels.downloadError}
+              exportLabel={labels.export}
+              disabled={reportActionsDisabled}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <ActionButton
+                  variant="outline"
+                  icon={<Save />}
+                  loading={snapshotBusy}
+                  disabled={reportActionsDisabled || snapshotBusy}
+                >
+                  {labels.generateFile}
+                </ActionButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void handleGenerateSnapshot('xlsx')}>
+                  <FileSpreadsheet />
+                  {labels.downloadExcel}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void handleGenerateSnapshot('pdf')}>
+                  <FileDown />
+                  PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         }
       />
 
-      <Card className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
+      <Collapsible className="min-h-0 overflow-hidden rounded-lg border border-border">
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            className="group flex w-full justify-between rounded-none px-4 py-3"
+          >
+            <span className="text-sm font-semibold">{labels.reportFiles}</span>
+            <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="overflow-x-auto border-t border-border">
+            {snapshotsLoading && snapshots.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">{labels.loading}</p>
+            ) : snapshots.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">{labels.noReportFiles}</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    <th className="px-4 py-2">{labels.savedReport}</th>
+                    <th className="px-4 py-2">{labels.reportFileFormat}</th>
+                    <th className="px-4 py-2">{labels.reportFileDate}</th>
+                    <th className="px-4 py-2">{labels.reportFileStatus}</th>
+                    <th className="px-4 py-2">{labels.reportFileDownload}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshots.map((snapshot) => (
+                    <tr key={snapshot.id} className="border-b border-border last:border-0">
+                      <td className="px-4 py-2">{snapshot.reportName}</td>
+                      <td className="px-4 py-2">
+                        {snapshot.format === 'xlsx' ? labels.downloadExcel : 'PDF'}
+                      </td>
+                      <td className="px-4 py-2">
+                        {new Intl.DateTimeFormat('es-CR', {
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        }).format(new Date(snapshot.generatedAt ?? snapshot.createdAt))}
+                      </td>
+                      <td className="px-4 py-2">
+                        {snapshot.status === 'pending'
+                          ? labels.reportFilePending
+                          : snapshot.status === 'completed'
+                            ? labels.reportFileCompleted
+                            : labels.reportFileFailed}
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center gap-1">
+                          <ActionButton
+                            variant="outline"
+                            icon={<Download />}
+                            aria-label={`${labels.reportFileDownload}: ${snapshot.reportName}`}
+                            disabled={snapshot.status !== 'completed'}
+                            onClick={() => void handleDownloadSnapshot(snapshot)}
+                          />
+                          <ActionButton
+                            variant="outline"
+                            color="danger"
+                            icon={<Trash2 />}
+                            aria-label={`${labels.reportFileDelete}: ${snapshot.reportName}`}
+                            onClick={() => void handleDeleteSnapshot(snapshot)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+
+      <Dialog
+        open={pendingSnapshotFormat !== null}
+        onOpenChange={(open) => {
+          if (!open && !snapshotBusy) setPendingSnapshotFormat(null);
+        }}
+      >
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader>
+            <DialogTitle>{labels.generateFileTitle}</DialogTitle>
+            <DialogDescription>{labels.generateFileDescription}</DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-border bg-muted/40 p-3">
+            <dl className="grid gap-1 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.reportFileName}</dt>
+                <dd className="w-2/3">
+                  <Input
+                    value={snapshotName}
+                    onChange={(event) => setSnapshotName(event.target.value)}
+                    placeholder={labels.reportFileName}
+                    maxLength={120}
+                    autoFocus
+                  />
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedReport}</dt>
+                <dd className="text-right font-medium">{selectedReport?.name ?? labels.notConfigured}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedDateRange}</dt>
+                <dd className="text-right font-medium">
+                  {startDate || labels.notConfigured} - {endDate || labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedCurrency}</dt>
+                <dd className="text-right font-medium">
+                  {currencyFilter === ALL_CURRENCIES_VALUE ? labels.allCurrencies : currencyFilter}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedSearch}</dt>
+                <dd className="text-right font-medium">{searchQuery || labels.notConfigured}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedGrouping}</dt>
+                <dd className="text-right font-medium">
+                  {groupBy.length > 0
+                    ? groupBy.map((group) => groupingOptions.find((option) => option.key === group.key)?.name ?? group.key).join(', ')
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedPivot}</dt>
+                <dd className="text-right font-medium">
+                  {pivotBy
+                    ? groupingOptions.find((option) => option.key === pivotBy)?.name ?? pivotBy
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedComparison}</dt>
+                <dd className="text-right font-medium">
+                  {comparisonYears.length > 0 ? comparisonYears.join(', ') : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="border-t border-border pt-2">
+                <dt className="text-muted-foreground">{labels.savedAdvancedFilters}</dt>
+                <dd className="mt-1 text-sm font-medium">
+                  {filterStates.length > 0
+                    ? filterStates.map((filter) => `${filter.key}: ${labels.filterOperators[filter.operator]} ${filter.value}`).join('; ')
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4 border-t border-border pt-2">
+                <dt className="text-muted-foreground">{labels.reportFileFormat}</dt>
+                <dd className="font-medium">
+                  {pendingSnapshotFormat === 'xlsx' ? labels.downloadExcel : 'PDF'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setPendingSnapshotFormat(null)}
+              disabled={snapshotBusy}
+            >
+              {commonLabels.cancel}
+            </Button>
+            <Button onClick={() => void handleConfirmSnapshot()} disabled={snapshotBusy}>
+              {labels.confirmGenerateFile}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isSaveTemplateOpen} onOpenChange={setIsSaveTemplateOpen}>
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader>
+            <DialogTitle>{labels.saveTemplateTitle}</DialogTitle>
+            <DialogDescription>{labels.saveTemplateDescription}</DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-border bg-muted/40 p-3">
+            <p className="mb-2 text-sm font-semibold">{labels.savedConfiguration}</p>
+            <dl className="grid gap-1 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedReport}</dt>
+                <dd className="text-right font-medium">{selectedReport?.name ?? labels.notConfigured}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedDateRange}</dt>
+                <dd className="text-right font-medium">
+                  {startDate || labels.notConfigured} - {endDate || labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedCurrency}</dt>
+                <dd className="text-right font-medium">
+                  {currencyFilter === ALL_CURRENCIES_VALUE ? labels.allCurrencies : currencyFilter}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedSearch}</dt>
+                <dd className="text-right font-medium">{searchQuery || labels.notConfigured}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedGrouping}</dt>
+                <dd className="text-right font-medium">
+                  {groupBy.length > 0
+                    ? groupBy
+                        .map(
+                          (group) =>
+                            groupingOptions.find((option) => option.key === group.key)?.name ??
+                            group.key
+                        )
+                        .join(', ')
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedPivot}</dt>
+                <dd className="text-right font-medium">
+                  {pivotBy
+                    ? groupingOptions.find((option) => option.key === pivotBy)?.name ?? pivotBy
+                    : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{labels.savedComparison}</dt>
+                <dd className="text-right font-medium">
+                  {comparisonYears.length > 0 ? comparisonYears.join(', ') : labels.notConfigured}
+                </dd>
+              </div>
+              <div className="border-t border-border pt-2">
+                <dt className="text-muted-foreground">{labels.savedAdvancedFilters}</dt>
+                {filterStates.length > 0 ? (
+                  <dd className="mt-1 grid gap-1">
+                    {filterStates.map((filter) => (
+                      <span key={`${filter.key}-${filter.operator}`} className="text-sm">
+                        {filter.key}: {labels.filterOperators[filter.operator]} {filter.value}
+                        {filter.secondValue ? ` - ${filter.secondValue}` : ''}
+                      </span>
+                    ))}
+                  </dd>
+                ) : (
+                  <dd className="text-sm font-medium">{labels.notConfigured}</dd>
+                )}
+              </div>
+            </dl>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-template-name`}>{labels.templateName}</Label>
+            <Input
+              id={`${idPrefix}-template-name`}
+              value={templateName}
+              onChange={(event) => setTemplateName(event.target.value)}
+              placeholder={labels.templateNamePlaceholder}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsSaveTemplateOpen(false)}>
+              {commonLabels.cancel}
+            </Button>
+            <Button
+              onClick={() => void handleSaveTemplate()}
+              disabled={savingTemplate || !templateName.trim()}
+            >
+              {loadedTemplateId ? labels.overwriteTemplate : labels.saveTemplate}
+            </Button>
+            {loadedTemplateId && (
+              <Button
+                variant="outline"
+                onClick={() => void handleSaveTemplate({ saveAsNew: true })}
+                disabled={savingTemplate || !templateName.trim()}
+              >
+                {labels.saveAsNewTemplate}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={duplicateTemplateWarning !== null}
+        onOpenChange={(open) => {
+          if (!open) setDuplicateTemplateWarning(null);
+        }}
+      >
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader>
+            <DialogTitle>{labels.duplicateTemplateTitle}</DialogTitle>
+            <DialogDescription>{labels.duplicateTemplateDescription}</DialogDescription>
+          </DialogHeader>
+          <p className="rounded-md border border-border bg-muted/40 p-3 text-sm font-medium">
+            {duplicateTemplateWarning?.name}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDuplicateTemplateWarning(null)}>
+              {commonLabels.cancel}
+            </Button>
+            <Button
+              onClick={() =>
+                void handleSaveTemplate({
+                  saveAsNew: duplicateSaveAsNew,
+                  skipDuplicateWarning: true,
+                })
+              }
+            >
+              {labels.saveWithDifferentName}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={pendingTemplate !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingTemplate(null);
+        }}
+      >
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader>
+            <DialogTitle>{labels.loadTemplateTitle}</DialogTitle>
+            <DialogDescription>{labels.loadTemplateDescription}</DialogDescription>
+          </DialogHeader>
+          {pendingTemplate && renderTemplateSummary(pendingTemplate)}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingTemplate(null)}>
+              {commonLabels.cancel}
+            </Button>
+            <Button
+              onClick={() => {
+                if (pendingTemplate) applyTemplate(pendingTemplate);
+              }}
+            >
+              {labels.confirmLoadTemplate}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={templateToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setTemplateToDelete(null);
+        }}
+      >
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader>
+            <DialogTitle>{labels.deleteTemplateTitle}</DialogTitle>
+            <DialogDescription>{labels.deleteTemplateDescription}</DialogDescription>
+          </DialogHeader>
+          {templateToDelete && renderTemplateSummary(templateToDelete)}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTemplateToDelete(null)}>
+              {commonLabels.cancel}
+            </Button>
+            <Button variant="destructive" onClick={() => void handleDeleteTemplate()}>
+              {labels.confirmDeleteTemplate}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Card
+        className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-x-hidden p-4 ${
+          comparisonYears.length > 0 ? 'overflow-y-auto' : 'overflow-hidden'
+        }`}
+      >
         <ReportSelector
           dataSources={dataSources}
           selectedSourceId={selectedSourceId}
@@ -1127,7 +2051,9 @@ export default function ReportViewer({
           </div>
         </div>
 
-        {comparisonYears.length > 0 && comparisonTotalRows.length > 0 && comparisonPeriods && (
+        {comparisonYears.length > 0 &&
+          (comparisonTotalRows.length > 0 || loading) &&
+          comparisonPeriods && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
               <div>
@@ -1204,13 +2130,47 @@ export default function ReportViewer({
                 </Button>
               </div>
             </div>
-            <ReportComparisonTotals
-              title={labels.comparison}
-              columns={comparisonColumns}
-              rows={comparisonTotalRows}
-              currencyLabel={labels.currency}
-              periods={comparisonPeriods}
-            />
+            <div className="flex gap-1 rounded-lg border bg-muted/30 p-1" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={comparisonTab === 'table'}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  comparisonTab === 'table'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+                onClick={() => setComparisonTab('table')}
+              >
+                {labels.comparisonByRows}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={comparisonTab === 'totals'}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  comparisonTab === 'totals'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+                onClick={() => setComparisonTab('totals')}
+              >
+                {labels.comparisonTotals}
+              </button>
+            </div>
+            {comparisonTab === 'totals' && (
+              <div className="min-w-0">
+                <ReportComparisonTotals
+                  title={labels.comparison}
+                  columns={comparisonColumns}
+                  rows={comparisonTotalRows}
+                  currencyLabel={labels.currency}
+                  periods={comparisonPeriods}
+                  loading={loading}
+                  loadingText={labels.loading}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -1348,7 +2308,8 @@ export default function ReportViewer({
             )}
           </div>
         )}
-        {(comparisonDetailRows.length > 0 || (loading && comparisonYears.length > 0)) && (
+        {comparisonTab === 'table' &&
+          (comparisonDetailRows.length > 0 || (loading && comparisonYears.length > 0)) && (
           <ReportComparisonTable
             columns={comparisonColumns}
             rows={comparisonDetailRows}

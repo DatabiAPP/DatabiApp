@@ -60,6 +60,10 @@ NEXT_PUBLIC_DEFAULT_LANG=es
 SESSION_COOKIE_NAME=databi_session
 ```
 
+La generación de archivos CSV, XLSX y PDF requiere además configurar
+`BLOB_READ_WRITE_TOKEN` en el `.env` del proyecto `DATABI-Server`. Ese secreto
+se obtiene desde Vercel Blob y no debe configurarse en el cliente.
+
 | Variable                   | Uso                                        | Default                 |
 | -------------------------- | ------------------------------------------ | ----------------------- |
 | `NEXT_PUBLIC_API_URL`      | Base del backend Express                   | `http://localhost:3001` |

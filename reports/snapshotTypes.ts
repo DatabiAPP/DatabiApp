@@ -1,10 +1,18 @@
-export type ReportTemplateSnapshotFormat = 'csv' | 'xlsx' | 'pdf';
+export type ReportTemplateSnapshotFormat = 'xlsx' | 'pdf';
 export type ReportArtifactFormat = ReportTemplateSnapshotFormat | 'print';
 
 export interface SnapshotExportContext {
   rows: Record<string, unknown>[];
   columns: Array<{ key: string; label: string }>;
   fileName: string;
+  reportName: string;
+  filters: Record<string, unknown>;
+  sections: Array<{
+    title: string;
+    columns: Array<{ key: string; label: string }>;
+    rows: Record<string, unknown>[];
+    kind?: 'table' | 'comparison';
+  }>;
 }
 
 export interface SnapshotFile {
@@ -16,4 +24,12 @@ export interface SnapshotFile {
 export interface SnapshotFormatStrategy {
   readonly format: ReportArtifactFormat;
   generate(context: SnapshotExportContext): Promise<SnapshotFile>;
+}
+
+export function getSnapshotExportValue(value: unknown): string | number | boolean {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') {
+    return value;
+  }
+  return JSON.stringify(value);
 }

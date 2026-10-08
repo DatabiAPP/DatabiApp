@@ -5,6 +5,7 @@ import { getServerTexts } from '../i18n/index.js';
 import * as service from '../services/reportTemplateService.js';
 import { getParamAsString } from '../utils/paramUtils.js';
 import { waitUntil } from '@vercel/functions';
+import { Readable } from 'node:stream';
 
 function sessionOrThrow(req: Request, res: Response) {
   const session = getAuthSessionFromCookie(req);
@@ -41,22 +42,51 @@ export const listSnapshots = asyncHandler(async (req, res) => {
 export const createSnapshot = asyncHandler(async (req, res) => {
   const body = req.body ?? {};
   assertOrThrow(
-    ['csv', 'xlsx', 'pdf'].includes(body.format),
+    ['xlsx', 'pdf'].includes(body.format),
     400,
     getServerTexts(res.locals.lang).REPORT_EXPORT_FORMAT_INVALID
   );
   const snapshot = await service.createSnapshot(
-    getParamAsString(req.params.templateId),
+    {
+      templateId: req.params.templateId ? getParamAsString(req.params.templateId) : undefined,
+      reportKey: body.reportKey,
+      externalDbId: body.externalDbId,
+      reportName: body.reportName,
+      filters: body.filters,
+      visibleColumns: body.visibleColumns,
+      exportRows: body.rows,
+      exportColumns: body.columns,
+      exportSections: body.sections,
+    },
     body.format,
     sessionOrThrow(req, res),
     res.locals.lang
   );
-  waitUntil(service.processSnapshot(String(snapshot._id), res.locals.lang));
+  waitUntil(service.processSnapshot(String(snapshot._id), res.locals.lang, body.sections));
   res.status(201).json(snapshot);
 });
 
+export const downloadSnapshot = asyncHandler(async (req, res) => {
+  const file = await service.getSnapshotFile(
+    getParamAsString(req.params.id),
+    sessionOrThrow(req, res),
+    res.locals.lang
+  );
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replace(/["\r\n]/g, '')}"`);
+  Readable.fromWeb(file.stream).pipe(res);
+});
+
 export const getSnapshot = asyncHandler(async (req, res) => {
-  res.json(await service.getSnapshot(getParamAsString(req.params.id), sessionOrThrow(req, res), res.locals.lang));
+  const snapshot = await service.getSnapshot(
+    getParamAsString(req.params.id),
+    sessionOrThrow(req, res),
+    res.locals.lang
+  );
+  const response = snapshot.toJSON();
+  delete response.fileUrl;
+  delete response.blobPathname;
+  res.json(response);
 });
 
 export const deleteSnapshot = asyncHandler(async (req, res) => {

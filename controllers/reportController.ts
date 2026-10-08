@@ -127,6 +127,7 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
     result,
     payload.format as 'csv' | 'xlsx' | 'pdf' | 'print',
     payload.visibleColumns,
+    undefined,
     res.locals.lang
   );
   res.status(200).set({

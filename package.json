@@ -23,8 +23,11 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.95",
+    "@ikxvxn/databi-sharedtypes": "^0.0.96",
     "@types/cookie-parser": "^1.4.10",
+    "@types/pdfkit": "^0.17.6",
+    "@vercel/blob": "^2.8.1",
+    "@vercel/functions": "^3.0.0",
     "axios": "^1.12.2",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
@@ -39,7 +42,8 @@
     "jsep": "^1.4.0",
     "mongodb": "^7.3.0",
     "mongoose": "^8.5.2",
-    "p-limit": "^7.1.1"
+    "p-limit": "^7.1.1",
+    "pdfkit": "^0.20.2"
   },
   "devDependencies": {
     "@types/axios": "^0.9.36",

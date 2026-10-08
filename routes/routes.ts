@@ -7,6 +7,7 @@ import authRoutes from './authRoutes.js';
 import geoRoutes from './geoRoutes.js';
 import virtualParamRoutes from './virtualParamRoutes.js';
 import reportRoutes from './reportRoutes.js';
+import reportTemplateRoutes from './reportTemplateRoutes.js';
 
 const router = express.Router();
 
@@ -30,6 +31,8 @@ router.use('/virtual-params', virtualParamRoutes);
 
 // Reportes sobre datos de la conexión externa configurada para reportes
 router.use('/reports', reportRoutes);
+router.use('/report-templates', reportTemplateRoutes);
+router.use('/reports/templates', reportTemplateRoutes);
 
 // GET para devolver toda la lista
 router.get('/items', (req, res) => {

@@ -14,7 +14,7 @@ export function assertUserOwnsCompany(session: AuthSession, companyId: string, l
   assertOrThrow(
     session.user.companyIds.map(String).includes(String(companyId)),
     403,
-    t.ERR_FORBIDDEN_TENANT
+    t.ERR_COMPANY_ACCESS_DENIED
   );
 }
 

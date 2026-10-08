@@ -172,4 +172,10 @@ export const es = {
     'No se encontró una tabla de líneas de factura configurada para ejecutar este reporte',
   REPORT_INVOICE_TABLE_NOT_FOUND:
     'No se encontró una tabla de facturas configurada para ejecutar este reporte',
+  REPORT_TEMPLATE_NOT_FOUND: 'Plantilla de reporte no encontrada',
+  REPORT_SNAPSHOT_NOT_FOUND: 'Snapshot de reporte no encontrado',
+  REPORT_EXPORT_FORMAT_INVALID: 'Formato de exportación no válido',
+  REPORT_EXPORT_FORMAT_UNSUPPORTED: 'Formato de exportación no soportado',
+  REPORT_SNAPSHOT_GENERATION_FAILED: 'No se pudo generar el snapshot del reporte',
+  REPORT_TEMPLATE_NAME_ALREADY_EXISTS: 'Ya existe una plantilla con ese nombre',
 } as const;

@@ -114,7 +114,8 @@ const largeJsonParser = express.json({ limit: '10mb' });
 const isLargePayloadRoute = (req: express.Request) =>
   (req.method === 'POST' && req.path === '/external-dbs/full') ||
   (req.method === 'PUT' && /^\/external-dbs\/[^/]+$/.test(req.path)) ||
-  (req.method === 'PATCH' && /^\/external-dbs\/[^/]+\/tables$/.test(req.path));
+  (req.method === 'PATCH' && /^\/external-dbs\/[^/]+\/tables$/.test(req.path)) ||
+  (req.method === 'POST' && /^\/report-templates(?:\/[^/]+)?\/snapshots$/.test(req.path));
 
 app.use((req, res, next) => {
   (isLargePayloadRoute(req) ? largeJsonParser : strictJsonParser)(req, res, next);

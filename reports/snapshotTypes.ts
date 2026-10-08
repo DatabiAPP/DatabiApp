@@ -1,5 +1,5 @@
 export type ReportTemplateSnapshotFormat = 'xlsx' | 'pdf';
-export type ReportArtifactFormat = ReportTemplateSnapshotFormat | 'print';
+export type ReportArtifactFormat = ReportTemplateSnapshotFormat | 'csv' | 'print';
 
 export interface SnapshotExportContext {
   rows: Record<string, unknown>[];

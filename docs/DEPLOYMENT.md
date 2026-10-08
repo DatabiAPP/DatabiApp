@@ -57,6 +57,10 @@ Users see new version
 - Gets an auto-generated URL (e.g., `databi-client-git-development-[team].vercel.app`)
 - Does NOT update production domain
 
+> **Seguridad:** por defecto un Preview puede ser público. Activar *Vercel Authentication* y aislar
+> las variables de Preview (base de datos, secretos y Blob de pruebas) según
+> [PREVIEW_PROTECTION.md](./PREVIEW_PROTECTION.md).
+
 **How it works:**
 
 ```

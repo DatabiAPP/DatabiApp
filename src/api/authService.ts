@@ -5,7 +5,6 @@ import type {
   LoginResponse,
   LogoutResponse,
   RegisterPayload,
-  RegisterResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from './apiClient';
 import {
@@ -13,6 +12,8 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_REGISTER_PATH,
+  AUTH_RESEND_VERIFICATION_PATH,
+  AUTH_VERIFY_EMAIL_PATH,
   AUTH_SESSION_PATH,
 } from '@/config/api';
 
@@ -49,14 +50,37 @@ export async function startGoogleLogin(): Promise<void> {
   window.location.href = redirectUrl;
 }
 
+/** Respuesta del registro: la cuenta queda pendiente hasta confirmar el correo (no hay sesión). */
+export interface RegisterPendingResponse {
+  ok: true;
+  verificationRequired: true;
+  email: string;
+}
+
 /**
  * Registra una nueva cuenta con empresa y usuario propietario.
- * El servidor establece la cookie HttpOnly de sesión.
+ * No inicia sesión: el usuario debe confirmar su correo con el enlace que recibe.
  */
-export async function register(payload: RegisterPayload): Promise<RegisterResponse> {
-  return apiFetch<RegisterResponse>(AUTH_REGISTER_PATH, {
+export async function register(payload: RegisterPayload): Promise<RegisterPendingResponse> {
+  return apiFetch<RegisterPendingResponse>(AUTH_REGISTER_PATH, {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+/** Confirma el correo con el token del enlace (un solo uso). No inicia sesión. */
+export async function verifyEmail(token: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(AUTH_VERIFY_EMAIL_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+}
+
+/** Pide un enlace nuevo. La respuesta es la misma exista o no la cuenta. */
+export async function resendVerification(email: string): Promise<{ ok: boolean; message: string }> {
+  return apiFetch<{ ok: boolean; message: string }>(AUTH_RESEND_VERIFICATION_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ email }),
   });
 }
 

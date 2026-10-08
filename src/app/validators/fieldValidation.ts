@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { getLocaleTexts } from '@/i18n';
 
 export interface RegisterStep2Values {
@@ -18,7 +18,6 @@ export interface RegisterStep3Values {
 }
 
 const emailSchema = z.string().email();
-const passwordSchema = z.string().min(8);
 
 /**
  * Valida si un número de identificación de CR es válido.
@@ -44,18 +43,6 @@ export function validateEmail(value: string): string | null {
   if (result.success) return null;
   const locale = getLocaleTexts();
   return locale.pages.register.errors.emailInvalid;
-}
-
-/**
- * Valida si una contraseña es válida (mínimo 8 caracteres).
- * @returns mensaje de error localizado o null si es válida
- */
-export function validatePassword(value: string): string | null {
-  if (!value) return null;
-  const result = passwordSchema.safeParse(value);
-  if (result.success) return null;
-  const locale = getLocaleTexts();
-  return locale.pages.register.errors.passwordTooShort;
 }
 
 /**

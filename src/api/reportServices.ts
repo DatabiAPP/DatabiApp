@@ -270,6 +270,25 @@ export async function printReport(
     URL.revokeObjectURL(url);
     throw new Error('No se pudo abrir la ventana de impresión.');
   }
+  // El HTML de impresión ya no trae un <script> inline (el CSP lo bloquearía en un
+  // blob: heredado), así que el cliente dispara la impresión cuando la ventana carga.
+  // Se hace por polling (misma origin) para no depender de que un listener sobreviva
+  // a la navegación desde el about:blank inicial.
+  const startedAt = Date.now();
+  const timer = window.setInterval(() => {
+    const timedOut = Date.now() - startedAt > 15_000;
+    if (printWindow.closed || timedOut) {
+      window.clearInterval(timer);
+      return;
+    }
+    const loaded =
+      printWindow.location.href.startsWith('blob:') && printWindow.document.readyState === 'complete';
+    if (loaded) {
+      window.clearInterval(timer);
+      printWindow.focus();
+      printWindow.print();
+    }
+  }, 100);
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 

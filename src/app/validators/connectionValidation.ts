@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import type { getLocaleTexts } from '@/i18n';
 
 type LocaleTexts = ReturnType<typeof getLocaleTexts>;

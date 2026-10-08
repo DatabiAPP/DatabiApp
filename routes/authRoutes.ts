@@ -4,6 +4,8 @@ import {
   googleCallback,
   loginLocal,
   register,
+  verifyEmail,
+  resendVerification,
   getSession,
   logout,
 } from '../controllers/authController.js';
@@ -27,5 +29,7 @@ router.get('/session', getSession);
 router.post('/logout', logout);
 
 router.post('/register', register);
+router.post('/verify-email', verifyEmail);
+router.post('/resend-verification', resendVerification);
 
 export default router;

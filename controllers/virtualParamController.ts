@@ -14,6 +14,7 @@ import {
   startExcelUpload,
   processAllParamsUpload,
 } from '../services/virtualParamService.js';
+import { assertUserOwnsExternalDb, getRequestSession } from '../utils/authorizationUtils.js';
 
 /**
  * POST /virtual-params
@@ -28,6 +29,7 @@ export const createParam = asyncHandler(async (req: Request, res: Response) => {
   assertOrThrow(req.body.name, 400, t.VIRTUALPARAM_NAME_REQUIRED);
   assertOrThrow(req.body.parameterType, 400, t.VIRTUALPARAM_TYPE_REQUIRED);
   assertOrThrow(req.body.populationMethod, 400, t.VIRTUALPARAM_POPULATION_METHOD_REQUIRED);
+  await assertUserOwnsExternalDb(getRequestSession(req), String(req.body.externalDbId), res.locals.lang);
 
   const virtualParam = await createVirtualParam(req.body, res.locals.lang);
   res.status(201).json(virtualParam);
@@ -58,6 +60,15 @@ export const listParams = asyncHandler(async (req: Request, res: Response) => {
     'externalDbIds',
     'tableName',
   ]);
+
+  // Toda conexión consultada debe ser del usuario (el filtro viene del query, no de la URL).
+  const session = getRequestSession(req);
+  const requested = externalDbIds
+    ? externalDbIds.split(',').map(id => id.trim()).filter(Boolean)
+    : externalDbId
+      ? [externalDbId]
+      : [];
+  for (const id of requested) await assertUserOwnsExternalDb(session, id, res.locals.lang);
 
   let virtualParams;
 

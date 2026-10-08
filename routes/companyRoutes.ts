@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import * as companyController from '../controllers/companyController.js';
+import { companyParamGuard } from '../middlewares/authorize.js';
 
 const router = Router();
+
+// Cualquier ruta con :id o :companyId exige que la empresa pertenezca al usuario.
+router.param('id', companyParamGuard);
+router.param('companyId', companyParamGuard);
 
 // CRUD principal
 router.post('/by-ids', companyController.getCompaniesByIds);

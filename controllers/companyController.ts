@@ -5,24 +5,17 @@ import * as userService from '../services/userService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getParamAsString } from '../utils/paramUtils.js';
+import { getRequestSession } from '../utils/authorizationUtils.js';
 import { type ICompany, type IBusiness } from '@ikxvxn/databi-sharedtypes';
 
-const COOKIE_NAME = process.env.SESSION_COOKIE_NAME ?? 'databi_session';
-
-function getUserIdFromCookie(req: Request): string | null {
-  const raw = req.cookies?.[COOKIE_NAME];
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    // Descartar cookies corruptas/legacy que no tengan la forma esperada
-    if (!parsed || typeof parsed !== 'object') return null;
-    const session = parsed as { expiresAt?: string; user?: { id?: string } };
-    if (!session.expiresAt || new Date(session.expiresAt) < new Date()) return null;
-    return session.user?.id ?? null;
-  } catch {
-    return null;
-  }
-}
+const PROTECTED_COMPANY_FIELDS = [
+  '_id',
+  'id',
+  'dataDbName',
+  'externalDbs',
+  'accessibleTables',
+  'createdAt',
+];
 
 export const getCompanyById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
@@ -40,7 +33,7 @@ export const createCompany = asyncHandler(async (req: Request, res: Response) =>
 
   const newCompany = await companyService.createCompany(companyData);
 
-  const userId = getUserIdFromCookie(req);
+  const userId = req.authSession?.user.id;
   if (userId) {
     await userService.addCompanyToUser(userId, String(newCompany._id));
   }
@@ -52,7 +45,9 @@ export const getCompaniesByIds = asyncHandler(async (req: Request, res: Response
   const t = getServerTexts(res.locals.lang);
   const { ids } = req.body as { ids: string[] };
   assertOrThrow(Array.isArray(ids) && ids.length > 0, 400, t.ERR_COMPANY_ID_REQUIRED);
-  const companies = await companyService.getCompaniesByIds(ids);
+  // Solo se devuelven las empresas del usuario: pedir ids ajenos no revela nada.
+  const owned = new Set(getRequestSession(req).user.companyIds.map(String));
+  const companies = await companyService.getCompaniesByIds(ids.filter(id => owned.has(String(id))));
   res.json(companies);
 });
 
@@ -62,6 +57,8 @@ export const updateCompany = asyncHandler(async (req: Request, res: Response) =>
   const updates = req.body as Partial<ICompany>;
 
   assertOrThrow(id, 400, t.ERR_COMPANY_ID_REQUIRED);
+  // Campos que definen la identidad y el aislamiento del tenant: nunca vienen del cliente.
+  for (const field of PROTECTED_COMPANY_FIELDS) delete (updates as Record<string, unknown>)[field];
   assertOrThrow(Object.keys(updates).length > 0, 400, t.ERR_BODY_EMPTY);
 
   const updatedCompany = await companyService.updateCompany(id, updates);

@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import * as geoController from '../controllers/geoController.js';
+import { requireAuth } from '../middlewares/requireAuth.js';
+import { heavyLimiter } from '../middlewares/rateLimiters.js';
 
 const router = Router();
 
@@ -13,7 +15,7 @@ router.get('/distritos/:idDistrito/ancestry', geoController.getDistritoAncestry)
 router.get('/codigos-postales/:codigoPostal', geoController.getAncestryByCodigoPostal);
 
 // Para sync inicial
-router.post('/sync', geoController.syncGeo);
-router.post('/codigos-postales/sync', geoController.syncCodigosPostales);
+router.post('/sync', requireAuth, heavyLimiter, geoController.syncGeo);
+router.post('/codigos-postales/sync', requireAuth, heavyLimiter, geoController.syncCodigosPostales);
 
 export default router;

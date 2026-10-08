@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { Types } from 'mongoose';
 import { OAuth2Client } from 'google-auth-library';
@@ -10,7 +9,6 @@ import {
   type GetSessionResponse,
   type GoogleAuthStartResponse,
   type RegisterPayload,
-  type RegisterResponse,
   CompanyTypeEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
@@ -19,6 +17,8 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import * as companyService from './companyService.js';
 import * as userService from './userService.js';
+import { issueVerificationEmail } from './emailVerificationService.js';
+import { isMailConfigured } from '../utils/mailer.js';
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
@@ -49,8 +49,7 @@ function buildSession(user: InstanceType<typeof User>): AuthSession {
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 
-export function getGoogleAuthUrl(): GoogleAuthStartResponse {
-  const state = crypto.randomBytes(16).toString('hex');
+export function getGoogleAuthUrl(state: string): GoogleAuthStartResponse {
   const url = googleClient.generateAuthUrl({
     access_type: 'offline',
     scope: ['openid', 'email', 'profile'],
@@ -77,6 +76,7 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
 
   const { sub: googleId, email, name, picture } = payload;
   assertOrThrow(email, 401, t.AUTH_EMAIL_REQUIRED);
+  assertOrThrow(payload.email_verified === true, 403, t.AUTH_GOOGLE_EMAIL_UNVERIFIED);
 
   // Validar dominio corporativo único
   const domain = email.split('@')[1];
@@ -126,16 +126,33 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
     assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
   }
 
+  // Solo se revela que falta verificar a quien demostró conocer la contraseña: así este mensaje
+  // no sirve para averiguar qué correos están registrados.
+  if (user.emailVerified === false) {
+    throw { status: 403, message: t.AUTH_EMAIL_NOT_VERIFIED, code: 'AUTH_EMAIL_NOT_VERIFIED' };
+  }
+
   user.lastLogin = new Date();
   user.loginTries = 0;
   await user.save();
 
   return { ok: true, session: buildSession(user) };
 }
+
+export interface RegisterPendingResponse {
+  ok: true;
+  verificationRequired: true;
+  email: string;
+}
+
 // Flujo atómico de registro del propietario de una nueva compañía
-export async function registerOwnerFlow(payload: RegisterPayload): Promise<RegisterResponse> {
+export async function registerOwnerFlow(payload: RegisterPayload): Promise<RegisterPendingResponse> {
   const t = getServerTexts();
 
+  // Sin proveedor de correo no hay forma de verificar: mejor no crear una cuenta inutilizable.
+  assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
+
+  await userService.releaseUnverifiedEmail(payload.email);
   await userService.validateEmailAvailable(payload.email);
 
   const session = await User.startSession();
@@ -171,7 +188,15 @@ export async function registerOwnerFlow(payload: RegisterPayload): Promise<Regis
 
     await session.commitTransaction();
 
-    return { ok: true, session: buildSession(users!) };
+    // No se crea sesión: la cuenta queda pendiente hasta que confirme el correo. Si el envío
+    // falla, la cuenta existe y puede pedir el reenvío; no se pierde el registro.
+    try {
+      await issueVerificationEmail(String(users!._id));
+    } catch (error) {
+      console.error('[email-verification] No se pudo enviar el correo de verificación:', error);
+    }
+
+    return { ok: true, verificationRequired: true, email: users!.email };
   } catch (error) {
     await session.abortTransaction();
     throw error;

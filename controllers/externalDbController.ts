@@ -15,6 +15,11 @@ import {
   overwriteSpecificTables,
 } from '../externalDbHelpers/externalDbGenericMaster.js';
 import SyncProgressTracker from '../utils/syncProgressTracker.js';
+import {
+  assertUserOwnsCompany,
+  assertUserOwnsExternalDb,
+  getRequestSession,
+} from '../utils/authorizationUtils.js';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
@@ -30,6 +35,8 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
   const payload = req.body as Partial<IExternalDb>;
   assertOrThrow(payload, 400, t.ERR_EXTERNAL_DB_DATA_REQUIRED);
   assertOrThrow(payload.name, 400, t.ERR_EXTERNAL_DB_NAME_REQUIRED);
+  assertOrThrow(payload.companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
+  assertUserOwnsCompany(getRequestSession(req), String(payload.companyId), res.locals.lang);
 
   const created = await externalDbService.createExternalDb(payload);
   res.status(201).json(created);
@@ -42,6 +49,7 @@ export const createExternalDbWithTables = asyncHandler(async (req: Request, res:
   assertOrThrow(payload.name, 400, t.ERR_EXTERNAL_DB_NAME_REQUIRED);
   assertOrThrow(payload.endpointUrl, 400, t.ERR_EXTERNAL_DB_URL_REQUIRED);
   assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
+  assertUserOwnsCompany(getRequestSession(req), companyId, res.locals.lang);
 
   const created = await externalDbService.createExternalDbWithTables(payload, companyId);
   res.status(201).json(created);
@@ -89,6 +97,8 @@ export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res
   assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
   assertOrThrow(Array.isArray(tables) && tables.length > 0, 400, t.ERR_TABLE_NAME_REQUIRED);
 
+  await assertUserOwnsExternalDb(getRequestSession(req), externalDbId, res.locals.lang);
+
   const result = await overwriteSpecificTables(externalDbId, companyId, tables as string[]);
   res.json({ ok: true, ...result });
 });
@@ -123,6 +133,10 @@ export const updateExternalDb = asyncHandler(async (req: Request, res: Response)
 
   assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
   assertOrThrow(updates, 400, t.ERR_EXTERNAL_DB_UPDATE_REQUIRED);
+
+  // Una conexión no puede cambiar de empresa: reasignar companyId la mudaría al tenant de otro.
+  delete (updates as Record<string, unknown>)._id;
+  delete (updates as Record<string, unknown>).companyId;
 
   const updated = await externalDbService.updateExternalDb(id, updates);
   res.json(updated);

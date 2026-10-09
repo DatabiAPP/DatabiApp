@@ -1,15 +1,17 @@
+import type { ExportColumn } from './exportFormat.js';
+
 export type ReportTemplateSnapshotFormat = 'xlsx' | 'pdf';
 export type ReportArtifactFormat = ReportTemplateSnapshotFormat | 'csv' | 'print';
 
 export interface SnapshotExportContext {
   rows: Record<string, unknown>[];
-  columns: Array<{ key: string; label: string }>;
+  columns: ExportColumn[];
   fileName: string;
   reportName: string;
   filters: Record<string, unknown>;
   sections: Array<{
     title: string;
-    columns: Array<{ key: string; label: string }>;
+    columns: ExportColumn[];
     rows: Record<string, unknown>[];
     kind?: 'table' | 'comparison';
   }>;

@@ -14,7 +14,15 @@ export const reportKeySchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'clave 
 const filterScalar = z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()]);
 
 const columnList = z.array(z.string().trim().min(1).max(100)).max(500);
-const exportColumns = z.array(z.object({ key: z.string().max(200), label: z.string().max(500) })).max(500);
+const exportColumns = z
+  .array(
+    z.object({
+      key: z.string().max(200),
+      label: z.string().max(500),
+      format: z.enum(['currency', 'number', 'percent']).optional(),
+    })
+  )
+  .max(500);
 
 const reportRequest = {
   externalDbId: objectIdSchema,

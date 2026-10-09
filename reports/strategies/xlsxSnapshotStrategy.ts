@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { getSnapshotExportValue, type SnapshotFormatStrategy } from '../snapshotTypes.js';
+import { excelNumberFormat } from '../exportFormat.js';
 
 function styleTable(
   sheet: ExcelJS.Worksheet,
@@ -31,9 +32,17 @@ const xlsxSnapshotStrategy: SnapshotFormatStrategy = {
     exportSections.forEach((section, index) => {
       const sheet = workbook.addWorksheet(`${section.title}`.slice(0, 31) || `Reporte ${index + 1}`);
       sheet.addRow(section.columns.map(column => column.label));
-      section.rows.forEach(row =>
-        sheet.addRow(section.columns.map(column => getSnapshotExportValue(row[column.key])))
-      );
+      section.rows.forEach(row => {
+        const excelRow = sheet.addRow(
+          section.columns.map(column => getSnapshotExportValue(row[column.key]))
+        );
+        // Los importes siguen siendo números (se pueden sumar) pero se ven con el símbolo de su moneda.
+        section.columns.forEach((column, columnIndex) => {
+          if (!column.format) return;
+          const cell = excelRow.getCell(columnIndex + 1);
+          if (typeof cell.value === 'number') cell.numFmt = excelNumberFormat(column.format, row);
+        });
+      });
       styleTable(sheet, 1, 2, section.rows.length + 1);
       sheet.columns.forEach(column => {
         column.width = Math.min(Math.max(String(column.header ?? '').length + 2, 12), 40);

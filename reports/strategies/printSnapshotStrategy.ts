@@ -1,4 +1,5 @@
 import type { SnapshotFormatStrategy } from '../snapshotTypes.js';
+import { formatExportText, type ExportColumn } from '../exportFormat.js';
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '-')
@@ -9,6 +10,11 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#039;');
 }
 
+function printableValue(row: Record<string, unknown>, column: ExportColumn): unknown {
+  const formatted = column.format ? formatExportText(row[column.key], column.format, row) : undefined;
+  return formatted ?? row[column.key];
+}
+
 const printSnapshotStrategy: SnapshotFormatStrategy = {
   format: 'print',
   async generate({ rows, columns, fileName }) {
@@ -17,7 +23,7 @@ const printSnapshotStrategy: SnapshotFormatStrategy = {
       .map(
         row =>
           `<tr>${columns
-            .map(column => `<td>${escapeHtml(row[column.key])}</td>`)
+            .map(column => `<td>${escapeHtml(printableValue(row, column))}</td>`)
             .join('')}</tr>`
       )
       .join('');

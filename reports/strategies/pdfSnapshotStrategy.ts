@@ -1,5 +1,21 @@
 import PDFDocument from 'pdfkit';
 import { getSnapshotExportValue, type SnapshotFormatStrategy } from '../snapshotTypes.js';
+import { currencySymbol, formatExportText, type ExportColumn } from '../exportFormat.js';
+import { DEJAVU_SANS_BASE64 } from '../fonts/dejavuSansBase64.js';
+
+// Helvetica (la fuente estándar de un PDF) no tiene el símbolo ₡: las celdas con importes usan DejaVu Sans.
+const SYMBOL_FONT = 'DejaVuSans';
+let symbolFontBuffer: Buffer | undefined;
+const getSymbolFont = () => (symbolFontBuffer ??= Buffer.from(DEJAVU_SANS_BASE64, 'base64'));
+
+function cellContent(row: Record<string, unknown>, column: ExportColumn) {
+  const raw = getSnapshotExportValue(row[column.key]);
+  const formatted = column.format ? formatExportText(raw, column.format, row) : undefined;
+  return {
+    text: formatted ?? String(raw),
+    font: formatted !== undefined && currencySymbol(row) !== '' ? SYMBOL_FONT : 'Helvetica',
+  };
+}
 
 const pdfSnapshotStrategy: SnapshotFormatStrategy = {
   format: 'pdf',
@@ -29,6 +45,7 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
         document.y = top + headerHeight;
       };
 
+      document.registerFont(SYMBOL_FONT, getSymbolFont());
       document.on('data', chunk => chunks.push(chunk));
       document.on('end', () => resolve(Buffer.concat(chunks)));
       document.on('error', reject);
@@ -55,11 +72,12 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
             document.rect(document.page.margins.left, top, pageWidth, rowHeight).fill('#f3f3f3');
             document.restore();
           }
-          document.font('Helvetica').fontSize(7).fillColor('#111827');
           section.columns.forEach((column, index) => {
             const left = document.page.margins.left + index * columnWidth;
+            const { text, font } = cellContent(row, column);
+            document.font(font).fontSize(7).fillColor('#111827');
             document.rect(left, top, columnWidth, rowHeight).stroke('#d1d5db');
-            document.text(String(getSnapshotExportValue(row[column.key])), left + 5, top + 7, {
+            document.text(text, left + 5, top + 7, {
               width: columnWidth - 10,
               height: rowHeight - 7,
               ellipsis: true,

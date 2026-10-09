@@ -39,7 +39,6 @@ const printSnapshotStrategy: SnapshotFormatStrategy = {
   </head>
   <body>
     <table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>
-    <script>window.addEventListener('load', () => { window.focus(); window.print(); });</script>
   </body>
 </html>`;
 

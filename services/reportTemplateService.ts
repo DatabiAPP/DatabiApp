@@ -7,6 +7,7 @@ import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { assertUserOwnsCompany, assertUserOwnsExternalDb } from '../utils/authorizationUtils.js';
 import { executeReport } from './reportService.js';
+import { escapeRegex } from '../utils/regexUtils.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
 import type { AuthSession } from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
@@ -61,7 +62,7 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
   assertOrThrow(externalDb, 404, t.REPORT_EXTERNAL_DB_NOT_FOUND);
   const duplicateName = await ReportTemplate.exists({
     companyId: externalDb.companyId,
-    name: { $regex: `^${input.name!.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+    name: { $regex: `^${escapeRegex(input.name!.trim())}$`, $options: 'i' },
   });
   assertOrThrow(!duplicateName, 409, t.REPORT_TEMPLATE_NAME_ALREADY_EXISTS);
   return ReportTemplate.create({

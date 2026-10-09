@@ -73,7 +73,14 @@ async function main() {
       // Ahora seed de external DBs
       try {
         const rawExt = await fs.readFile(new URL('./externalDbs.json', import.meta.url));
-        const externalDbs: Array<any> = JSON.parse(rawExt.toString());
+        // El endpoint de Skyvia es una credencial (la URL da acceso a los datos): no vive en el repo.
+        const seedEndpointUrl = process.env.SEED_ENDPOINT_URL;
+        if (!seedEndpointUrl) {
+          throw new Error('Define SEED_ENDPOINT_URL con el endpoint de Skyvia para sembrar externalDbs');
+        }
+        const externalDbs: Array<any> = JSON.parse(
+          rawExt.toString().replaceAll('${SEED_ENDPOINT_URL}', seedEndpointUrl)
+        );
 
         for (const e of externalDbs) {
           console.log('Creando externalDb:', e.name);

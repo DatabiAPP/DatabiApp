@@ -1,14 +1,31 @@
 import 'dotenv/config';
+import './utils/validateEnv.js';
 
 import mongoose from 'mongoose';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import * as helmetLib from 'helmet';
-import * as rateLimitLib from 'express-rate-limit';
 import routes from './routes/routes.js';
 import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.js';
 import { initGeoDb } from './models/Geographic.js';
+import { buildAllowedOrigins, createCorsOptions } from './utils/corsConfig.js';
+import { csrfGuard } from './middlewares/csrfGuard.js';
+import { sanitizeRequest } from './middlewares/sanitizeRequest.js';
+import { redactUrl } from './utils/logSafety.js';
+import {
+  globalLimiter,
+  googleAuthLimiter,
+  loginAccountLimiter,
+  loginIpLimiter,
+  registerLimiter,
+  verifyEmailLimiter,
+  resendVerificationIpLimiter,
+  resendVerificationAccountLimiter,
+  forgotPasswordIpLimiter,
+  forgotPasswordAccountLimiter,
+  resetPasswordLimiter,
+} from './middlewares/rateLimiters.js';
 import { getServerTexts } from './i18n/index.js';
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import dns from 'node:dns';
@@ -28,40 +45,10 @@ function getMongoUri(): string {
 }
 const mongoUri = getMongoUri();
 
-// Configuración de CORS
-const configuredOrigins = [
-  process.env.FRONTEND_BASE_URL,
-  ...(process.env.CORS_ALLOWED_ORIGINS?.split(',') ?? []),
-]
-  .map(origin => origin?.trim())
-  .filter((origin): origin is string => Boolean(origin));
-const allowedOrigins = [
-  ...new Set([
-    ...configuredOrigins,
-    'https://databi-client-gamma.vercel.app',
-    'http://localhost:3000',
-  ]),
-];
-// En desarrollo, el frontend puede correr en cualquier puerto de localhost
-// (ej. cuando el 3000 está ocupado). En producción solo se permiten los
-// orígenes explícitos de la lista.
-const isLocalhostOrigin = (origin: string) => /^http:\/\/localhost:\d+$/.test(origin);
-
-const corsOptions = {
-  origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-    if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    if (process.env.NODE_ENV !== 'production' && isLocalhostOrigin(origin)) {
-      return callback(null, true);
-    }
-    callback(new Error('CORS no permitido'));
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-  optionsSuccessStatus: 200,
-};
+// Configuración de CORS: ver utils/corsConfig.ts (lista de orígenes, localhost solo fuera
+// de producción y respuesta 403 a orígenes no permitidos).
+const allowedOrigins = buildAllowedOrigins();
+const corsOptions = createCorsOptions();
 
 // ── Conexión MongoDB resiliente para Serverless ──────────────────────────────
 // En Vercel Serverless las conexiones se pierden entre requests.
@@ -92,8 +79,31 @@ async function ensureMongoConnection(): Promise<void> {
 }
 
 // Middlewares de seguridad
-app.use((helmetLib.default as any)()); // Headers de seguridad HTTP
+// Headers de seguridad HTTP. Esta API solo responde JSON, así que el CSP es
+// el más restrictivo posible: no debe cargar ni ser embebida por nada.
+app.use(
+  (helmetLib.default as any)({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    },
+    frameguard: { action: 'deny' },
+    hsts: { maxAge: 63072000, includeSubDomains: true },
+    referrerPolicy: { policy: 'no-referrer' },
+  })
+);
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  next();
+});
 app.use(cors(corsOptions));
+// Segunda barrera anti-CSRF: los métodos que cambian estado deben venir de un origen permitido.
+app.use(csrfGuard(allowedOrigins));
+
+// Límite general (DoS). Va antes de abrir la conexión a la base de datos y de parsear el body, para
+// que una avalancha se rechace sin costo. Necesita las cookies para distinguir usuarios.
+app.use(cookieParser());
+app.use(globalLimiter);
 
 // Garantizar conexión MongoDB antes de procesar cualquier request
 app.use(async (req: any, res: any, next: any) => {
@@ -120,24 +130,21 @@ const isLargePayloadRoute = (req: express.Request) =>
 app.use((req, res, next) => {
   (isLargePayloadRoute(req) ? largeJsonParser : strictJsonParser)(req, res, next);
 });
-app.use(cookieParser());
 
-// Rate limiting para rutas de autenticación
-const authLimiter = (rateLimitLib.default as any)({
-  windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 20, // 20 intentos por IP
-  message: 'Demasiados intentos de autenticación, intenta más tarde',
-  standardHeaders: true, // Retornar info en `RateLimit-*` headers
-  legacyHeaders: false,
-  // Deshabilitar validaciones de headers de proxy — Express ya maneja esto con trust proxy: 1
-  validate: {
-    xForwardedForHeader: false,
-    forwardedHeader: false,
-  },
-});
+// Capa 1 anti inyección NoSQL: elimina claves de operador ($ne, $gt...) de body y query en TODA la
+// API, antes de llegar a las rutas. La capa 2 (schemas/ + middlewares/validateRequest.ts) valida la
+// forma exacta de cada endpoint. Ver docs/NOSQL_INJECTION.md.
+app.use(sanitizeRequest);
 
-app.use('/auth/login', authLimiter);
-app.use('/auth/register', authLimiter);
+// Fuerza bruta: en login se limita por IP y por cuenta (contador compartido en MongoDB), contando
+// solo los intentos fallidos. Ver middlewares/rateLimiters.ts y docs/RATE_LIMITING.md.
+app.use('/auth/login', loginIpLimiter, loginAccountLimiter);
+app.use('/auth/register', registerLimiter);
+app.use('/auth/verify-email', verifyEmailLimiter);
+app.use('/auth/forgot-password', forgotPasswordIpLimiter, forgotPasswordAccountLimiter);
+app.use('/auth/reset-password', resetPasswordLimiter);
+app.use('/auth/resend-verification', resendVerificationIpLimiter, resendVerificationAccountLimiter);
+app.use('/auth/google', googleAuthLimiter);
 
 // Middleware de idioma - extrae el idioma del header Accept-Language
 app.use((req, res, next) => {
@@ -161,7 +168,7 @@ app.use('/', routes);
 
 // Middleware de logging
 app.use((req, res, next) => {
-  console.log(`${req.method} request for ${req.url}`);
+  console.log(`${req.method} request for ${redactUrl(req.url)}`);
   next();
 });
 
@@ -183,7 +190,7 @@ app.use((err: any, req: any, res: any, next: any) => {
   // que de verdad ameritan investigación.
   const logLabel = status >= 500 ? 'Unhandled error' : 'Client error';
   const logFn = status >= 500 ? console.error : console.warn;
-  logFn(`${logLabel} on ${req.method} ${req.originalUrl}:`, err);
+  logFn(`${logLabel} on ${req.method} ${redactUrl(req.originalUrl)}:`, err);
 
   // En producción, ocultar detalles técnicos
   if (isProduction && status === 500) {
@@ -207,11 +214,21 @@ app.use((err: any, req: any, res: any, next: any) => {
         : status === 404
         ? 'REPORT_NOT_FOUND'
         : 'REPORT_EXECUTION_ERROR';
-    res.status(status).json({ error: message, code });
+    res.status(status).json(
+      err?.details ? { error: message, code, details: err.details } : { error: message, code }
+    );
     return;
   }
 
-  res.status(status).json({ error: message });
+  // Códigos propios de autenticación (p. ej. AUTH_EMAIL_NOT_VERIFIED) para que el Client decida qué mostrar.
+  const authCode =
+    typeof err?.code === 'string' && err.code.startsWith('AUTH_') ? err.code : undefined;
+  if (err?.code === 'VALIDATION_ERROR') {
+    // Errores de validación (middlewares/validateRequest.ts): ruta y motivo de cada campo inválido.
+    res.status(status).json({ error: message, code: err.code, details: err.details });
+    return;
+  }
+  res.status(status).json(authCode ? { error: message, code: authCode } : { error: message });
 });
 
 // Conectar a MongoDB e iniciar servidor (solo para entorno local)

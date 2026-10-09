@@ -2,7 +2,7 @@
   {
     "name": "External DB - Finanzas",
     "typeOfOrigin": "quickbooks_desktop",
-    "endpointUrl": "https://connect.skyvia.com/4v65xnl0",
+    "endpointUrl": "${SEED_ENDPOINT_URL}",
     "tables": [
       {
         "name": "Invoice",

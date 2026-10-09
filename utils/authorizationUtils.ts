@@ -1,3 +1,5 @@
+import { type Request } from 'express';
+import mongoose from 'mongoose';
 import { type AuthSession } from '@ikxvxn/databi-sharedtypes';
 import ExternalDb from '../models/externalDbModel.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
@@ -8,6 +10,12 @@ import { getServerTexts } from '../i18n/index.js';
 // (req.authSession, adjuntado por el middleware requireAuth) tenga acceso al
 // recurso solicitado. Complementan a requireAuth (autenticación) — esto es
 // autorización: "¿este usuario puede tocar este recurso puntual?".
+
+// Sesión que dejó `requireAuth`. Si una ruta olvidó ese middleware falla cerrado (401).
+export function getRequestSession(req: Request): AuthSession {
+  assertOrThrow(req.authSession, 401, getServerTexts().AUTH_SESSION_REQUIRED);
+  return req.authSession;
+}
 
 export function assertUserOwnsCompany(session: AuthSession, companyId: string, lang?: string) {
   const t = getServerTexts(lang);
@@ -24,6 +32,7 @@ export async function assertUserOwnsExternalDb(
   lang?: string
 ) {
   const t = getServerTexts(lang);
+  assertOrThrow(mongoose.isValidObjectId(externalDbId), 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
   const externalDb = await ExternalDb.findById(externalDbId)
     .select('companyId')
     .lean<{ companyId: unknown } | null>();
@@ -37,6 +46,7 @@ export async function assertUserOwnsVirtualParam(
   lang?: string
 ) {
   const t = getServerTexts(lang);
+  assertOrThrow(mongoose.isValidObjectId(virtualParamId), 404, t.VIRTUALPARAM_NOT_FOUND);
   const virtualParam = await VirtualParamModel.findById(virtualParamId)
     .select('externalDbId')
     .lean<{ externalDbId: unknown } | null>();

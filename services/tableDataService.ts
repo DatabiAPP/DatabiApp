@@ -28,6 +28,7 @@ import {
   getSharedLogicalRuleParams,
 } from '../utils/logicalRuleMetadata.js';
 import { getUtcDayRangeFromDisplayDate } from '../utils/dateUtils.js';
+import { escapeRegex } from '../utils/regexUtils.js';
 
 export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
@@ -62,7 +63,8 @@ function buildSearchFilter(
         conditions.push({ [param.name]: { $gte: dayRange.start, $lt: dayRange.end } });
       }
     } else if (type === 'string') {
-      conditions.push({ [param.name]: { $regex: searchTrimmed, $options: 'i' } });
+      // El término es texto literal, nunca un patrón.
+      conditions.push({ [param.name]: { $regex: escapeRegex(searchTrimmed), $options: 'i' } });
     } else if ((type === 'number' || type === 'int' || type === 'float') && isNumericSearch) {
       conditions.push({ [param.name]: searchAsNumber });
     }

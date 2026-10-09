@@ -1,4 +1,13 @@
+# Secretos y entornos locales (los valores reales van en Vercel > Environment Variables)
 .env
+.env.*
+!.env.example
+.vercel
 .npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+
 node_modules/
 dist/

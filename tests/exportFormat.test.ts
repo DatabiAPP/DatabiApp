@@ -10,7 +10,7 @@ const { default: xlsxStrategy } = await import('../reports/strategies/xlsxSnapsh
 const { default: pdfStrategy } = await import('../reports/strategies/pdfSnapshotStrategy.js');
 const { default: printStrategy } = await import('../reports/strategies/printSnapshotStrategy.js');
 const { generateReportFile } = await import('../reports/exportPipeline.js');
-const { reportTemplateSchemas } = await import('../schemas/report.js');
+const { reportSchemas, reportTemplateSchemas } = await import('../schemas/report.js');
 
 const NBSP = '\u00a0';
 const columns = [
@@ -95,6 +95,63 @@ test('generateReportFile (Imprimir reporte): las columnas numéricas del reporte
   assert.ok(html.includes(`₡9${NBSP}000,00`));
   assert.ok(html.includes(`₡10${NBSP}170,00`));
   assert.ok(html.includes('>Ana<'), 'el texto no se formatea');
+});
+
+test('Imprimir respeta las secciones visibles, incluidos los años de comparación', async () => {
+  const comparisonColumns = [
+    { key: 'comparisonLabel', label: 'Cliente' },
+    { key: 'current_total', label: 'Total · Actual', format: 'currency' as const },
+    { key: 'previous_total_2025', label: 'Total · 2025', format: 'currency' as const },
+    { key: 'changePercent_total_2025', label: 'Total · % 2025', format: 'percent' as const },
+    { key: 'current_iva', label: 'IVA · Actual', format: 'currency' as const },
+  ];
+  const sections = [{
+    title: 'Comparación <2025>',
+    kind: 'comparison' as const,
+    columns: comparisonColumns,
+    rows: [{
+      comparisonLabel: '<script>alert(1)</script>', currency: 'CRC',
+      current_total: 100, previous_total_2025: 50, changePercent_total_2025: 100, current_iva: 13,
+    }],
+  }];
+  const file = await generateReportFile(
+    'invoices', { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN', total: 999 }] },
+    'print', undefined, undefined, undefined, undefined, sections
+  );
+  const html = file.body.toString('utf8');
+  assert.ok(!html.includes('ORIGINAL HIDDEN'));
+  assert.ok(html.includes('Comparación &lt;2025&gt; · Total'));
+  assert.ok(html.includes('Comparación &lt;2025&gt; · IVA'));
+  assert.ok(html.includes('<th>2025</th>'));
+  assert.ok(html.includes('₡100,00'));
+  assert.ok(html.includes('100.00%'));
+  assert.ok(!html.includes('<script>'));
+  assert.ok(html.includes('&lt;script&gt;'));
+});
+
+test('una comparación vacía se imprime sin volver al reporte original', async () => {
+  const file = await generateReportFile(
+    'invoices', { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN' }] },
+    'print', undefined, undefined, undefined, undefined,
+    [{ title: 'Comparación', columns: [{ key: 'comparisonLabel', label: 'Cliente' }], rows: [], kind: 'comparison' }]
+  );
+  const html = file.body.toString('utf8');
+  assert.ok(html.includes('<th>Cliente</th>'));
+  assert.ok(!html.includes('ORIGINAL HIDDEN'));
+});
+
+test('export-file valida y conserva secciones de impresión como los snapshots', () => {
+  const body = {
+    externalDbId: '507f1f77bcf86cd799439011',
+    format: 'print',
+    sections: [{ title: 'Comparación', columns: [{ key: 'current_total', label: 'Actual', format: 'currency' }], rows: [{ current_total: 100 }] }],
+  };
+  const parsed = reportSchemas.exportFile.body.parse(body);
+  assert.equal(parsed.sections?.[0].columns[0].format, 'currency');
+  assert.equal(reportSchemas.exportFile.body.safeParse({ ...body, sections: [] }).success, false);
+  assert.equal(reportSchemas.exportFile.body.safeParse({
+    ...body, sections: [{ ...body.sections[0], columns: [{ key: 'total', label: 'Total', format: 'invented' }] }],
+  }).success, false);
 });
 
 test('el esquema de snapshots conserva el formato de cada columna (y rechaza formatos inventados)', () => {

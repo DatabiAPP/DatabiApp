@@ -84,6 +84,7 @@ test('calcula totales y variación absoluta y porcentual', () => {
     },
     {
       comparisonLabel: 'A',
+      filterValues: { customer: 'A', total: 120 },
       current_total: 120,
       previous_total: 100,
       change_total: 20,
@@ -92,6 +93,7 @@ test('calcula totales y variación absoluta y porcentual', () => {
     },
     {
       comparisonLabel: 'B',
+      filterValues: { customer: 'B', total: 50 },
       current_total: 50,
       previous_total: 0,
       change_total: 50,
@@ -100,6 +102,7 @@ test('calcula totales y variación absoluta y porcentual', () => {
     },
     {
       comparisonLabel: 'C',
+      filterValues: { customer: 'C', total: 40 },
       current_total: 0,
       previous_total: 40,
       change_total: -40,
@@ -176,6 +179,7 @@ test('compara cada moneda en una fila independiente', () => {
     {
       comparisonLabel: 'A',
       currency: 'CRC',
+      filterValues: { customer: 'A', currency: 'CRC', total: 120 },
       current_total: 120,
       previous_total: 100,
       change_total: 20,
@@ -185,6 +189,7 @@ test('compara cada moneda en una fila independiente', () => {
     {
       comparisonLabel: 'A',
       currency: 'USD',
+      filterValues: { customer: 'A', currency: 'USD', total: 50 },
       current_total: 50,
       previous_total: 40,
       change_total: 10,

@@ -11,6 +11,7 @@ import { syncAllDatabases } from './externalDbHelpers/externalDbGenericMaster.js
 import { initGeoDb } from './models/Geographic.js';
 import { buildAllowedOrigins, createCorsOptions } from './utils/corsConfig.js';
 import { csrfGuard } from './middlewares/csrfGuard.js';
+import { sanitizeRequest } from './middlewares/sanitizeRequest.js';
 import { redactUrl } from './utils/logSafety.js';
 import {
   globalLimiter,
@@ -21,6 +22,9 @@ import {
   verifyEmailLimiter,
   resendVerificationIpLimiter,
   resendVerificationAccountLimiter,
+  forgotPasswordIpLimiter,
+  forgotPasswordAccountLimiter,
+  resetPasswordLimiter,
 } from './middlewares/rateLimiters.js';
 import { getServerTexts } from './i18n/index.js';
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
@@ -127,11 +131,18 @@ app.use((req, res, next) => {
   (isLargePayloadRoute(req) ? largeJsonParser : strictJsonParser)(req, res, next);
 });
 
+// Capa 1 anti inyección NoSQL: elimina claves de operador ($ne, $gt...) de body y query en TODA la
+// API, antes de llegar a las rutas. La capa 2 (schemas/ + middlewares/validateRequest.ts) valida la
+// forma exacta de cada endpoint. Ver docs/NOSQL_INJECTION.md.
+app.use(sanitizeRequest);
+
 // Fuerza bruta: en login se limita por IP y por cuenta (contador compartido en MongoDB), contando
 // solo los intentos fallidos. Ver middlewares/rateLimiters.ts y docs/RATE_LIMITING.md.
 app.use('/auth/login', loginIpLimiter, loginAccountLimiter);
 app.use('/auth/register', registerLimiter);
 app.use('/auth/verify-email', verifyEmailLimiter);
+app.use('/auth/forgot-password', forgotPasswordIpLimiter, forgotPasswordAccountLimiter);
+app.use('/auth/reset-password', resetPasswordLimiter);
 app.use('/auth/resend-verification', resendVerificationIpLimiter, resendVerificationAccountLimiter);
 app.use('/auth/google', googleAuthLimiter);
 
@@ -203,13 +214,20 @@ app.use((err: any, req: any, res: any, next: any) => {
         : status === 404
         ? 'REPORT_NOT_FOUND'
         : 'REPORT_EXECUTION_ERROR';
-    res.status(status).json({ error: message, code });
+    res.status(status).json(
+      err?.details ? { error: message, code, details: err.details } : { error: message, code }
+    );
     return;
   }
 
   // Códigos propios de autenticación (p. ej. AUTH_EMAIL_NOT_VERIFIED) para que el Client decida qué mostrar.
   const authCode =
     typeof err?.code === 'string' && err.code.startsWith('AUTH_') ? err.code : undefined;
+  if (err?.code === 'VALIDATION_ERROR') {
+    // Errores de validación (middlewares/validateRequest.ts): ruta y motivo de cada campo inválido.
+    res.status(status).json({ error: message, code: err.code, details: err.details });
+    return;
+  }
   res.status(status).json(authCode ? { error: message, code: authCode } : { error: message });
 });
 

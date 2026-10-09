@@ -4,6 +4,8 @@ import { getServerTexts } from '../i18n/index.js';
 import * as geoQueryService from '../services/geoQueryService.js';
 import { syncGeoData, isGeoDataLoaded } from '../services/geoSyncService.js';
 import { syncPostalCodes } from '../services/postalCodeSyncService.js';
+import { getValidated } from '../middlewares/validateRequest.js';
+import { type geoSchemas } from '../schemas/geo.js';
 
 // GET /geo/provincias
 export const getProvincias = asyncHandler(async (_req: Request, res: Response) => {
@@ -14,10 +16,9 @@ export const getProvincias = asyncHandler(async (_req: Request, res: Response) =
 // GET /geo/provincias/:idProvincia/cantones
 export const getCantonesByProvincia = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const idProvincia = Number(req.params.idProvincia);
-  assertOrThrow(!isNaN(idProvincia), 400, t.GEO_INVALID_PROVINCIA_ID);
+  const { params } = getValidated<typeof geoSchemas.provincia>(req);
 
-  const data = await geoQueryService.getCantonesDeProvncia(idProvincia);
+  const data = await geoQueryService.getCantonesDeProvncia(params.idProvincia);
   assertOrThrow(data.length > 0, 404, t.GEO_PROVINCIA_NOT_FOUND);
 
   res.json({ data });
@@ -26,10 +27,9 @@ export const getCantonesByProvincia = asyncHandler(async (req: Request, res: Res
 // GET /geo/cantones/:idCanton/distritos
 export const getDistritosByCanton = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const idCanton = Number(req.params.idCanton);
-  assertOrThrow(!isNaN(idCanton), 400, t.GEO_INVALID_CANTON_ID);
+  const { params } = getValidated<typeof geoSchemas.canton>(req);
 
-  const data = await geoQueryService.getDistritosDelCanton(idCanton);
+  const data = await geoQueryService.getDistritosDelCanton(params.idCanton);
   assertOrThrow(data.length > 0, 404, t.GEO_CANTON_NOT_FOUND);
 
   res.json({ data });
@@ -38,10 +38,9 @@ export const getDistritosByCanton = asyncHandler(async (req: Request, res: Respo
 // GET /geo/distritos/:idDistrito/ancestry
 export const getDistritoAncestry = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const idDistrito = Number(req.params.idDistrito);
-  assertOrThrow(!isNaN(idDistrito), 400, t.GEO_INVALID_DISTRITO_ID);
+  const { params } = getValidated<typeof geoSchemas.distrito>(req);
 
-  const ancestry = await geoQueryService.getDistritoAncestry(idDistrito);
+  const ancestry = await geoQueryService.getDistritoAncestry(params.idDistrito);
   assertOrThrow(ancestry, 404, t.GEO_DISTRITO_NOT_FOUND);
 
   res.json(ancestry);
@@ -50,10 +49,9 @@ export const getDistritoAncestry = asyncHandler(async (req: Request, res: Respon
 // GET /geo/codigos-postales/:codigoPostal
 export const getAncestryByCodigoPostal = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const codigoPostal = Number(req.params.codigoPostal);
-  assertOrThrow(!isNaN(codigoPostal), 400, t.GEO_INVALID_CODIGO_POSTAL);
+  const { params } = getValidated<typeof geoSchemas.codigoPostal>(req);
 
-  const ancestry = await geoQueryService.getAncestryByCodigoPostal(codigoPostal);
+  const ancestry = await geoQueryService.getAncestryByCodigoPostal(params.codigoPostal);
   assertOrThrow(ancestry, 404, t.GEO_CODIGO_POSTAL_NOT_FOUND);
 
   res.json(ancestry);
@@ -69,9 +67,9 @@ export const syncCodigosPostales = asyncHandler(async (_req: Request, res: Respo
 // Query param ?force=true para forzar resincronización
 export const syncGeo = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const forceSync = req.query.force === 'true';
+  const { query } = getValidated<typeof geoSchemas.sync>(req);
 
-  if (!forceSync) {
+  if (query.force !== 'true') {
     const alreadyLoaded = await isGeoDataLoaded();
     assertOrThrow(!alreadyLoaded, 409, t.GEO_ALREADY_SYNCED);
   }

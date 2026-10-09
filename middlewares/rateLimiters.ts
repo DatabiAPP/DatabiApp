@@ -166,6 +166,37 @@ export const resendVerificationAccountLimiter = guarded(
   })
 );
 
+// Recuperación de contraseña: igual que el reenvío de verificación (cada solicitud envía un correo a
+// un tercero) y, para el cambio, solo cuentan los intentos fallidos.
+export const forgotPasswordIpLimiter = guarded(
+  rateLimit({
+    ...baseOptions,
+    windowMs: HOUR,
+    limit: 10,
+    keyGenerator: req => `ip:${clientIp(req)}`,
+  })
+);
+
+export const forgotPasswordAccountLimiter = guarded(
+  rateLimit({
+    ...baseOptions,
+    windowMs: HOUR,
+    limit: 5,
+    store: new MongoRateLimitStore('forgot-password'),
+    keyGenerator: req => loginAccountKey(req),
+  })
+);
+
+export const resetPasswordLimiter = guarded(
+  rateLimit({
+    ...baseOptions,
+    windowMs: 15 * MINUTE,
+    limit: 30,
+    skipSuccessfulRequests: true,
+    keyGenerator: req => `ip:${clientIp(req)}`,
+  })
+);
+
 export const googleAuthLimiter = guarded(
   rateLimit({
     ...baseOptions,

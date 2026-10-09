@@ -19,6 +19,10 @@ export interface IUser extends Document {
   emailVerified?: boolean;
   emailVerifiedAt?: Date;
   emailVerification?: { tokenHash?: string; expiresAt?: Date; sentAt?: Date };
+  passwordReset?: { tokenHash?: string; expiresAt?: Date; sentAt?: Date };
+  passwordChangedAt?: Date;
+  /** Las sesiones emitidas antes de esta fecha ya no valen (se fija al restablecer la contraseña). */
+  sessionsValidAfter?: Date;
   createdAt: Date;
   lastLogin: Date | null;
   loginTries: number;
@@ -48,6 +52,13 @@ const UserSchema = new Schema<IUser>({
     expiresAt: { type: Date },
     sentAt:    { type: Date },
   },
+  passwordReset: {
+    tokenHash: { type: String, index: true, sparse: true },
+    expiresAt: { type: Date },
+    sentAt:    { type: Date },
+  },
+  passwordChangedAt:  { type: Date },
+  sessionsValidAfter: { type: Date },
   createdAt:    { type: Date, default: Date.now },
   lastLogin:    { type: Date, default: null },
   loginTries:   { type: Number, default: 0 },
@@ -64,6 +75,7 @@ UserSchema.set('toJSON', {
     (ret as unknown as Record<string, unknown>).passwordHash = undefined;
     delete ret.googleId;
     delete (ret as unknown as Record<string, unknown>).emailVerification;
+    delete (ret as unknown as Record<string, unknown>).passwordReset;
     (ret as unknown as Record<string, unknown>).loginTries = undefined;
     return ret;
   },

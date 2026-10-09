@@ -1,13 +1,19 @@
 import { type Request, type Response } from 'express';
+import mongoose from 'mongoose';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import * as authService from '../services/authService.js';
 import * as emailVerificationService from '../services/emailVerificationService.js';
+import * as passwordResetService from '../services/passwordResetService.js';
+import { User } from '../models/userModel.js';
+import { isSessionRevoked } from '../utils/sessionRevocation.js';
 import { getServerTexts } from '../i18n/index.js';
-import { type LocalLoginPayload, type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
+import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
 import { type AuthSession } from '@ikxvxn/databi-sharedtypes';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
 import { signSession } from '../utils/sessionToken.js';
-import { assertEmail, assertPasswordPolicy, assertString } from '../utils/passwordGuard.js';
+import { assertPasswordPolicy } from '../utils/passwordGuard.js';
+import { getValidated } from '../middlewares/validateRequest.js';
+import { type authSchemas } from '../schemas/auth.js';
 import {
   OAUTH_STATE_COOKIE,
   OAUTH_STATE_TTL_MS,
@@ -78,15 +84,15 @@ export const googleStart = asyncHandler(async (req: Request, res: Response) => {
 // GET /auth/google/callback
 export const googleCallback = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const code = req.query.code as string | undefined;
-  assertOrThrow(code, 400, t.AUTH_CODE_REQUIRED);
+  const { query } = getValidated<typeof authSchemas.googleCallback>(req);
+  const { code } = query;
 
   // Anti-CSRF del login: el state de la URL debe coincidir con el de la cookie que dejó
   // /auth/google/start en este mismo navegador. Se consume siempre, acierte o falle.
   const expectedState = req.cookies?.[OAUTH_STATE_COOKIE];
   res.clearCookie(OAUTH_STATE_COOKIE, oauthStateCookieOptions(req));
   assertOrThrow(
-    isValidOAuthState(expectedState, req.query.state),
+    isValidOAuthState(expectedState, query.state),
     403,
     t.AUTH_OAUTH_STATE_INVALID
   );
@@ -100,15 +106,11 @@ export const googleCallback = asyncHandler(async (req: Request, res: Response) =
 
 // POST /auth/login
 export const loginLocal = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals?.lang);
-  const payload = req.body as Partial<LocalLoginPayload>;
-
-  assertString(payload.email, t.AUTH_EMAIL_REQUIRED, 254);
-  assertString(payload.password, t.AUTH_PASSWORD_REQUIRED, 1024);
+  const { body } = getValidated<typeof authSchemas.login>(req);
 
   const result = await authService.loginWithPassword({
-    email: payload.email,
-    password: payload.password,
+    email: body.email,
+    password: body.password,
   });
 
   setSessionCookie(res, req, result.session);
@@ -118,37 +120,91 @@ export const loginLocal = asyncHandler(async (req: Request, res: Response) => {
 // POST /auth/register
 export const register = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  const payload = req.body as Partial<RegisterPayload>;
+  const { body } = getValidated<typeof authSchemas.register>(req);
 
-  assertString(payload.businessName, t.AUTH_BUSINESS_NAME_REQUIRED, 200);
-  assertOrThrow(payload.companyType, 400, t.AUTH_COMPANY_TYPE_REQUIRED);
-  assertEmail(payload.email, t);
-  assertPasswordPolicy(payload.password, { email: payload.email, names: [payload.businessName] }, t);
+  // La forma ya está validada; la política necesita el correo y el nombre del negocio.
+  assertPasswordPolicy(body.password, { email: body.email, names: [body.businessName] }, t);
 
   // Sin cookie de sesión: la cuenta queda pendiente hasta confirmar el correo.
-  const result = await authService.registerOwnerFlow(payload as RegisterPayload);
+  const result = await authService.registerOwnerFlow({
+    businessName: body.businessName,
+    companyType: body.companyType,
+    phone: body.phone,
+    idNumber: body.idNumber,
+    economicActivity: body.economicActivity,
+    provinceId: body.provinceId,
+    cantonId: body.cantonId,
+    districtId: body.districtId,
+    email: body.email,
+    password: body.password,
+  } as RegisterPayload);
   res.status(201).json(result);
 });
 
 // POST /auth/verify-email  { token }
 // Es POST (no GET) para que escáneres de enlaces y precargas de correo no consuman el token.
 export const verifyEmail = asyncHandler(async (req: Request, res: Response) => {
-  await emailVerificationService.verifyEmailToken(req.body?.token, res.locals?.lang);
+  const { body } = getValidated<typeof authSchemas.verifyEmail>(req);
+  await emailVerificationService.verifyEmailToken(body.token, res.locals?.lang);
   res.json({ ok: true });
 });
+
+// Una cuenta que existe tarda más (envía un correo) que una que no. Se iguala el tiempo mínimo de
+// respuesta para que el reloj tampoco delate qué correos están registrados.
+const MIN_ENUMERATION_RESPONSE_MS = () => {
+  const configured = Number(process.env.AUTH_MIN_RESPONSE_MS);
+  return Number.isFinite(configured) && configured >= 0 ? configured : 1500;
+};
+async function padResponseTime(startedAt: number): Promise<void> {
+  const remaining = MIN_ENUMERATION_RESPONSE_MS() - (Date.now() - startedAt);
+  if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+}
 
 // POST /auth/resend-verification  { email }
 // Responde siempre igual exista o no la cuenta (no revela qué correos están registrados).
 export const resendVerification = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals?.lang);
-  assertEmail(req.body?.email, t);
-  await emailVerificationService.resendVerificationEmail(req.body.email);
+  const { body } = getValidated<typeof authSchemas.resendVerification>(req);
+  const startedAt = Date.now();
+  await emailVerificationService.resendVerificationEmail(body.email);
+  await padResponseTime(startedAt);
   res.json({ ok: true, message: t.AUTH_VERIFICATION_RESENT });
+});
+
+// POST /auth/forgot-password  { email }
+// Respuesta idéntica (cuerpo y tiempo) exista o no la cuenta.
+export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals?.lang);
+  const { body } = getValidated<typeof authSchemas.forgotPassword>(req);
+  const startedAt = Date.now();
+  await passwordResetService.requestPasswordReset(body.email);
+  await padResponseTime(startedAt);
+  res.json({ ok: true, message: t.AUTH_RESET_REQUESTED });
+});
+
+// POST /auth/reset-password  { token, password }
+// No inicia sesión: tras cambiar la contraseña el usuario entra por /login.
+export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
+  const { body } = getValidated<typeof authSchemas.resetPassword>(req);
+  await passwordResetService.resetPassword(body.token, body.password, res.locals?.lang);
+  res.json({ ok: true });
 });
 
 // GET /auth/session
 export const getSession = asyncHandler(async (req: Request, res: Response) => {
-  const session = getAuthSessionFromCookie(req);
+  let session = getAuthSessionFromCookie(req);
+
+  // Una sesión firmada puede haber dejado de valer: cuenta borrada, pendiente de verificar o
+  // sesiones cerradas al cambiar la contraseña. Se comprueba contra la base, como requireAuth.
+  if (session) {
+    const fresh = mongoose.isValidObjectId(session.user.id)
+      ? await User.findById(session.user.id).select('emailVerified sessionsValidAfter').lean()
+      : null;
+    if (!fresh || fresh.emailVerified === false || isSessionRevoked(session, fresh.sessionsValidAfter)) {
+      clearSessionCookie(res, req);
+      session = null;
+    }
+  }
 
   // Refresh silencioso: si la sesión es válida, renovar cookie
   if (session) setSessionCookie(res, req, session);

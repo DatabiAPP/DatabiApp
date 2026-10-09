@@ -96,6 +96,8 @@ export const es = {
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',
   ERR_CRON_UNAUTHORIZED: 'No autorizado',
   ERR_ORIGIN_NOT_ALLOWED: 'Origen no permitido',
+  ERR_VALIDATION: (path: string, reason: string) => `Datos inválidos en "${path}": ${reason}`,
+  ERR_PAYLOAD_TOO_DEEP: 'La solicitud tiene una estructura demasiado anidada',
   ERR_RATE_LIMITED: 'Demasiadas solicitudes. Espera unos minutos e intenta de nuevo.',
   ERR_CSRF_BLOCKED: 'Petición bloqueada: no proviene de un origen de confianza',
 
@@ -147,6 +149,9 @@ export const es = {
   AUTH_EMAIL_NOT_VERIFIED: 'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.',
   AUTH_VERIFICATION_TOKEN_INVALID: 'El enlace de verificación no es válido, ya fue usado o venció. Si tu cuenta ya está verificada, inicia sesión; si no, solicita uno nuevo.',
   AUTH_VERIFICATION_RESENT: 'Si existe una cuenta pendiente de verificar con ese correo, enviamos un nuevo enlace.',
+  AUTH_RESET_TOKEN_INVALID: 'El enlace para restablecer la contraseña no es válido, ya fue usado o venció. Solicita uno nuevo.',
+  AUTH_RESET_REQUESTED: 'Si existe una cuenta con ese correo, enviamos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada.',
+  AUTH_PASSWORD_REUSED: 'La contraseña nueva no puede ser igual a la actual.',
   AUTH_MAIL_UNAVAILABLE: 'El envío de correos no está disponible en este momento. Intenta más tarde.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
   AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',

@@ -27,6 +27,14 @@ export function isWellFormedToken(value: unknown): value is string {
 // queda en logs de acceso ni en cabeceras Referer. La base sale de FRONTEND_BASE_URL, jamás de la
 // petición, para que nadie pueda fabricar enlaces que apunten a otro dominio.
 export function buildVerificationUrl(token: string, baseUrl = process.env.FRONTEND_BASE_URL): string {
+  return buildFrontendTokenUrl('/auth/verify-email', token, baseUrl);
+}
+
+export function buildFrontendTokenUrl(
+  path: string,
+  token: string,
+  baseUrl = process.env.FRONTEND_BASE_URL
+): string {
   const isProduction = process.env.NODE_ENV === 'production';
   const raw = baseUrl?.trim() || (isProduction ? '' : 'http://localhost:3000');
   if (!raw) throw new Error('FRONTEND_BASE_URL no está configurada');
@@ -38,5 +46,5 @@ export function buildVerificationUrl(token: string, baseUrl = process.env.FRONTE
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('FRONTEND_BASE_URL no es una URL http(s) válida');
   }
-  return `${parsed.origin}/auth/verify-email#token=${encodeURIComponent(token)}`;
+  return `${parsed.origin}${path}#token=${encodeURIComponent(token)}`;
 }

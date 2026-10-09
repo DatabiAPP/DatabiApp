@@ -19,6 +19,7 @@ import * as companyService from './companyService.js';
 import * as userService from './userService.js';
 import { issueVerificationEmail } from './emailVerificationService.js';
 import { isMailConfigured } from '../utils/mailer.js';
+import { SESSION_TTL_MS } from '../utils/sessionRevocation.js';
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
@@ -27,7 +28,6 @@ const googleClient = new OAuth2Client(
 );
 
 const ALLOWED_DOMAIN = process.env.GOOGLE_ALLOWED_DOMAIN ?? '';
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

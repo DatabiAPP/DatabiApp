@@ -2,14 +2,7 @@ import { type Request, type Response } from 'express';
 import * as externalDbService from '../services/externalDbService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
-import {
-  type IExternalDb,
-  type ITable,
-  type TypeOfOrigin,
-  TypeOfOriginEnum,
-  DataSourceStatusEnum,
-} from '@ikxvxn/databi-sharedtypes';
-import { extractParams, getParamAsString } from '../utils/paramUtils.js';
+import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import {
   runAutomaticFullOverwriteSync,
   overwriteSpecificTables,
@@ -20,38 +13,54 @@ import {
   assertUserOwnsExternalDb,
   getRequestSession,
 } from '../utils/authorizationUtils.js';
+import { getValidated } from '../middlewares/validateRequest.js';
+import { type externalDbSchemas } from '../schemas/externalDb.js';
+import { pickDefined } from '../schemas/common.js';
+
+// Los datos llegan validados (schemas/externalDb.ts) y cada handler arma explícitamente lo que se
+// escribe en MongoDB: el body nunca se pasa tal cual a una consulta o actualización.
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const id = getParamAsString(req.params.id);
-  assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-
-  const found = await externalDbService.getExternalDbById(id);
-  res.json(found);
+  const { params } = getValidated<typeof externalDbSchemas.byId>(req);
+  res.json(await externalDbService.getExternalDbById(params.id));
 });
 
 export const createExternalDb = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const payload = req.body as Partial<IExternalDb>;
-  assertOrThrow(payload, 400, t.ERR_EXTERNAL_DB_DATA_REQUIRED);
-  assertOrThrow(payload.name, 400, t.ERR_EXTERNAL_DB_NAME_REQUIRED);
-  assertOrThrow(payload.companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
-  assertUserOwnsCompany(getRequestSession(req), String(payload.companyId), res.locals.lang);
+  const { body } = getValidated<typeof externalDbSchemas.create>(req);
+  assertUserOwnsCompany(getRequestSession(req), body.companyId, res.locals.lang);
 
-  const created = await externalDbService.createExternalDb(payload);
+  const created = await externalDbService.createExternalDb(
+    pickDefined({
+      name: body.name,
+      typeOfOrigin: body.typeOfOrigin,
+      endpointUrl: body.endpointUrl,
+      auth: body.auth,
+      status: body.status,
+      syncMode: body.syncMode,
+      automaticSyncMode: body.automaticSyncMode,
+      companyId: body.companyId,
+    }) as Partial<IExternalDb>
+  );
   res.status(201).json(created);
 });
 
 export const createExternalDbWithTables = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const { companyId, ...payload } = req.body as Partial<IExternalDb> & { companyId: string };
-  assertOrThrow(payload, 400, t.ERR_EXTERNAL_DB_DATA_REQUIRED);
-  assertOrThrow(payload.name, 400, t.ERR_EXTERNAL_DB_NAME_REQUIRED);
-  assertOrThrow(payload.endpointUrl, 400, t.ERR_EXTERNAL_DB_URL_REQUIRED);
-  assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
-  assertUserOwnsCompany(getRequestSession(req), companyId, res.locals.lang);
+  const { body } = getValidated<typeof externalDbSchemas.createFull>(req);
+  assertUserOwnsCompany(getRequestSession(req), body.companyId, res.locals.lang);
 
-  const created = await externalDbService.createExternalDbWithTables(payload, companyId);
+  const created = await externalDbService.createExternalDbWithTables(
+    pickDefined({
+      name: body.name,
+      typeOfOrigin: body.typeOfOrigin,
+      endpointUrl: body.endpointUrl,
+      auth: body.auth,
+      status: body.status,
+      syncMode: body.syncMode,
+      automaticSyncMode: body.automaticSyncMode,
+      tables: body.tables,
+    }) as Partial<IExternalDb>,
+    body.companyId
+  );
   res.status(201).json(created);
 });
 
@@ -86,20 +95,11 @@ export const runScheduledFullOverwriteSync = asyncHandler(async (req: Request, r
  * Las tablas pedidas que no estén configuradas en la conexión se ignoran.
  */
 export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const { companyId, externalDbId, tables } = req.body as {
-    companyId?: string;
-    externalDbId?: string;
-    tables?: string[];
-  };
+  const { body } = getValidated<typeof externalDbSchemas.manualSync>(req);
 
-  assertOrThrow(companyId, 400, t.ERR_COMPANY_ID_REQUIRED);
-  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-  assertOrThrow(Array.isArray(tables) && tables.length > 0, 400, t.ERR_TABLE_NAME_REQUIRED);
+  await assertUserOwnsExternalDb(getRequestSession(req), body.externalDbId, res.locals.lang);
 
-  await assertUserOwnsExternalDb(getRequestSession(req), externalDbId, res.locals.lang);
-
-  const result = await overwriteSpecificTables(externalDbId, companyId, tables as string[]);
+  const result = await overwriteSpecificTables(body.externalDbId, body.companyId, body.tables);
   res.json({ ok: true, ...result });
 });
 
@@ -111,14 +111,12 @@ export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res
  * servidor), devuelve un snapshot vacío en vez de un error.
  */
 export const getManualSyncProgress = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const id = getParamAsString(req.params.id);
-  assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  const { params } = getValidated<typeof externalDbSchemas.byId>(req);
 
-  const progress = SyncProgressTracker.getInstance().get(id);
+  const progress = SyncProgressTracker.getInstance().get(params.id);
   res.json(
     progress ?? {
-      dbId: id,
+      dbId: params.id,
       totalTables: 0,
       tables: [],
       startedAt: null,
@@ -127,27 +125,30 @@ export const getManualSyncProgress = asyncHandler(async (req: Request, res: Resp
 });
 
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const id = getParamAsString(req.params.id);
-  const updates = req.body as Partial<IExternalDb>;
+  const { params, body } = getValidated<typeof externalDbSchemas.update>(req);
 
-  assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-  assertOrThrow(updates, 400, t.ERR_EXTERNAL_DB_UPDATE_REQUIRED);
-
-  // Una conexión no puede cambiar de empresa: reasignar companyId la mudaría al tenant de otro.
-  delete (updates as Record<string, unknown>)._id;
-  delete (updates as Record<string, unknown>).companyId;
-
-  const updated = await externalDbService.updateExternalDb(id, updates);
+  // Una conexión no puede cambiar de empresa ni de _id: esos campos ni siquiera están en el esquema.
+  const updated = await externalDbService.updateExternalDb(
+    params.id,
+    pickDefined({
+      name: body.name,
+      typeOfOrigin: body.typeOfOrigin,
+      endpointUrl: body.endpointUrl,
+      auth: body.auth,
+      status: body.status,
+      syncMode: body.syncMode,
+      automaticSyncMode: body.automaticSyncMode,
+      tables: body.tables,
+    }) as Partial<IExternalDb>
+  );
   res.json(updated);
 });
 
 export const deleteExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
-  const id = getParamAsString(req.params.id);
-  assertOrThrow(id, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
+  const { params } = getValidated<typeof externalDbSchemas.byId>(req);
 
-  const result = await externalDbService.requestDeleteExternalDb(id);
+  const result = await externalDbService.requestDeleteExternalDb(params.id);
 
   result.queued
     ? res.status(202).json({ queued: true, message: t.ERR_DELETION_QUEUED })
@@ -155,83 +156,53 @@ export const deleteExternalDb = asyncHandler(async (req: Request, res: Response)
 });
 
 export const addTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const externalDbId = getParamAsString(req.params.externalDbId);
-  const table = req.body as ITable;
-
-  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-  assertOrThrow(table, 400, t.ERR_TABLE_DATA_REQUIRED);
-  assertOrThrow(table.name, 400, t.ERR_TABLE_NAME_REQUIRED);
-
-  const updated = await externalDbService.addTableToExternalDb(externalDbId, table);
+  const { params, body } = getValidated<typeof externalDbSchemas.addTable>(req);
+  const updated = await externalDbService.addTableToExternalDb(
+    params.externalDbId,
+    pickDefined(body) as unknown as ITable
+  );
   res.json(updated);
 });
 
 export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const externalDbId = getParamAsString(req.params.externalDbId);
-  const tableName = getParamAsString(req.params.tableName);
-  const tableUpdates = req.body as Partial<ITable>;
-
-  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
-  assertOrThrow(tableUpdates, 400, t.ERR_EXTERNAL_DB_UPDATE_REQUIRED);
+  const { params, body } = getValidated<typeof externalDbSchemas.updateTable>(req);
 
   const updated = await externalDbService.updateTableToExternalDb(
-    externalDbId,
-    tableName,
-    tableUpdates
+    params.externalDbId,
+    params.tableName,
+    pickDefined(body) as Partial<ITable>
   );
 
   res.json(updated);
 });
 
 export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const externalDbId = getParamAsString(req.params.externalDbId);
-  const tableName = getParamAsString(req.params.tableName);
-
-  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-  assertOrThrow(tableName, 400, t.ERR_TABLE_NAME_REQUIRED);
-
-  const updated = await externalDbService.removeTableFromExternalDb(externalDbId, tableName);
-  res.json(updated);
+  const { params } = getValidated<typeof externalDbSchemas.removeTable>(req);
+  res.json(await externalDbService.removeTableFromExternalDb(params.externalDbId, params.tableName));
 });
 
 /**
- * Upsert incremental por lote: recibe una lista de tablas y, para cada una,
+ * Upsert incremental por lote: para cada tabla recibida (identificada por `name`),
  * la crea si no existe (por `name`) o actualiza sus campos si ya existe.
  * No toca el resto de las tablas de la conexión (a diferencia de
  * PUT /external-dbs/:id, que reemplaza el documento completo).
  */
 export const upsertTablesBatch = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const externalDbId = getParamAsString(req.params.id);
-  const { tables } = req.body as { tables?: Partial<ITable>[] };
-
-  assertOrThrow(externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
-  assertOrThrow(Array.isArray(tables) && tables.length > 0, 400, t.ERR_TABLE_DATA_REQUIRED);
-  tables!.forEach(table => assertOrThrow(table.name, 400, t.ERR_TABLE_NAME_REQUIRED));
-
-  const updated = await externalDbService.upsertTablesBatch(externalDbId, tables as ITable[]);
+  const { params, body } = getValidated<typeof externalDbSchemas.upsertTables>(req);
+  const updated = await externalDbService.upsertTablesBatch(
+    params.id,
+    body.tables.map(table => pickDefined(table)) as unknown as ITable[]
+  );
   res.json(updated);
 });
 
 export const pingExternalDbByDbURL = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const { endpointUrl, typeOfOrigin, token } = extractParams(req, [
-    'endpointUrl',
-    'typeOfOrigin',
-    'token',
-  ]);
-  assertOrThrow(endpointUrl, 400, t.ERR_ORIGIN_URL_REQUIRED);
-  assertOrThrow(typeOfOrigin, 400, t.ERR_ORIGIN_REQUIRED);
-  assertOrThrow(typeOfOrigin in TypeOfOriginEnum, 422, t.ERR_ORIGIN_NOT_SUPPORTED);
+  const { query } = getValidated<typeof externalDbSchemas.ping>(req);
 
   const result = await externalDbService.pingExternalDbByDbURL(
-    endpointUrl,
-    typeOfOrigin as TypeOfOrigin,
-    token
+    query.endpointUrl,
+    query.typeOfOrigin as TypeOfOrigin,
+    query.token
   );
 
   res.json({ ok: result });

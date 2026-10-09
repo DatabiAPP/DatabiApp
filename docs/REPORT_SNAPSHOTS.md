@@ -130,3 +130,9 @@ Las descargas (Excel/PDF del Client, archivos generados en el Server e «Imprimi
 - **PDF**: Helvetica no tiene `₡`, por eso se embebe **DejaVu Sans** (licencia libre, `DEJAVU-LICENSE.txt`) solo en las celdas con importes. Client: `public/fonts/DejaVuSans.ttf` (se descarga al exportar; si falla, el PDF usa prefijo `CRC `). Server: `reports/fonts/dejavuSansBase64.ts` (el Server no se empaqueta, por eso va como módulo); se regenera con `scripts/generate-pdf-font.mjs`.
 - **CSV** conserva los números crudos (no está en la UI).
 - Pruebas: `DATABI-Server/tests/exportFormat.test.ts`.
+
+## Comparación con años anteriores y exportaciones
+
+- Con años de comparación activos, las descargas (Excel/PDF), los archivos generados y su vista previa incluyen **solo la comparación** (totales y filas), igual que la pantalla; el reporte original no se exporta.
+- El buscador también filtra la comparación: busca en la etiqueta de la fila (campos descriptivos) y en la moneda, y los totales se recalculan con las filas que quedan (`filterComparisonBySearch` en `reportColumnUtils.ts`). Los filtros avanzados por columna aún no se aplican a la comparación.
+- El PDF del Client dibuja la comparación como tabla completa (antes mostraba solo la primera fila de totales).

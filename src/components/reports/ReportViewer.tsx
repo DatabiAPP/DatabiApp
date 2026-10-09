@@ -104,6 +104,7 @@ import {
 import {
   buildComparisonColumns,
   buildMultiComparisonResponse,
+  filterComparisonBySearch,
   buildPivotReport,
   buildReportColumns,
   type ReportPivotAggregation,
@@ -846,15 +847,20 @@ export default function ReportViewer({
     fieldErrors.startDate || fieldErrors.endDate || (startDate && endDate && startDate > endDate)
   );
 
+  const visibleComparison = useMemo(
+    () => filterComparisonBySearch(comparison, debouncedSearch),
+    [comparison, debouncedSearch]
+  );
   const exportSections = buildExportSections(
     filteredRows,
     displayedSummary,
-    comparison,
+    visibleComparison,
     reportColumns,
     comparisonColumns,
-    { title: labels.title, comparison: labels.comparison }
+    { title: labels.title, comparison: labels.comparison },
+    comparisonYears.length > 0
   );
-  const renderedComparisonRows = printComparisonRows ?? comparison?.data ?? [];
+  const renderedComparisonRows = printComparisonRows ?? visibleComparison?.data ?? [];
   const comparisonTotalRows = renderedComparisonRows.filter(
     (row) => row.comparisonType === 'total'
   );
@@ -2336,6 +2342,9 @@ export default function ReportViewer({
               </div>
             )}
           </div>
+        )}
+        {comparisonYears.length > 0 && !loading && comparison && comparisonDetailRows.length === 0 && (
+          <p className="py-6 text-center text-sm text-muted-foreground">{labels.noResults}</p>
         )}
         {comparisonTab === 'table' &&
           (comparisonDetailRows.length > 0 || (loading && comparisonYears.length > 0)) && (

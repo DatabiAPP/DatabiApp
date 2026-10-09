@@ -356,3 +356,63 @@ export function buildMultiComparisonResponse(
 
   return { periods: first.periods, data: [...rows.values()] };
 }
+
+function normalizeSearchText(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es-CR');
+}
+
+function toFiniteNumber(value: unknown): number {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+// Aplica el buscador a la comparación por años: se busca en la etiqueta de la fila (que reúne los
+// campos descriptivos) y en la moneda, y los totales se recalculan con las filas que quedan.
+export function filterComparisonBySearch(
+  comparison: ReportComparisonResponse | null,
+  search: string
+): ReportComparisonResponse | null {
+  const normalizedSearch = normalizeSearchText(search.trim());
+  if (!comparison || !normalizedSearch) return comparison;
+
+  const details = comparison.data.filter(
+    (row) =>
+      row.comparisonType === 'row' &&
+      [row.comparisonLabel, row.currency].some((value) =>
+        normalizeSearchText(value).includes(normalizedSearch)
+      )
+  );
+
+  const totals = comparison.data
+    .filter((row) => row.comparisonType === 'total')
+    .flatMap((total) => {
+      const scope = details.filter(
+        (row) => total.currency === undefined || row.currency === total.currency
+      );
+      if (scope.length === 0) return [];
+
+      const result: Record<string, unknown> = { ...total };
+      Object.keys(total)
+        .filter((key) => key.startsWith('previous_') || key.startsWith('current_'))
+        .forEach((key) => {
+          result[key] = scope.reduce((sum, row) => sum + toFiniteNumber(row[key]), 0);
+        });
+      Object.keys(total)
+        .filter((key) => key.startsWith('previous_'))
+        .forEach((previousKey) => {
+          const rest = previousKey.slice('previous_'.length);
+          const currentKey = `current_${rest.replace(/_\d{4}$/, '')}`;
+          const current = toFiniteNumber(result[currentKey]);
+          const previous = toFiniteNumber(result[previousKey]);
+          result[`change_${rest}`] = current - previous;
+          result[`changePercent_${rest}`] =
+            previous === 0 ? (current === 0 ? 0 : null) : ((current - previous) / previous) * 100;
+        });
+      return [result];
+    });
+
+  return { ...comparison, data: [...totals, ...details] };
+}

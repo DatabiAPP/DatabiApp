@@ -14,20 +14,16 @@ export function buildExportSections(
   comparison: ReportComparisonResponse | null,
   reportColumns: TableColumn[],
   comparisonColumns: TableColumn[],
-  labels: ExportSectionLabels
+  labels: ExportSectionLabels,
+  comparisonOnly = false
 ): ReportExportSection[] {
   const summaryRows = buildSummaryRows(reportColumns, summary);
   const exportColumns = reportColumns
     .filter((column) => column.key !== 'rowType')
     .map(({ key, label, exportFormat }) => ({ key, label, format: exportFormat }));
 
-  return [
-    {
-      title: labels.title,
-      columns: exportColumns,
-      rows: [...summaryRows, ...rows],
-    },
-    ...(comparison?.data.length && comparisonColumns.length
+  const comparisonSections: ReportExportSection[] =
+    comparison?.data.length && comparisonColumns.length
       ? [
           {
             title: labels.comparison,
@@ -40,6 +36,17 @@ export function buildExportSections(
             kind: 'comparison' as const,
           },
         ]
-      : []),
+      : [];
+
+  // Al comparar con años anteriores solo se exporta la comparación, igual que en pantalla.
+  if (comparisonOnly && comparisonSections.length > 0) return comparisonSections;
+
+  return [
+    {
+      title: labels.title,
+      columns: exportColumns,
+      rows: [...summaryRows, ...rows],
+    },
+    ...comparisonSections,
   ];
 }

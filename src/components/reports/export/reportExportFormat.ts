@@ -60,3 +60,27 @@ export function needsSymbolFont(
       section.rows.some((row) => getCurrencySymbol(row.currency) !== '')
   );
 }
+const COMPARISON_METRIC_PREFIX = /^(current|previous|changePercent|change)_/;
+
+// Una comparación con varios años y varios importes es demasiado ancha para una página: se divide en una
+// tabla por importe (Subtotal, IVA, Total…) que conserva las columnas de identificación.
+export function splitComparisonColumns<T extends { key: string; label: string }>(
+  columns: T[]
+): Array<{ title?: string; columns: T[] }> {
+  const lead = columns.filter((column) => !COMPARISON_METRIC_PREFIX.test(column.key));
+  const groups = new Map<string, { title: string; columns: T[] }>();
+  columns
+    .filter((column) => COMPARISON_METRIC_PREFIX.test(column.key))
+    .forEach((column) => {
+      const metric = column.key.replace(COMPARISON_METRIC_PREFIX, '').replace(/_\d{4}$/, '');
+      const [title, ...rest] = column.label.split(' · ');
+      const group = groups.get(metric) ?? { title, columns: [] };
+      group.columns.push({ ...column, label: rest.join(' · ') || column.label });
+      groups.set(metric, group);
+    });
+  if (groups.size === 0) return [{ columns }];
+  return [...groups.values()].map((group) => ({
+    title: group.title,
+    columns: [...lead, ...group.columns],
+  }));
+}

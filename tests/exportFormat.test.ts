@@ -5,7 +5,7 @@ import ExcelJS from 'exceljs';
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
-const { excelNumberFormat, formatExportText } = await import('../reports/exportFormat.js');
+const { excelNumberFormat, formatExportText, splitComparisonColumns } = await import('../reports/exportFormat.js');
 const { default: xlsxStrategy } = await import('../reports/strategies/xlsxSnapshotStrategy.js');
 const { default: pdfStrategy } = await import('../reports/strategies/pdfSnapshotStrategy.js');
 const { default: printStrategy } = await import('../reports/strategies/printSnapshotStrategy.js');
@@ -110,4 +110,31 @@ test('el esquema de snapshots conserva el formato de cada columna (y rechaza for
     }).success,
     false
   );
+});
+
+test('comparación ancha: se divide en una tabla por importe con las columnas de identificación', () => {
+  const columns = [
+    { key: 'comparisonLabel', label: 'Comparación' },
+    { key: 'current_total', label: 'Total · Actual' },
+    { key: 'previous_total_2025', label: 'Total · 2025' },
+    { key: 'changePercent_total_2025', label: 'Total · % 2025' },
+    { key: 'current_iva', label: 'IVA · Actual' },
+    { key: 'change_iva_2025', label: 'IVA · Variación 2025' },
+  ];
+  const groups = splitComparisonColumns(columns);
+  assert.deepEqual(groups.map(group => group.title), ['Total', 'IVA']);
+  assert.deepEqual(groups[0].columns.map(column => column.label), ['Comparación', 'Actual', '2025', '% 2025']);
+  assert.deepEqual(groups[1].columns.map(column => column.key), ['comparisonLabel', 'current_iva', 'change_iva_2025']);
+  assert.equal(splitComparisonColumns([columns[0]]).length, 1);
+});
+
+test('PDF del servidor: una comparación ancha se genera como un documento válido', async () => {
+  const wide = [{ key: 'comparisonLabel', label: 'Comparación' }];
+  const row: Record<string, unknown> = { comparisonType: 'row', comparisonLabel: 'Ana', currency: 'CRC' };
+  for (const metric of ['subtotal', 'iva', 'total']) {
+    wide.push({ key: `current_${metric}`, label: `${metric} · Actual` });
+    row[`current_${metric}`] = 10;
+  }
+  const file = await pdfStrategy.generate(context([{ title: 'Comparación', columns: wide, rows: [row], kind: 'comparison' } as never]));
+  assert.ok(file.body.toString('latin1').startsWith('%PDF'));
 });

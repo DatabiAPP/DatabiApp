@@ -1,6 +1,11 @@
 import PDFDocument from 'pdfkit';
 import { getSnapshotExportValue, type SnapshotFormatStrategy } from '../snapshotTypes.js';
-import { currencySymbol, formatExportText, type ExportColumn } from '../exportFormat.js';
+import {
+  currencySymbol,
+  formatExportText,
+  splitComparisonColumns,
+  type ExportColumn,
+} from '../exportFormat.js';
 import { DEJAVU_SANS_BASE64 } from '../fonts/dejavuSansBase64.js';
 
 // Helvetica (la fuente estándar de un PDF) no tiene el símbolo ₡: las celdas con importes usan DejaVu Sans.
@@ -26,17 +31,38 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
       const pageWidth = document.page.width - document.page.margins.left - document.page.margins.right;
       const rowHeight = 22;
       const headerHeight = 26;
-      const exportSections = sections.length ? sections : [{ title: reportName, columns, rows }];
+      const baseSections = sections.length ? sections : [{ title: reportName, columns, rows }];
+      const exportSections = baseSections.flatMap(section =>
+        section.kind === 'comparison'
+          ? splitComparisonColumns(section.columns).map(group => ({
+              title: group.title ? `${section.title} · ${group.title}` : section.title,
+              columns: group.columns,
+              rows: section.rows,
+            }))
+          : [section]
+      );
 
-      const drawHeader = (sectionColumns: Array<{ key: string; label: string }>) => {
-        const columnWidth = pageWidth / Math.max(sectionColumns.length, 1);
+      // Las columnas de texto (cliente, moneda…) reciben el doble de ancho que las de importes.
+      const layoutColumns = (sectionColumns: ExportColumn[]) => {
+        const weights = sectionColumns.map(column => (column.format ? 1 : 2));
+        const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+        let offset = 0;
+        return sectionColumns.map((column, index) => {
+          const width = (pageWidth * weights[index]) / total;
+          const placed = { column, left: document.page.margins.left + offset, width };
+          offset += width;
+          return placed;
+        });
+      };
+
+      const drawHeader = (sectionColumns: ExportColumn[]) => {
         const top = document.y;
         document.save();
         document.rect(document.page.margins.left, top, pageWidth, headerHeight).fill('#22577a');
         document.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold');
-        sectionColumns.forEach((column, index) => {
-          document.text(column.label, document.page.margins.left + index * columnWidth + 5, top + 8, {
-            width: columnWidth - 10,
+        layoutColumns(sectionColumns).forEach(({ column, left, width }) => {
+          document.text(column.label, left + 5, top + 8, {
+            width: width - 10,
             height: headerHeight - 8,
             ellipsis: true,
           });
@@ -54,13 +80,13 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
       document.moveDown(0.6);
 
       exportSections.forEach((section, sectionIndex) => {
-        if (sectionIndex > 0) {
-          document.addPage();
+        if (sectionIndex > 0) document.addPage();
+        if (sectionIndex > 0 || section.title !== reportName) {
           document.fontSize(13).font('Helvetica-Bold').fillColor('#111827').text(section.title);
           document.moveDown(0.3);
         }
         drawHeader(section.columns);
-        const columnWidth = pageWidth / Math.max(section.columns.length, 1);
+        const placedColumns = layoutColumns(section.columns);
         section.rows.forEach((row, rowIndex) => {
           if (document.y + rowHeight > document.page.height - document.page.margins.bottom) {
             document.addPage();
@@ -72,13 +98,12 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
             document.rect(document.page.margins.left, top, pageWidth, rowHeight).fill('#f3f3f3');
             document.restore();
           }
-          section.columns.forEach((column, index) => {
-            const left = document.page.margins.left + index * columnWidth;
+          placedColumns.forEach(({ column, left, width }) => {
             const { text, font } = cellContent(row, column);
             document.font(font).fontSize(7).fillColor('#111827');
-            document.rect(left, top, columnWidth, rowHeight).stroke('#d1d5db');
+            document.rect(left, top, width, rowHeight).stroke('#d1d5db');
             document.text(text, left + 5, top + 7, {
-              width: columnWidth - 10,
+              width: width - 10,
               height: rowHeight - 7,
               ellipsis: true,
             });

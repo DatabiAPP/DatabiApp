@@ -2,6 +2,7 @@ import { getReportStrategy } from './reportRegistry.js';
 import { getSnapshotFormatStrategy } from './snapshotRegistry.js';
 import type { ReportExecutionResult } from './reportTypes.js';
 import type { ReportArtifactFormat, SnapshotFile } from './snapshotTypes.js';
+import type { ExportColumn } from './exportFormat.js';
 
 export interface ReportExport {
   body: Buffer;
@@ -57,10 +58,10 @@ export async function generateReportFile(
   visibleColumns?: string[],
   reportNameOverride?: string,
   lang?: string,
-  columnsOverride?: Array<{ key: string; label: string }>,
+  columnsOverride?: ExportColumn[],
   sectionsOverride?: Array<{
     title: string;
-    columns: Array<{ key: string; label: string }>;
+    columns: ExportColumn[];
     rows: Record<string, unknown>[];
     kind?: 'table' | 'comparison';
   }>
@@ -70,9 +71,11 @@ export async function generateReportFile(
   const selected = visibleColumns?.length
     ? definedColumns.filter(column => visibleColumns.includes(column.key))
     : definedColumns;
-  const columns = (selected.length ? selected : definedColumns).map(column => ({
+  // Las columnas numéricas del reporte son importes: se escriben con el símbolo de la moneda de la fila.
+  const columns: ExportColumn[] = (selected.length ? selected : definedColumns).map(column => ({
     key: column.key,
     label: column.label,
+    ...(column.type === 'number' ? { format: 'currency' as const } : {}),
   }));
   const fallbackColumns =
     columns.length > 0

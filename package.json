@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "validate": "npm run typecheck && npm run build",
     "start": "node dist/index.js",
-    "test": "node --import tsx --test tests/reportRegistry.test.ts tests/reportComparison.test.ts tests/errorHandlerUtils.test.ts tests/logicalRuleCompiler.test.ts tests/dateUtils.test.ts tests/cors.test.ts tests/session.test.ts tests/rateLimit.test.ts tests/logSafety.test.ts tests/passwordPolicy.test.ts tests/emailVerification.test.ts tests/passwordReset.test.ts tests/nosqlInjection.test.ts",
+    "test": "node --import tsx --test tests/reportRegistry.test.ts tests/reportComparison.test.ts tests/errorHandlerUtils.test.ts tests/logicalRuleCompiler.test.ts tests/dateUtils.test.ts tests/cors.test.ts tests/session.test.ts tests/rateLimit.test.ts tests/logSafety.test.ts tests/passwordPolicy.test.ts tests/emailVerification.test.ts tests/passwordReset.test.ts tests/nosqlInjection.test.ts tests/exportFormat.test.ts",
     "seed:customer-grouping-demo": "tsx scripts/seed-customer-grouping-demo.ts",
     "assign:customer-currencies": "tsx scripts/assign-customer-currencies.ts",
     "format": "prettier --write \"**/*.{ts,js,json,md}\""

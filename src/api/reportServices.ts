@@ -257,12 +257,13 @@ export function exportInvoiceReport(
 export async function printReport(
   report: ReportDefinition,
   request: ReportRequest,
-  visibleColumns?: string[]
+  visibleColumns?: string[],
+  sections?: ReportSnapshotExportSection[]
 ): Promise<void> {
   const endpoint = report.endpoint.replace(/\/run$/, '/export-file');
   const blob = await apiFetchBlob(endpoint, {
     method: 'POST',
-    body: JSON.stringify({ ...request, format: 'print', visibleColumns }),
+    body: JSON.stringify({ ...request, format: 'print', visibleColumns, sections }),
   });
   const url = URL.createObjectURL(blob);
   const printWindow = window.open(url, '_blank', 'width=1200,height=800');

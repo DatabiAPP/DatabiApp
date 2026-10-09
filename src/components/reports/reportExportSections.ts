@@ -23,7 +23,7 @@ export function buildExportSections(
     .map(({ key, label, exportFormat }) => ({ key, label, format: exportFormat }));
 
   const comparisonSections: ReportExportSection[] =
-    comparison?.data.length && comparisonColumns.length
+    comparison && comparisonColumns.length
       ? [
           {
             title: labels.comparison,
@@ -32,14 +32,16 @@ export function buildExportSections(
               label,
               format: exportFormat,
             })),
-            rows: comparison.data,
+            rows: comparison.data.map((row) =>
+              Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'filterValues'))
+            ),
             kind: 'comparison' as const,
           },
         ]
       : [];
 
   // Al comparar con años anteriores solo se exporta la comparación, igual que en pantalla.
-  if (comparisonOnly && comparisonSections.length > 0) return comparisonSections;
+  if (comparisonOnly) return comparisonSections;
 
   return [
     {

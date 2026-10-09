@@ -58,6 +58,7 @@ interface ReportAdvancedFiltersModalProps {
   onApply: () => void;
   dateFilters: ReportFilterDefinition[];
   parameters: ReportParameterDefinition[];
+  getFilterParameters?: (comparisonYears: number[]) => ReportParameterDefinition[];
   startDateInput: string;
   endDateInput: string;
   datePreset: string;
@@ -182,6 +183,7 @@ export default function ReportAdvancedFiltersModal({
   onApply,
   dateFilters,
   parameters,
+  getFilterParameters,
   startDateInput,
   endDateInput,
   datePreset,
@@ -208,6 +210,10 @@ export default function ReportAdvancedFiltersModal({
   const canCompareCurrentRange = isCurrentYearDateRange(startDateInput, endDateInput);
   const datesDisabled = disabled || Boolean(datePreset);
   const [comparisonYearPickerOpen, setComparisonYearPickerOpen] = useState(false);
+  const filterParameters = getFilterParameters?.(comparisonYears) ?? parameters;
+  const activeFilters = filters.filter((filter) =>
+    filterParameters.some((parameter) => parameter.key === filter.key)
+  );
 
   const addGroup = () => {
     const next = parameters.find(
@@ -217,7 +223,7 @@ export default function ReportAdvancedFiltersModal({
   };
 
   const addFilter = () => {
-    const next = parameters.find(
+    const next = filterParameters.find(
       (parameter) => !filters.some((filter) => filter.key === parameter.key)
     );
     if (next) {
@@ -496,7 +502,7 @@ export default function ReportAdvancedFiltersModal({
             </section>
           )}
 
-          {parameters.length > 0 && (
+          {filterParameters.length > 0 && (
             <section className="space-y-3 rounded-lg border p-4">
               <div>
                 <h3 className="font-semibold">{labels.filtersTitle}</h3>
@@ -504,7 +510,7 @@ export default function ReportAdvancedFiltersModal({
               </div>
               <div className="space-y-2">
                 {filters.map((filter, index) => {
-                  const parameter = parameters.find((item) => item.key === filter.key);
+                  const parameter = filterParameters.find((item) => item.key === filter.key);
                   if (!parameter) return null;
                   const operators = operatorsFor(parameter.type);
                   return (
@@ -522,7 +528,7 @@ export default function ReportAdvancedFiltersModal({
                                     ...item,
                                     key: value,
                                     operator: operatorsFor(
-                                      parameters.find(
+                                      filterParameters.find(
                                         (parameterItem) => parameterItem.key === value
                                       )?.type ?? 'text'
                                     )[0],
@@ -537,7 +543,7 @@ export default function ReportAdvancedFiltersModal({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {parameters.map((item) => (
+                          {filterParameters.map((item) => (
                             <SelectItem key={item.key} value={item.key}>
                               {item.name}
                             </SelectItem>
@@ -610,7 +616,7 @@ export default function ReportAdvancedFiltersModal({
                     </div>
                   );
                 })}
-                {filters.length < parameters.length && (
+                {activeFilters.length < filterParameters.length && (
                   <Button type="button" variant="outline" onClick={addFilter} disabled={disabled}>
                     {labels.addFilter}
                   </Button>
@@ -721,6 +727,7 @@ export function ReportAdvancedFilters({
       <ReportAdvancedFiltersModal
         dateFilters={modalProps.dateFilters}
         parameters={modalProps.parameters}
+        getFilterParameters={modalProps.getFilterParameters}
         datePresetOptions={modalProps.datePresetOptions}
         datePresetPlaceholder={modalProps.datePresetPlaceholder}
         datePresetClear={modalProps.datePresetClear}

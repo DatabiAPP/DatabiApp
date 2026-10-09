@@ -31,7 +31,7 @@ import { getSession } from '@/api/authService';
  * }
  */
 // Páginas públicas que se usan sin sesión: no deben mandar al usuario a /login.
-const PAGES_WITHOUT_SESSION = ['/auth/verify-email'];
+const PAGES_WITHOUT_SESSION = ['/auth/verify-email', '/auth/reset-password'];
 
 export function useInitialSessionSync() {
   const dispatch = useAppDispatch();

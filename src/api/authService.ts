@@ -10,8 +10,10 @@ import { apiFetch } from './apiClient';
 import {
   AUTH_GOOGLE_START_PATH,
   AUTH_LOGIN_PATH,
+  AUTH_FORGOT_PASSWORD_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_REGISTER_PATH,
+  AUTH_RESET_PASSWORD_PATH,
   AUTH_RESEND_VERIFICATION_PATH,
   AUTH_VERIFY_EMAIL_PATH,
   AUTH_SESSION_PATH,
@@ -95,4 +97,20 @@ export async function logout(): Promise<LogoutResponse> {
   // Limpiar cookie del dominio del frontend
   await fetch('/api/auth/marker', { method: 'DELETE' });
   return result;
+}
+
+/** Pide el correo de recuperación. La respuesta es la misma exista o no la cuenta. */
+export async function forgotPassword(email: string): Promise<{ ok: boolean; message: string }> {
+  return apiFetch<{ ok: boolean; message: string }>(AUTH_FORGOT_PASSWORD_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+/** Cambia la contraseña con el token del correo (un solo uso). No inicia sesión. */
+export async function resetPassword(token: string, password: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(AUTH_RESET_PASSWORD_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
 }

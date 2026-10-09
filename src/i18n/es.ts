@@ -719,6 +719,33 @@ export const es = {
       },
     },
 
+    forgotPassword: {
+      title: 'Recupera tu contraseña',
+      subtitle: 'Escribe el correo de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.',
+      emailLabel: 'Correo electrónico',
+      submit: 'Enviar enlace',
+      submitting: 'Enviando...',
+      sentTitle: 'Revisa tu correo',
+      sentDescription: 'Si existe una cuenta con ese correo, te enviamos un enlace para restablecer la contraseña. Vence en 1 hora y solo se puede usar una vez.',
+      spamHint: 'Si no lo ves, revisa la carpeta de spam.',
+      failed: 'No se pudo enviar la solicitud. Intenta de nuevo en unos minutos.',
+      back: 'Volver a iniciar sesión',
+    },
+
+    resetPassword: {
+      title: 'Elige una contraseña nueva',
+      password: 'Contraseña nueva',
+      confirmPassword: 'Confirmar contraseña',
+      submit: 'Cambiar contraseña',
+      submitting: 'Guardando...',
+      successTitle: '¡Contraseña actualizada!',
+      successDescription: 'Cerramos tus sesiones abiertas por seguridad. Inicia sesión con tu contraseña nueva.',
+      errorTitle: 'No pudimos restablecer tu contraseña',
+      missingToken: 'El enlace está incompleto. Abre el enlace completo del correo o solicita uno nuevo.',
+      requestNew: 'Solicitar un enlace nuevo',
+      goToLogin: 'Ir a iniciar sesión',
+    },
+
     verifyNotice: {
       title: 'Revisa tu correo',
       description: (email: string) =>

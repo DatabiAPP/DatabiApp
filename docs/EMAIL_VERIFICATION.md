@@ -73,4 +73,4 @@ solo envío (no puede administrar dominios), que es lo recomendable.
   límites de arriba). Un CAPTCHA en el registro lo reduciría más.
 - Un atacante puede re-registrar el correo de alguien con una cuenta pendiente y descartarla (solo afecta a
   cuentas que aún no se verificaron).
-- No hay flujo de recuperación de contraseña; cuando exista, también puede usar este mecanismo.
+- La recuperación de contraseña (`PASSWORD_RESET.md`) reutiliza este mecanismo de tokens. Restablecer la contraseña de una cuenta pendiente también la deja verificada (recibir el correo prueba el control de la bandeja).

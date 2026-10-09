@@ -22,6 +22,10 @@ se prefiere Redis/Upstash basta con cambiar el `store` de cada limitador.
 | `loginAccountLimiter` | `POST /auth/login` | cuenta (hash del email) | 10 fallidos / 15 min | MongoDB |
 | `loginIpLimiter` | `POST /auth/login` | IP | 30 fallidos / 15 min | memoria |
 | `registerLimiter` | `/auth/register` | IP | 10 / hora (cuentan todos) | memoria |
+| `verifyEmailLimiter` | `POST /auth/verify-email` | IP | 30 fallidos / 15 min | memoria |
+| `resendVerificationIpLimiter` / `resendVerificationAccountLimiter` | `POST /auth/resend-verification` | IP / cuenta (hash del email) | 10 / hora y 5 / hora | memoria / MongoDB |
+| `forgotPasswordIpLimiter` / `forgotPasswordAccountLimiter` | `POST /auth/forgot-password` | IP / cuenta (hash del email) | 10 / hora y 5 / hora | memoria / MongoDB |
+| `resetPasswordLimiter` | `POST /auth/reset-password` | IP | 30 fallidos / 15 min | memoria |
 | `googleAuthLimiter` | `/auth/google/*` | IP | 30 fallidos / 15 min | memoria |
 | `globalLimiter` | toda la API | usuario si hay sesión, si no IP | 600 / min (usuario), 120 / min (anónimo) | memoria |
 | `heavyLimiter` | `manual-sync`, `POST /external-dbs/full`, subidas de Excel, `geo/sync` | usuario | 10 / 10 min | MongoDB |

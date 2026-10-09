@@ -29,6 +29,7 @@ const INITIAL_STATE: LoginFormState = { email: '', password: '' };
 
 interface LoginFormProps {
   onCreateAccount: () => void;
+  onForgotPassword: (email: string) => void;
 }
 
 const validatePasswordLogin = (v: string): string | null => {
@@ -43,7 +44,7 @@ const validateEmailFormat = (v: string): string | null => {
   return err ? t.errors.emailInvalid : null;
 };
 
-export default function LoginForm({ onCreateAccount }: LoginFormProps) {
+export default function LoginForm({ onCreateAccount, onForgotPassword }: LoginFormProps) {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const [form, setForm] = useState<LoginFormState>(INITIAL_STATE);
@@ -227,9 +228,7 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
               type="button"
               className="auth-link"
               tabIndex={0}
-              onClick={() => {
-                // TODO: navegación a recuperar contraseña
-              }}
+              onClick={() => onForgotPassword(form.email)}
             >
               {t.forgotPassword}
             </button>

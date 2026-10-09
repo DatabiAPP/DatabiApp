@@ -33,6 +33,8 @@ export const AUTH_GOOGLE_START_PATH = `${AUTH_PATH}/google/start`;
 export const AUTH_GOOGLE_CALLBACK_PATH = `${AUTH_PATH}/google/callback`;
 export const AUTH_VERIFY_EMAIL_PATH = `${AUTH_PATH}/verify-email`;
 export const AUTH_RESEND_VERIFICATION_PATH = `${AUTH_PATH}/resend-verification`;
+export const AUTH_FORGOT_PASSWORD_PATH = `${AUTH_PATH}/forgot-password`;
+export const AUTH_RESET_PASSWORD_PATH = `${AUTH_PATH}/reset-password`;
 export const AUTH_SESSION_PATH = `${AUTH_PATH}/session`;
 export const AUTH_LOGOUT_PATH = `${AUTH_PATH}/logout`;
 

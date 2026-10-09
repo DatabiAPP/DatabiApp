@@ -47,8 +47,7 @@ composición rígidas; por eso una frase larga en minúsculas es válida).
 ## Límites conocidos
 
 - Las contraseñas **existentes** no se re-validan; seguirán entrando aunque sean débiles.
-- No hay flujo de cambio ni recuperación de contraseña (el botón "Olvidé mi contraseña" no tiene
-  backend). Cuando exista, debe usar `assertPasswordPolicy`.
+- La recuperación de contraseña (ver [`PASSWORD_RESET.md`](./PASSWORD_RESET.md)) aplica esta misma política con `assertPasswordPolicy`. Sigue sin haber un cambio de contraseña con la sesión iniciada.
 - La lista de contraseñas comunes es pequeña y local; no consulta bases de filtraciones (Have I Been
   Pwned). Se puede añadir con k-anonymity más adelante.
 - El Server responde con los motivos del rechazo; no revela nada sobre otras cuentas.

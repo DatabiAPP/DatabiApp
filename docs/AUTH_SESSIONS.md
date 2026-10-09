@@ -72,5 +72,4 @@ curl -i $API/table-data/<id>/<tabla>   # 401
 - **Parsers de body antes de la autenticación:** `express.json` se ejecuta antes que `requireAuth`
   (hasta 10 MB en las rutas grandes). El límite general de tasa ya corre antes del parser (ver
   [RATE_LIMITING.md](./RATE_LIMITING.md)), pero conviene autenticar primero o limitar más.
-- **Revocación inmediata de sesiones:** la cookie sigue siendo válida 7 días aunque se cambie la
-  contraseña; solo el usuario eliminado o sin acceso se corta al instante.
+- **Revocación de sesiones:** al restablecer la contraseña se cierran todas las sesiones abiertas (`sessionsValidAfter`, ver [PASSWORD_RESET.md](./PASSWORD_RESET.md)), y /auth/session y equireAuth leen ese dato de la base. Sigue sin haber un botón de *cerrar todas mis sesiones* ni revocación por dispositivo; un usuario eliminado o sin acceso se corta al instante.

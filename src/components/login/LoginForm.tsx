@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import Image from 'next/image';
 import { SiGoogle } from 'react-icons/si';
-import { loginLocal, startGoogleLogin } from '@/api/authService';
+import { loginLocal, resendVerification, startGoogleLogin } from '@/api/authService';
+import { ApiError } from '@/api/apiClient';
 import { getLocaleTexts } from '@/i18n';
 import { validateEmail } from '@/app/validators/fieldValidation';
 import { useFieldBlur } from '@/hooks/useFieldBlur';
@@ -28,6 +29,7 @@ const INITIAL_STATE: LoginFormState = { email: '', password: '' };
 
 interface LoginFormProps {
   onCreateAccount: () => void;
+  onForgotPassword: (email: string) => void;
 }
 
 const validatePasswordLogin = (v: string): string | null => {
@@ -42,13 +44,15 @@ const validateEmailFormat = (v: string): string | null => {
   return err ? t.errors.emailInvalid : null;
 };
 
-export default function LoginForm({ onCreateAccount }: LoginFormProps) {
+export default function LoginForm({ onCreateAccount, onForgotPassword }: LoginFormProps) {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const [form, setForm] = useState<LoginFormState>(INITIAL_STATE);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Cuenta nueva con la contraseña correcta pero sin confirmar el correo.
+  const [unverified, setUnverified] = useState<'idle' | 'pending' | 'sending' | 'sent' | 'failed'>('idle');
   const [fieldErrors, setFieldErrors] = useState<Set<string>>(new Set());
   const [fieldErrorMessages, setFieldErrorMessages] = useState<Record<string, string>>({});
 
@@ -82,8 +86,19 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     setFieldErrors
   );
 
+  async function handleResendVerification() {
+    setUnverified('sending');
+    try {
+      await resendVerification(form.email);
+      setUnverified('sent');
+    } catch {
+      setUnverified('failed');
+    }
+  }
+
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setError(null);
+    setUnverified('idle');
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
   }
@@ -107,6 +122,7 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
     if (fieldErrors.size > 0) return;
 
     setError(null);
+    setUnverified('idle');
     setIsLoading(true);
     try {
       // 1. Login y obtener sesión del servidor
@@ -127,6 +143,10 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
         router.push('/login/select-business');
       }
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === 'AUTH_EMAIL_NOT_VERIFIED') {
+        setUnverified('pending');
+        return;
+      }
       const { type, message } = normalizeError(err);
 
       // Mostrar mensaje amigable según el tipo de error
@@ -208,9 +228,7 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
               type="button"
               className="auth-link"
               tabIndex={0}
-              onClick={() => {
-                // TODO: navegación a recuperar contraseña
-              }}
+              onClick={() => onForgotPassword(form.email)}
             >
               {t.forgotPassword}
             </button>
@@ -237,6 +255,31 @@ export default function LoginForm({ onCreateAccount }: LoginFormProps) {
             </p>
           )}
         </div>
+
+        {unverified !== 'idle' && (
+          <div className="flex flex-col gap-2" role="alert">
+            <p className="hint-error-text text-sm font-semibold">{t.errors.emailNotVerified}</p>
+            {unverified === 'sent' ? (
+              <p className="text-white/80 text-sm" role="status">
+                {locale.pages.verifyNotice.resent}
+              </p>
+            ) : (
+              <button
+                type="button"
+                className="auth-link text-sm text-left"
+                onClick={handleResendVerification}
+                disabled={unverified === 'sending'}
+              >
+                {unverified === 'sending'
+                  ? locale.pages.verifyNotice.resending
+                  : t.errors.resendVerification}
+              </button>
+            )}
+            {unverified === 'failed' && (
+              <p className="hint-error-text text-sm">{locale.pages.verifyNotice.resendFailed}</p>
+            )}
+          </div>
+        )}
 
         <Button type="submit" className="btn-primary w-full mt-1 h-10" disabled={isDisabled}>
           {isLoading ? t.submittingButton : t.submitButton}

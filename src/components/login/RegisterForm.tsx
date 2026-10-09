@@ -1,8 +1,7 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAppSelector, useAppDispatch } from '@/hooks/useStore';
+import { useState, useCallback, useMemo } from 'react';
+import { useAppSelector } from '@/hooks/useStore';
 import { useFieldBlur } from '@/hooks/useFieldBlur';
 import { Input } from '@/components/ui/input';
 import { Eye, EyeOff } from 'lucide-react';
@@ -15,6 +14,8 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
+import { checkPassword, passwordStrength } from '@/lib/passwordPolicy';
+import PasswordStrengthMeter from '@/components/login/PasswordStrengthMeter';
 import { getLocaleTexts } from '@/i18n';
 import Stepper from '@/components/databi/Stepper';
 import { Textarea } from '@/components/ui/textarea';
@@ -22,16 +23,13 @@ import NumericInput from '@/components/login/NumericInput';
 import type { RegisterStep2Values, RegisterStep3Values } from '@/app/validators/fieldValidation';
 import {
   validateEmail,
-  validatePassword,
   validatePasswordMatch,
   validateIDNumber,
 } from '@/app/validators/fieldValidation';
 import { useGeoData } from '@/hooks/useGeoData';
 import { register as registerAccount } from '@/api/authService';
-import { setSession, setSelectedCompany } from '@/store/authSlice';
-import { saveCurrentCompanyId } from '@/lib/utils';
 import type { CompanyType } from '@ikxvxn/databi-sharedtypes';
-import CompanyCreatedModal from '@/components/login/CompanyCreatedModal';
+import VerifyEmailNotice from '@/components/login/VerifyEmailNotice';
 import {
   selectProvincias,
   selectCantones,
@@ -71,8 +69,6 @@ interface FormState {
 }
 
 export default function RegisterForm({ onBack }: RegisterFormProps) {
-  const dispatch = useAppDispatch();
-  const router = useRouter();
   const provincias = useAppSelector(selectProvincias);
   const cantones = useAppSelector(selectCantones);
   const distritos = useAppSelector(selectDistritos);
@@ -90,8 +86,8 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [createdCompanyName, setCreatedCompanyName] = useState('');
+  // Tras registrarse no hay sesión: la cuenta espera a que se confirme el correo.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   // Hook que maneja la carga en cascada de datos geográficos
   const { loadingCantones, loadingDistritos } = useGeoData({
@@ -131,12 +127,18 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
     setError,
     setErrorFields
   );
-  const { onBlur: handlePasswordBlur, onDebouncedChange: onPasswordChange } = useFieldBlur(
-    'password',
-    form.step3.password,
-    validatePassword,
-    setError,
-    setErrorFields
+  // La política se evalúa en vivo (no al perder el foco): depende también del correo y del nombre del negocio.
+  const passwordContext = useMemo(
+    () => ({ email: form.step3.email, names: [form.step2.name] }),
+    [form.step3.email, form.step2.name]
+  );
+  const passwordCheck = useMemo(
+    () => checkPassword(form.step3.password, passwordContext),
+    [form.step3.password, passwordContext]
+  );
+  const strength = useMemo(
+    () => passwordStrength(form.step3.password, passwordContext),
+    [form.step3.password, passwordContext]
   );
   const { onBlur: handleConfirmPasswordBlur, onDebouncedChange: onConfirmPasswordChange } =
     useFieldBlur(
@@ -214,7 +216,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
     setError(null);
     setSubmitting(true);
     try {
-      const { session } = await registerAccount({
+      const { email } = await registerAccount({
         businessName: form.step2.name,
         companyType: idType,
         phone: form.step2.phone,
@@ -226,20 +228,14 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
         email: form.step3.email,
         password: form.step3.password,
       });
-      dispatch(setSession(session));
-      if (session.user.companyIds?.[0]) {
-        saveCurrentCompanyId(session.user.companyIds[0]);
-        dispatch(setSelectedCompany(session.user.companyIds[0]));
-      }
-      setCreatedCompanyName(form.step2.name);
-      setShowSuccessModal(true);
+      setPendingEmail(email);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : locale.common.errors.unknown;
       setError(msg);
     } finally {
       setSubmitting(false);
     }
-  }, [form, idType, dispatch, router]);
+  }, [form, idType]);
 
   const isStep2Complete =
     Object.values(form.step2).every((v) => v.trim() !== '') &&
@@ -249,19 +245,25 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
   const isStep3Complete =
     form.step3.email &&
     form.step3.password &&
+    passwordCheck.ok &&
     form.step3.confirmPassword &&
     form.step3.password === form.step3.confirmPassword &&
     !error &&
     errorFields.size === 0;
 
+  if (pendingEmail) {
+    return (
+      <div className="flex flex-1 flex-col justify-center m-4">
+        <div className="w-full max-w-lg mx-auto">
+          <VerifyEmailNotice email={pendingEmail} onBackToLogin={onBack} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-1 flex-col justify-center m-4">
       <div className="w-full max-w-lg mx-auto min-h-[530px] flex flex-col">
-        <CompanyCreatedModal
-          open={showSuccessModal}
-          companyName={createdCompanyName}
-          onConfirm={() => router.push('/inicio')}
-        />
         <div className="mb-6">
           <h1 className="text-white text-3xl font-semibold">{t.title}</h1>
           <p className="text-white text-sm mt-3 leading-relaxed min-h-[3rem]">
@@ -452,11 +454,8 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                   placeholder={t.step3.password}
                   className="auth-input pr-10"
                   value={form.step3.password}
-                  onChange={(e) => {
-                    setFieldStep3('password', e.target.value);
-                    onPasswordChange(e.target.value);
-                  }}
-                  onBlur={handlePasswordBlur}
+                  autoComplete="new-password"
+                  onChange={(e) => setFieldStep3('password', e.target.value)}
                 />
                 <button
                   type="button"
@@ -469,6 +468,11 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              <PasswordStrengthMeter
+                password={form.step3.password}
+                check={passwordCheck}
+                strength={strength}
+              />
               <div className="relative">
                 <Input
                   name="confirmPassword"
@@ -476,6 +480,7 @@ export default function RegisterForm({ onBack }: RegisterFormProps) {
                   placeholder={t.step3.confirmPassword}
                   className="auth-input pr-10"
                   value={form.step3.confirmPassword}
+                  autoComplete="new-password"
                   onChange={(e) => {
                     setFieldStep3('confirmPassword', e.target.value);
                     onConfirmPasswordChange(e.target.value);

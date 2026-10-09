@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import type { TableMapping } from '@/store/mappingsSlice';
 import { getLocaleTexts } from '@/i18n';
 

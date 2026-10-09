@@ -109,6 +109,7 @@ function buildRowComparisons(
       return {
         comparisonType: 'row',
         comparisonLabel: getRowLabel(sourceRow, definition),
+        filterValues: sourceRow,
         ...(sourceRow.currency !== undefined ? { currency: sourceRow.currency } : {}),
         ...buildMetricComparison(currentRow, previousRow, numericColumns),
       };

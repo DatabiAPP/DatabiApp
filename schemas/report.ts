@@ -84,6 +84,7 @@ export const reportSchemas = {
       ...reportRequest,
       format: z.enum(['csv', 'xlsx', 'pdf', 'print']),
       visibleColumns: columnList.optional(),
+      sections: z.array(exportSection).min(1).max(50).optional(),
     }),
   },
 };

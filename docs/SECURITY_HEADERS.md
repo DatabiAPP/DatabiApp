@@ -26,11 +26,14 @@ style-src 'self' 'unsafe-inline';
 img-src 'self' blob: data:;
 font-src 'self';
 connect-src 'self';                                (+ ws: wss: solo en desarrollo)
+frame-src 'self' blob:;                            (vista previa de PDF de reportes)
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 ```
 
 - **Scripts:** solo se ejecutan los que llevan el nonce de esa respuesta. Un `<script>`
   inyectado por un atacante no lo tiene y el navegador lo bloquea.
+- **Marcos (`frame-src`):** solo `'self'` y `blob:`. La vista previa de un archivo PDF de reporte se muestra en un
+  `<iframe>` con una URL `blob:` que crea la propia app; ningún sitio externo puede embeberse.
 - **Estilos:** permiten `'unsafe-inline'` porque Radix y los gráficos emiten `style=`.
   Es una concesión aceptada; los scripts sí van estrictos.
 - **`connect-src 'self'`:** todo el tráfico al backend pasa por el rewrite same-origin

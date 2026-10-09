@@ -40,6 +40,9 @@ function buildCsp(nonce: string): string {
     "img-src 'self' blob: data:",
     "font-src 'self'",
     `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
+    // La vista previa de un PDF de reporte se muestra en un <iframe> con una URL blob: creada por la
+    // propia app; ningún otro origen puede embeberse.
+    "frame-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

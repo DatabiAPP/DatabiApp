@@ -33,6 +33,8 @@ export interface TableColumn {
   label: string;
   type?: string;
   populationMethod?: VirtualPopulationMethod;
+  /** Cómo se escribe el valor al exportar (Excel, PDF): con símbolo de moneda, número o porcentaje. */
+  exportFormat?: 'currency' | 'number' | 'percent';
   render?: (value: unknown, row: Record<string, unknown>) => ReactNode;
 }
 

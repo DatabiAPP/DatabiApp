@@ -133,6 +133,10 @@ Las descargas (Excel/PDF del Client, archivos generados en el Server e «Imprimi
 
 ## Comparación con años anteriores y exportaciones
 
-- Con años de comparación activos, las descargas (Excel/PDF), los archivos generados y su vista previa incluyen **solo la comparación** (totales y filas), igual que la pantalla; el reporte original no se exporta.
-- El buscador también filtra la comparación: busca en la etiqueta de la fila (campos descriptivos) y en la moneda, y los totales se recalculan con las filas que quedan (`filterComparisonBySearch` en `reportColumnUtils.ts`). Los filtros avanzados por columna aún no se aplican a la comparación.
-- El PDF del Client dibuja la comparación como tabla completa (antes mostraba solo la primera fila de totales).
+- Con años de comparación activos, las descargas (Excel/PDF), los archivos generados, su vista previa e **Imprimir reporte** incluyen solo la comparación (totales y filas), igual que la pantalla. Una comparación sin coincidencias permanece vacía: nunca vuelve al reporte original.
+- El buscador busca en las columnas visibles de la comparación. Los filtros avanzados se aplican al modo elegido: columnas y parámetros del reporte normal, o campos descriptivos y métricas por año de la comparación. Las condiciones exclusivas de otro modo se conservan, pero no se aplican ni se muestran hasta volver a ese modo.
+- La respuesta del Server conserva `filterValues` en cada fila de comparación para filtrar campos originales (incluidos parámetros anidados); la combinación de varios años mantiene esos campos. Los totales se recalculan por moneda con las filas resultantes, sin sumar porcentajes (`filterComparisonRows` en `reportComparisonUtils.ts`). Un porcentaje indefinido no se trata como cero al filtrar.
+- El modal ofrece los campos de comparación según los años de su borrador, incluso antes de aplicarlo. Las opciones de agrupación siguen siendo independientes de los campos numéricos de filtrado.
+- La impresión envía las mismas `sections` utilizadas por las descargas a `/reports/:reportKey/export-file`. El Server valida ese contrato con Zod, mantiene la comprobación de sesión/acceso y escapa el contenido al generar HTML.
+- Los PDF y la impresión dividen una comparación ancha en tablas por importe (Subtotal, IVA, Total), conservando identificadores, años y variaciones. Excel conserva la tabla completa.
+- Regresiones: `tests/reportActiveTable.test.ts` en Client; `tests/reportComparison.test.ts` y `tests/exportFormat.test.ts` en Server. Para publicar este cambio se deben desplegar ambos repositorios, sin variables de entorno nuevas.

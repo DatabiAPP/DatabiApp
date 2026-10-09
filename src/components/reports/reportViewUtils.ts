@@ -78,7 +78,12 @@ function matchesFilter(value: unknown, filter: ReportFilterState): boolean {
   const normalizedFilter = normalizeValue(filter.value);
   const numericValue = Number(value);
   const numericFilter = Number(filter.value);
-  const isNumeric = Number.isFinite(numericValue) && Number.isFinite(numericFilter);
+  const isNumeric =
+    value !== null &&
+    value !== undefined &&
+    !(typeof value === 'string' && value.trim() === '') &&
+    Number.isFinite(numericValue) &&
+    Number.isFinite(numericFilter);
 
   switch (filter.operator) {
     case 'equals':

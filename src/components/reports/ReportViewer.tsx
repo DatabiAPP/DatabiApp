@@ -104,7 +104,6 @@ import {
 import {
   buildComparisonColumns,
   buildMultiComparisonResponse,
-  filterComparisonBySearch,
   buildPivotReport,
   buildReportColumns,
   type ReportPivotAggregation,
@@ -112,6 +111,7 @@ import {
   type ReportPivotState,
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
+import { filterComparisonRows } from '@/components/reports/reportComparisonUtils';
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
 
 const ITEMS_PER_PAGE = 50;
@@ -553,6 +553,59 @@ export default function ReportViewer({
     () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     []
   );
+  const normalFilterParameters = useMemo(
+    () => [
+      ...groupingOptions,
+      ...(selectedReport?.columns ?? [])
+        .filter((column) => !groupingOptions.some((parameter) => parameter.key === column.key))
+        .map((column) => ({
+          key: column.key,
+          name: column.label,
+          type: column.type ?? 'string',
+          tableName: 'report',
+        })),
+    ],
+    [groupingOptions, selectedReport]
+  );
+  const normalFilters = useMemo(
+    () => filterStates.filter((filter) =>
+      normalFilterParameters.some((parameter) => parameter.key === filter.key)
+    ),
+    [filterStates, normalFilterParameters]
+  );
+  const getFilterParameters = useCallback(
+    (years: number[]) => {
+      if (!years.length) return normalFilterParameters;
+      const columns = buildComparisonColumns(
+        selectedReport,
+        comparison,
+        {
+          comparison: labels.comparison,
+          currentPeriod: labels.currentPeriod,
+          previousPeriod: labels.previousPeriod,
+          change: labels.change,
+          changePercent: labels.changePercent,
+        },
+        currencyFormatter,
+        undefined,
+        years
+      );
+      return [
+        ...groupingOptions.filter((parameter) => !columns.some((column) => column.key === parameter.key)),
+        ...columns.map((column) => ({
+          key: column.key,
+          name: column.label,
+          type: column.type ?? 'string',
+          tableName: 'report',
+        })),
+      ];
+    },
+    [
+      comparison, currencyFormatter, groupingOptions, labels.change, labels.changePercent,
+      labels.comparison, labels.currentPeriod, labels.previousPeriod, normalFilterParameters,
+      selectedReport,
+    ]
+  );
   const baseReportColumns = useMemo(
     () =>
       buildReportColumns(
@@ -570,7 +623,7 @@ export default function ReportViewer({
     const pivotSourceRows = applyLocalFilters(
       allRows.filter((row) => row.rowType !== 'subtotal'),
       {
-      filters: filterStates,
+      filters: normalFilters,
       search: debouncedSearch,
       columns: selectedReport.columns,
       }
@@ -590,7 +643,7 @@ export default function ReportViewer({
     allRows,
     currencyFormatter,
     debouncedSearch,
-    filterStates,
+    normalFilters,
     labels.groupTotal,
     labels.emptyGroup,
     pivotBy,
@@ -780,11 +833,11 @@ export default function ReportViewer({
   const filteredSourceRows = useMemo(
     () =>
       applyLocalFilters(allRows, {
-        filters: filterStates,
+        filters: normalFilters,
         search: debouncedSearch,
         columns: selectedReport?.columns,
       }),
-    [allRows, debouncedSearch, filterStates, selectedReport]
+    [allRows, debouncedSearch, normalFilters, selectedReport]
   );
   const filteredRows = useMemo(
     () =>
@@ -848,8 +901,14 @@ export default function ReportViewer({
   );
 
   const visibleComparison = useMemo(
-    () => filterComparisonBySearch(comparison, debouncedSearch),
-    [comparison, debouncedSearch]
+    () => {
+      const available = getFilterParameters(comparisonYears);
+      const filters = filterStates.filter((filter) =>
+        available.some((parameter) => parameter.key === filter.key)
+      );
+      return filterComparisonRows(comparison, filters, debouncedSearch, comparisonColumns);
+    },
+    [comparison, comparisonColumns, comparisonYears, debouncedSearch, filterStates, getFilterParameters]
   );
   const exportSections = buildExportSections(
     filteredRows,
@@ -1116,7 +1175,8 @@ export default function ReportViewer({
           ? { comparison: { enabled: true, years: comparisonYears } }
           : {}),
       },
-      reportColumns.map((column) => column.key)
+      reportColumns.map((column) => column.key),
+      exportSections
     );
   };
 
@@ -1471,6 +1531,7 @@ export default function ReportViewer({
         }}
         loadComparisonYears={loadComparisonYears}
         parameters={groupingOptions}
+        getFilterParameters={getFilterParameters}
         datePresetOptions={getAvailableDatePresetKeys().map((preset) => ({
           value: preset,
           label: labels.datePresets[preset],

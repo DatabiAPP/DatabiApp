@@ -102,6 +102,8 @@ export function buildPivotReport(
         key: pivotColumnKey(value, column.key),
         label: `${column.label} · ${value}`,
         type: aggregation === 'exists' ? 'string' : 'number',
+        exportFormat:
+          aggregation === 'exists' ? undefined : aggregation === 'count' ? 'number' : 'currency',
         render: (cellValue: unknown, row: Record<string, unknown>) =>
           aggregation === 'exists'
             ? String(cellValue ?? '-')
@@ -231,6 +233,7 @@ export function buildReportColumns(
         key: column.key,
         label: column.label,
         type: column.type,
+        exportFormat: column.type === 'number' ? 'currency' : undefined,
         render:
           column.type === 'number'
             ? (value: unknown, row: Record<string, unknown>) =>
@@ -287,6 +290,7 @@ export function buildComparisonColumns(
         key: `current_${column.key}`,
         label: `${column.label} · Actual`,
         type: 'number',
+        exportFormat: 'currency' as const,
         render: (value: unknown, row: Record<string, unknown>) =>
           formatMonetaryValue(value, currencyFormatter, row),
       },
@@ -297,6 +301,7 @@ export function buildComparisonColumns(
             key: `previous_${column.key}${suffix}`,
             label: `${column.label} · ${year}`,
             type: 'number',
+            exportFormat: 'currency' as const,
             render: (value: unknown, row: Record<string, unknown>) =>
               formatMonetaryValue(value, currencyFormatter, row),
           },
@@ -304,6 +309,7 @@ export function buildComparisonColumns(
             key: `change_${column.key}${suffix}`,
             label: `${column.label} · Variación ${year}`,
             type: 'number',
+            exportFormat: 'currency' as const,
             render: (value: unknown, row: Record<string, unknown>) =>
               formatMonetaryValue(value, currencyFormatter, row),
           },
@@ -311,6 +317,7 @@ export function buildComparisonColumns(
             key: `changePercent_${column.key}${suffix}`,
             label: `${column.label} · % ${year}`,
             type: 'number',
+            exportFormat: 'percent' as const,
             render: (value: unknown) => (value == null ? '-' : `${Number(value).toFixed(2)}%`),
           },
         ];

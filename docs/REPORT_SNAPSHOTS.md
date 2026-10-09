@@ -119,3 +119,14 @@ Para retirar completamente esta funcionalidad:
 No eliminar manualmente los registros existentes ni los archivos de Blob
 durante el rollback. Si se necesita conservarlos, deben mantenerse hasta
 decidir una migración o limpieza separada.
+
+
+## Símbolos de moneda en las descargas
+
+Las descargas (Excel/PDF del Client, archivos generados en el Server e «Imprimir reporte») muestran `₡` o `$` según la moneda de **cada fila** (`currency`: `CRC` / `USD`; si no se conoce, el importe va sin símbolo).
+
+- Cada columna exportable lleva un `format` opcional (`currency`, `number`, `percent`). Lo define `reportColumnUtils.ts` (Client) y viaja en `exportColumns`/`sections` del snapshot (validado en `schemas/report.ts`).
+- **Excel**: los importes siguen siendo números; el símbolo viene del formato de celda (`"₡"#,##0.00`), así se pueden sumar.
+- **PDF**: Helvetica no tiene `₡`, por eso se embebe **DejaVu Sans** (licencia libre, `DEJAVU-LICENSE.txt`) solo en las celdas con importes. Client: `public/fonts/DejaVuSans.ttf` (se descarga al exportar; si falla, el PDF usa prefijo `CRC `). Server: `reports/fonts/dejavuSansBase64.ts` (el Server no se empaqueta, por eso va como módulo); se regenera con `scripts/generate-pdf-font.mjs`.
+- **CSV** conserva los números crudos (no está en la UI).
+- Pruebas: `DATABI-Server/tests/exportFormat.test.ts`.

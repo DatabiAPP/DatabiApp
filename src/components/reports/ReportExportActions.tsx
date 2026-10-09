@@ -55,7 +55,7 @@ export default function ReportExportActions({
       if (format === 'excel') {
         exportReportToExcel({ ...options, fileName: `${fileName}.xlsx` });
       } else {
-        exportReportToPdf({ ...options, fileName: `${fileName}.pdf` });
+        await exportReportToPdf({ ...options, fileName: `${fileName}.pdf` });
       }
     } catch {
       toast.error(errorMessage);

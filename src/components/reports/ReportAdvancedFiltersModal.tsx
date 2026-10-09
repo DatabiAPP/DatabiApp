@@ -24,8 +24,11 @@ import {
 import type { ReportParameterDefinition } from '@/api/reportServices';
 import type { ReportFilterDefinition } from '@ikxvxn/databi-sharedtypes';
 import {
+  getDateRangeForPreset,
   isCurrentYearDateRange,
   isValidDisplayDateRange,
+  toDisplayDate,
+  type DatePresetKey,
 } from '@/components/reports/reportDatePresets';
 
 export type ReportFilterOperator =
@@ -65,6 +68,8 @@ interface ReportAdvancedFiltersModalProps {
   dateLabels: { start: string; end: string; period: string; customPeriod: string };
   canComparePreviousYear: boolean;
   availableComparisonYears: number[];
+  /** Se están buscando los años con datos para el período que se edita en el modal. */
+  comparisonYearsLoading: boolean;
   comparisonYears: number[];
   groupBy: { key: string; direction: 'asc' | 'desc' }[];
   filters: ReportFilterState[];
@@ -91,6 +96,8 @@ interface ReportAdvancedFiltersModalProps {
     close: string;
     comparePreviousYear: string;
     comparePreviousYearDescription: string;
+    comparisonYearsLoading: string;
+    comparisonYearsNone: string;
     operators: Record<ReportFilterOperator, string>;
   };
   onDatePresetChange: (value: string) => void;
@@ -124,6 +131,7 @@ interface ReportAdvancedFiltersProps extends Omit<
   | 'groupBy'
   | 'filters'
   | 'comparisonYears'
+  | 'comparisonYearsLoading'
   | 'onDatePresetChange'
   | 'onStartDateChange'
   | 'onEndDateChange'
@@ -132,6 +140,13 @@ interface ReportAdvancedFiltersProps extends Omit<
   | 'onComparisonYearsChange'
 > {
   value: ReportAdvancedFiltersValue;
+  /** Rango (dd/mm/aaaa) al que vuelve la opción «Sin período». */
+  defaultRange: { start: string; end: string };
+  /**
+   * Años anteriores con datos para un rango de fechas. Sirve para ofrecer la comparación sobre el
+   * rango que se edita en el modal, que puede no ser el que ya está aplicado al reporte.
+   */
+  loadComparisonYears?: (startDateInput: string, endDateInput: string) => Promise<number[]>;
   triggerLabel: string;
   onApply: (value: ReportAdvancedFiltersValue) => void;
 }
@@ -176,6 +191,7 @@ export default function ReportAdvancedFiltersModal({
   dateLabels,
   canComparePreviousYear,
   availableComparisonYears,
+  comparisonYearsLoading,
   comparisonYears,
   groupBy,
   filters,
@@ -281,7 +297,17 @@ export default function ReportAdvancedFiltersModal({
                       Selecciona uno o varios años para comparar este mismo período.
                     </p>
                   </div>
-                  {canCompareCurrentRange && availableComparisonYears.length > 0 && (
+                  {canCompareCurrentRange && comparisonYearsLoading && (
+                    <p className="text-xs text-muted-foreground" role="status">
+                      {labels.comparisonYearsLoading}
+                    </p>
+                  )}
+                  {canCompareCurrentRange &&
+                    !comparisonYearsLoading &&
+                    availableComparisonYears.length === 0 && (
+                      <p className="text-xs text-muted-foreground">{labels.comparisonYearsNone}</p>
+                    )}
+                  {canCompareCurrentRange && !comparisonYearsLoading && availableComparisonYears.length > 0 && (
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm text-muted-foreground">Comparar con:</span>
@@ -604,19 +630,79 @@ export default function ReportAdvancedFiltersModal({
   );
 }
 
+// Entre el momento de teclear una fecha y el de pedir los años al servidor se espera un poco.
+const COMPARISON_YEARS_DEBOUNCE_MS = 400;
+
+type DraftPatch = Partial<ReportAdvancedFiltersValue>;
+
+// La comparación solo existe para rangos dentro del año actual: si el borrador sale de ahí, las
+// selecciones de años dejan de tener sentido y se descartan (si no, «Aplicar» quedaría bloqueado).
+function patchDraft(current: ReportAdvancedFiltersValue, patch: DraftPatch): ReportAdvancedFiltersValue {
+  const next = { ...current, ...patch };
+  return isCurrentYearDateRange(next.startDateInput, next.endDateInput)
+    ? next
+    : { ...next, comparisonYears: [] };
+}
+
 export function ReportAdvancedFilters({
   value,
   triggerLabel,
   onApply,
   labels,
+  defaultRange,
+  loadComparisonYears,
   ...modalProps
 }: ReportAdvancedFiltersProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
+  const [fetchedYears, setFetchedYears] = useState<{ key: string; years: number[] } | null>(null);
 
   useEffect(() => {
     if (!open) setDraft(value);
   }, [open, value]);
+
+  useEffect(() => {
+    if (!open) setFetchedYears(null);
+  }, [open]);
+
+  // Los años con datos que conoce el reporte son los del rango YA aplicado. Si en el modal se edita
+  // otro rango (por ejemplo, tras cambiar las fechas fuera del modal), hay que consultarlos para ese.
+  const draftRangeKey = `${draft.startDateInput}|${draft.endDateInput}`;
+  const appliedRangeKey = `${value.startDateInput}|${value.endDateInput}`;
+  const draftComparable = isCurrentYearDateRange(draft.startDateInput, draft.endDateInput);
+  const needsFetch =
+    open && draftComparable && draftRangeKey !== appliedRangeKey && Boolean(loadComparisonYears);
+
+  useEffect(() => {
+    if (!needsFetch || !loadComparisonYears || fetchedYears?.key === draftRangeKey) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      loadComparisonYears(draft.startDateInput, draft.endDateInput)
+        .then((years) => !cancelled && setFetchedYears({ key: draftRangeKey, years }))
+        .catch(() => !cancelled && setFetchedYears({ key: draftRangeKey, years: [] }));
+    }, COMPARISON_YEARS_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [needsFetch, loadComparisonYears, fetchedYears, draftRangeKey, draft.startDateInput, draft.endDateInput]);
+
+  const fetchedForDraft = fetchedYears?.key === draftRangeKey ? fetchedYears.years : null;
+  const comparisonYearsLoading = needsFetch && fetchedForDraft === null;
+  const availableForDraft = !draftComparable
+    ? []
+    : draftRangeKey === appliedRangeKey
+      ? modalProps.availableComparisonYears
+      : (fetchedForDraft ?? []);
+
+  // Una vez conocidos los años del rango editado, se quitan los seleccionados que no tienen datos.
+  useEffect(() => {
+    if (!open || fetchedForDraft === null) return;
+    setDraft((current) => {
+      const kept = current.comparisonYears.filter((year) => fetchedForDraft.includes(year));
+      return kept.length === current.comparisonYears.length ? current : { ...current, comparisonYears: kept };
+    });
+  }, [open, fetchedForDraft]);
 
   return (
     <>
@@ -640,7 +726,8 @@ export function ReportAdvancedFilters({
         datePresetClear={modalProps.datePresetClear}
         dateLabels={modalProps.dateLabels}
         canComparePreviousYear={modalProps.canComparePreviousYear}
-        availableComparisonYears={modalProps.availableComparisonYears}
+        availableComparisonYears={availableForDraft}
+        comparisonYearsLoading={comparisonYearsLoading}
         comparisonYears={draft.comparisonYears}
         disabled={modalProps.disabled}
         labels={labels}
@@ -667,27 +754,38 @@ export function ReportAdvancedFilters({
           setDraft((current) => ({ ...current, comparisonYears }))
         }
         onDatePresetChange={(datePreset) =>
-          setDraft((current) => ({
-            ...current,
-            datePreset: datePreset === '__custom__' || datePreset === '__none__' ? '' : datePreset,
-            customPeriodActive: datePreset === '__custom__' ? true : false,
-          }))
+          setDraft((current) => {
+            if (datePreset === '__custom__') {
+              return patchDraft(current, { datePreset: '', customPeriodActive: true });
+            }
+            if (datePreset === '__none__') {
+              return patchDraft(current, {
+                datePreset: '',
+                customPeriodActive: false,
+                startDateInput: defaultRange.start,
+                endDateInput: defaultRange.end,
+              });
+            }
+            // Al elegir un período predefinido las fechas del modal pasan a ser las de ese período
+            // (antes seguían mostrando las anteriores y la comparación quedaba deshabilitada).
+            const range = getDateRangeForPreset(datePreset as DatePresetKey);
+            return patchDraft(current, {
+              datePreset,
+              customPeriodActive: false,
+              startDateInput: toDisplayDate(range.startDate),
+              endDateInput: toDisplayDate(range.endDate),
+            });
+          })
         }
         onStartDateChange={(startDateInput) =>
-          setDraft((current) => ({
-            ...current,
-            startDateInput,
-            datePreset: '',
-            customPeriodActive: false,
-          }))
+          setDraft((current) =>
+            patchDraft(current, { startDateInput, datePreset: '', customPeriodActive: false })
+          )
         }
         onEndDateChange={(endDateInput) =>
-          setDraft((current) => ({
-            ...current,
-            endDateInput,
-            datePreset: '',
-            customPeriodActive: false,
-          }))
+          setDraft((current) =>
+            patchDraft(current, { endDateInput, datePreset: '', customPeriodActive: false })
+          )
         }
         onGroupByChange={(groupBy) => setDraft((current) => ({ ...current, groupBy }))}
         onFiltersChange={(filters) => setDraft((current) => ({ ...current, filters }))}

@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   ChevronLeft,
   ChevronRight,
-  Download,
   FileDown,
   FileSpreadsheet,
   FilterX,
@@ -48,6 +47,7 @@ import ReportSelector from '@/components/reports/ReportSelector';
 import ReportComparisonTable from '@/components/reports/ReportComparisonTable';
 import ReportComparisonTotals from '@/components/reports/ReportComparisonTotals';
 import ReportExportActions from '@/components/reports/ReportExportActions';
+import ReportFilesList from '@/components/reports/ReportFilesList';
 import ReportPrintTable from '@/components/reports/ReportPrintTable';
 import {
   ReportAdvancedFilters,
@@ -227,6 +227,19 @@ interface ReportViewerLabels {
   reportFileCompleted: string;
   reportFileFailed: string;
   reportFileDownload: string;
+  reportFileActions: string;
+  reportFileFormatExcel: string;
+  reportFileFormatPdf: string;
+  reportFilePreview: string;
+  reportFilePreviewTitle: string;
+  reportFilePreviewLoading: string;
+  reportFilePreviewError: string;
+  reportFilePreviewEmpty: string;
+  reportFilePreviewClose: string;
+  reportFilePreviewTruncated: (shown: number, total: number) => string;
+  reportFilesPagination: string;
+  comparisonYearsLoading: string;
+  comparisonYearsNone: string;
   reportFileDelete: string;
   reportFileGenerated: string;
   reportFileDeleted: string;
@@ -622,7 +635,6 @@ export default function ReportViewer({
       selectedReport,
       activeComparisonYear,
       shouldShowAllComparisonYears,
-      showAllComparisonYears,
     ]
   );
 
@@ -914,6 +926,7 @@ export default function ReportViewer({
         columns: reportColumns.map((column) => ({
           key: column.key,
           label: column.label,
+          format: column.exportFormat,
         })),
         sections: exportSections,
       });
@@ -1230,6 +1243,36 @@ export default function ReportViewer({
     clearError();
   };
 
+  // Años anteriores con datos para el rango que se edita en el modal de filtros avanzados. El reporte
+  // solo conoce los del rango ya aplicado, así que se consultan aparte (sin pedir comparación).
+  const loadComparisonYears = useCallback(
+    async (startDateInput: string, endDateInput: string): Promise<number[]> => {
+      const start = toIsoDateFromDisplay(startDateInput);
+      const end = toIsoDateFromDisplay(endDateInput);
+      if (!selectedReport || !selectedSourceId || !start || !end) return [];
+      const response = await exportReport(selectedReport, {
+        externalDbId: selectedSourceId,
+        currency: currencyFilter,
+        filters: { startDate: toBackendDate(start), endDate: toBackendDate(end) },
+      });
+      return response.comparisonOptions?.availableYears ?? [];
+    },
+    [currencyFilter, exportReport, selectedReport, selectedSourceId]
+  );
+
+  // Si las fechas salen del año actual (se cambian fuera del modal, con un período predefinido o
+  // al cargar una plantilla), la comparación ya no aplica: se descarta en vez de dejar años
+  // seleccionados que el modal no puede mostrar ni aplicar.
+  const comparisonYearsCount = comparisonYears.length;
+  useEffect(() => {
+    if (comparisonYearsCount === 0) return;
+    if (isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))) return;
+    setComparisonYears([]);
+    setComparison(null);
+    setPrintComparisonRows(null);
+    setActiveComparisonYear(null);
+    setShowAllComparisonYears(false);
+  }, [startDate, endDate, comparisonYearsCount]);
   const handleReportChange = (reportKey: string) => {
     setSelectedReportKey(reportKey);
     setSummary(null);
@@ -1416,6 +1459,11 @@ export default function ReportViewer({
         dateFilters={dateFilters}
         canComparePreviousYear={canComparePreviousYear}
         availableComparisonYears={availableComparisonYears}
+        defaultRange={{
+          start: toDisplayDate(initialRange.startDate),
+          end: toDisplayDate(initialRange.endDate),
+        }}
+        loadComparisonYears={loadComparisonYears}
         parameters={groupingOptions}
         datePresetOptions={getAvailableDatePresetKeys().map((preset) => ({
           value: preset,
@@ -1452,6 +1500,8 @@ export default function ReportViewer({
           close: labels.close,
           comparePreviousYear: labels.comparePreviousYear,
           comparePreviousYearDescription: labels.comparePreviousYearDescription,
+          comparisonYearsLoading: labels.comparisonYearsLoading,
+          comparisonYearsNone: labels.comparisonYearsNone,
           operators: labels.filterOperators,
         }}
         disabled={!selectedSourceId || !selectedReportKey || loading}
@@ -1550,11 +1600,11 @@ export default function ReportViewer({
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => void handleGenerateSnapshot('xlsx')}>
                   <FileSpreadsheet />
-                  {labels.downloadExcel}
+                  {labels.reportFileFormatExcel}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void handleGenerateSnapshot('pdf')}>
                   <FileDown />
-                  PDF
+                  {labels.reportFileFormatPdf}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1574,66 +1624,45 @@ export default function ReportViewer({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="overflow-x-auto border-t border-border">
-            {snapshotsLoading && snapshots.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">{labels.loading}</p>
-            ) : snapshots.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">{labels.noReportFiles}</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left">
-                    <th className="px-4 py-2">{labels.savedReport}</th>
-                    <th className="px-4 py-2">{labels.reportFileFormat}</th>
-                    <th className="px-4 py-2">{labels.reportFileDate}</th>
-                    <th className="px-4 py-2">{labels.reportFileStatus}</th>
-                    <th className="px-4 py-2">{labels.reportFileDownload}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {snapshots.map((snapshot) => (
-                    <tr key={snapshot.id} className="border-b border-border last:border-0">
-                      <td className="px-4 py-2">{snapshot.reportName}</td>
-                      <td className="px-4 py-2">
-                        {snapshot.format === 'xlsx' ? labels.downloadExcel : 'PDF'}
-                      </td>
-                      <td className="px-4 py-2">
-                        {new Intl.DateTimeFormat('es-CR', {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        }).format(new Date(snapshot.generatedAt ?? snapshot.createdAt))}
-                      </td>
-                      <td className="px-4 py-2">
-                        {snapshot.status === 'pending'
-                          ? labels.reportFilePending
-                          : snapshot.status === 'completed'
-                            ? labels.reportFileCompleted
-                            : labels.reportFileFailed}
-                      </td>
-                      <td className="px-4 py-2">
-                        <div className="flex items-center gap-1">
-                          <ActionButton
-                            variant="outline"
-                            icon={<Download />}
-                            aria-label={`${labels.reportFileDownload}: ${snapshot.reportName}`}
-                            disabled={snapshot.status !== 'completed'}
-                            onClick={() => void handleDownloadSnapshot(snapshot)}
-                          />
-                          <ActionButton
-                            variant="outline"
-                            color="danger"
-                            icon={<Trash2 />}
-                            aria-label={`${labels.reportFileDelete}: ${snapshot.reportName}`}
-                            onClick={() => void handleDeleteSnapshot(snapshot)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </CollapsibleContent>
+            <ReportFilesList
+              snapshots={snapshots}
+              loading={snapshotsLoading}
+              onDownload={(snapshot) => void handleDownloadSnapshot(snapshot)}
+              onDelete={(snapshot) => void handleDeleteSnapshot(snapshot)}
+              labels={{
+                loading: labels.loading,
+                empty: labels.noReportFiles,
+                name: labels.savedReport,
+                format: labels.reportFileFormat,
+                date: labels.reportFileDate,
+                status: labels.reportFileStatus,
+                actions: labels.reportFileActions,
+                formatExcel: labels.reportFileFormatExcel,
+                formatPdf: labels.reportFileFormatPdf,
+                pending: labels.reportFilePending,
+                completed: labels.reportFileCompleted,
+                failed: labels.reportFileFailed,
+                download: labels.reportFileDownload,
+                preview: labels.reportFilePreview,
+                remove: labels.reportFileDelete,
+                pagination: {
+                  ariaLabel: labels.reportFilesPagination,
+                  previousText: commonLabels.previous,
+                  nextText: commonLabels.next,
+                  goToPageText: commonLabels.ariaLabels.goToPage,
+                },
+                previewDialog: {
+                  title: labels.reportFilePreviewTitle,
+                  loading: labels.reportFilePreviewLoading,
+                  error: labels.reportFilePreviewError,
+                  empty: labels.reportFilePreviewEmpty,
+                  truncated: labels.reportFilePreviewTruncated,
+                  download: labels.reportFileDownload,
+                  close: labels.reportFilePreviewClose,
+                },
+              }}
+            />
+          </div>        </CollapsibleContent>
       </Collapsible>
 
       <Dialog
@@ -1714,7 +1743,7 @@ export default function ReportViewer({
               <div className="flex justify-between gap-4 border-t border-border pt-2">
                 <dt className="text-muted-foreground">{labels.reportFileFormat}</dt>
                 <dd className="font-medium">
-                  {pendingSnapshotFormat === 'xlsx' ? labels.downloadExcel : 'PDF'}
+                  {pendingSnapshotFormat === 'xlsx' ? labels.reportFileFormatExcel : labels.reportFileFormatPdf}
                 </dd>
               </div>
             </dl>

@@ -1,6 +1,10 @@
+import type { ReportExportValueFormat } from './reportExportFormat';
+
 export interface ReportExportColumn {
   key: string;
   label: string;
+  /** Si es una moneda, un número o un porcentaje: define cómo se escribe al exportar. */
+  format?: ReportExportValueFormat;
 }
 
 export interface ReportExportSection {

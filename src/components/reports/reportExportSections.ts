@@ -19,7 +19,7 @@ export function buildExportSections(
   const summaryRows = buildSummaryRows(reportColumns, summary);
   const exportColumns = reportColumns
     .filter((column) => column.key !== 'rowType')
-    .map(({ key, label }) => ({ key, label }));
+    .map(({ key, label, exportFormat }) => ({ key, label, format: exportFormat }));
 
   return [
     {
@@ -31,7 +31,11 @@ export function buildExportSections(
       ? [
           {
             title: labels.comparison,
-            columns: comparisonColumns.map(({ key, label }) => ({ key, label })),
+            columns: comparisonColumns.map(({ key, label, exportFormat }) => ({
+              key,
+              label,
+              format: exportFormat,
+            })),
             rows: comparison.data,
             kind: 'comparison' as const,
           },

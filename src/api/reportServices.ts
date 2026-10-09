@@ -32,7 +32,7 @@ export type ReportSnapshotFormat = 'xlsx' | 'pdf';
 export type ReportSnapshotStatus = 'pending' | 'completed' | 'failed';
 export interface ReportSnapshotExportSection {
   title: string;
-  columns: Array<{ key: string; label: string }>;
+  columns: Array<{ key: string; label: string; format?: 'currency' | 'number' | 'percent' }>;
   rows: Record<string, unknown>[];
   kind?: 'table' | 'comparison';
 }
@@ -79,7 +79,7 @@ export interface CreateReportSnapshotPayload {
   filters?: Record<string, unknown>;
   visibleColumns?: string[];
   rows?: Record<string, unknown>[];
-  columns?: Array<{ key: string; label: string }>;
+  columns?: Array<{ key: string; label: string; format?: 'currency' | 'number' | 'percent' }>;
   sections?: ReportSnapshotExportSection[];
 }
 

@@ -428,6 +428,16 @@ export const es = {
             total: 'Total',
           },
         },
+        sales: {
+          name: 'Ventas netas',
+          columns: {
+            date: 'Fecha',
+            invoiceBilling: 'Facturas',
+            salesReceiptBilling: 'Recibos de venta',
+            creditMemoBilling: 'Notas de crédito',
+            netSales: 'Ventas netas',
+          },
+        },
         'billing-payments-by-customer': {
           name: 'Facturación y pagos por cliente',
           columns: {

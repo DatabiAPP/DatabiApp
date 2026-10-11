@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 /**
- * Middleware de protección de rutas.
+ * Middleware de protección de rutas y de Content-Security-Policy.
  *
  * - Las rutas públicas (/login, /auth/...) se dejan pasar siempre.
  * - El resto requieren la cookie de sesión.
  *   Si no existe se redirige a /login.
+ * - Toda respuesta que pasa recibe un CSP con un nonce nuevo por petición.
  *
  * La validación real de la sesión la hace el servidor Express;
  * aquí solo verificamos que la cookie existe para evitar flashes
@@ -24,6 +25,45 @@ function isPublic(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
+// Todo el tráfico al backend pasa por el rewrite same-origin /backend, no hay
+// fuentes ni scripts de terceros: por eso 'self' basta. Si se agrega un origen
+// externo, documentarlo en docs/SECURITY_HEADERS.md.
+function buildCsp(nonce: string): string {
+  const isDev = process.env.NODE_ENV === 'development';
+  return [
+    "default-src 'self'",
+    // 'strict-dynamic' deja cargar los chunks que cargan los scripts con nonce.
+    // 'unsafe-eval' solo en dev: React/Next lo necesitan para el overlay de errores y HMR.
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
+    // Los componentes (Radix, gráficos) emiten estilos inline; los scripts sí van estrictos.
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data:",
+    "font-src 'self'",
+    `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
+    // La vista previa de un PDF de reporte se muestra en un <iframe> con una URL blob: creada por la
+    // propia app; ningún otro origen puede embeberse.
+    "frame-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+function nextWithCsp(req: NextRequest): NextResponse {
+  const nonce = btoa(crypto.randomUUID());
+  const csp = buildCsp(nonce);
+
+  // Next lee el nonce de la cabecera CSP de la *request* y lo aplica a sus scripts.
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', csp);
+
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  res.headers.set('Content-Security-Policy', csp);
+  return res;
+}
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -38,7 +78,7 @@ export function middleware(req: NextRequest) {
         return NextResponse.redirect(cleanUrl);
       }
     }
-    return NextResponse.next();
+    return nextWithCsp(req);
   }
 
   const sessionCookie = req.cookies.get(SESSION_MARKER_COOKIE_NAME);
@@ -48,7 +88,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  return nextWithCsp(req);
 }
 
 export const config = {

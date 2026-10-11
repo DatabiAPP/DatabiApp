@@ -1,5 +1,5 @@
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
-import { API_BASE_URL } from '@/config/api';
+import { API_BASE_URL, AUTH_PATH } from '@/config/api';
 
 const LANG = process.env.NEXT_PUBLIC_DEFAULT_LANG || 'es';
 const DEFAULT_API_TIMEOUT_MS = 15_000;
@@ -8,11 +8,26 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    public readonly code?: ReportErrorResponse['code']
+    public readonly code?: ReportErrorResponse['code'] | (string & {})
   ) {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+let redirectingToLogin = false;
+
+// Una sesión que el backend ya no acepta (expiró, se revocó o es una cookie anterior a la firma)
+// devuelve 401. Se limpia el marcador del frontend —si no, el middleware seguiría dejando
+// entrar y se vería una app llena de errores— y se vuelve a /login. Las rutas /auth/* quedan
+// fuera: allí un 401 es una respuesta normal (p. ej. credenciales incorrectas).
+function handleUnauthorized(status: number, endpoint: string): void {
+  if (status !== 401 || redirectingToLogin || endpoint.startsWith(AUTH_PATH)) return;
+  if (typeof window === 'undefined' || window.location.pathname === '/login') return;
+  redirectingToLogin = true;
+  void fetch('/api/auth/marker', { method: 'DELETE' }).finally(() => {
+    window.location.assign('/login');
+  });
 }
 
 export interface ApiFetchOptions extends RequestInit {
@@ -65,8 +80,9 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
     window.clearTimeout(timeoutId);
   }
   if (!res.ok) {
+    handleUnauthorized(res.status, endpoint);
     let message: string;
-    let code: ReportErrorResponse['code'] | undefined;
+    let code: ReportErrorResponse['code'] | (string & {}) | undefined;
     try {
       const body = (await res.json()) as Partial<ReportErrorResponse> & {
         message?: string;
@@ -78,5 +94,49 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
     }
     throw new ApiError(message, res.status, code);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+export async function apiFetchBlob(
+  endpoint: string,
+  options: ApiFetchOptions = {}
+): Promise<Blob> {
+  const { timeoutMs = DEFAULT_API_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort('timeout'), timeoutMs);
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort(externalSignal.reason);
+    else
+      externalSignal.addEventListener('abort', () => controller.abort(externalSignal.reason), {
+        once: true,
+      });
+  }
+  try {
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...fetchOptions,
+      cache: 'no-store',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept-Language': LANG,
+        ...fetchOptions.headers,
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      handleUnauthorized(res.status, endpoint);
+      let message = `${res.status}: ${res.statusText}`;
+      try {
+        const body = (await res.json()) as { error?: string; message?: string };
+        message = body.error ?? body.message ?? message;
+      } catch {
+        // Preserve the HTTP status when the response is not JSON.
+      }
+      throw new ApiError(message, res.status);
+    }
+    return res.blob();
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }

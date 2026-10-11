@@ -30,6 +30,9 @@ import { getSession } from '@/api/authService';
  *   return <>{children}</>;
  * }
  */
+// Páginas públicas que se usan sin sesión: no deben mandar al usuario a /login.
+const PAGES_WITHOUT_SESSION = ['/auth/verify-email', '/auth/reset-password'];
+
 export function useInitialSessionSync() {
   const dispatch = useAppDispatch();
   const router = useRouter();
@@ -65,7 +68,7 @@ export function useInitialSessionSync() {
         }
 
         dispatch(clearSession());
-        router.replace('/login');
+        if (!PAGES_WITHOUT_SESSION.includes(window.location.pathname)) router.replace('/login');
       } catch {
         retry();
         console.debug('[AUTH] No active session found');

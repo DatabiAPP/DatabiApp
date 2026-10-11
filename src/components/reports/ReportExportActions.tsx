@@ -27,6 +27,7 @@ interface ReportExportActionsProps {
   printLabel: string;
   exportLabel: string;
   errorMessage: string;
+  disabled?: boolean;
 }
 
 type ExportFormat = 'excel' | 'pdf' | 'print';
@@ -41,6 +42,7 @@ export default function ReportExportActions({
   printLabel,
   exportLabel,
   errorMessage,
+  disabled = false,
 }: ReportExportActionsProps) {
   const [activeFormat, setActiveFormat] = useState<ExportFormat | null>(null);
   const hasExportableSections = sections.some((section) => section.rows.length > 0);
@@ -53,7 +55,7 @@ export default function ReportExportActions({
       if (format === 'excel') {
         exportReportToExcel({ ...options, fileName: `${fileName}.xlsx` });
       } else {
-        exportReportToPdf({ ...options, fileName: `${fileName}.pdf` });
+        await exportReportToPdf({ ...options, fileName: `${fileName}.pdf` });
       }
     } catch {
       toast.error(errorMessage);
@@ -98,7 +100,7 @@ export default function ReportExportActions({
             <ActionButton
               variant="primary"
               icon={<Download />}
-              disabled={activeFormat !== null || !hasExportableSections}
+              disabled={disabled || activeFormat !== null || !hasExportableSections}
               loading={activeFormat !== null}
             >
               {exportLabel}
@@ -113,7 +115,7 @@ export default function ReportExportActions({
             <FloatingActionButton
               icon={Download}
               ariaLabel={exportLabel}
-              disabled={activeFormat !== null || !hasExportableSections}
+              disabled={disabled || activeFormat !== null || !hasExportableSections}
             />
           </DropdownMenuTrigger>
           {menuContent('end')}

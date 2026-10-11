@@ -102,6 +102,8 @@ export function buildPivotReport(
         key: pivotColumnKey(value, column.key),
         label: `${column.label} · ${value}`,
         type: aggregation === 'exists' ? 'string' : 'number',
+        exportFormat:
+          aggregation === 'exists' ? undefined : aggregation === 'count' ? 'number' : 'currency',
         render: (cellValue: unknown, row: Record<string, unknown>) =>
           aggregation === 'exists'
             ? String(cellValue ?? '-')
@@ -231,6 +233,7 @@ export function buildReportColumns(
         key: column.key,
         label: column.label,
         type: column.type,
+        exportFormat: column.type === 'number' ? 'currency' : undefined,
         render:
           column.type === 'number'
             ? (value: unknown, row: Record<string, unknown>) =>
@@ -245,14 +248,15 @@ export function buildComparisonColumns(
   comparison: ReportComparisonResponse | null,
   labels: ComparisonColumnLabels,
   currencyFormatter: Intl.NumberFormat,
-  activeComparisonYear?: number
+  activeComparisonYear?: number,
+  requestedYears?: number[]
 ): TableColumn[] {
-  if (!comparison) return [];
+  if (!comparison && !requestedYears?.length) return [];
 
   const baseColumns = (selectedReport?.columns ?? []).filter((column) => column.type === 'number');
   const comparisonYears = [
     ...new Set(
-      comparison.data.flatMap((row) =>
+      requestedYears?.length ? requestedYears.map(String) : (comparison?.data ?? []).flatMap((row) =>
         Object.keys(row)
           .filter((key) => key.startsWith('previous_'))
           .map((key) => key.match(/_(\d{4})$/)?.[1])
@@ -260,15 +264,20 @@ export function buildComparisonColumns(
       )
     ),
   ];
+  const selectedYear =
+    activeComparisonYear !== undefined && comparisonYears.includes(String(activeComparisonYear))
+      ? String(activeComparisonYear)
+      : undefined;
   const years =
     comparisonYears.length > 0
-      ? activeComparisonYear === undefined
+      ? selectedYear === undefined
         ? comparisonYears
-        : [String(activeComparisonYear)]
-      : [comparison.periods.previous.key];
+        : [selectedYear]
+      : [comparison?.periods.previous.key ?? ''];
   return [
     { key: 'comparisonLabel', label: labels.comparison },
-    ...(comparison.data.some((row) => 'currency' in row)
+    ...((comparison?.data ?? []).some((row) => 'currency' in row) ||
+    selectedReport?.columns?.some((column) => column.key === 'currency')
       ? [
           {
             key: 'currency',
@@ -283,6 +292,7 @@ export function buildComparisonColumns(
         key: `current_${column.key}`,
         label: `${column.label} · Actual`,
         type: 'number',
+        exportFormat: 'currency' as const,
         render: (value: unknown, row: Record<string, unknown>) =>
           formatMonetaryValue(value, currencyFormatter, row),
       },
@@ -293,6 +303,7 @@ export function buildComparisonColumns(
             key: `previous_${column.key}${suffix}`,
             label: `${column.label} · ${year}`,
             type: 'number',
+            exportFormat: 'currency' as const,
             render: (value: unknown, row: Record<string, unknown>) =>
               formatMonetaryValue(value, currencyFormatter, row),
           },
@@ -300,6 +311,7 @@ export function buildComparisonColumns(
             key: `change_${column.key}${suffix}`,
             label: `${column.label} · Variación ${year}`,
             type: 'number',
+            exportFormat: 'currency' as const,
             render: (value: unknown, row: Record<string, unknown>) =>
               formatMonetaryValue(value, currencyFormatter, row),
           },
@@ -307,6 +319,7 @@ export function buildComparisonColumns(
             key: `changePercent_${column.key}${suffix}`,
             label: `${column.label} · % ${year}`,
             type: 'number',
+            exportFormat: 'percent' as const,
             render: (value: unknown) => (value == null ? '-' : `${Number(value).toFixed(2)}%`),
           },
         ];
@@ -328,6 +341,7 @@ export function buildMultiComparisonResponse(
       const target = rows.get(key) ?? {
         comparisonType: row.comparisonType,
         comparisonLabel: row.comparisonLabel,
+        filterValues: row.filterValues,
         ...(row.currency !== undefined ? { currency: row.currency } : {}),
       };
       Object.keys(row).forEach((field) => {

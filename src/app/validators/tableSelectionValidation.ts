@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { getLocaleTexts } from '@/i18n';
 
 export type TableSelectionValidationResult = { message: string } | null;

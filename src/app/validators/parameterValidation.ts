@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import type { getLocaleTexts } from '@/i18n';
 

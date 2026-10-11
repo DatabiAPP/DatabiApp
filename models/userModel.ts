@@ -12,6 +12,17 @@ export interface IUser extends Document {
   googleId?: string;
   avatarUrl?: string;
   roles: string[];
+  /**
+   * `false` = cuenta nueva pendiente de verificar el correo (no puede iniciar sesión).
+   * `undefined` = cuenta anterior a la verificación de correo: se acepta (decisión explícita).
+   */
+  emailVerified?: boolean;
+  emailVerifiedAt?: Date;
+  emailVerification?: { tokenHash?: string; expiresAt?: Date; sentAt?: Date };
+  passwordReset?: { tokenHash?: string; expiresAt?: Date; sentAt?: Date };
+  passwordChangedAt?: Date;
+  /** Las sesiones emitidas antes de esta fecha ya no valen (se fija al restablecer la contraseña). */
+  sessionsValidAfter?: Date;
   createdAt: Date;
   lastLogin: Date | null;
   loginTries: number;
@@ -33,6 +44,21 @@ const UserSchema = new Schema<IUser>({
   googleId:     { type: String, sparse: true, index: true },
   avatarUrl:    { type: String },
   roles:        { type: [String], default: ['admin'] },
+  // Sin default a propósito: las cuentas existentes no tienen el campo y siguen entrando.
+  emailVerified:   { type: Boolean },
+  emailVerifiedAt: { type: Date },
+  emailVerification: {
+    tokenHash: { type: String, index: true, sparse: true },
+    expiresAt: { type: Date },
+    sentAt:    { type: Date },
+  },
+  passwordReset: {
+    tokenHash: { type: String, index: true, sparse: true },
+    expiresAt: { type: Date },
+    sentAt:    { type: Date },
+  },
+  passwordChangedAt:  { type: Date },
+  sessionsValidAfter: { type: Date },
   createdAt:    { type: Date, default: Date.now },
   lastLogin:    { type: Date, default: null },
   loginTries:   { type: Number, default: 0 },
@@ -48,6 +74,8 @@ UserSchema.set('toJSON', {
     }
     (ret as unknown as Record<string, unknown>).passwordHash = undefined;
     delete ret.googleId;
+    delete (ret as unknown as Record<string, unknown>).emailVerification;
+    delete (ret as unknown as Record<string, unknown>).passwordReset;
     (ret as unknown as Record<string, unknown>).loginTries = undefined;
     return ret;
   },

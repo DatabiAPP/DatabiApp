@@ -95,6 +95,11 @@ export const es = {
   ERR_SYNC_IN_PROGRESS: (dbName: string) => `${dbName} - Sincronización ya en progreso`,
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',
   ERR_CRON_UNAUTHORIZED: 'No autorizado',
+  ERR_ORIGIN_NOT_ALLOWED: 'Origen no permitido',
+  ERR_VALIDATION: (path: string, reason: string) => `Datos inválidos en "${path}": ${reason}`,
+  ERR_PAYLOAD_TOO_DEEP: 'La solicitud tiene una estructura demasiado anidada',
+  ERR_RATE_LIMITED: 'Demasiadas solicitudes. Espera unos minutos e intenta de nuevo.',
+  ERR_CSRF_BLOCKED: 'Petición bloqueada: no proviene de un origen de confianza',
 
   // General
   ERR_DUPLICATE_ENTITY: 'Entidad ya existe (duplicate key)',
@@ -127,6 +132,7 @@ export const es = {
 
   // Auth
   AUTH_INVALID_TOKEN: 'Token de autenticación inválido o expirado',
+  AUTH_SESSION_REQUIRED: 'Sesión requerida. Inicia sesión para continuar.',
   AUTH_INVALID_CREDENTIALS: 'Email o contraseña incorrectos',
   AUTH_EMAIL_ALREADY_EXISTS: 'El correo electrónico ya está registrado',
   AUTH_REGISTER_FAILED: 'Error al crear la cuenta',
@@ -138,6 +144,29 @@ export const es = {
   AUTH_CODE_REQUIRED: 'Código de autorización requerido',
   AUTH_DOMAIN_NOT_ALLOWED: 'El dominio de tu cuenta no está autorizado para acceder a Databi',
   AUTH_USER_NOT_PROVISIONED: 'Tu cuenta no ha sido habilitada. Contacta al administrador.',
+  AUTH_OAUTH_STATE_INVALID: 'La solicitud de inicio de sesión no es válida o expiró. Intenta de nuevo.',
+  AUTH_INPUT_INVALID: 'Los datos enviados no son válidos',
+  AUTH_EMAIL_NOT_VERIFIED: 'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.',
+  AUTH_VERIFICATION_TOKEN_INVALID: 'El enlace de verificación no es válido, ya fue usado o venció. Si tu cuenta ya está verificada, inicia sesión; si no, solicita uno nuevo.',
+  AUTH_VERIFICATION_RESENT: 'Si existe una cuenta pendiente de verificar con ese correo, enviamos un nuevo enlace.',
+  AUTH_RESET_TOKEN_INVALID: 'El enlace para restablecer la contraseña no es válido, ya fue usado o venció. Solicita uno nuevo.',
+  AUTH_RESET_REQUESTED: 'Si existe una cuenta con ese correo, enviamos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada.',
+  AUTH_PASSWORD_REUSED: 'La contraseña nueva no puede ser igual a la actual.',
+  AUTH_MAIL_UNAVAILABLE: 'El envío de correos no está disponible en este momento. Intenta más tarde.',
+  AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
+  AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',
+  AUTH_PASSWORD_WEAK: (reasons: string[]) => `La contraseña no cumple la política de seguridad: ${reasons.join('; ')}.`,
+  PASSWORD_RULES: {
+    min_length: 'debe tener al menos 12 caracteres',
+    max_bytes: 'es demasiado larga (máximo 72 bytes)',
+    control_chars: 'no puede contener caracteres de control',
+    char_classes: 'combina mayúsculas, minúsculas, números y símbolos (al menos 3 tipos) o usa una frase de 16 o más caracteres',
+    distinct_chars: 'usa más caracteres distintos',
+    repeated_run: 'no repitas el mismo carácter más de 3 veces seguidas',
+    sequence: 'evita secuencias como 12345, abcde o qwerty',
+    common_password: 'es una contraseña común o predecible',
+    personal_info: 'no puede contener tu correo ni el nombre de tu negocio',
+  },
 
   // Reports
   REPORT_START_DATE_REQUIRED: 'startDate es requerido',
@@ -172,4 +201,10 @@ export const es = {
     'No se encontró una tabla de líneas de factura configurada para ejecutar este reporte',
   REPORT_INVOICE_TABLE_NOT_FOUND:
     'No se encontró una tabla de facturas configurada para ejecutar este reporte',
+  REPORT_TEMPLATE_NOT_FOUND: 'Plantilla de reporte no encontrada',
+  REPORT_SNAPSHOT_NOT_FOUND: 'Snapshot de reporte no encontrado',
+  REPORT_EXPORT_FORMAT_INVALID: 'Formato de exportación no válido',
+  REPORT_EXPORT_FORMAT_UNSUPPORTED: 'Formato de exportación no soportado',
+  REPORT_SNAPSHOT_GENERATION_FAILED: 'No se pudo generar el snapshot del reporte',
+  REPORT_TEMPLATE_NAME_ALREADY_EXISTS: 'Ya existe una plantilla con ese nombre',
 } as const;

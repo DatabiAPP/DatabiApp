@@ -1,13 +1,33 @@
 import bcrypt from 'bcryptjs';
 import { type ClientSession } from 'mongoose';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
+import { Company } from '../models/companyModel.js';
 import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import { assertPasswordPolicy } from '../utils/passwordGuard.js';
 
 const t = getServerTexts();
 
 // ─── Validaciones ───────────────────────────────────────────────────────────
+
+// Una cuenta sin verificar nunca pudo iniciar sesión, así que no tiene datos. Si alguien registró
+// un correo ajeno (o con un error de tipeo) y no lo confirmó, su dueño real puede registrarse:
+// se descarta la cuenta pendiente y su empresa vacía. Una cuenta verificada nunca se toca.
+export async function releaseUnverifiedEmail(email: string): Promise<void> {
+  const stale = await User.findOne({
+    email: email.toLowerCase(),
+    provider: 'local',
+    emailVerified: false,
+  });
+  if (!stale) return;
+  const deleted = await User.deleteOne({ _id: stale._id, emailVerified: false });
+  if (deleted.deletedCount === 0) return;
+  for (const companyId of stale.companyIds) {
+    const stillUsed = await User.exists({ companyIds: companyId });
+    if (!stillUsed) await Company.deleteOne({ _id: companyId });
+  }
+}
 
 export async function validateEmailAvailable(email: string): Promise<void> {
   const exists = await User.exists({ email: email.toLowerCase() });
@@ -26,6 +46,12 @@ export async function createOwner(
   payload: RegisterPayload,
   session: ClientSession
 ) {
+  // Defensa en profundidad: la política también se exige aquí, no solo en el controller.
+  assertPasswordPolicy(
+    payload.password,
+    { email: payload.email, names: [payload.businessName] },
+    getServerTexts()
+  );
   const passwordHash = await bcrypt.hash(payload.password, SALT_ROUNDS);
 
   const user = await User.create(
@@ -35,6 +61,7 @@ export async function createOwner(
         name: payload.businessName,
         email: payload.email.toLowerCase(),
         passwordHash,
+        emailVerified: false, // Solo puede iniciar sesión tras confirmar el correo.
         provider: 'local', // Indica cómo se autenticará el usuario (local vs google). De momento solo local.
         lastLogin: new Date(),
       },

@@ -2,51 +2,40 @@ import { type Request, type Response } from 'express';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import * as reportService from '../services/reportService.js';
 import { getServerTexts } from '../i18n/index.js';
-import { getParamAsString } from '../utils/paramUtils.js';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
-import type { InvoiceReportRequest, InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
+import type { InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
+import { generateReportFile } from '../reports/exportPipeline.js';
+import { getValidated } from '../middlewares/validateRequest.js';
+import { reportSchemas } from '../schemas/report.js';
+import { pickDefined } from '../schemas/common.js';
+import { type z } from 'zod';
 
-type ReportRequestPayload = Partial<InvoiceReportRequest> & {
-  currency?: string;
-  groupBy?: string;
-  filterBy?: Record<string, unknown>;
-  comparison?: { enabled?: boolean; offsetYears?: number; years?: number[] };
-  search?: string;
-  sortBy?: string;
-  sortDirection?: 'asc' | 'desc';
-  page?: number;
-  pageSize?: number;
-};
+// Los datos llegan validados (schemas/report.ts): los filtros son JSON acotado y `filterBy` solo
+// admite valores escalares, así que ninguno puede llevar operadores de MongoDB.
+type ReportRequest = z.output<typeof reportSchemas.run.body>;
 
-function getReportFilters(payload: ReportRequestPayload): Record<string, unknown> {
+function getReportFilters(payload: ReportRequest): Record<string, unknown> {
   return {
-    ...((payload.filters ?? {}) as Record<string, unknown>),
-    ...(payload.currency ? { currency: payload.currency } : {}),
-    ...(payload.groupBy ? { groupBy: payload.groupBy } : {}),
-    ...(payload.filterBy ? { filterBy: payload.filterBy } : {}),
-    ...(payload.comparison ? { comparison: payload.comparison } : {}),
-    ...(payload.search ? { search: payload.search } : {}),
-    ...(payload.sortBy ? { sortBy: payload.sortBy } : {}),
-    ...(payload.sortDirection ? { sortDirection: payload.sortDirection } : {}),
-    ...(payload.page ? { page: payload.page } : {}),
-    ...(payload.pageSize ? { pageSize: payload.pageSize } : {}),
+    ...payload.filters,
+    ...pickDefined({
+      currency: payload.currency,
+      groupBy: payload.groupBy,
+      filterBy: payload.filterBy,
+      comparison: payload.comparison,
+      search: payload.search,
+      sortBy: payload.sortBy,
+      sortDirection: payload.sortDirection,
+      page: payload.page,
+      pageSize: payload.pageSize,
+    }),
   };
 }
 
 export const getReportCatalog = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals.lang);
-  const hasExternalDbId = req.query.externalDbId !== undefined;
-  const externalDbId =
-    typeof req.query.externalDbId === 'string' ? req.query.externalDbId : undefined;
-  assertOrThrow(
-    !hasExternalDbId || typeof req.query.externalDbId === 'string',
-    400,
-    t.ERR_EXTERNAL_DB_ID_INVALID
-  );
-  assertOrThrow(!hasExternalDbId || externalDbId, 400, t.ERR_EXTERNAL_DB_ID_INVALID);
-  const session = externalDbId ? getAuthSessionFromCookie(req) : null;
+  const { query } = getValidated<typeof reportSchemas.catalog>(req);
+  const session = query.externalDbId ? getAuthSessionFromCookie(req) : null;
   const reports = await reportService.getAvailableReports(
-    externalDbId,
+    query.externalDbId,
     session?.user.id,
     res.locals.lang
   );
@@ -56,21 +45,18 @@ export const getReportCatalog = asyncHandler(async (req: Request, res: Response)
 export const executeReport = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
   const session = getAuthSessionFromCookie(req);
-  const reportKey = getParamAsString(req.params.reportKey);
-  const payload = req.body as ReportRequestPayload;
+  const { params, body } = getValidated<typeof reportSchemas.run>(req);
 
-  assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
-  assertOrThrow(payload.externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
 
   const result = await reportService.executeReport(
-    reportKey,
-    payload.externalDbId,
+    params.reportKey,
+    body.externalDbId,
     session.user.id,
-    getReportFilters(payload),
+    getReportFilters(body),
     res.locals.lang
   );
-  if (reportKey === 'invoices') {
+  if (params.reportKey === 'invoices') {
     res.json(result as unknown as InvoiceReportResponse);
     return;
   }
@@ -81,21 +67,50 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
 export const exportReport = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
   const session = getAuthSessionFromCookie(req);
-  const reportKey = getParamAsString(req.params.reportKey);
-  const payload = req.body as ReportRequestPayload;
+  const { params, body } = getValidated<typeof reportSchemas.run>(req);
 
-  assertOrThrow(reportKey, 400, t.REPORT_KEY_REQUIRED);
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
-  assertOrThrow(payload.externalDbId, 400, t.ERR_EXTERNAL_DB_ID_REQUIRED);
 
   const result = await reportService.executeReport(
-    reportKey,
-    payload.externalDbId,
+    params.reportKey,
+    body.externalDbId,
     session.user.id,
-    getReportFilters(payload),
+    getReportFilters(body),
     res.locals.lang,
     { paginate: false }
   );
 
   res.json(result);
+});
+
+export const exportReportFile = asyncHandler(async (req: Request, res: Response) => {
+  const t = getServerTexts(res.locals.lang);
+  const session = getAuthSessionFromCookie(req);
+  const { params, body } = getValidated<typeof reportSchemas.exportFile>(req);
+
+  assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
+
+  const result = await reportService.executeReport(
+    params.reportKey,
+    body.externalDbId,
+    session.user.id,
+    getReportFilters(body),
+    res.locals.lang,
+    { paginate: false }
+  );
+  const file = await generateReportFile(
+    params.reportKey,
+    result,
+    body.format,
+    body.visibleColumns,
+    undefined,
+    res.locals.lang,
+    undefined,
+    body.sections
+  );
+  res.status(200).set({
+    'Content-Type': file.contentType,
+    'Content-Disposition': `${body.format === 'print' ? 'inline' : 'attachment'}; filename="${file.fileName}"`,
+    'Content-Length': String(file.body.byteLength),
+  }).send(file.body);
 });

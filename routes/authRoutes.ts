@@ -4,9 +4,16 @@ import {
   googleCallback,
   loginLocal,
   register,
+  verifyEmail,
+  resendVerification,
+  forgotPassword,
+  resetPassword,
   getSession,
   logout,
 } from '../controllers/authController.js';
+
+import { validateRequest } from '../middlewares/validateRequest.js';
+import { authSchemas } from '../schemas/auth.js';
 
 const router = express.Router();
 
@@ -20,12 +27,16 @@ router.use((_req, res, next) => {
 });
 
 router.get('/google/start', googleStart);
-router.get('/google/callback', googleCallback);
+router.get('/google/callback', validateRequest(authSchemas.googleCallback), googleCallback);
 
-router.post('/login', loginLocal);
+router.post('/login', validateRequest(authSchemas.login), loginLocal);
 router.get('/session', getSession);
 router.post('/logout', logout);
 
-router.post('/register', register);
+router.post('/register', validateRequest(authSchemas.register), register);
+router.post('/verify-email', validateRequest(authSchemas.verifyEmail), verifyEmail);
+router.post('/resend-verification', validateRequest(authSchemas.resendVerification), resendVerification);
+router.post('/forgot-password', validateRequest(authSchemas.forgotPassword), forgotPassword);
+router.post('/reset-password', validateRequest(authSchemas.resetPassword), resetPassword);
 
 export default router;

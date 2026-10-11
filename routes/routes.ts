@@ -7,6 +7,8 @@ import authRoutes from './authRoutes.js';
 import geoRoutes from './geoRoutes.js';
 import virtualParamRoutes from './virtualParamRoutes.js';
 import reportRoutes from './reportRoutes.js';
+import reportTemplateRoutes from './reportTemplateRoutes.js';
+import { requireAuth } from '../middlewares/requireAuth.js';
 
 const router = express.Router();
 
@@ -16,29 +18,31 @@ router.use('/auth', authRoutes);
 // Montar rutas de datos geográficos en /geo
 router.use('/geo', geoRoutes);
 
-// Montar rutas de compañías en /companies
-router.use('/companies', companyRoutes);
+// Montar rutas de compañías en /companies (sesión + pertenencia a la empresa)
+router.use('/companies', requireAuth, companyRoutes);
 
 // Montar rutas de external DBs en /external-dbs
 router.use('/external-dbs', externalDbRoutes);
 
 // Montar rutas de consulta de datos de tablas en /table-data
-router.use('/table-data', tableDataRoutes);
+router.use('/table-data', requireAuth, tableDataRoutes);
 
 // Montar rutas de parámetros enriquecidos en /virtual-params
-router.use('/virtual-params', virtualParamRoutes);
+router.use('/virtual-params', requireAuth, virtualParamRoutes);
 
 // Reportes sobre datos de la conexión externa configurada para reportes
-router.use('/reports', reportRoutes);
+router.use('/reports', requireAuth, reportRoutes);
+router.use('/report-templates', requireAuth, reportTemplateRoutes);
+router.use('/reports/templates', requireAuth, reportTemplateRoutes);
 
 // GET para devolver toda la lista
-router.get('/items', (req, res) => {
+router.get('/items', requireAuth, (req, res) => {
   res.json(data);
 });
 
 // GET por ID
-router.get('/items/:id', (req, res) => {
-  const id = parseInt(req.params.id);
+router.get('/items/:id', requireAuth, (req, res) => {
+  const id = parseInt(String(req.params.id), 10);
   const item = data.find(d => d.Id === id.toString());
   if (item) {
     res.json(item);
@@ -48,7 +52,7 @@ router.get('/items/:id', (req, res) => {
 });
 
 // POST para recibir y devolver un objeto
-router.post('/demo-object', (req, res) => {
+router.post('/demo-object', requireAuth, (req, res) => {
   const body = req.body;
   res.json(body);
 });

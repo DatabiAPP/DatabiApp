@@ -4,6 +4,8 @@ export interface ReportColumnDefinition {
   key: string;
   label: string;
   type?: string;
+  logicalExpression?: string;
+  dependsOn?: string[];
 }
 
 /** Public report date format. Runtime validation must also verify calendar dates and ordering. */

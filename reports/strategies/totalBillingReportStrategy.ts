@@ -1,8 +1,7 @@
-import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
-import { getReportDynamicModel } from '../reportModelUtils.js';
 import { normalizeCurrency } from '../currency.js';
+import { queryBillingTotals } from '../../services/indicatorQueryService.js';
 
 export interface TotalBillingReportFilters extends Record<string, unknown> {
   startDate: string;
@@ -26,13 +25,14 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
       name: 'total-billing',
       endpoint: '/reports/total-billing/run',
       requiredSourceTable: 'Invoice',
-      parameterTables: ['Invoice'],
+      requiredSourceTables: ['Invoice', 'CreditMemo'],
+      parameterTables: ['Invoice', 'CreditMemo'],
       columns: [
         { key: 'date', label: 'Date', type: 'date' },
         { key: 'number', label: 'Number' },
         { key: 'customer', label: 'Customer' },
-        { key: 'subtotal', label: 'Subtotal', type: 'number' },
-        { key: 'iva', label: 'VAT', type: 'number' },
+        { key: 'subtotal', label: 'Invoice billing', type: 'number' },
+        { key: 'iva', label: 'Credit memos', type: 'number' },
         { key: 'total', label: 'Total', type: 'number' },
       ],
       filters: [
@@ -46,54 +46,27 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
     },
 
     async execute(filters, context) {
-      const table = getTableOrThrow(context.externalDb, 'Invoice', context.lang);
-      const invoiceModel = getReportDynamicModel(
-        context.externalDb,
-        context.tenantConnection,
-        table
-      );
-
       const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
       const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
       const endExclusive = new Date(endDate);
       endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 
-      const subtotalExpression = {
-        $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 },
-      };
-      const ivaExpression = {
-        $multiply: [
-          subtotalExpression,
-          {
-            $divide: [
-              { $convert: { input: '$SalesTaxPercentage', to: 'double', onError: 0, onNull: 0 } },
-              100,
-            ],
-          },
-        ],
-      };
-      const data = await invoiceModel
-        .aggregate<TotalBillingReportRow>([
-          { $match: { TxnDate: { $gte: startDate, $lt: endExclusive } } },
-          {
-            $project: {
-              _id: 0,
-              date: '$TxnDate',
-              number: { $ifNull: ['$RefNumber', 'Sin número'] },
-              customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
-              currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
-              subtotal: subtotalExpression,
-              iva: ivaExpression,
-              total: { $add: [subtotalExpression, ivaExpression] },
-            },
-          },
-          { $sort: { date: 1, number: 1 } },
-        ])
-        .exec();
-
-      data.forEach(row => {
-        row.currency = normalizeCurrency(row.currency, context.lang);
-      });
+      const totals = await queryBillingTotals(
+        context.externalDbs,
+        context.tenantConnection,
+        startDate,
+        endExclusive,
+        context.lang
+      );
+      const data = Object.entries(totals).map(([currency, total]) => ({
+        date: startDate,
+        number: 'TOTAL',
+        customer: 'Todos',
+        subtotal: total.invoiceBilling,
+        iva: total.creditMemoBilling,
+        total: total.totalBilling,
+        currency: normalizeCurrency(currency, context.lang),
+      }));
 
       return { report: this.definition.key, filters, data };
     },

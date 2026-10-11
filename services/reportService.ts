@@ -169,11 +169,15 @@ export async function getAvailableReports(
 
   assertOrThrow(userId, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
+  const companyExternalDbs = (await ExternalDb.find({ companyId: externalDb.companyId })
+    .select('tables')
+    .lean()
+    .exec()) as unknown as Array<{ tables?: IExternalDb['tables'] }>;
+  const tableNames = new Set(
+    companyExternalDbs.flatMap(source => (source.tables ?? []).map(table => table.name))
+  );
   return {
-    reports: await enrichReportCatalog(
-      getReportCatalogForTables((externalDb.tables ?? []).map(table => table.name)),
-      externalDb
-    ),
+    reports: await enrichReportCatalog(getReportCatalogForTables(tableNames), externalDb),
   };
 }
 
@@ -191,6 +195,7 @@ async function resolveReportContext(externalDbId: string, userId: string, lang?:
   return {
     companyId,
     externalDb,
+    externalDbs: (await ExternalDb.find({ companyId }).lean().exec()) as IExternalDb[],
     tenantConnection: getTenantConnection(company.dataDbName),
     lang,
   };

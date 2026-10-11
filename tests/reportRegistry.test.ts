@@ -17,6 +17,7 @@ test('expone el catálogo de reportes registrados', () => {
     [
       'invoices',
       'total-billing',
+      'sales',
       'billing-payments-by-customer',
       'customer-list',
       'accounts-receivable-aging',
@@ -29,12 +30,13 @@ test('expone el catálogo de reportes registrados', () => {
   assert.equal(catalog[0]?.filters.length, 2);
   assert.equal(catalog[1]?.filters.length, 2);
   assert.equal(catalog[2]?.filters.length, 2);
-  assert.equal(catalog[3]?.filters.length, 0);
-  assert.equal(catalog[4]?.filters.length, 2);
+  assert.equal(catalog[3]?.filters.length, 2);
+  assert.equal(catalog[4]?.filters.length, 0);
   assert.equal(catalog[5]?.filters.length, 2);
-  assert.equal(catalog[6]?.filters.length, 0);
+  assert.equal(catalog[6]?.filters.length, 2);
   assert.equal(catalog[7]?.filters.length, 0);
-  assert.equal(catalog[8]?.filters.length, 2);
+  assert.equal(catalog[8]?.filters.length, 0);
+  assert.equal(catalog[9]?.filters.length, 2);
   assert.deepEqual(catalog[0], {
     key: 'invoices',
     name: 'invoices',
@@ -68,7 +70,22 @@ test('filtra el catálogo según las tablas de la fuente', () => {
 
   assert.deepEqual(
     catalog.map(report => report.key),
-    ['invoices', 'total-billing', 'billing-payments-by-customer', 'accounts-receivable-aging']
+    ['invoices', 'billing-payments-by-customer', 'accounts-receivable-aging']
+  );
+
+  assert.ok(
+    getReportCatalogForTables(['Invoice', 'CreditMemo']).some(
+      report => report.key === 'total-billing'
+    )
+  );
+  assert.equal(
+    getReportCatalogForTables(['Invoice', 'CreditMemo']).some(report => report.key === 'sales'),
+    false
+  );
+  assert.ok(
+    getReportCatalogForTables(['Invoice', 'SalesReceipt', 'CreditMemo']).some(
+      report => report.key === 'sales'
+    )
   );
 });
 
@@ -109,6 +126,21 @@ test('rechaza rangos de fechas inválidos', () => {
 
 test('valida los filtros de facturación total', () => {
   const strategy = getReportStrategy('total-billing');
+
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+    }
+  );
+});
+
+test('valida los filtros de Ventas Netas', () => {
+  const strategy = getReportStrategy('sales');
 
   assert.deepEqual(
     strategy.validateFilters({

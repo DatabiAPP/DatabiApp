@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildLogicalRuleSetStage,
+  compileAggregateLogicalRule,
   compileLogicalRule,
   expandLogicalRuleExpression,
   LogicalRuleError,
@@ -100,4 +101,38 @@ test('reutiliza la expresión expandida desde cache', () => {
   const first = expandLogicalRuleExpression('QuantityOnHand + QuantityOnOrder', context);
   const second = expandLogicalRuleExpression('QuantityOnHand + QuantityOnOrder', context);
   assert.strictEqual(second, first);
+});
+
+test('compila agregados por tabla sin resolver relaciones', () => {
+  assert.deepEqual(
+    compileAggregateLogicalRule('sum(Invoice.invoiceBilling) - sum(CreditMemo.creditMemoBilling)'),
+    {
+      kind: 'binary',
+      operator: '-',
+      left: { kind: 'sum', tableName: 'Invoice', fieldName: 'invoiceBilling' },
+      right: { kind: 'sum', tableName: 'CreditMemo', fieldName: 'creditMemoBilling' },
+    }
+  );
+  assert.deepEqual(
+    compileAggregateLogicalRule(
+      'sum(Invoice.invoiceBilling) + sum(SalesReceipt.salesReceiptBilling) - sum(CreditMemo.creditMemoBilling)'
+    ),
+    {
+      kind: 'binary',
+      operator: '-',
+      left: {
+        kind: 'binary',
+        operator: '+',
+        left: { kind: 'sum', tableName: 'Invoice', fieldName: 'invoiceBilling' },
+        right: { kind: 'sum', tableName: 'SalesReceipt', fieldName: 'salesReceiptBilling' },
+      },
+      right: { kind: 'sum', tableName: 'CreditMemo', fieldName: 'creditMemoBilling' },
+    }
+  );
+});
+
+test('rechaza agregados que impliquen sintaxis o relaciones no soportadas', () => {
+  assert.throws(() => compileAggregateLogicalRule('avg(Invoice.invoiceBilling)'), LogicalRuleError);
+  assert.throws(() => compileAggregateLogicalRule('sum(Invoice)'), LogicalRuleError);
+  assert.throws(() => compileAggregateLogicalRule('Invoice.invoiceBilling'), LogicalRuleError);
 });

@@ -15,6 +15,17 @@ export class LogicalRuleError extends Error {
 
 type MongoExpression = Record<string, unknown> | string | number;
 
+export type AggregateRuleExpression =
+  | number
+  | { kind: 'sum'; tableName: string; fieldName: string }
+  | { kind: 'unary'; operator: '+' | '-'; argument: AggregateRuleExpression }
+  | {
+      kind: 'binary';
+      operator: '+' | '-' | '*' | '/';
+      left: AggregateRuleExpression;
+      right: AggregateRuleExpression;
+    };
+
 const FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_FORMULA_LENGTH = 1000;
 const MAX_EXPRESSION_DEPTH = 32;
@@ -25,6 +36,7 @@ const MONGO_OPERATOR_BY_SYMBOL: Record<string, string> = {
   '*': '$multiply',
 };
 const compiledExpressionCache = new Map<string, MongoExpression>();
+const aggregateExpressionCache = new Map<string, AggregateRuleExpression>();
 
 function parseFormula(formula: unknown): jsep.Expression {
   if (typeof formula !== 'string' || formula.trim() === '') {
@@ -96,6 +108,74 @@ function compileNode(node: jsep.Expression, depth = 0): MongoExpression {
   }
 }
 
+function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleExpression {
+  if (depth > MAX_EXPRESSION_DEPTH) {
+    throw new LogicalRuleError(`La regla excede la profundidad máxima de ${MAX_EXPRESSION_DEPTH}`);
+  }
+
+  if (node.type === 'Literal') {
+    const value = (node as jsep.Literal).value;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new LogicalRuleError('Las constantes de la fórmula deben ser números finitos');
+    }
+    return value;
+  }
+
+  if (node.type === 'CallExpression') {
+    const call = node as jsep.CallExpression;
+    const callee = call.callee as jsep.Identifier;
+    if (callee.type !== 'Identifier' || callee.name !== 'sum' || call.arguments.length !== 1) {
+      throw new LogicalRuleError('Solo se admite sum(Tabla.campo)');
+    }
+
+    const argument = call.arguments[0] as jsep.MemberExpression;
+    if (
+      argument.type !== 'MemberExpression' ||
+      argument.computed ||
+      argument.object.type !== 'Identifier' ||
+      argument.property.type !== 'Identifier'
+    ) {
+      throw new LogicalRuleError('sum debe recibir una referencia Tabla.campo');
+    }
+
+    const tableName = (argument.object as jsep.Identifier).name;
+    const fieldName = (argument.property as jsep.Identifier).name;
+    if (!FIELD_NAME_PATTERN.test(tableName) || !FIELD_NAME_PATTERN.test(fieldName)) {
+      throw new LogicalRuleError('La referencia de sum contiene un nombre inválido');
+    }
+    return { kind: 'sum', tableName, fieldName };
+  }
+
+  if (node.type === 'UnaryExpression') {
+    const unary = node as jsep.UnaryExpression;
+    if (unary.operator !== '+' && unary.operator !== '-') {
+      throw new LogicalRuleError(`Operador unario no soportado: ${unary.operator}`);
+    }
+    return {
+      kind: 'unary',
+      operator: unary.operator,
+      argument: compileAggregateNode(unary.argument, depth + 1),
+    };
+  }
+
+  if (node.type === 'BinaryExpression') {
+    const binary = node as jsep.BinaryExpression;
+    if (!['+', '-', '*', '/'].includes(binary.operator)) {
+      throw new LogicalRuleError(`Operador no soportado: ${binary.operator}`);
+    }
+    return {
+      kind: 'binary',
+      operator: binary.operator as '+' | '-' | '*' | '/',
+      left: compileAggregateNode(binary.left, depth + 1),
+      right: compileAggregateNode(binary.right, depth + 1),
+    };
+  }
+
+  throw new LogicalRuleError(
+    'Las expresiones agregadas solo admiten números, operaciones y sum(Tabla.campo)'
+  );
+}
+
 function cacheCompiledExpression(formula: string, expression: MongoExpression): void {
   if (compiledExpressionCache.size >= COMPILED_EXPRESSION_CACHE_LIMIT) {
     const oldestKey = compiledExpressionCache.keys().next().value;
@@ -132,6 +212,21 @@ export function compileLogicalRule(
   context: LogicalRuleCompileContext
 ): MongoExpression {
   return expandLogicalRuleExpression(formula, context);
+}
+
+export function compileAggregateLogicalRule(
+  formula: LogicalRuleExpression
+): AggregateRuleExpression {
+  const cached = aggregateExpressionCache.get(formula);
+  if (cached !== undefined) return cached;
+
+  const compiled = compileAggregateNode(parseFormula(formula));
+  if (aggregateExpressionCache.size >= COMPILED_EXPRESSION_CACHE_LIMIT) {
+    const oldestKey = aggregateExpressionCache.keys().next().value;
+    if (oldestKey !== undefined) aggregateExpressionCache.delete(oldestKey);
+  }
+  aggregateExpressionCache.set(formula, compiled);
+  return compiled;
 }
 
 export function buildLogicalRuleSetStage(

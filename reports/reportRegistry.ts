@@ -1,5 +1,6 @@
 import invoiceReportStrategy from './strategies/invoiceReportStrategy.js';
 import totalBillingReportStrategy from './strategies/totalBillingReportStrategy.js';
+import salesReportStrategy from './strategies/salesReportStrategy.js';
 import billingPaymentsByCustomerReportStrategy from './strategies/billingPaymentsByCustomerReportStrategy.js';
 import customerListReportStrategy from './strategies/customerListReportStrategy.js';
 import accountsReceivableAgingReportStrategy from './strategies/accountsReceivableAgingReportStrategy.js';
@@ -14,6 +15,7 @@ import { getServerTexts } from '../i18n/index.js';
 const reportStrategies: Record<string, ReportStrategy<Record<string, unknown>, unknown>> = {
   [invoiceReportStrategy.definition.key]: invoiceReportStrategy,
   [totalBillingReportStrategy.definition.key]: totalBillingReportStrategy,
+  [salesReportStrategy.definition.key]: salesReportStrategy,
   [billingPaymentsByCustomerReportStrategy.definition.key]: billingPaymentsByCustomerReportStrategy,
   [customerListReportStrategy.definition.key]: customerListReportStrategy,
   [accountsReceivableAgingReportStrategy.definition.key]: accountsReceivableAgingReportStrategy,
@@ -36,6 +38,8 @@ export function getReportCatalog() {
 export function getReportCatalogForTables(tableNames: Iterable<string>) {
   const availableTables = new Set(tableNames);
   return getReportCatalog().filter(
-    report => !report.requiredSourceTable || availableTables.has(report.requiredSourceTable)
+    report =>
+      (!report.requiredSourceTable || availableTables.has(report.requiredSourceTable)) &&
+      (report.requiredSourceTables ?? []).every(tableName => availableTables.has(tableName))
   );
 }

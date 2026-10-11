@@ -27,6 +27,7 @@ export type ServerReportDefinition = Omit<
 export interface ReportContext {
   companyId: string;
   externalDb: IExternalDb;
+  externalDbs: IExternalDb[];
   tenantConnection: mongoose.Connection;
   lang?: string;
 }

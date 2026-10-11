@@ -10,18 +10,6 @@ export interface ITablexParamsSuggestions {
   progressiveSyncField?: string;
 }
 
-/**
- * Skyvia returns these fields in SELECT *, but rejects them in an explicit
- * SELECT list for the corresponding QuickBooks Desktop tables.
- */
-export const quickBooksDesktopNonSelectableFields: Record<string, readonly string[]> = {
-  CreditMemo: ["TotalAmountInHomeCurrency"],
-  ItemInventory: ["Max"],
-  ItemService: ["Desc"],
-  ItemNonInventory: ["Desc"],
-  ItemOtherCharge: ["Desc"],
-};
-
 export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSuggestions[]> = {
   [TypeOfOriginEnum.quickbooks_desktop]: [
     {

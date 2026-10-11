@@ -4,6 +4,7 @@ export interface ReportColumnDefinition {
   key: string;
   label: string;
   type?: string;
+  pivotable?: boolean;
 }
 
 /** Public report date format. Runtime validation must also verify calendar dates and ordering. */
@@ -22,6 +23,7 @@ export interface ReportParameterDefinition {
   name: string;
   type: string;
   tableName: string;
+  pivotable?: boolean;
 }
 
 export interface ReportDefinition {
@@ -82,4 +84,50 @@ export type ReportErrorCode =
 export interface ReportErrorResponse {
   error: string;
   code: ReportErrorCode;
+}
+
+export type ReportTemplateSnapshotFormat = 'csv' | 'xlsx' | 'pdf';
+export type ReportSnapshotStatus = 'pending' | 'completed' | 'failed';
+
+export interface ReportTemplate {
+  id: string;
+  companyId: string;
+  name: string;
+  module: string;
+  reportKey: string;
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportSnapshot {
+  id: string;
+  companyId: string;
+  templateId: string;
+  format: ReportTemplateSnapshotFormat;
+  status: ReportSnapshotStatus;
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  generatedAt?: string;
+  errorMessage?: string;
+  createdAt: string;
+}
+
+export interface CreateReportTemplatePayload {
+  name: string;
+  module: string;
+  reportKey: string;
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+}
+
+export type UpdateReportTemplatePayload = CreateReportTemplatePayload;
+
+export interface GenerateReportSnapshotPayload {
+  templateId: string;
+  format: ReportTemplateSnapshotFormat;
 }

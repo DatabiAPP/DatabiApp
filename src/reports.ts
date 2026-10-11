@@ -1,11 +1,20 @@
 export const CLIENT_REPORT_SOURCE_TABLE = "ItemInventory";
 
+/** Indica si un tipo puede usarse como dimension de agrupacion, no como medida. */
+export function isPivotableParameterType(type: string): boolean {
+  return ![
+    "number", "numeric", "numeric_continuous", "numeric_discrete", "decimal",
+    "integer", "boolean", "date",
+  ].includes(type.toLowerCase());
+}
+
 export interface ReportColumnDefinition {
   key: string;
   label: string;
   type?: string;
   logicalExpression?: string;
   dependsOn?: string[];
+  pivotable?: boolean;
 }
 
 /** Public report date format. Runtime validation must also verify calendar dates and ordering. */
@@ -24,6 +33,7 @@ export interface ReportParameterDefinition {
   name: string;
   type: string;
   tableName: string;
+  pivotable?: boolean;
 }
 
 export interface ReportDefinition {
@@ -84,4 +94,132 @@ export type ReportErrorCode =
 export interface ReportErrorResponse {
   error: string;
   code: ReportErrorCode;
+}
+
+/** Claves estables de columnas; las etiquetas visibles pertenecen a los locales. */
+export const reportColumnKeys = {
+  date: "date", number: "number", customer: "customer", customerName: "customerName",
+  subtotal: "subtotal", tax: "iva", total: "total", currency: "currency", netSales: "netSales",
+} as const;
+
+export interface ReportComparisonRequest {
+  enabled: boolean;
+  offsetYears?: number;
+  years?: number[];
+}
+
+export interface ReportComparisonPeriod {
+  key: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface ReportComparisonResult {
+  periods: { current: ReportComparisonPeriod; previous: ReportComparisonPeriod };
+  data: Record<string, unknown>[];
+}
+
+export type ReportComparisonResponse = ReportComparisonResult;
+
+export interface ReportSummary {
+  label: string;
+  values: Record<string, number>;
+  valuesByCurrency?: Record<string, Record<string, number>>;
+}
+
+export interface ReportPagination {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+/** Resultado independiente del transporte; conserva monedas y comparaciones por periodo. */
+export interface ReportExecutionResult<TRow = unknown, TSummary = unknown> {
+  report: string;
+  filters: Record<string, unknown>;
+  data: TRow[];
+  summary?: TSummary;
+  pagination?: ReportPagination;
+  comparison?: ReportComparisonResult;
+  comparisons?: Array<{ year: number; result: ReportComparisonResult }>;
+  comparisonOptions?: { currentYear: number; availableYears: number[] };
+}
+
+export interface ReportExecutionResponse extends Omit<ReportExecutionResult<Record<string, unknown>, ReportSummary>, "report" | "filters"> {
+  [key: string]: unknown;
+}
+
+/** Consulta publica compartida por el visor, ejecucion y exportacion. */
+export interface ReportRequest {
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  currency?: string;
+  comparison?: ReportComparisonRequest;
+  groupBy?: string;
+  filterBy?: Record<string, unknown>;
+  search?: string;
+  sortBy?: string;
+  sortDirection?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+}
+
+export interface CreateReportTemplatePayload {
+  name: string;
+  module: string;
+  reportKey: string;
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+}
+
+export interface ReportTemplate extends CreateReportTemplatePayload {
+  id: string;
+  companyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ReportSnapshotFormat = "xlsx" | "pdf";
+export type ReportSnapshotStatus = "pending" | "completed" | "failed";
+export interface ReportSnapshotExportSection {
+  title: string;
+  columns: Array<{ key: string; label: string; format?: "currency" | "number" | "percent" }>;
+  rows: Record<string, unknown>[];
+  kind?: "table" | "comparison";
+}
+
+/** Metadata serializada de un archivo generado, sin dependencias de almacenamiento. */
+export interface ReportSnapshot {
+  id: string;
+  templateId?: string;
+  companyId: string;
+  requestedBy: string;
+  reportKey: string;
+  externalDbId: string;
+  reportName: string;
+  filters: Record<string, unknown>;
+  visibleColumns: string[];
+  format: ReportSnapshotFormat;
+  status: ReportSnapshotStatus;
+  fileName?: string;
+  fileSize?: number;
+  generatedAt?: string;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateReportSnapshotPayload {
+  format: ReportSnapshotFormat;
+  templateId?: string;
+  reportKey?: string;
+  externalDbId?: string;
+  reportName?: string;
+  filters?: Record<string, unknown>;
+  visibleColumns?: string[];
+  rows?: Record<string, unknown>[];
+  columns?: ReportSnapshotExportSection["columns"];
+  sections?: ReportSnapshotExportSection[];
 }

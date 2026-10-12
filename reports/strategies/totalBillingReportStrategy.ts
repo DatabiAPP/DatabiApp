@@ -2,38 +2,65 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { normalizeCurrency } from '../currency.js';
 import { queryBillingTotals } from '../../services/indicatorQueryService.js';
+import {
+  indicatorExpressions,
+  billingDocuments,
+  billingReportKeys,
+  reportColumnKeys,
+  sumReportField,
+  type DatedReportFilters,
+  type TotalBillingReportRow,
+} from '@ikxvxn/databi-sharedtypes';
+import { getServerTexts } from '../../i18n/index.js';
+import { queryReportAvailableYears } from '../reportModelUtils.js';
+import {
+  compileAggregateLogicalRule,
+  getAggregateRuleOperands,
+} from '../../utils/logicalRuleCompiler.js';
+export type TotalBillingReportFilters = DatedReportFilters;
+export type { TotalBillingReportRow } from '@ikxvxn/databi-sharedtypes';
+const labels = getServerTexts().REPORT_COLUMN_LABELS;
+const documents = [billingDocuments.invoice, billingDocuments.creditMemo];
 
-export interface TotalBillingReportFilters extends Record<string, unknown> {
-  startDate: string;
-  endDate: string;
-}
-
-export interface TotalBillingReportRow {
-  date: Date;
-  number: string;
-  customer: string;
-  subtotal: number;
-  iva: number;
-  total: number;
-  currency: string;
-}
-
+/** Facturacion de todas las fuentes: facturas - notas por moneda. El AST unico sustituye
+ * aritmetica duplicada y permite reutilizar reglas persistidas sin sumar monedas distintas. */
 const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, TotalBillingReportRow> =
   {
     definition: {
-      key: 'total-billing',
-      name: 'total-billing',
+      key: billingReportKeys.billing,
+      name: billingReportKeys.billing,
       endpoint: '/reports/total-billing/run',
-      requiredSourceTable: 'Invoice',
-      requiredSourceTables: ['Invoice', 'CreditMemo'],
-      parameterTables: ['Invoice', 'CreditMemo'],
+      requiredSourceTable: billingDocuments.invoice.tableName,
+      requiredSourceTables: documents.map(document => document.tableName),
+      parameterTables: documents.map(document => document.tableName),
       columns: [
-        { key: 'date', label: 'Date', type: 'date' },
-        { key: 'number', label: 'Number' },
-        { key: 'customer', label: 'Customer' },
-        { key: 'subtotal', label: 'Invoice billing', type: 'number' },
-        { key: 'iva', label: 'Credit memos', type: 'number' },
-        { key: 'total', label: 'Total', type: 'number' },
+        { key: reportColumnKeys.date, label: labels[reportColumnKeys.date], type: 'date' },
+        { key: reportColumnKeys.number, label: labels[reportColumnKeys.number] },
+        { key: reportColumnKeys.customer, label: labels[reportColumnKeys.customer] },
+        {
+          key: reportColumnKeys.subtotal,
+          label: labels[billingDocuments.invoice.amountField],
+          type: 'number',
+          logicalExpression: sumReportField(
+            billingDocuments.invoice.tableName,
+            billingDocuments.invoice.amountField
+          ),
+        },
+        {
+          key: reportColumnKeys.tax,
+          label: labels[billingDocuments.creditMemo.amountField],
+          type: 'number',
+          logicalExpression: sumReportField(
+            billingDocuments.creditMemo.tableName,
+            billingDocuments.creditMemo.amountField
+          ),
+        },
+        {
+          key: reportColumnKeys.total,
+          label: labels[reportColumnKeys.total],
+          type: 'number',
+          logicalExpression: indicatorExpressions.billing,
+        },
       ],
       filters: [
         { key: 'startDate', type: 'date', required: true },
@@ -41,10 +68,30 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
       ],
     },
 
+    /** Valida fechas antes de acceder a las fuentes. */
     validateFilters(filters, lang) {
       return validateDateRangeFilters(filters, lang);
     },
 
+    /** Descubre anos con datos sin ejecutar los diez reportes historicos. */
+    getAvailableComparisonYears(filters, context) {
+      const tables = [
+        ...new Set(
+          getAggregateRuleOperands(compileAggregateLogicalRule(indicatorExpressions.billing)).map(
+            operand => operand.tableName
+          )
+        ),
+      ];
+      return queryReportAvailableYears(
+        context.externalDbs,
+        context.tenantConnection,
+        tables,
+        filters,
+        context.lang
+      );
+    },
+
+    /** Ejecuta los operandos del periodo y devuelve una fila por moneda, sin conversiones. */
     async execute(filters, context) {
       const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
       const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
@@ -60,8 +107,8 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
       );
       const data = Object.entries(totals).map(([currency, total]) => ({
         date: startDate,
-        number: 'TOTAL',
-        customer: 'Todos',
+        number: getServerTexts(context.lang).REPORT_GROUP_TOTAL,
+        customer: getServerTexts(context.lang).REPORT_ALL_CUSTOMERS,
         subtotal: total.invoiceBilling,
         iva: total.creditMemoBilling,
         total: total.totalBilling,

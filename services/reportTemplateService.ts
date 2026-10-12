@@ -132,7 +132,11 @@ export async function createSnapshot(
     filters?: Record<string, unknown>;
     visibleColumns?: string[];
     exportRows?: Record<string, unknown>[];
-    exportColumns?: Array<{ key: string; label: string }>;
+    exportColumns?: Array<{
+      key: string;
+      label: string;
+      format?: 'currency' | 'number' | 'percent';
+    }>;
     exportSections?: Array<{
       title: string;
       columns: Array<{ key: string; label: string }>;
@@ -185,6 +189,9 @@ export async function createSnapshot(
     reportName,
     filters,
     visibleColumns,
+    exportRows: input.exportRows,
+    exportColumns: input.exportColumns,
+    exportSections: input.exportSections,
     format,
     status: 'pending',
   });
@@ -209,6 +216,7 @@ export async function processSnapshot(
   let visibleColumns = snapshot.visibleColumns;
   const exportRows = snapshot.exportRows;
   const exportColumns = snapshot.exportColumns;
+  const exportSections = snapshot.exportSections ?? requestSections;
   if ((!reportKey || !externalDbId) && snapshot.templateId) {
     const template = await ReportTemplate.findById(snapshot.templateId);
     assertOrThrow(
@@ -243,7 +251,7 @@ export async function processSnapshot(
       snapshot.reportName,
       lang,
       exportColumns,
-      requestSections
+      exportSections
     );
     snapshot.exportRows = undefined;
     snapshot.exportColumns = undefined;
@@ -269,7 +277,7 @@ export async function processSnapshot(
       error instanceof Error
         ? error.message.slice(0, 1000)
         : texts.REPORT_SNAPSHOT_GENERATION_FAILED;
-    await snapshot.deleteOne();
+    await snapshot.save();
   }
   return snapshot;
 }
@@ -279,12 +287,10 @@ export async function listSnapshots(session: AuthSession, lang?: string) {
     .sort({ createdAt: -1 })
     .lean()
     .exec();
-  return snapshots
-    .filter(snapshot => snapshot.status !== 'failed')
-    .map(({ fileUrl: _fileUrl, blobPathname: _blobPathname, ...snapshot }) => ({
-      ...snapshot,
-      reportName: snapshot.reportName ?? snapshot.reportKey,
-    }));
+  return snapshots.map(({ fileUrl: _fileUrl, blobPathname: _blobPathname, ...snapshot }) => ({
+    ...snapshot,
+    reportName: snapshot.reportName ?? snapshot.reportKey,
+  }));
 }
 
 export async function getSnapshot(id: string, session: AuthSession, lang?: string) {

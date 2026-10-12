@@ -11,7 +11,12 @@ import itemsWithoutSalesReportStrategy from './strategies/itemsWithoutSalesRepor
 import type { ReportStrategy } from './reportTypes.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
-
+import { sumReportField } from '@ikxvxn/databi-sharedtypes';
+import {
+  compileAggregateLogicalRule,
+  getAggregateRuleOperands,
+} from '../utils/logicalRuleCompiler.js';
+/** Registro por clave publica; cada Strategy declara filtros, columnas y calculo. */
 const reportStrategies: Record<string, ReportStrategy<Record<string, unknown>, unknown>> = {
   [invoiceReportStrategy.definition.key]: invoiceReportStrategy,
   [totalBillingReportStrategy.definition.key]: totalBillingReportStrategy,
@@ -25,19 +30,43 @@ const reportStrategies: Record<string, ReportStrategy<Record<string, unknown>, u
   [itemsWithoutSalesReportStrategy.definition.key]: itemsWithoutSalesReportStrategy,
 };
 
+/** Resuelve una Strategy por clave; rechaza con 404 las claves no registradas. */
 export function getReportStrategy(reportKey: string, lang?: string) {
   const strategy = reportStrategies[reportKey];
   assertOrThrow(strategy, 404, getServerTexts(lang).REPORT_NOT_FOUND);
   return strategy;
 }
 
-export function getReportCatalog() {
-  return Object.values(reportStrategies).map(strategy => strategy.definition);
+/** Deriva dependencias del Composite; rechaza catalogos sin columnas para sus operandos. */
+export function getReportCatalog(lang?: string) {
+  return Object.values(reportStrategies).map(({ definition }) => ({
+    ...definition,
+    columns: definition.columns?.map(column => {
+      if (!column.logicalExpression) return column;
+      const operands = getAggregateRuleOperands(
+        compileAggregateLogicalRule(column.logicalExpression)
+      );
+      const dependsOn = operands.flatMap(operand => {
+        const expression = sumReportField(operand.tableName, operand.fieldName);
+        const dependency = definition.columns?.find(
+          candidate => candidate.logicalExpression === expression
+        );
+        assertOrThrow(
+          dependency,
+          500,
+          getServerTexts(lang).REPORT_MISSING_OPERAND_COLUMN(expression)
+        );
+        return dependency.key === column.key ? [] : [dependency.key];
+      });
+      return { ...column, dependsOn };
+    }),
+  }));
 }
 
-export function getReportCatalogForTables(tableNames: Iterable<string>) {
+/** Filtra el catalogo por tablas disponibles, conservando los requisitos de cada Strategy. */
+export function getReportCatalogForTables(tableNames: Iterable<string>, lang?: string) {
   const availableTables = new Set(tableNames);
-  return getReportCatalog().filter(
+  return getReportCatalog(lang).filter(
     report =>
       (!report.requiredSourceTable || availableTables.has(report.requiredSourceTable)) &&
       (report.requiredSourceTables ?? []).every(tableName => availableTables.has(tableName))

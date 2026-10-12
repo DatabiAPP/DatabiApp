@@ -1,3 +1,5 @@
+import { billingDocuments, reportColumnKeys } from '@ikxvxn/databi-sharedtypes';
+
 export const es = {
   // Errores de validación genéricos
   ERR_REQUIRED_FIELD: (field: string) => `${field} es requerido`,
@@ -21,6 +23,22 @@ export const es = {
   // Parameters
   PARAM_NAME_REQUIRED: 'El nombre del parámetro es requerido',
   PARAM_TYPE_REQUIRED: 'El tipo del parámetro es requerido',
+
+  LOGICAL_RULE_EMPTY: 'La expresión debe ser una fórmula no vacía',
+  LOGICAL_RULE_LENGTH: (limit: number) => `La fórmula excede el máximo de ${limit} caracteres`,
+  LOGICAL_RULE_SYNTAX: 'La fórmula matemática no tiene una sintaxis válida',
+  LOGICAL_RULE_DEPTH: (limit: number) => `La regla excede la profundidad máxima de ${limit}`,
+  LOGICAL_RULE_CONSTANT: 'Las constantes de la fórmula deben ser números finitos',
+  LOGICAL_RULE_FIELD: (name: string) => `Nombre de campo inválido: ${name}`,
+  LOGICAL_RULE_CALCULATED_FIELD: (name: string) => `Nombre de campo calculado inválido: ${name}`,
+  LOGICAL_RULE_UNARY: (operator: string) => `Operador unario no soportado: ${operator}`,
+  LOGICAL_RULE_OPERATOR: (operator: string) => `Operador no soportado: ${operator}`,
+  LOGICAL_RULE_NODE: (type: string) => `Elemento no soportado en la fórmula: ${type}`,
+  LOGICAL_RULE_SUM: 'Solo se admite sum(Tabla.campo)',
+  LOGICAL_RULE_SUM_REFERENCE: 'sum debe recibir una referencia Tabla.campo',
+  LOGICAL_RULE_SUM_FIELD: 'La referencia de sum contiene un nombre inválido',
+  LOGICAL_RULE_AGGREGATE: 'Las expresiones agregadas solo admiten números, operaciones y sum(Tabla.campo)',
+  LOGICAL_RULE_CYCLE: (field: string) => `Dependencia circular en ${field}`,
 
   // VirtualParams
   VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
@@ -173,6 +191,7 @@ export const es = {
   REPORT_END_DATE_REQUIRED: 'endDate es requerido',
   REPORT_KEY_REQUIRED: 'La clave del reporte es requerida',
   REPORT_NOT_FOUND: 'Reporte no encontrado',
+  REPORT_MISSING_OPERAND_COLUMN: (expression: string) => `Falta la columna de cálculo ${expression}`,
   REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato DD-MM-YYYY`,
   REPORT_DATE_INVALID: (field: string) => `${field} no es válida`,
   REPORT_DATE_RANGE_INVALID: 'startDate debe ser menor o igual que endDate',
@@ -186,6 +205,24 @@ export const es = {
   REPORT_GROUP_TOTAL: 'Total',
   REPORT_TOTAL_GENERAL: 'Total general',
   REPORT_UNKNOWN_CURRENCY: 'Moneda no encontrada',
+  REPORT_ALL_CUSTOMERS: 'Todos',
+  REPORT_OPERAND_NOT_CONFIGURED: (field: string) => `Campo o regla no configurado: ${field}`,
+  REPORT_INVALID_AMOUNTS: (field: string, count: number, currency: string) =>
+    `${field}: ${count} documento(s) con monto ausente o no numérico (${currency}). Verifica los campos configurados y sincroniza la fuente.`,
+  REPORT_NO_CUSTOMER: 'Sin cliente',
+  REPORT_COLUMN_LABELS: {
+    [reportColumnKeys.date]: 'Fecha',
+    [reportColumnKeys.number]: 'Número',
+    [reportColumnKeys.customer]: 'Cliente',
+    [reportColumnKeys.customerName]: 'Cliente',
+    [reportColumnKeys.subtotal]: 'Subtotal',
+    [reportColumnKeys.tax]: 'IVA',
+    [reportColumnKeys.total]: 'Total',
+    [reportColumnKeys.netSales]: 'Ventas netas',
+    [billingDocuments.invoice.amountField]: 'Facturas',
+    [billingDocuments.creditMemo.amountField]: 'Notas de Crédito',
+    [billingDocuments.salesReceipt.amountField]: 'Recibos de Venta',
+  },
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',
   REPORT_PAYMENT_TABLE_NOT_FOUND:
     'No se encontró una tabla de pagos configurada para ejecutar este reporte',

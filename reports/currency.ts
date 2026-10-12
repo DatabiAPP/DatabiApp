@@ -1,31 +1,43 @@
 import { getServerTexts } from '../i18n/index.js';
+import { currencyDefinitions, normalizeCurrencyCode } from '@ikxvxn/databi-sharedtypes';
 
 export const UNKNOWN_CURRENCY = 'UNKNOWN_CURRENCY';
 
+/** Reconoce una moneda con metadata compartida; localiza el valor desconocido, sin convertir importes. */
 export function normalizeCurrency(value: unknown, lang?: string): string {
-  const normalized = String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toUpperCase();
-
-  if (normalized === 'CRC' || normalized.includes('COLON') || normalized.includes('COSTA RICA')) {
-    return 'CRC';
-  }
-  if (normalized === 'USD' || normalized.includes('DOLAR') || normalized.includes('US DOLLAR')) {
-    return 'USD';
-  }
-  return getServerTexts(lang).REPORT_UNKNOWN_CURRENCY;
+  return normalizeCurrencyCode(value) ?? getServerTexts(lang).REPORT_UNKNOWN_CURRENCY;
 }
 
+/** Lee y normaliza la moneda de una fila usando la clave indicada por el reporte. */
 export function getCurrencyValue(row: Record<string, unknown>, currencyKey: string): string {
   return normalizeCurrency(row[currencyKey]);
 }
 
+/** Genera el mismo reconocimiento para MongoDB antes de agrupar; acepta un campo o expresion. */
+export function buildCurrencyNormalizationExpression(
+  input: string | Record<string, unknown>,
+  lang?: string
+) {
+  const value = {
+    $trim: { input: { $convert: { input, to: 'string', onError: '', onNull: '' } } },
+  };
+  return {
+    $switch: {
+      branches: currencyDefinitions.map(currency => ({
+        case: { $regexMatch: { input: value, regex: currency.pattern, options: 'i' } },
+        then: currency.code,
+      })),
+      default: getServerTexts(lang).REPORT_UNKNOWN_CURRENCY,
+    },
+  };
+}
+
+/** Detecta la dimension monetaria para impedir resumenes que mezclen monedas. */
 export function hasCurrencyRows(rows: readonly Record<string, unknown>[]): boolean {
   return rows.some(row => Object.prototype.hasOwnProperty.call(row, 'currency'));
 }
 
+/** Suma solo valores numericos finitos, manteniendo un acumulador independiente por moneda. */
 export function sumNumericValuesByCurrency(
   rows: readonly Record<string, unknown>[],
   numericKeys: readonly string[],

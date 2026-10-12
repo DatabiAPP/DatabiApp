@@ -22,6 +22,24 @@ test('assertOrThrow angosta el tipo (0 y "" también lanzan)', () => {
   assert.doesNotThrow(() => assertOrThrow('ok', 400, 'no debería lanzar'));
 });
 
+test('assertOrThrow conserva el tipo de error personalizado y agrega el status', () => {
+  const failure = new TypeError('formula invalida');
+  assert.throws(
+    () => assertOrThrow(false, 400, failure.message, () => failure),
+    (error: unknown) => {
+      assert.equal(error, failure);
+      assert.ok(error instanceof TypeError);
+      assert.equal((error as TypeError & { status: number }).status, 400);
+      return true;
+    }
+  );
+  assert.doesNotThrow(() =>
+    assertOrThrow(true, 400, failure.message, () => {
+      throw new Error('no debe crear un error cuando la condicion es valida');
+    })
+  );
+});
+
 test('asyncHandler invoca la función envuelta y no llama a next si no hay error', async () => {
   let called = false;
   const handler = asyncHandler(async () => {

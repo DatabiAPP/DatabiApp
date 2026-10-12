@@ -12,7 +12,11 @@ export interface IReportSnapshot extends Document {
   filters: Record<string, unknown>;
   visibleColumns: string[];
   exportRows?: Record<string, unknown>[];
-  exportColumns?: Array<{ key: string; label: string }>;
+  exportColumns?: Array<{
+    key: string;
+    label: string;
+    format?: 'currency' | 'number' | 'percent';
+  }>;
   exportSections?: Array<{
     title: string;
     columns: Array<{ key: string; label: string }>;
@@ -43,7 +47,7 @@ const ReportSnapshotSchema = new Schema<IReportSnapshot>(
     visibleColumns: { type: [String], required: true, default: [] },
     exportRows: { type: [Schema.Types.Mixed] },
     exportColumns: {
-      type: [{ key: String, label: String }],
+      type: [{ key: String, label: String, format: { type: String, enum: ['currency', 'number', 'percent'] } }],
     },
     exportSections: { type: [Schema.Types.Mixed] },
     format: { type: String, enum: ['xlsx', 'pdf'], required: true },

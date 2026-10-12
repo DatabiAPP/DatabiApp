@@ -1,7 +1,64 @@
 import { parseReportDate } from './dateUtils.js';
-import type { ReportComparisonPeriod } from './reportTypes.js';
+import type { ReportComparisonPeriod, ServerReportDefinition } from './reportTypes.js';
+import type { ReportContext, ReportStrategy } from './reportTypes.js';
+import { applyReportQuery } from './reportQuery.js';
+import { getServerTexts } from '../i18n/index.js';
+import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
 
 const DATE_FILTERS = ['startDate', 'endDate'] as const;
+
+/** La carga normal no consulta historicos; solo una peticion explicita de un reporte temporal los habilita. */
+export function isReportComparisonRequested(
+  filters: Record<string, unknown>,
+  definition: ServerReportDefinition
+): boolean {
+  const comparison = filters.comparison;
+  return Boolean(
+    comparison &&
+      typeof comparison === 'object' &&
+      (comparison as { enabled?: unknown }).enabled === true &&
+      definition.filters.some(filter => filter.type === 'date') &&
+      definition.columns?.some(column => isNumericParameterType(column.type ?? ''))
+  );
+}
+
+/** Descubre anos comparables sin ejecutar el periodo actual ni transferir filas al cliente.
+ * Prefiere la consulta ligera de la Strategy; el fallback conserva los filtros de reportes legacy. */
+export async function getAvailableReportComparisonYears(
+  strategy: ReportStrategy<Record<string, unknown>, unknown>,
+  filters: Record<string, unknown>,
+  context: ReportContext
+): Promise<number[]> {
+  if (
+    !strategy.definition.filters.some(filter => filter.type === 'date') ||
+    !strategy.definition.columns?.some(column => isNumericParameterType(column.type ?? '')) ||
+    !isCurrentYearDateRange(filters, context.lang)
+  )
+    return [];
+
+  if (strategy.getAvailableComparisonYears && !filters.search) {
+    return strategy.getAvailableComparisonYears(filters, context);
+  }
+  const years: number[] = [];
+  for (let offset = -1; offset >= -10; offset -= 1) {
+    const period = getComparisonPeriod(filters, offset, context.lang);
+    const previousFilters = withComparisonPeriod(filters, period);
+    delete previousFilters.comparison;
+    const result = await strategy.execute(
+      strategy.validateFilters(previousFilters, context.lang),
+      context
+    );
+    const queried = applyReportQuery(
+      result,
+      previousFilters,
+      strategy.definition,
+      getServerTexts(context.lang).REPORT_TOTAL_GENERAL,
+      { paginate: false }
+    );
+    if (queried.data.length) years.push(Number(period.key));
+  }
+  return years;
+}
 
 function formatReportDate(date: Date): string {
   const day = String(date.getUTCDate()).padStart(2, '0');

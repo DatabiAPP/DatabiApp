@@ -16,6 +16,8 @@ import {
   getCurrentPeriod,
   hasDateRange,
   isCurrentYearDateRange,
+  isReportComparisonRequested,
+  getAvailableReportComparisonYears,
   withComparisonPeriod,
 } from '../reports/reportComparison.js';
 import type {
@@ -33,16 +35,11 @@ import {
   getGeneralInfoSchema,
   getReportableParamNames,
   getTableAliasEntry,
+  isPivotableParameterType,
 } from '@ikxvxn/databi-sharedtypes';
 import { resolveOriginKey } from '../utils/modelUtils.js';
 import { User } from '../models/userModel.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
-
-function isPivotableParameterType(type: string): boolean {
-  return !['number', 'numeric', 'decimal', 'integer', 'boolean', 'date'].includes(
-    type.toLowerCase()
-  );
-}
 
 const customerReportColumnSourceFields: Record<string, string> = {
   name: 'FullName',
@@ -53,6 +50,7 @@ const customerReportColumnSourceFields: Record<string, string> = {
   creditLimit: 'CreditLimit',
 };
 
+/** Resuelve etiquetas y expresiones de columnas desde los parametros y alias de sus fuentes. */
 function applyReportColumnAliases(
   report: ServerReportDefinition,
   origin: ReturnType<typeof resolveOriginKey>
@@ -73,19 +71,22 @@ async function enrichReportCatalog(
   reports: ServerReportDefinition[],
   externalDb: IExternalDb
 ): Promise<ServerReportDefinition[]> {
+  const allTableNames = [...new Set(reports.flatMap(report => report.parameterTables ?? []))];
+  const virtualParameters = allTableNames.length
+    ? await VirtualParamModel.find({
+        externalDbId: String(externalDb._id),
+        tableName: { $in: allTableNames },
+        status: { $ne: 'deleting' },
+      })
+        .select('name parameterType tableName')
+        .lean()
+        .exec()
+    : [];
   const enriched = await Promise.all(
     reports.map(async report => {
       const tableNames = report.parameterTables ?? [];
       if (tableNames.length === 0) return { ...report, parameters: [] };
 
-      const virtualParameters = await VirtualParamModel.find({
-        externalDbId: String(externalDb._id),
-        tableName: { $in: tableNames },
-        status: { $ne: 'deleting' },
-      })
-        .select('name parameterType tableName')
-        .lean()
-        .exec();
       const origin = resolveOriginKey(externalDb.typeOfOrigin);
       const reportWithAliases = applyReportColumnAliases(report, origin);
       const persistedByTableAndName = new Map(
@@ -160,6 +161,7 @@ async function resolveAuthorizedExternalDb(externalDbId: string, userId: string,
   return externalDb;
 }
 
+/** Autoriza la fuente y enriquece el catalogo con parametros cargados en lote para la empresa. */
 export async function getAvailableReports(
   externalDbId?: string,
   userId?: string,
@@ -201,6 +203,24 @@ async function resolveReportContext(externalDbId: string, userId: string, lang?:
   };
 }
 
+/** Autoriza la fuente antes de consultar solo la disponibilidad historica del reporte. */
+export async function getReportComparisonOptions(
+  reportKey: string,
+  externalDbId: string,
+  userId: string,
+  filters: Record<string, unknown>,
+  lang?: string
+): Promise<NonNullable<ReportExecutionResult['comparisonOptions']>> {
+  const strategy = getReportStrategy(reportKey, lang);
+  const context = await resolveReportContext(externalDbId, userId, lang);
+  strategy.validateFilters(filters, lang);
+  return {
+    currentYear: new Date().getUTCFullYear(),
+    availableYears: await getAvailableReportComparisonYears(strategy, filters, context),
+  };
+}
+
+/** Ejecuta una Strategy autorizada; solo descubre y calcula historicos si se pidieron explicitamente. */
 export async function executeReport(
   reportKey: string,
   externalDbId: string,
@@ -211,7 +231,6 @@ export async function executeReport(
 ): Promise<ReportExecutionResult> {
   const strategy = getReportStrategy(reportKey, lang);
   const context = await resolveReportContext(externalDbId, userId, lang);
-  const companyId = context.companyId;
   const validatedFilters = strategy.validateFilters(filters, lang);
 
   const result = await strategy.execute(validatedFilters, context);
@@ -222,6 +241,8 @@ export async function executeReport(
     getServerTexts(lang).REPORT_TOTAL_GENERAL,
     options
   );
+  if (!isReportComparisonRequested(filters, strategy.definition)) return queriedResult;
+
   const currentComparisonResult =
     options.paginate === false
       ? queriedResult
@@ -246,8 +267,18 @@ export async function executeReport(
       number,
       { period: ReturnType<typeof getComparisonPeriod>; result: typeof queriedResult }
     >();
+    const candidateYears =
+      strategy.getAvailableComparisonYears && !filters.search
+        ? await strategy.getAvailableComparisonYears(filters, context)
+        : null;
     for (let offset = -1; offset >= -10; offset -= 1) {
       const period = getComparisonPeriod(filters, offset, lang);
+      const year = Number(period.key);
+      if (candidateYears) {
+        if (candidateYears.includes(year))
+          availablePeriods.set(year, { period, result: { ...queriedResult, data: [] } });
+        continue;
+      }
       const yearFilters = withComparisonPeriod(filters, period);
       delete yearFilters.comparison;
       const yearResult = await strategy.execute(
@@ -281,18 +312,34 @@ export async function executeReport(
 
     const selectedYears = requestedYears.length > 0 ? [...new Set(requestedYears.map(Number))] : [];
     if (selectedYears.length > 0) {
-      const comparisons = selectedYears.flatMap(year => {
-        const selected = availablePeriods.get(year);
-        if (!selected) return [];
-        const result = buildComparisonResult(
-          currentComparisonResult.data as Record<string, unknown>[],
-          selected.result.data as Record<string, unknown>[],
-          strategy.definition,
-          getServerTexts(lang).REPORT_TOTAL_GENERAL,
-          { current: currentPeriod, previous: selected.period }
-        );
-        return result ? [{ year, result }] : [];
-      });
+      const comparisons = (
+        await Promise.all(
+          selectedYears.map(async year => {
+            const selected = availablePeriods.get(year);
+            if (!selected) return [];
+            let previousResult = selected.result;
+            if (candidateYears) {
+              const previousFilters = withComparisonPeriod(filters, selected.period);
+              delete previousFilters.comparison;
+              previousResult = applyReportQuery(
+                await strategy.execute(strategy.validateFilters(previousFilters, lang), context),
+                previousFilters,
+                strategy.definition,
+                getServerTexts(lang).REPORT_TOTAL_GENERAL,
+                { paginate: false }
+              );
+            }
+            const result = buildComparisonResult(
+              currentComparisonResult.data as Record<string, unknown>[],
+              previousResult.data as Record<string, unknown>[],
+              strategy.definition,
+              getServerTexts(lang).REPORT_TOTAL_GENERAL,
+              { current: currentPeriod, previous: selected.period }
+            );
+            return result ? [{ year, result }] : [];
+          })
+        )
+      ).flat();
       return {
         ...queriedResult,
         comparison: comparisons[0]?.result,

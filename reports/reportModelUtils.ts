@@ -1,6 +1,107 @@
 import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
+import { billingSourceFields } from '@ikxvxn/databi-sharedtypes';
 import type mongoose from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
+import VirtualParamModel from '../models/virtualParamModel.js';
+import { getCalculatedLogicalRules } from '../utils/logicalRuleMetadata.js';
+import { getComparisonPeriod } from './reportComparison.js';
+import { parseReportDate } from './dateUtils.js';
+import { buildCurrencyNormalizationExpression } from './currency.js';
+/** Consulta fechas y moneda para devolver anos con datos, sin ejecutar reportes completos.
+ * Omite tablas no configuradas y propaga errores de fecha o de acceso a MongoDB. */
+export async function queryReportAvailableYears(
+  externalDbs: readonly IExternalDb[],
+  tenantConnection: mongoose.Connection,
+  tableNames: readonly string[],
+  filters: Record<string, unknown>,
+  lang?: string
+): Promise<number[]> {
+  const ranges = Array.from({ length: 10 }, (_unused, index) => {
+    const period = getComparisonPeriod(filters, -index - 1, lang);
+    const endExclusive = parseReportDate(period.endDate, 'endDate', lang);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+    return {
+      [billingSourceFields.date]: {
+        $gte: parseReportDate(period.startDate, 'startDate', lang),
+        $lt: endExclusive,
+      },
+    };
+  });
+  const currency = String(filters.currency ?? '')
+    .trim()
+    .toLowerCase();
+  const rows = await Promise.all(
+    externalDbs.flatMap(source =>
+      tableNames.flatMap(tableName => {
+        const table = source.tables?.find(candidate => candidate.name === tableName);
+        if (!table) return [];
+        const pipeline: mongoose.PipelineStage[] = [{ $match: { $or: ranges } }];
+        if (currency && currency !== 'all' && currency !== 'todos') {
+          pipeline.push({
+            $match: {
+              $expr: {
+                $eq: [
+                  {
+                    $toLower: buildCurrencyNormalizationExpression(
+                      {
+                        $ifNull: [
+                          `$${billingSourceFields.currencyName}`,
+                          `$${billingSourceFields.currencyId}`,
+                        ],
+                      },
+                      lang
+                    ),
+                  },
+                  currency,
+                ],
+              },
+            },
+          });
+        }
+        pipeline.push({ $group: { _id: { $year: `$${billingSourceFields.date}` } } });
+        return [
+          getReportDynamicModel(source, tenantConnection, table)
+            .aggregate<{ _id: number }>(pipeline)
+            .exec(),
+        ];
+      })
+    )
+  );
+  return [...new Set(rows.flat().map(row => row._id))].sort((left, right) => right - left);
+}
+
+/** Carga reglas de todas las fuentes en una consulta y mezcla defaults con sus overrides.
+ * Devuelve mapas por fuente y tabla; no cachea datos ni oculta errores de lectura. */
+export async function loadReportLogicalRules(
+  externalDbs: readonly IExternalDb[],
+  tableNames: readonly string[]
+) {
+  const virtualParams =
+    externalDbs.length && tableNames.length
+      ? await VirtualParamModel.find({
+          externalDbId: { $in: externalDbs.map(source => String(source._id)) },
+          tableName: { $in: tableNames },
+          populationMethod: 'logical_rule',
+        }).lean()
+      : [];
+  return new Map(
+    externalDbs.map(source => [
+      String(source._id),
+      new Map(
+        tableNames.map(tableName => [
+          tableName,
+          getCalculatedLogicalRules(
+            source.typeOfOrigin,
+            tableName,
+            virtualParams.filter(
+              param => param.externalDbId === String(source._id) && param.tableName === tableName
+            )
+          ),
+        ])
+      ),
+    ])
+  );
+}
 
 /**
  * Resuelve el modelo dinámico (colección `{tabla}_{externalDbId}`) de una tabla

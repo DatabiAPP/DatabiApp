@@ -1,6 +1,7 @@
 import jsep from 'jsep';
 import type { LogicalRuleExpression } from '@ikxvxn/databi-sharedtypes';
-
+import { assertOrThrow } from './errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 export interface LogicalRuleCompileContext {
   databaseId: string;
   tableName: string;
@@ -38,42 +39,74 @@ const MONGO_OPERATOR_BY_SYMBOL: Record<string, string> = {
 const compiledExpressionCache = new Map<string, MongoExpression>();
 const aggregateExpressionCache = new Map<string, AggregateRuleExpression>();
 
+/** Valida tamano y sintaxis antes de generar el AST; rechaza entradas invalidas con HTTP 400. */
 function parseFormula(formula: unknown): jsep.Expression {
-  if (typeof formula !== 'string' || formula.trim() === '') {
-    throw new LogicalRuleError('La expresión debe ser una fórmula no vacía');
-  }
-  if (formula.length > MAX_FORMULA_LENGTH) {
-    throw new LogicalRuleError(`La fórmula excede el máximo de ${MAX_FORMULA_LENGTH} caracteres`);
-  }
+  assertOrThrow(
+    typeof formula === 'string' && formula.trim() !== '',
+    400,
+    getServerTexts().LOGICAL_RULE_EMPTY,
+    message => new LogicalRuleError(message)
+  );
+  assertOrThrow(
+    formula.length <= MAX_FORMULA_LENGTH,
+    400,
+    getServerTexts().LOGICAL_RULE_LENGTH(MAX_FORMULA_LENGTH),
+    message => new LogicalRuleError(message)
+  );
 
   try {
     return jsep(formula);
   } catch {
-    throw new LogicalRuleError('La fórmula matemática no tiene una sintaxis válida');
+    assertOrThrow(
+      false,
+      400,
+      getServerTexts().LOGICAL_RULE_SYNTAX,
+      message => new LogicalRuleError(message)
+    );
   }
 }
 
-function compileNode(node: jsep.Expression, depth = 0): MongoExpression {
+/** Traduce un nodo escalar a MongoDB; limita profundidad, operadores y acceso a campos. */
+function compileNode(
+  node: jsep.Expression,
+  depth = 0,
+  resolveField?: (fieldName: string) => MongoExpression
+): MongoExpression {
   if (depth > MAX_EXPRESSION_DEPTH) {
-    throw new LogicalRuleError(`La regla excede la profundidad máxima de ${MAX_EXPRESSION_DEPTH}`);
+    assertOrThrow(
+      false,
+      400,
+      getServerTexts().LOGICAL_RULE_DEPTH(MAX_EXPRESSION_DEPTH),
+      message => new LogicalRuleError(message)
+    );
   }
 
   switch (node.type) {
     case 'Literal': {
       const value = (node as jsep.Literal).value;
       if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new LogicalRuleError('Las constantes de la fórmula deben ser números finitos');
+        assertOrThrow(
+          false,
+          400,
+          getServerTexts().LOGICAL_RULE_CONSTANT,
+          message => new LogicalRuleError(message)
+        );
       }
       return value;
     }
     case 'Identifier': {
       const fieldName = (node as jsep.Identifier).name;
       if (!FIELD_NAME_PATTERN.test(fieldName)) {
-        throw new LogicalRuleError(`Nombre de campo inválido: ${fieldName}`);
+        assertOrThrow(
+          false,
+          400,
+          getServerTexts().LOGICAL_RULE_FIELD(fieldName),
+          message => new LogicalRuleError(message)
+        );
       }
       return {
         $convert: {
-          input: `$${fieldName}`,
+          input: resolveField ? resolveField(fieldName) : `$${fieldName}`,
           to: 'double',
           onError: 0,
           onNull: 0,
@@ -83,18 +116,28 @@ function compileNode(node: jsep.Expression, depth = 0): MongoExpression {
     case 'UnaryExpression': {
       const unary = node as jsep.UnaryExpression;
       if (unary.operator !== '+' && unary.operator !== '-') {
-        throw new LogicalRuleError(`Operador unario no soportado: ${unary.operator}`);
+        assertOrThrow(
+          false,
+          400,
+          getServerTexts().LOGICAL_RULE_UNARY(unary.operator),
+          message => new LogicalRuleError(message)
+        );
       }
-      const argument = compileNode(unary.argument, depth + 1);
+      const argument = compileNode(unary.argument, depth + 1, resolveField);
       return unary.operator === '-' ? { $multiply: [-1, argument] } : argument;
     }
     case 'BinaryExpression': {
       const binary = node as jsep.BinaryExpression;
       if (!['+', '-', '*', '/'].includes(binary.operator)) {
-        throw new LogicalRuleError(`Operador no soportado: ${binary.operator}`);
+        assertOrThrow(
+          false,
+          400,
+          getServerTexts().LOGICAL_RULE_OPERATOR(binary.operator),
+          message => new LogicalRuleError(message)
+        );
       }
-      const left = compileNode(binary.left, depth + 1);
-      const right = compileNode(binary.right, depth + 1);
+      const left = compileNode(binary.left, depth + 1, resolveField);
+      const right = compileNode(binary.right, depth + 1, resolveField);
 
       if (binary.operator === '/') {
         return {
@@ -104,19 +147,35 @@ function compileNode(node: jsep.Expression, depth = 0): MongoExpression {
       return { [MONGO_OPERATOR_BY_SYMBOL[binary.operator]]: [left, right] };
     }
     default:
-      throw new LogicalRuleError(`Elemento no soportado en la fórmula: ${node.type}`);
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_NODE(node.type),
+        message => new LogicalRuleError(message)
+      );
   }
 }
 
+/** Construye el Composite de sumas y operaciones sin consultar datos ni resolver relaciones. */
 function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleExpression {
   if (depth > MAX_EXPRESSION_DEPTH) {
-    throw new LogicalRuleError(`La regla excede la profundidad máxima de ${MAX_EXPRESSION_DEPTH}`);
+    assertOrThrow(
+      false,
+      400,
+      getServerTexts().LOGICAL_RULE_DEPTH(MAX_EXPRESSION_DEPTH),
+      message => new LogicalRuleError(message)
+    );
   }
 
   if (node.type === 'Literal') {
     const value = (node as jsep.Literal).value;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new LogicalRuleError('Las constantes de la fórmula deben ser números finitos');
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_CONSTANT,
+        message => new LogicalRuleError(message)
+      );
     }
     return value;
   }
@@ -125,7 +184,12 @@ function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleEx
     const call = node as jsep.CallExpression;
     const callee = call.callee as jsep.Identifier;
     if (callee.type !== 'Identifier' || callee.name !== 'sum' || call.arguments.length !== 1) {
-      throw new LogicalRuleError('Solo se admite sum(Tabla.campo)');
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_SUM,
+        message => new LogicalRuleError(message)
+      );
     }
 
     const argument = call.arguments[0] as jsep.MemberExpression;
@@ -135,13 +199,23 @@ function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleEx
       argument.object.type !== 'Identifier' ||
       argument.property.type !== 'Identifier'
     ) {
-      throw new LogicalRuleError('sum debe recibir una referencia Tabla.campo');
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_SUM_REFERENCE,
+        message => new LogicalRuleError(message)
+      );
     }
 
     const tableName = (argument.object as jsep.Identifier).name;
     const fieldName = (argument.property as jsep.Identifier).name;
     if (!FIELD_NAME_PATTERN.test(tableName) || !FIELD_NAME_PATTERN.test(fieldName)) {
-      throw new LogicalRuleError('La referencia de sum contiene un nombre inválido');
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_SUM_FIELD,
+        message => new LogicalRuleError(message)
+      );
     }
     return { kind: 'sum', tableName, fieldName };
   }
@@ -149,7 +223,12 @@ function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleEx
   if (node.type === 'UnaryExpression') {
     const unary = node as jsep.UnaryExpression;
     if (unary.operator !== '+' && unary.operator !== '-') {
-      throw new LogicalRuleError(`Operador unario no soportado: ${unary.operator}`);
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_UNARY(unary.operator),
+        message => new LogicalRuleError(message)
+      );
     }
     return {
       kind: 'unary',
@@ -161,7 +240,12 @@ function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleEx
   if (node.type === 'BinaryExpression') {
     const binary = node as jsep.BinaryExpression;
     if (!['+', '-', '*', '/'].includes(binary.operator)) {
-      throw new LogicalRuleError(`Operador no soportado: ${binary.operator}`);
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_OPERATOR(binary.operator),
+        message => new LogicalRuleError(message)
+      );
     }
     return {
       kind: 'binary',
@@ -171,11 +255,15 @@ function compileAggregateNode(node: jsep.Expression, depth = 0): AggregateRuleEx
     };
   }
 
-  throw new LogicalRuleError(
-    'Las expresiones agregadas solo admiten números, operaciones y sum(Tabla.campo)'
+  assertOrThrow(
+    false,
+    400,
+    getServerTexts().LOGICAL_RULE_AGGREGATE,
+    message => new LogicalRuleError(message)
   );
 }
 
+/** Conserva expresiones independientes de los datos en un cache de tamano limitado. */
 function cacheCompiledExpression(formula: string, expression: MongoExpression): void {
   if (compiledExpressionCache.size >= COMPILED_EXPRESSION_CACHE_LIMIT) {
     const oldestKey = compiledExpressionCache.keys().next().value;
@@ -184,6 +272,7 @@ function cacheCompiledExpression(formula: string, expression: MongoExpression): 
   compiledExpressionCache.set(formula, expression);
 }
 
+/** Comprueba el lenguaje permitido sin ejecutar la formula; propaga errores de validacion. */
 export function validateLogicalRuleExpression(
   formula: unknown
 ): asserts formula is LogicalRuleExpression {
@@ -207,6 +296,7 @@ export function expandLogicalRuleExpression(
   return expanded;
 }
 
+/** Compila una formula escalar usando el cache compartido de expresiones. */
 export function compileLogicalRule(
   formula: LogicalRuleExpression,
   context: LogicalRuleCompileContext
@@ -214,6 +304,53 @@ export function compileLogicalRule(
   return expandLogicalRuleExpression(formula, context);
 }
 
+/** Expande dependencias calculadas de una tabla y rechaza ciclos; nunca cachea overrides de otra fuente. */
+export function compileCalculatedField(
+  fieldName: string,
+  fields: ReadonlyMap<string, LogicalRuleExpression>,
+  context: LogicalRuleCompileContext
+): MongoExpression {
+  if (!FIELD_NAME_PATTERN.test(fieldName)) {
+    assertOrThrow(
+      false,
+      400,
+      getServerTexts().LOGICAL_RULE_CALCULATED_FIELD(fieldName),
+      message => new LogicalRuleError(message)
+    );
+  }
+  const resolved = new Map<string, MongoExpression>();
+  const visiting = new Set<string>();
+  function resolveField(name: string): MongoExpression {
+    const formula = fields.get(name);
+    if (formula === undefined) return `$${name}`;
+    const cached = resolved.get(name);
+    if (cached !== undefined) return cached;
+    if (visiting.has(name)) {
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_CYCLE(`${context.tableName}.${name}`),
+        message => new LogicalRuleError(message)
+      );
+    }
+    if (visiting.size >= MAX_EXPRESSION_DEPTH) {
+      assertOrThrow(
+        false,
+        400,
+        getServerTexts().LOGICAL_RULE_DEPTH(MAX_EXPRESSION_DEPTH),
+        message => new LogicalRuleError(message)
+      );
+    }
+    visiting.add(name);
+    const expression = compileNode(parseFormula(formula), 0, resolveField);
+    visiting.delete(name);
+    resolved.set(name, expression);
+    return expression;
+  }
+  return fields.has(fieldName) ? resolveField(fieldName) : compileLogicalRule(fieldName, context);
+}
+
+/** Valida y cachea el Composite usado para calcular y describir indicadores. */
 export function compileAggregateLogicalRule(
   formula: LogicalRuleExpression
 ): AggregateRuleExpression {
@@ -229,6 +366,48 @@ export function compileAggregateLogicalRule(
   return compiled;
 }
 
+/** Devuelve referencias unicas Tabla.campo para evitar consultas repetidas de un operando. */
+export function getAggregateRuleOperands(
+  expression: AggregateRuleExpression
+): Array<{ tableName: string; fieldName: string }> {
+  if (typeof expression === 'number') return [];
+  if (expression.kind === 'sum') {
+    return [{ tableName: expression.tableName, fieldName: expression.fieldName }];
+  }
+  if (expression.kind === 'unary') return getAggregateRuleOperands(expression.argument);
+  const operands = [
+    ...getAggregateRuleOperands(expression.left),
+    ...getAggregateRuleOperands(expression.right),
+  ];
+  return [
+    ...new Map(
+      operands.map(operand => [`${operand.tableName}.${operand.fieldName}`, operand])
+    ).values(),
+  ];
+}
+
+/** Codifica un operando como clave interna sin colisiones entre tablas de nombre similar. */
+export function getAggregateOperandKey(operand: { tableName: string; fieldName: string }): string {
+  return `operand_${operand.tableName.length}_${operand.tableName}_${operand.fieldName}`;
+}
+
+/** Convierte el Composite en una expresion sobre los totales ya agrupados. */
+export function compileAggregateMongoExpression(
+  expression: AggregateRuleExpression
+): MongoExpression {
+  function scalarFormula(node: AggregateRuleExpression): string {
+    if (typeof node === 'number') return String(node);
+    if (node.kind === 'sum') return getAggregateOperandKey(node);
+    if (node.kind === 'unary') return `(${node.operator}${scalarFormula(node.argument)})`;
+    return `(${scalarFormula(node.left)} ${node.operator} ${scalarFormula(node.right)})`;
+  }
+  return compileLogicalRule(scalarFormula(expression), {
+    databaseId: 'report',
+    tableName: 'aggregates',
+  });
+}
+
+/** Genera campos calculados para un pipeline; devuelve undefined si no hay reglas. */
 export function buildLogicalRuleSetStage(
   fields: ReadonlyMap<string, LogicalRuleExpression>,
   context: LogicalRuleCompileContext
@@ -236,11 +415,8 @@ export function buildLogicalRuleSetStage(
   if (fields.size === 0) return undefined;
 
   const calculatedFields: Record<string, MongoExpression> = {};
-  for (const [fieldName, formula] of fields) {
-    if (!FIELD_NAME_PATTERN.test(fieldName)) {
-      throw new LogicalRuleError(`Nombre de campo calculado inválido: ${fieldName}`);
-    }
-    calculatedFields[fieldName] = compileLogicalRule(formula, context);
+  for (const fieldName of fields.keys()) {
+    calculatedFields[fieldName] = compileCalculatedField(fieldName, fields, context);
   }
 
   return { $set: calculatedFields };

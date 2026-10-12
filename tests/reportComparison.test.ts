@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildComparisonResult } from '../reports/comparisonData.js';
-import { getComparisonPeriod } from '../reports/reportComparison.js';
+import {
+  getComparisonPeriod,
+  isReportComparisonRequested,
+  getAvailableReportComparisonYears,
+} from '../reports/reportComparison.js';
+import type { ReportStrategy, ReportContext } from '../reports/reportTypes.js';
 import { evaluateComparisonMetrics } from '../reports/comparisonMetrics.js';
 import type { ServerReportDefinition } from '../reports/reportTypes.js';
 
@@ -15,6 +20,91 @@ const definition: ServerReportDefinition = {
   ],
   filters: [],
 };
+
+test('la carga inicial no pide historicos y los reportes sin filtro temporal nunca los ejecutan', () => {
+  const dated = { ...definition, filters: [{ key: 'startDate', type: 'date' as const }] };
+  const filters = { startDate: '01-01-2026', endDate: '31-01-2026' };
+  assert.equal(isReportComparisonRequested(filters, dated), false);
+  assert.equal(
+    isReportComparisonRequested({ ...filters, comparison: { enabled: false } }, dated),
+    false
+  );
+  assert.equal(
+    isReportComparisonRequested({ ...filters, comparison: { enabled: true, years: [] } }, dated),
+    true
+  );
+  assert.equal(
+    isReportComparisonRequested(
+      { ...filters, comparison: { enabled: true, years: [2025] } },
+      dated
+    ),
+    true
+  );
+  assert.equal(
+    isReportComparisonRequested({ ...filters, comparison: { enabled: true } }, definition),
+    false
+  );
+  assert.equal(
+    isReportComparisonRequested(
+      { ...filters, comparison: { enabled: true } },
+      { ...dated, columns: [] }
+    ),
+    false
+  );
+});
+
+test('la disponibilidad ligera no ejecuta el reporte actual ni los historicos completos', async context => {
+  const year = new Date().getUTCFullYear();
+  const execute = context.mock.fn(async () => ({ report: 'test', data: [] }));
+  const discover = context.mock.fn(async () => [year - 1]);
+  const strategy: ReportStrategy<Record<string, unknown>, unknown> = {
+    definition: { ...definition, filters: [{ key: 'startDate', type: 'date' }] },
+    validateFilters: filters => filters,
+    execute,
+    getAvailableComparisonYears: discover,
+  };
+  const reportContext = {} as ReportContext;
+  const filters = { startDate: `01-01-${year}`, endDate: `31-01-${year}` };
+  assert.deepEqual(await getAvailableReportComparisonYears(strategy, filters, reportContext), [
+    year - 1,
+  ]);
+  assert.equal(execute.mock.callCount(), 0);
+  assert.equal(discover.mock.callCount(), 1);
+  assert.deepEqual(
+    await getAvailableReportComparisonYears(
+      { ...strategy, definition: { ...strategy.definition, columns: [] } },
+      filters,
+      reportContext
+    ),
+    []
+  );
+  assert.equal(discover.mock.callCount(), 1);
+});
+
+test('el fallback historico no ejecuta el periodo actual y conserva los diez periodos previos', async context => {
+  const year = new Date().getUTCFullYear();
+  const execute = context.mock.fn(async (filters: Record<string, unknown>) => ({
+    report: 'test',
+    data: String(filters.startDate).endsWith(String(year - 1)) ? [{ total: 1 }] : [],
+  }));
+  const strategy: ReportStrategy<Record<string, unknown>, unknown> = {
+    definition: { ...definition, filters: [{ key: 'startDate', type: 'date' }] },
+    validateFilters: filters => filters,
+    execute,
+  };
+  assert.deepEqual(
+    await getAvailableReportComparisonYears(
+      strategy,
+      { startDate: `01-01-${year}`, endDate: `31-01-${year}` },
+      {} as ReportContext
+    ),
+    [year - 1]
+  );
+  assert.equal(execute.mock.callCount(), 10);
+  assert.ok(
+    execute.mock.calls.every(call => !String(call.arguments[0].startDate).endsWith(String(year)))
+  );
+});
 
 test('evalúa fórmulas compuestas de comparación', () => {
   assert.deepEqual(

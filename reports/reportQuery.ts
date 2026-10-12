@@ -109,7 +109,12 @@ function updateSummary(summary: unknown, rows: ReportRow[]): unknown {
       values: {},
       valuesByCurrency: sumNumericValuesByCurrency(
         detailRows,
-        Object.keys(current.values),
+        [
+          ...new Set([
+            ...Object.keys(current.values),
+            ...Object.values(current.valuesByCurrency ?? {}).flatMap(values => Object.keys(values)),
+          ]),
+        ],
         'currency'
       ),
     };

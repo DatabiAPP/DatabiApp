@@ -4,8 +4,13 @@ import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../../services/externalDbService.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
-import { getReportDynamicModel } from '../reportModelUtils.js';
-import { normalizeCurrency } from '../currency.js';
+import {
+  getReportDynamicModel,
+  loadReportLogicalRules,
+  queryReportAvailableYears,
+} from '../reportModelUtils.js';
+import { buildCurrencyNormalizationExpression } from '../currency.js';
+import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
 
 export interface BillingPaymentsByCustomerFilters extends Record<string, unknown> {
   startDate: string;
@@ -72,6 +77,16 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     return validateDateRangeFilters(filters, lang);
   },
 
+  getAvailableComparisonYears(filters, context) {
+    return queryReportAvailableYears(
+      [context.externalDb],
+      context.tenantConnection,
+      ['Invoice'],
+      filters,
+      context.lang
+    );
+  },
+
   async execute(filters, context) {
     const t = getServerTexts(context.lang);
     const invoiceTable = getTableOrThrow(context.externalDb, 'Invoice', context.lang);
@@ -86,6 +101,9 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       context.tenantConnection,
       invoiceTable
     );
+    const rules = (await loadReportLogicalRules([context.externalDb], ['Invoice']))
+      .get(String(context.externalDb._id))!
+      .get('Invoice')!;
     const paymentModel = getReportDynamicModel(
       context.externalDb,
       context.tenantConnection,
@@ -115,32 +133,16 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
             $group: {
               _id: {
                 customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
-                currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
+                currency: buildCurrencyNormalizationExpression(
+                  { $ifNull: ['$CurrencyName', '$CurrencyId'] },
+                  context.lang
+                ),
               },
               amount: {
-                $sum: {
-                  $add: [
-                    { $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 } },
-                    {
-                      $multiply: [
-                        { $convert: { input: '$Subtotal', to: 'double', onError: 0, onNull: 0 } },
-                        {
-                          $divide: [
-                            {
-                              $convert: {
-                                input: '$SalesTaxPercentage',
-                                to: 'double',
-                                onError: 0,
-                                onNull: 0,
-                              },
-                            },
-                            100,
-                          ],
-                        },
-                      ],
-                    },
-                  ],
-                },
+                $sum: compileCalculatedField('invoiceBilling', rules, {
+                  databaseId: String(context.externalDb._id),
+                  tableName: 'Invoice',
+                }),
               },
             },
           },
@@ -161,19 +163,18 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
             $group: {
               _id: {
                 customer: { $ifNull: [`$${paymentCustomerField}`, 'Sin cliente'] },
-                currency: paymentCurrencyField
-                  ? { $ifNull: [`$${paymentCurrencyField}`, `$CurrencyId`] }
-                  : null,
+                currency: buildCurrencyNormalizationExpression(
+                  paymentCurrencyField
+                    ? { $ifNull: [`$${paymentCurrencyField}`, `$CurrencyId`] }
+                    : { $literal: null },
+                  context.lang
+                ),
               },
               amount: {
-                $sum: {
-                  $convert: {
-                    input: `$${paymentAmountField}`,
-                    to: 'double',
-                    onError: 0,
-                    onNull: 0,
-                  },
-                },
+                $sum: compileCalculatedField(paymentAmountField, new Map(), {
+                  databaseId: String(context.externalDb._id),
+                  tableName: paymentTable.name,
+                }),
               },
             },
           },
@@ -190,14 +191,12 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     ]);
 
     const paymentsByCustomer = new Map(
-      paymentRows.map(row => [
-        `${row.customer}|${normalizeCurrency(row.currency, context.lang)}`,
-        row.amount,
-      ])
+      paymentRows.map(row => [JSON.stringify([row.customer, row.currency]), row.amount])
     );
     const data = billingRows.map(row => {
-      const currency = normalizeCurrency(row.currency, context.lang);
-      const paymentsReceived = paymentsByCustomer.get(`${row.customer}|${currency}`) ?? 0;
+      const currency = row.currency;
+      const paymentsReceived =
+        paymentsByCustomer.get(JSON.stringify([row.customer, currency])) ?? 0;
       return {
         customer: row.customer,
         currency,

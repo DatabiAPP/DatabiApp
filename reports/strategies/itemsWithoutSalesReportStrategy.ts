@@ -21,7 +21,8 @@ interface ItemActivity {
     itemId?: string;
     itemName?: string;
   };
-  lastSaleDate: Date;
+  lastSaleDate: Date | null;
+  soldInPeriod: boolean;
 }
 
 function activityKey(itemId?: string, itemName?: string): string | undefined {
@@ -81,26 +82,37 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
       String(context.externalDb._id)
     );
 
-    const activityPipeline = (dateFilter: Record<string, unknown>) => [
+    // Agrupa lineas antes del enlace: cada factura se busca una vez, no por cada articulo.
+    const activityPipeline = [
+      {
+        $group: {
+          _id: '$InvoiceId',
+          items: { $addToSet: { itemId: '$ItemId', itemName: '$ItemName' } },
+        },
+      },
       {
         $lookup: {
           from: invoiceCollection,
-          localField: 'InvoiceId',
+          localField: '_id',
           foreignField: 'Id',
           as: 'invoice',
         },
       },
       { $unwind: '$invoice' },
-      { $match: { 'invoice.TxnDate': dateFilter } },
+      { $match: { 'invoice.TxnDate': { $lt: endExclusive } } },
+      { $unwind: '$items' },
       {
         $group: {
-          _id: { itemId: '$ItemId', itemName: '$ItemName' },
-          lastSaleDate: { $max: '$invoice.TxnDate' },
+          _id: '$items',
+          soldInPeriod: { $max: { $gte: ['$invoice.TxnDate', startDate] } },
+          lastSaleDate: {
+            $max: { $cond: [{ $lt: ['$invoice.TxnDate', startDate] }, '$invoice.TxnDate', null] },
+          },
         },
       },
     ];
 
-    const [items, periodSales, previousSales] = await Promise.all([
+    const [items, activity] = await Promise.all([
       itemModel
         .aggregate<ItemsWithoutSalesRow & { itemId: string }>([
           {
@@ -114,21 +126,21 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
           { $sort: { code: 1 } },
         ])
         .exec(),
-      lineModel
-        .aggregate<ItemActivity>(activityPipeline({ $gte: startDate, $lt: endExclusive }))
-        .exec(),
-      lineModel.aggregate<ItemActivity>(activityPipeline({ $lt: startDate })).exec(),
+      lineModel.aggregate<ItemActivity>(activityPipeline).exec(),
     ]);
 
-    const periodSaleKeys = new Set(
-      periodSales
-        .map(sale => activityKey(sale._id.itemId, sale._id.itemName))
-        .filter((key): key is string => Boolean(key))
-    );
+    const periodSaleKeys = new Set<string>();
     const previousSaleDates = new Map<string, Date>();
-    for (const sale of previousSales) {
+    for (const sale of activity) {
       const key = activityKey(sale._id.itemId, sale._id.itemName);
-      if (key) previousSaleDates.set(key, sale.lastSaleDate);
+      if (!key) continue;
+      if (sale.soldInPeriod) periodSaleKeys.add(key);
+      if (
+        sale.lastSaleDate &&
+        (!previousSaleDates.has(key) || sale.lastSaleDate > previousSaleDates.get(key)!)
+      ) {
+        previousSaleDates.set(key, sale.lastSaleDate);
+      }
     }
 
     const data = items

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
+import mongoose from 'mongoose';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -11,6 +12,7 @@ const { default: pdfStrategy } = await import('../reports/strategies/pdfSnapshot
 const { default: printStrategy } = await import('../reports/strategies/printSnapshotStrategy.js');
 const { generateReportFile } = await import('../reports/exportPipeline.js');
 const { reportSchemas, reportTemplateSchemas } = await import('../schemas/report.js');
+const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
 
 const NBSP = '\u00a0';
 const columns = [
@@ -194,4 +196,29 @@ test('PDF del servidor: una comparación ancha se genera como un documento váli
   }
   const file = await pdfStrategy.generate(context([{ title: 'Comparación', columns: wide, rows: [row], kind: 'comparison' } as never]));
   assert.ok(file.body.toString('latin1').startsWith('%PDF'));
+});
+
+test('el modelo de snapshots conserva filas, secciones y formatos de columna para el worker', () => {
+  const snapshot = new ReportSnapshot({
+    companyId: new mongoose.Types.ObjectId(),
+    requestedBy: new mongoose.Types.ObjectId(),
+    reportKey: 'invoices',
+    externalDbId: new mongoose.Types.ObjectId(),
+    reportName: 'Facturas',
+    filters: {},
+    visibleColumns: ['total'],
+    exportRows: [{ total: 125, currency: 'USD' }],
+    exportColumns: [{ key: 'total', label: 'Total', format: 'currency' }],
+    exportSections: [{
+      title: 'Facturas',
+      columns: [{ key: 'total', label: 'Total', format: 'currency' }],
+      rows: [{ total: 125, currency: 'USD' }],
+    }],
+    format: 'xlsx',
+    status: 'pending',
+  });
+  const persisted = snapshot.toObject();
+  assert.equal(persisted.exportRows?.[0].total, 125);
+  assert.equal(persisted.exportColumns?.[0].format, 'currency');
+  assert.equal(persisted.exportSections?.[0].rows[0].currency, 'USD');
 });

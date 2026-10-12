@@ -13,10 +13,10 @@ export const asyncHandler = (
 export function assertOrThrow(
   condition: unknown,
   status: number,
-  message: string
+  message: string,
+  createError?: (message: string) => Error
 ): asserts condition {
   if (!condition) {
-    throw { status, message };
+    throw createError ? Object.assign(createError(message), { status }) : { status, message };
   }
 }
-

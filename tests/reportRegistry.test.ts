@@ -8,6 +8,8 @@ const { getReportCatalog, getReportCatalogForTables, getReportStrategy } = await
   '../reports/reportRegistry.js'
 );
 const { parseReportDate } = await import('../reports/dateUtils.js');
+const { getServerTexts } = await import('../i18n/index.js');
+const { reportColumnKeys } = await import('@ikxvxn/databi-sharedtypes');
 
 test('expone el catálogo de reportes registrados', () => {
   const catalog = getReportCatalog();
@@ -43,10 +45,25 @@ test('expone el catálogo de reportes registrados', () => {
     endpoint: '/reports/invoices/run',
     requiredSourceTable: 'Invoice',
     columns: [
-      { key: 'customerName', label: 'Customer' },
-      { key: 'subtotal', label: 'Subtotal', type: 'number' },
-      { key: 'iva', label: 'VAT', type: 'number' },
-      { key: 'total', label: 'Total', type: 'number' },
+      {
+        key: reportColumnKeys.customerName,
+        label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.customerName],
+      },
+      {
+        key: reportColumnKeys.subtotal,
+        label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.subtotal],
+        type: 'number',
+      },
+      {
+        key: reportColumnKeys.tax,
+        label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.tax],
+        type: 'number',
+      },
+      {
+        key: reportColumnKeys.total,
+        label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.total],
+        type: 'number',
+      },
     ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
@@ -63,6 +80,22 @@ test('valida fechas compartidas en formato DD-MM-YYYY', () => {
   );
   assert.throws(() => parseReportDate('2026-03-12', 'startDate'));
   assert.throws(() => parseReportDate('31-02-2026', 'startDate'));
+});
+
+test('el catálogo deriva los operandos necesarios desde la regla compuesta', () => {
+  const catalog = getReportCatalog();
+  const sales = catalog.find(report => report.key === 'sales');
+  const billing = catalog.find(report => report.key === 'total-billing');
+  assert.deepEqual(sales?.columns?.find(column => column.key === 'netSales')?.dependsOn, [
+    'invoiceBilling',
+    'salesReceiptBilling',
+    'creditMemoBilling',
+  ]);
+  assert.deepEqual(billing?.columns?.find(column => column.key === 'total')?.dependsOn, [
+    'subtotal',
+    'iva',
+  ]);
+  assert.deepEqual(sales?.columns?.find(column => column.key === 'invoiceBilling')?.dependsOn, []);
 });
 
 test('filtra el catálogo según las tablas de la fuente', () => {

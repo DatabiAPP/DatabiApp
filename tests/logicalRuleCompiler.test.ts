@@ -4,6 +4,7 @@ import {
   buildLogicalRuleSetStage,
   compileAggregateLogicalRule,
   compileLogicalRule,
+  compileCalculatedField,
   expandLogicalRuleExpression,
   LogicalRuleError,
 } from '../utils/logicalRuleCompiler.js';
@@ -21,11 +22,7 @@ test('compila una fórmula matemática respetando precedencia y paréntesis', ()
         $add: [
           1,
           {
-            $cond: [
-              { $eq: [100, 0] },
-              null,
-              { $divide: [numericField('clientMargin'), 100] },
-            ],
+            $cond: [{ $eq: [100, 0] }, null, { $divide: [numericField('clientMargin'), 100] }],
           },
         ],
       },
@@ -82,10 +79,7 @@ test('protege divisiones entre cero y soporta signo negativo', () => {
       { $eq: [numericField('divisor'), 0] },
       null,
       {
-        $divide: [
-          { $multiply: [-1, numericField('Balance')] },
-          numericField('divisor'),
-        ],
+        $divide: [{ $multiply: [-1, numericField('Balance')] }, numericField('divisor')],
       },
     ],
   });
@@ -135,4 +129,40 @@ test('rechaza agregados que impliquen sintaxis o relaciones no soportadas', () =
   assert.throws(() => compileAggregateLogicalRule('avg(Invoice.invoiceBilling)'), LogicalRuleError);
   assert.throws(() => compileAggregateLogicalRule('sum(Invoice)'), LogicalRuleError);
   assert.throws(() => compileAggregateLogicalRule('Invoice.invoiceBilling'), LogicalRuleError);
+});
+
+test('expande dependencias calculadas y detecta ciclos sin contaminar el cache de otras fuentes', () => {
+  const rules = new Map([
+    ['base', 'TotalAmount * 2'],
+    ['billing', 'base + 1'],
+  ]);
+  assert.deepEqual(compileCalculatedField('billing', rules, context), {
+    $add: [
+      {
+        $convert: {
+          input: { $multiply: [numericField('TotalAmount'), 2] },
+          to: 'double',
+          onError: 0,
+          onNull: 0,
+        },
+      },
+      1,
+    ],
+  });
+  assert.deepEqual(
+    compileCalculatedField('billing', new Map([['billing', 'TotalAmount']]), context),
+    numericField('TotalAmount')
+  );
+  assert.throws(
+    () =>
+      compileCalculatedField(
+        'base',
+        new Map([
+          ['base', 'billing'],
+          ['billing', 'base'],
+        ]),
+        context
+      ),
+    /Dependencia circular/
+  );
 });

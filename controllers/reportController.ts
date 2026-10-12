@@ -114,3 +114,13 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
     'Content-Length': String(file.body.byteLength),
   }).send(file.body);
 });
+
+/** Reutiliza autorizacion y schema del reporte, devolviendo solo anos disponibles. */
+export const getReportComparisonYears = asyncHandler(async (req: Request, res: Response) => {
+  const session = getAuthSessionFromCookie(req);
+  const { params, body } = getValidated<typeof reportSchemas.run>(req);
+  assertOrThrow(session, 401, getServerTexts(res.locals.lang).AUTH_INVALID_TOKEN);
+  res.json(await reportService.getReportComparisonOptions(
+    params.reportKey, body.externalDbId, session.user.id, getReportFilters(body), res.locals.lang
+  ));
+});

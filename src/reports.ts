@@ -3,9 +3,30 @@ export const CLIENT_REPORT_SOURCE_TABLE = "ItemInventory";
 /** Indica si un tipo puede usarse como dimension de agrupacion, no como medida. */
 export function isPivotableParameterType(type: string): boolean {
   return ![
-    "number", "numeric", "numeric_continuous", "numeric_discrete", "decimal",
-    "integer", "boolean", "date",
+    "number",
+    "numeric",
+    "numeric_continuous",
+    "numeric_discrete",
+    "decimal",
+    "integer",
+    "boolean",
+    "date",
   ].includes(type.toLowerCase());
+}
+
+/** Reconoce medidas numericas, incluidos los tipos numeric_discrete y numeric_continuous. */
+export function isNumericParameterType(type: string): boolean {
+  const normalized = type.toLowerCase();
+  return normalized.includes("numeric") || ["number", "decimal", "integer"].includes(normalized);
+}
+
+/** Etiquetas localizadas de un reporte; las claves conservan los identificadores canonicos. */
+export interface ReportAliasDefinition {
+  name?: string;
+  columns?: Record<string, string>;
+  formulaOperands?: Record<string, string>;
+  aggregateColumns?: string[];
+  parameters?: Record<string, string>;
 }
 
 export interface ReportColumnDefinition {
@@ -98,9 +119,43 @@ export interface ReportErrorResponse {
 
 /** Claves estables de columnas; las etiquetas visibles pertenecen a los locales. */
 export const reportColumnKeys = {
-  date: "date", number: "number", customer: "customer", customerName: "customerName",
-  subtotal: "subtotal", tax: "iva", total: "total", currency: "currency", netSales: "netSales",
+  date: "date",
+  number: "number",
+  customer: "customer",
+  customerName: "customerName",
+  subtotal: "subtotal",
+  tax: "iva",
+  total: "total",
+  currency: "currency",
+  netSales: "netSales",
 } as const;
+
+export const billingReportKeys = {
+  invoices: "invoices",
+  billing: "total-billing",
+  sales: "sales",
+} as const;
+
+export type DatedReportFilters = ReportFilters & Record<string, unknown>;
+
+export interface SalesReportRow {
+  date: Date;
+  invoiceBilling: number;
+  salesReceiptBilling: number;
+  creditMemoBilling: number;
+  netSales: number;
+  currency: string;
+}
+
+export interface TotalBillingReportRow {
+  date: Date;
+  number: string;
+  customer: string;
+  subtotal: number;
+  iva: number;
+  total: number;
+  currency: string;
+}
 
 export interface ReportComparisonRequest {
   enabled: boolean;
@@ -146,7 +201,10 @@ export interface ReportExecutionResult<TRow = unknown, TSummary = unknown> {
   comparisonOptions?: { currentYear: number; availableYears: number[] };
 }
 
-export interface ReportExecutionResponse extends Omit<ReportExecutionResult<Record<string, unknown>, ReportSummary>, "report" | "filters"> {
+export interface ReportExecutionResponse extends Omit<
+  ReportExecutionResult<Record<string, unknown>, ReportSummary>,
+  "report" | "filters"
+> {
   [key: string]: unknown;
 }
 

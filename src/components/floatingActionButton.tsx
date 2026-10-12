@@ -1,6 +1,11 @@
-import { ActionButton } from '@/components/ui/action-button';
+'use client';
+
+import { ActionButton, type ActionButtonProps } from '@/components/ui/action-button';
+import { forwardRef } from 'react';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { cn } from '@/lib/utils';
 
 interface FloatingActionButtonProps {
   onClick?: () => void;
@@ -9,7 +14,9 @@ interface FloatingActionButtonProps {
   disabled?: boolean;
 }
 
-interface ResponsivePageActionProps extends FloatingActionButtonProps {
+interface ResponsivePageActionProps extends Omit<ActionButtonProps, 'icon' | 'shape' | 'children'> {
+  icon: LucideIcon;
+  ariaLabel: string;
   children: ReactNode;
 }
 
@@ -32,34 +39,24 @@ export function FloatingActionButton({
   );
 }
 
-export function ResponsivePageAction({
-  onClick,
-  icon: Icon,
-  ariaLabel,
-  disabled = false,
-  children,
-}: ResponsivePageActionProps) {
-  return (
-    <>
-      <div className="hidden md:block">
-        <ActionButton
-          variant="primary"
-          icon={<Icon />}
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={ariaLabel}
-        >
-          {children}
-        </ActionButton>
-      </div>
-      <div className="md:hidden">
-        <FloatingActionButton
-          onClick={onClick}
-          icon={Icon}
-          ariaLabel={ariaLabel}
-          disabled={disabled}
-        />
-      </div>
-    </>
-  );
-}
+export const ResponsivePageAction = forwardRef<HTMLButtonElement, ResponsivePageActionProps>(
+  ({ icon: Icon, ariaLabel, children, className, ...props }, ref) => {
+    const isMobile = useIsMobile();
+
+    return (
+      <ActionButton
+        {...props}
+        ref={ref}
+        variant="primary"
+        shape={isMobile ? 'circle' : 'default'}
+        icon={<Icon />}
+        aria-label={ariaLabel}
+        className={cn(isMobile && 'fixed bottom-6 right-6 z-40 shadow-lg', className)}
+      >
+        {isMobile ? null : children}
+      </ActionButton>
+    );
+  }
+);
+
+ResponsivePageAction.displayName = 'ResponsivePageAction';

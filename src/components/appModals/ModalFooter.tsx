@@ -6,9 +6,11 @@ import { ActionButton } from '@/components/ui/action-button';
 
 interface Props {
   primaryText: string;
-  secondaryText: string;
+  secondaryText?: string;
   onPrimary: () => void;
-  onSecondary: () => void;
+  onSecondary?: () => void;
+  secondaryDisabled?: boolean;
+  primaryIcon?: React.ReactNode;
   primaryDisabled?: boolean;
   primaryLoading?: boolean;
   primaryColor?: 'primary' | 'danger';
@@ -27,6 +29,8 @@ const ModalFooter = ({
   secondaryText,
   onPrimary,
   onSecondary,
+  secondaryDisabled = false,
+  primaryIcon,
   primaryDisabled = false,
   primaryLoading = false,
   primaryColor = 'primary',
@@ -48,12 +52,21 @@ const ModalFooter = ({
           {extraButton.text}
         </ActionButton>
       )}
-      <ActionButton variant="outline" color={secondaryColor} onClick={onSecondary} type="button">
-        {secondaryText}
-      </ActionButton>
+      {secondaryText && onSecondary && (
+        <ActionButton
+          variant="outline"
+          color={secondaryColor}
+          onClick={onSecondary}
+          disabled={secondaryDisabled}
+          type="button"
+        >
+          {secondaryText}
+        </ActionButton>
+      )}
       <ActionButton
         variant="primary"
         color={primaryColor}
+        icon={primaryIcon}
         onClick={onPrimary}
         disabled={primaryDisabled}
         loading={primaryLoading}

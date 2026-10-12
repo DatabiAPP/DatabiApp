@@ -5,6 +5,7 @@ import { DataPagination } from '@/components/dataPagination';
 import { TableState } from '@/components/tableState';
 import { Spinner } from '@/components/ui/spinner';
 import type { TableColumn } from '@/types/tableViewer';
+import { toSentenceCase } from '@/lib/utils';
 
 const COMPARISON_PAGE_SIZE = 50;
 
@@ -94,7 +95,7 @@ export default function ReportComparisonTable({
                   className="h-9 whitespace-nowrap px-1.5 text-left align-middle font-medium"
                   style={{ ...getStickyStyle(column), backgroundColor: 'var(--card)' }}
                 >
-                  {column.label}
+                  {toSentenceCase(column.label)}
                 </th>
               ))}
             </tr>

@@ -1,86 +1,49 @@
 import { apiFetch, apiFetchBlob } from './apiClient';
+import { getLocaleTexts } from '@/i18n';
 import type {
-  ClientReportsResponse as SharedClientReportsResponse,
-  ReportColumnDefinition as SharedReportColumnDefinition,
-  ReportDefinition as SharedReportDefinition,
-  ReportParameterDefinition as SharedReportParameterDefinition,
+  ClientReportsResponse,
+  ReportDefinition,
+  ReportExecutionResponse,
+  ReportRequest,
+  CreateReportTemplatePayload,
+  ReportTemplate,
+  ReportSnapshot,
+  CreateReportSnapshotPayload,
+  ReportSnapshotExportSection,
 } from '@ikxvxn/databi-sharedtypes';
 
-export interface CreateReportTemplatePayload {
-  name: string;
-  module: string;
-  reportKey: string;
-  externalDbId: string;
-  filters: Record<string, unknown>;
-  visibleColumns: string[];
-}
-
-export interface ReportTemplate {
-  id: string;
-  companyId: string;
-  name: string;
-  module: string;
-  reportKey: string;
-  externalDbId: string;
-  filters: Record<string, unknown>;
-  visibleColumns: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type ReportSnapshotFormat = 'xlsx' | 'pdf';
-export type ReportSnapshotStatus = 'pending' | 'completed' | 'failed';
-export interface ReportSnapshotExportSection {
-  title: string;
-  columns: Array<{ key: string; label: string; format?: 'currency' | 'number' | 'percent' }>;
-  rows: Record<string, unknown>[];
-  kind?: 'table' | 'comparison';
-}
-
-export interface ReportSnapshot {
-  id: string;
-  templateId?: string;
-  companyId: string;
-  requestedBy: string;
-  reportKey: string;
-  externalDbId: string;
-  reportName: string;
-  filters: Record<string, unknown>;
-  visibleColumns: string[];
-  format: ReportSnapshotFormat;
-  status: ReportSnapshotStatus;
-  fileName?: string;
-  fileSize?: number;
-  generatedAt?: string;
-  errorMessage?: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type {
+  ClientReportsResponse,
+  ReportColumnDefinition,
+  ReportParameterDefinition,
+  ReportDefinition,
+  ReportExecutionResponse,
+  ReportComparisonPeriod,
+  ReportComparisonResponse,
+  ReportSummary,
+  ReportPagination,
+  ReportRequest,
+  CreateReportTemplatePayload,
+  ReportTemplate,
+  ReportSnapshot,
+  ReportSnapshotFormat,
+  ReportSnapshotStatus,
+  ReportSnapshotExportSection,
+  CreateReportSnapshotPayload,
+} from '@ikxvxn/databi-sharedtypes';
 
 type ReportSnapshotApiResponse = Omit<ReportSnapshot, 'id'> & {
   id?: string;
   _id?: string;
 };
 
+/** Adapta _id al contrato publico; rechaza respuestas sin identificador. */
 function normalizeReportSnapshot(snapshot: ReportSnapshotApiResponse): ReportSnapshot {
   const id = snapshot.id ?? snapshot._id;
   if (!id) {
-    throw new Error('La respuesta del archivo no contiene un identificador válido.');
+    throw new Error(getLocaleTexts().common.errors.reportSnapshotIdMissing);
   }
   return { ...snapshot, id };
-}
-
-export interface CreateReportSnapshotPayload {
-  format: ReportSnapshotFormat;
-  templateId?: string;
-  reportKey?: string;
-  externalDbId?: string;
-  reportName?: string;
-  filters?: Record<string, unknown>;
-  visibleColumns?: string[];
-  rows?: Record<string, unknown>[];
-  columns?: Array<{ key: string; label: string; format?: 'currency' | 'number' | 'percent' }>;
-  sections?: ReportSnapshotExportSection[];
 }
 
 type ReportTemplateApiResponse = Omit<ReportTemplate, 'id'> & {
@@ -88,88 +51,18 @@ type ReportTemplateApiResponse = Omit<ReportTemplate, 'id'> & {
   _id?: string;
 };
 
+/** Normaliza el identificador de una plantilla sin duplicar su contrato compartido. */
 function normalizeReportTemplate(template: ReportTemplateApiResponse): ReportTemplate {
   const id = template.id ?? template._id;
   if (!id) {
-    throw new Error('La respuesta de la plantilla no contiene un identificador válido.');
+    throw new Error(getLocaleTexts().common.errors.reportTemplateIdMissing);
   }
   return { ...template, id };
 }
 
-export interface ReportColumnDefinition extends SharedReportColumnDefinition {
-  pivotable?: boolean;
-}
-
-export interface ReportParameterDefinition extends SharedReportParameterDefinition {
-  pivotable?: boolean;
-}
-
-export type ReportDefinition = Omit<SharedReportDefinition, 'columns' | 'parameters'> & {
-  columns?: ReportColumnDefinition[];
-  parameters?: ReportParameterDefinition[];
-};
-
-export type ClientReportsResponse = Omit<SharedClientReportsResponse, 'reports'> & {
-  reports: ReportDefinition[];
-};
-
-export interface ReportExecutionResponse {
-  data: Record<string, unknown>[];
-  summary?: ReportSummary;
-  pagination?: ReportPagination;
-  comparison?: ReportComparisonResponse;
-  comparisons?: Array<{ year: number; result: ReportComparisonResponse }>;
-  comparisonOptions?: { currentYear: number; availableYears: number[] };
-  [key: string]: unknown;
-}
-
-export interface ReportComparisonPeriod {
-  key: string;
-  startDate: string;
-  endDate: string;
-}
-
-export interface ReportComparisonResponse {
-  periods: {
-    current: ReportComparisonPeriod;
-    previous: ReportComparisonPeriod;
-  };
-  data: Record<string, unknown>[];
-}
-
-export interface ReportSummary {
-  label: string;
-  values: Record<string, number>;
-  valuesByCurrency?: Record<string, Record<string, number>>;
-}
-
-export interface ReportPagination {
-  page: number;
-  pageSize: number;
-  totalItems: number;
-  totalPages: number;
-}
-
 export type ClientReportDefinition = ReportDefinition;
 
-export interface ReportRequest {
-  externalDbId: string;
-  filters: Record<string, unknown>;
-  currency?: string;
-  comparison?: {
-    enabled: boolean;
-    offsetYears?: number;
-    years?: number[];
-  };
-  groupBy?: string;
-  filterBy?: Record<string, unknown>;
-  search?: string;
-  sortBy?: string;
-  sortDirection?: 'asc' | 'desc';
-  page?: number;
-  pageSize?: number;
-}
-
+/** Guarda una configuracion validada por el servidor y normaliza su identificador. */
 export function createReportTemplate(
   payload: CreateReportTemplatePayload
 ): Promise<ReportTemplate> {
@@ -179,11 +72,13 @@ export function createReportTemplate(
   }).then(normalizeReportTemplate);
 }
 
+/** Lista configuraciones autorizadas de la empresa activa. */
 export async function fetchReportTemplates(): Promise<ReportTemplate[]> {
   const templates = await apiFetch<ReportTemplateApiResponse[]>('/report-templates');
   return templates.map(normalizeReportTemplate);
 }
 
+/** Reemplaza la configuracion de una plantilla existente y normaliza la respuesta. */
 export function updateReportTemplate(
   id: string,
   payload: CreateReportTemplatePayload
@@ -194,66 +89,92 @@ export function updateReportTemplate(
   }).then(normalizeReportTemplate);
 }
 
+/** Elimina una plantilla por identificador; la autorizacion corresponde al servidor. */
 export function deleteReportTemplate(id: string): Promise<void> {
   return apiFetch<void>(`/report-templates/${id}`, { method: 'DELETE' });
 }
 
-export function createReportSnapshot(payload: CreateReportSnapshotPayload): Promise<ReportSnapshot> {
+/** Solicita generar un archivo desde una plantilla o configuracion independiente. */
+export function createReportSnapshot(
+  payload: CreateReportSnapshotPayload
+): Promise<ReportSnapshot> {
   const endpoint = payload.templateId
     ? `/report-templates/${payload.templateId}/snapshots`
     : '/report-templates/snapshots';
-  return apiFetch<ReportSnapshot>(endpoint, {
+  return apiFetch<ReportSnapshotApiResponse>(endpoint, {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }).then(normalizeReportSnapshot);
 }
 
+/** Lista archivos y normaliza sus identificadores para seleccion y descarga. */
 export function fetchReportSnapshots(): Promise<ReportSnapshot[]> {
   return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots').then((snapshots) =>
     snapshots.map(normalizeReportSnapshot)
   );
 }
 
+/** Elimina un archivo generado por identificador. */
 export function deleteReportSnapshot(id: string): Promise<void> {
   return apiFetch<void>(`/report-templates/snapshots/${id}`, { method: 'DELETE' });
 }
 
+/** Descarga el binario del archivo; no transforma su contenido. */
 export function downloadReportSnapshot(id: string): Promise<Blob> {
-  return apiFetchBlob(`/report-templates/snapshots/${id}/download`);
+  return apiFetchBlob(`/report-templates/snapshots/${id}/download`, { timeoutMs: 120_000 });
 }
 
-export type {
-  InvoiceReportResponse,
-} from '@ikxvxn/databi-sharedtypes';
+export type { InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
 
+/** Consulta el catalogo de una fuente; signal permite cancelar selecciones obsoletas. */
 export function fetchReports(
-  externalDbId: string
+  externalDbId: string,
+  signal?: AbortSignal
 ): Promise<ClientReportsResponse & { reports: ClientReportDefinition[] }> {
   const params = new URLSearchParams({ externalDbId });
-  return apiFetch<ClientReportsResponse>(`/reports?${params.toString()}`);
+  return apiFetch<ClientReportsResponse>(`/reports?${params.toString()}`, { signal });
 }
 
+/** Consulta solo disponibilidad historica; no descarga filas ni ejecuta el periodo actual. */
+export function fetchReportComparisonYears(
+  report: ReportDefinition,
+  request: ReportRequest,
+  signal?: AbortSignal
+): Promise<NonNullable<ReportExecutionResponse['comparisonOptions']>> {
+  return apiFetch<NonNullable<ReportExecutionResponse['comparisonOptions']>>(
+    report.endpoint.replace(/\/run$/, '/comparison-years'),
+    { method: 'POST', signal, body: JSON.stringify(request) }
+  );
+}
+
+/** Ejecuta el endpoint declarado en el catalogo con el contrato compartido. */
 export function runInvoiceReport(
   report: ReportDefinition,
-  request: ReportRequest
+  request: ReportRequest,
+  signal?: AbortSignal
 ): Promise<ReportExecutionResponse> {
   return apiFetch<ReportExecutionResponse>(report.endpoint, {
     method: 'POST',
+    signal,
     body: JSON.stringify(request),
   });
 }
 
+/** Solicita todas las filas para exportacion o calculo local, conservando cancelacion. */
 export function exportInvoiceReport(
   report: ReportDefinition,
-  request: ReportRequest
+  request: ReportRequest,
+  signal?: AbortSignal
 ): Promise<ReportExecutionResponse> {
   const endpoint = report.endpoint.replace(/\/run$/, '/export');
   return apiFetch<ReportExecutionResponse>(endpoint, {
     method: 'POST',
+    signal,
     body: JSON.stringify(request),
   });
 }
 
+/** Abre el HTML de impresion y espera su carga; libera el Blob y limita el sondeo. */
 export async function printReport(
   report: ReportDefinition,
   request: ReportRequest,
@@ -269,7 +190,7 @@ export async function printReport(
   const printWindow = window.open(url, '_blank', 'width=1200,height=800');
   if (!printWindow) {
     URL.revokeObjectURL(url);
-    throw new Error('No se pudo abrir la ventana de impresión.');
+    throw new Error(getLocaleTexts().common.errors.reportPrintWindowFailed);
   }
   // El HTML de impresión ya no trae un <script> inline (el CSP lo bloquearía en un
   // blob: heredado), así que el cliente dispara la impresión cuando la ventana carga.
@@ -283,7 +204,8 @@ export async function printReport(
       return;
     }
     const loaded =
-      printWindow.location.href.startsWith('blob:') && printWindow.document.readyState === 'complete';
+      printWindow.location.href.startsWith('blob:') &&
+      printWindow.document.readyState === 'complete';
     if (loaded) {
       window.clearInterval(timer);
       printWindow.focus();
@@ -293,6 +215,7 @@ export async function printReport(
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Consulta el endpoint heredado de items; se conserva para consumidores existentes. */
 export function fetchInvoices(dbId: string) {
   return apiFetch(`items/${dbId}`, {
     method: 'GET',

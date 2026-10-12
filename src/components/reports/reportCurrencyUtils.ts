@@ -1,13 +1,13 @@
+import { currencyDefinitions, normalizeCurrencyCode } from '@ikxvxn/databi-sharedtypes';
+import { getLocaleTexts } from '@/i18n';
+
+/** Devuelve el codigo canonico o el texto localizado de moneda desconocida, sin conversiones. */
 export function getCurrencyLabel(currency: unknown): string {
-  const normalizedCurrency = String(currency ?? '').trim().toUpperCase();
-  return normalizedCurrency === 'CRC' || normalizedCurrency === 'USD'
-    ? normalizedCurrency
-    : 'Moneda no encontrada';
+  return normalizeCurrencyCode(currency) ?? getLocaleTexts().common.unknownCurrency;
 }
 
+/** Usa el simbolo compartido; monedas desconocidas no reciben un simbolo inventado. */
 export function getCurrencySymbol(currency: unknown): string {
-  const normalizedCurrency = String(currency ?? '').trim().toUpperCase();
-  if (normalizedCurrency === 'CRC') return '₡';
-  if (normalizedCurrency === 'USD') return '$';
-  return '';
+  const code = normalizeCurrencyCode(currency);
+  return currencyDefinitions.find(currency => currency.code === code)?.symbol ?? '';
 }

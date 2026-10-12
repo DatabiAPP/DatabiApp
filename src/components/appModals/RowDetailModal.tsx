@@ -18,11 +18,13 @@ import { getGeneralInfoSchema, getTableAliasEntry } from '@ikxvxn/databi-sharedt
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
 import {
   getLogicalExpressionsByName,
+  hasLogicalOperation,
   localizeLogicalExpression as getLocalizedLogicalExpression,
 } from '@/lib/utils';
 import { resolveOriginKey } from '@/config/visibleSchema';
 import type { IGeoAncestry } from '@/api/geoService';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import DetailField from './DetailField';
 
 type Tab = 'general' | 'params';
 
@@ -356,40 +358,39 @@ export function RowDetailModal({
                             ? item.key
                             : item.name;
                       return (
-                        <div key={itemKey} className="flex flex-col gap-1">
-                          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                        <DetailField key={itemKey} value={value} label={
+                          <>
                             {label}
-                            {item.kind === 'param' && logicalExpressionsByName.has(item.name) && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span
-                                    className="inline-flex text-muted-foreground"
-                                    aria-label="Regla lógica"
-                                  >
-                                    <Info className="size-3.5" aria-hidden="true" />
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">
-                                  {getLocalizedLogicalExpression(
-                                    logicalExpressionsByName.get(item.name)!,
-                                    sourceKey,
-                                    tableName
-                                  )}
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
-                          </p>
-                          <p className="text-sm font-medium">{value}</p>
-                        </div>
+                            {item.kind === 'param' &&
+                              hasLogicalOperation(logicalExpressionsByName.get(item.name)) && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <span
+                                      className="inline-flex text-muted-foreground"
+                                      aria-label="Regla lógica"
+                                    >
+                                      <Info className="size-3.5" aria-hidden="true" />
+                                    </span>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">
+                                    {getLocalizedLogicalExpression(
+                                      logicalExpressionsByName.get(item.name)!,
+                                      sourceKey,
+                                      tableName
+                                    )}
+                                  </TooltipContent>
+                                </Tooltip>
+                              )}
+                          </>
+                        } />
                       );
                     })
                   : visibleColumns.map((col) => (
-                      <div key={col.key} className="flex flex-col gap-1">
-                        <p className="text-xs text-muted-foreground">
-                          {fieldLabel(col.key, capitalize(col.label))}
-                        </p>
-                        <p className="text-sm font-medium">{formatValue(row?.[col.key])}</p>
-                      </div>
+                      <DetailField
+                        key={col.key}
+                        label={fieldLabel(col.key, capitalize(col.label))}
+                        value={formatValue(row?.[col.key])}
+                      />
                     ))}
                 {!generalItems && visibleColumns.length === 0 && (
                   <p className="col-span-2 text-sm text-muted-foreground">

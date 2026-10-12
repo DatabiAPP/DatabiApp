@@ -32,6 +32,7 @@ import { StatItem } from '@/components/statItem';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getParameterStatusConfig } from '@/config/pagesSchema';
 import { InlineParameterEditor } from '@/components/parameters/InlineParameterEditor';
+import { ExpandableListItem } from '@/components/expandableListItem';
 import type { ParameterGroup } from '@/components/parameters/parameterGrouping';
 import { toEnumKey } from '@/lib/utils';
 
@@ -224,28 +225,13 @@ export function ParameterConfigurationModal({
                       (modal.syncMethods as Record<string, string>)[syncMethodKey ?? ''] ??
                       modal.syncMethods.empty;
                     return (
-                      <div
+                      <ExpandableListItem
                         key={parameter.id}
-                        className="no-active-scale cursor-pointer rounded-lg border bg-card px-3 py-1.5 shadow-none transition-colors hover:bg-muted/30"
-                        onClick={() =>
-                          setExpandedParameterId((current) =>
-                            current === parameter.id ? undefined : parameter.id
-                          )
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            setExpandedParameterId((current) =>
-                              current === parameter.id ? undefined : parameter.id
-                            );
-                          }
-                        }}
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={expandedParameterId === parameter.id}
-                        aria-controls={`parameter-editor-${parameter.id}`}
-                      >
-                        <div className="flex min-h-14 items-center">
+                        id={`parameter-editor-${parameter.id}`}
+                        title={presentation.name ?? parameter.name}
+                        expanded={expandedParameterId === parameter.id}
+                        onExpandedChange={(expanded) => setExpandedParameterId(expanded ? parameter.id : undefined)}
+                        icon={
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <span
@@ -260,32 +246,28 @@ export function ParameterConfigurationModal({
                             </TooltipTrigger>
                             <TooltipContent side="top">{typeLabel}</TooltipContent>
                           </Tooltip>
-                          <div className="ml-3 min-w-0 flex-1">
-                            <h3 className="truncate text-sm font-normal">
-                              {presentation.name ?? parameter.name}
-                            </h3>
-                            <div className="flex flex-wrap items-center gap-2">
+                        }
+                        description={
+                          <>
                               <StatItem
+                                inline
                                 icon={FileSpreadsheet}
                                 iconTooltip={modal.ui.populationMethodLabel}
                               >
                                 {populationMethod}
                               </StatItem>
-                              <StatItem icon={RefreshCw} iconTooltip={modal.ui.syncMethodLabel}>
+                              <StatItem inline icon={RefreshCw} iconTooltip={modal.ui.syncMethodLabel}>
                                 {syncMethod}
                               </StatItem>
-                            </div>
-                          </div>
-                          <div className="mr-2 flex shrink-0 items-center gap-2">
+                          </>
+                        }
+                        actions={
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setDeleteId(parameter.id);
-                                  }}
+                                  onClick={() => setDeleteId(parameter.id)}
                                   aria-label={`${locale.pages.parameters.ariaLabels.delete}: ${parameter.name}`}
                                 >
                                   <Trash2 className="size-4 text-destructive" />
@@ -295,19 +277,10 @@ export function ParameterConfigurationModal({
                                 {locale.pages.parameters.ariaLabels.delete}
                               </TooltipContent>
                             </Tooltip>
-                          </div>
-                        </div>
-                        <div
-                          id={`parameter-editor-${parameter.id}`}
-                          className={`overflow-hidden transition-all duration-500 ${
-                            expandedParameterId === parameter.id
-                              ? 'max-h-[1200px] opacity-100'
-                              : 'max-h-0 opacity-0'
-                          }`}
-                        >
+                        }
+                      >
                           <InlineParameterEditor parameter={parameter} />
-                        </div>
-                      </div>
+                      </ExpandableListItem>
                     );
                   })}
                 </div>

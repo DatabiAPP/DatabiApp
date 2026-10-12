@@ -7,9 +7,11 @@ interface StatItemProps {
   children: ReactNode;
   dateTime?: string;
   iconTooltip?: string;
+  inline?: boolean;
 }
 
-export function StatItem({ icon: Icon, children, dateTime, iconTooltip }: StatItemProps) {
+export function StatItem({ icon: Icon, children, dateTime, iconTooltip, inline = false }: StatItemProps) {
+  const Container = inline ? 'span' : 'p';
   const content = dateTime ? (
     <time dateTime={dateTime} className="truncate">
       {children}
@@ -19,7 +21,7 @@ export function StatItem({ icon: Icon, children, dateTime, iconTooltip }: StatIt
   );
 
   return (
-    <p className="text-detail">
+    <Container className="text-detail">
       {iconTooltip ? (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -33,6 +35,6 @@ export function StatItem({ icon: Icon, children, dateTime, iconTooltip }: StatIt
         <Icon className="icon-xs flex-shrink-0" aria-hidden="true" />
       )}
       {content}
-    </p>
+    </Container>
   );
 }

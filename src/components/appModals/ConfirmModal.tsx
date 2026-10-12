@@ -11,19 +11,21 @@ const locale = getLocaleTexts();
 interface ConfirmModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  intent?: 'confirm' | 'delete';
   title?: string;
   description?: string;
   confirmText?: string;
   cancelText?: string;
-  onConfirm: () => Promise<void> | void;
+  onConfirm: () => Promise<void | boolean> | void | boolean;
 }
 
 export default function ConfirmModal({
   open,
   onOpenChange,
-  title = locale.common.confirmModal.title,
-  description = locale.common.confirmModal.description,
-  confirmText = locale.common.confirmModal.confirm,
+  intent = 'confirm',
+  title = intent === 'delete' ? locale.common.confirmModal.deleteTitle : locale.common.confirmModal.title,
+  description = intent === 'delete' ? locale.common.confirmModal.deleteDescription : locale.common.confirmModal.description,
+  confirmText = intent === 'delete' ? locale.common.confirmModal.deleteConfirm : locale.common.confirmModal.confirm,
   cancelText = locale.common.confirmModal.cancel,
   onConfirm,
 }: ConfirmModalProps) {
@@ -32,8 +34,8 @@ export default function ConfirmModal({
   const handleConfirm = useCallback(async () => {
     setLoading(true);
     try {
-      await onConfirm();
-      onOpenChange(false);
+      const confirmed = await onConfirm();
+      if (confirmed !== false) onOpenChange(false);
     } finally {
       setLoading(false);
     }

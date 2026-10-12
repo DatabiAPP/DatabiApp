@@ -8,6 +8,7 @@ import type { ReportSnapshot } from '@/api/reportServices';
 import ReportFilePreviewDialog, {
   type ReportFilePreviewLabels,
 } from '@/components/reports/ReportFilePreviewDialog';
+import { toSentenceCase } from '@/lib/utils';
 
 export const REPORT_FILES_PAGE_SIZE = 5;
 
@@ -24,6 +25,7 @@ export interface ReportFilesListLabels {
   pending: string;
   completed: string;
   failed: string;
+  failureDetails: string;
   download: string;
   preview: string;
   remove: string;
@@ -84,11 +86,11 @@ export default function ReportFilesList({
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-left">
-            <th className="px-4 py-2">{labels.name}</th>
-            <th className="px-4 py-2">{labels.format}</th>
-            <th className="px-4 py-2">{labels.date}</th>
-            <th className="px-4 py-2">{labels.status}</th>
-            <th className="px-4 py-2">{labels.actions}</th>
+            <th className="px-4 py-2">{toSentenceCase(labels.name)}</th>
+            <th className="px-4 py-2">{toSentenceCase(labels.format)}</th>
+            <th className="px-4 py-2">{toSentenceCase(labels.date)}</th>
+            <th className="px-4 py-2">{toSentenceCase(labels.status)}</th>
+            <th className="px-4 py-2">{toSentenceCase(labels.actions)}</th>
           </tr>
         </thead>
         <tbody>
@@ -102,11 +104,22 @@ export default function ReportFilesList({
                 {dateFormat.format(new Date(snapshot.generatedAt ?? snapshot.createdAt))}
               </td>
               <td className="px-4 py-2">
-                {snapshot.status === 'pending'
-                  ? labels.pending
-                  : snapshot.status === 'completed'
-                    ? labels.completed
-                    : labels.failed}
+                <span>
+                  {snapshot.status === 'pending'
+                    ? labels.pending
+                    : snapshot.status === 'completed'
+                      ? labels.completed
+                      : labels.failed}
+                </span>
+                {snapshot.status === 'failed' && (
+                  <p
+                    className="mt-1 max-w-xs break-words text-xs text-destructive"
+                    title={snapshot.errorMessage ?? labels.failed}
+                  >
+                    {labels.failureDetails}:{' '}
+                    {(snapshot.errorMessage ?? labels.failed).slice(0, 240)}
+                  </p>
+                )}
               </td>
               <td className="px-4 py-2">
                 <div className="flex items-center gap-1">

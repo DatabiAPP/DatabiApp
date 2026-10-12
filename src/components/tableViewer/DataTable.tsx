@@ -12,6 +12,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { TableState } from '@/components/tableState';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   AlertCircle,
   ArrowDown10,
@@ -24,9 +25,13 @@ import {
   ArrowUpDown,
   Database,
   Eye,
+  Info,
 } from 'lucide-react';
 import type { TableColumn } from '@/types/tableViewer';
 import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
+import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
+import { getLocaleTexts } from '@/i18n';
+import { toSentenceCase } from '@/lib/utils';
 
 type TableSortState = { key: string; direction: 'asc' | 'desc' };
 
@@ -108,6 +113,7 @@ function formatCellValue(
   return String(value);
 }
 
+/** Lee campos directos o virtuales sin modificar la fila. */
 function getCellValue(row: Record<string, unknown>, key: string): unknown {
   if (key in row) return row[key];
 
@@ -119,32 +125,43 @@ function getCellValue(row: Record<string, unknown>, key: string): unknown {
   return undefined;
 }
 
+/** Normaliza el tipo del catalogo para decidir formato y ordenacion. */
 function getColumnType(column: TableColumn): string {
   return column.type?.toLowerCase() ?? '';
 }
 
+/** Fechas y medidas admiten ordenacion; el texto se habilita explicitamente por separado. */
 function isSortableColumn(column: TableColumn): boolean {
-  const type = getColumnType(column);
-  return (
-    type.includes('numeric') ||
-    type.includes('date') ||
-    ['number', 'decimal', 'integer'].includes(type)
-  );
+  return isNumericColumn(column) || isDateColumn(column);
 }
 
+/** Usa la clasificacion numerica compartida con los reportes. */
 function isNumericColumn(column: TableColumn): boolean {
-  const type = getColumnType(column);
-  return type.includes('numeric') || ['number', 'decimal', 'integer'].includes(type);
+  return isNumericParameterType(getColumnType(column));
 }
 
+/** Reconoce los tipos de fecha configurados en el catalogo. */
 function isDateColumn(column: TableColumn): boolean {
   return getColumnType(column).includes('date');
 }
 
+/** Excluye medidas, fechas y booleanos del orden textual. */
 function isStringColumn(column: TableColumn): boolean {
   return !isSortableColumn(column) && !['boolean', 'bool'].includes(getColumnType(column));
 }
 
+/** Compara numeros o timestamps; los valores invalidos permanecen al final en ambos sentidos. */
+function compareOrderedValues(left: number | null, right: number | null, direction: TableSortState['direction']): number {
+  const leftInvalid = left === null || Number.isNaN(left);
+  const rightInvalid = right === null || Number.isNaN(right);
+  if (leftInvalid && rightInvalid) return 0;
+  if (leftInvalid) return 1;
+  if (rightInvalid) return -1;
+  const result = left! - right!;
+  return direction === 'asc' ? result : -result;
+}
+
+/** Presenta columnas del catalogo, estado de carga y resumenes; ordena una copia cuando se solicita. */
 function DataTable({
   columns,
   data,
@@ -155,7 +172,7 @@ function DataTable({
   boolLabels,
   skeletonRows = 0,
   onRowDetail,
-  rowDetailTooltip = 'Ver detalle del registro',
+  rowDetailTooltip = getLocaleTexts().pages.dataViewer.rowDetailTooltip,
   stickyHeader = true,
   summaryRow,
   summaryRows = [],
@@ -167,9 +184,9 @@ function DataTable({
   sortData = true,
   sortStringColumns = false,
   sortLabels = {
-    ascending: 'Orden ascendente',
-    descending: 'Orden descendente',
-    unsorted: 'Ordenar columna',
+    ascending: getLocaleTexts().common.ariaLabels.sortAscending,
+    descending: getLocaleTexts().common.ariaLabels.sortDescending,
+    unsorted: getLocaleTexts().common.ariaLabels.sortUnsorted,
   },
   sortState: controlledSortState,
   sortStates = [],
@@ -196,15 +213,7 @@ function DataTable({
         const rightValue = getDateTimestamp(
           getCellValue(right, sortState.key) as Date | string | number
         );
-        const leftIsInvalid = leftValue === null;
-        const rightIsInvalid = rightValue === null;
-
-        if (leftIsInvalid && rightIsInvalid) return 0;
-        if (leftIsInvalid) return 1;
-        if (rightIsInvalid) return -1;
-
-        const result = leftValue - rightValue;
-        return sortState.direction === 'asc' ? result : -result;
+        return compareOrderedValues(leftValue, rightValue, sortState.direction);
       }
 
       if (sortStringColumns && sortColumn && isStringColumn(sortColumn)) {
@@ -218,18 +227,11 @@ function DataTable({
 
       const leftValue = Number(getCellValue(left, sortState.key));
       const rightValue = Number(getCellValue(right, sortState.key));
-      const leftIsInvalid = Number.isNaN(leftValue);
-      const rightIsInvalid = Number.isNaN(rightValue);
-
-      if (leftIsInvalid && rightIsInvalid) return 0;
-      if (leftIsInvalid) return 1;
-      if (rightIsInvalid) return -1;
-
-      const result = leftValue - rightValue;
-      return sortState.direction === 'asc' ? result : -result;
+      return compareOrderedValues(leftValue, rightValue, sortState.direction);
     });
   }, [columns, data, enableSorting, sortData, sortState, sortStringColumns]);
 
+  /** Alterna ascendente, descendente y sin orden; respeta claves persistentes y control externo. */
   const handleSort = (column: TableColumn) => {
     if (
       !enableSorting ||
@@ -261,6 +263,7 @@ function DataTable({
     }
   };
 
+  /** Calcula posicion y fondo de una columna fijada sin modificar su ancho. */
   const getStickyColumnClass = (columnKey: string) => {
     const stickyIndex = stickyColumnKeys.indexOf(columnKey);
     if (stickyIndex < 0) return '';
@@ -312,11 +315,7 @@ function DataTable({
             <col
               key={column.key}
               style={{
-                width: isNumericColumn(column)
-                  ? '11rem'
-                  : isDateColumn(column)
-                    ? '10rem'
-                    : '12rem',
+                width: isNumericColumn(column) ? '11rem' : isDateColumn(column) ? '10rem' : '12rem',
               }}
             />
           ))}
@@ -337,6 +336,7 @@ function DataTable({
                 </TableHead>
               ))
             : columns.map((col) => {
+              const headerLabel = toSentenceCase(col.label);
                 const sortable =
                   enableSorting &&
                   (isSortableColumn(col) || (sortStringColumns && isStringColumn(col)));
@@ -345,6 +345,65 @@ function DataTable({
                   (sortState?.key === col.key ? sortState.direction : null);
                 const numeric = isNumericColumn(col);
                 const date = isDateColumn(col);
+                const logicalRule = col.logicalExpression ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex text-muted-foreground" aria-label="Regla lógica">
+                        <Info className="size-3.5" aria-hidden="true" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">{col.logicalExpression}</TooltipContent>
+                  </Tooltip>
+                ) : null;
+                const header = loading ? (
+                  <Skeleton className="h-4 w-20" />
+                ) : sortable ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-2 font-medium hover:text-primary"
+                    onClick={() => handleSort(col)}
+                    aria-label={
+                      sortDirection === 'asc'
+                        ? `${headerLabel}: ${sortLabels.descending}`
+                        : sortDirection === 'desc'
+                          ? `${headerLabel}: ${
+                              persistentSortKeys.includes(col.key)
+                                ? sortLabels.ascending
+                                : sortLabels.unsorted
+                            }`
+                          : `${headerLabel}: ${sortLabels.ascending}`
+                    }
+                  >
+                    {headerLabel}
+                    {sortDirection === 'asc' ? (
+                      date ? (
+                        <CalendarArrowUp className="size-4" aria-hidden="true" />
+                      ) : numeric ? (
+                        <ArrowUp10 className="size-4" aria-hidden="true" />
+                      ) : (
+                        <ArrowDownAZ className="size-4" aria-hidden="true" />
+                      )
+                    ) : sortDirection === 'desc' ? (
+                      date ? (
+                        <CalendarArrowDown className="size-4" aria-hidden="true" />
+                      ) : numeric ? (
+                        <ArrowDown10 className="size-4" aria-hidden="true" />
+                      ) : (
+                        <ArrowUpAZ className="size-4" aria-hidden="true" />
+                      )
+                    ) : date ? (
+                      <CalendarDays className="size-4" aria-hidden="true" />
+                    ) : (
+                      <ArrowUpDown className="size-4" aria-hidden="true" />
+                    )}
+                    {logicalRule}
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    {headerLabel}
+                    {logicalRule}
+                  </span>
+                );
 
                 return (
                   <TableHead
@@ -353,51 +412,7 @@ function DataTable({
                       sortDirection ? 'bg-primary/10 text-primary' : ''
                     }`}
                   >
-                    {loading ? (
-                      <Skeleton className="h-4 w-20" />
-                    ) : sortable ? (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-2 font-medium hover:text-primary"
-                        onClick={() => handleSort(col)}
-                        aria-label={
-                          sortDirection === 'asc'
-                            ? `${col.label}: ${sortLabels.descending}`
-                            : sortDirection === 'desc'
-                              ? `${col.label}: ${
-                                  persistentSortKeys.includes(col.key)
-                                    ? sortLabels.ascending
-                                    : sortLabels.unsorted
-                                }`
-                              : `${col.label}: ${sortLabels.ascending}`
-                        }
-                      >
-                        {col.label}
-                        {sortDirection === 'asc' ? (
-                          date ? (
-                            <CalendarArrowUp className="size-4" aria-hidden="true" />
-                          ) : numeric ? (
-                            <ArrowUp10 className="size-4" aria-hidden="true" />
-                          ) : (
-                            <ArrowDownAZ className="size-4" aria-hidden="true" />
-                          )
-                        ) : sortDirection === 'desc' ? (
-                          date ? (
-                            <CalendarArrowDown className="size-4" aria-hidden="true" />
-                          ) : numeric ? (
-                            <ArrowDown10 className="size-4" aria-hidden="true" />
-                          ) : (
-                            <ArrowUpAZ className="size-4" aria-hidden="true" />
-                          )
-                        ) : date ? (
-                          <CalendarDays className="size-4" aria-hidden="true" />
-                        ) : (
-                          <ArrowUpDown className="size-4" aria-hidden="true" />
-                        )}
-                      </button>
-                    ) : (
-                      col.label
-                    )}
+                    {header}
                   </TableHead>
                 );
               })}

@@ -1,6 +1,7 @@
 import type { ReportSummary } from '@/api/reportServices';
 import { buildSummaryRows, getRowValue } from '@/components/reports/reportViewUtils';
 import type { TableColumn } from '@/types/tableViewer';
+import { toSentenceCase } from '@/lib/utils';
 
 interface ReportPrintTableProps {
   columns: TableColumn[];
@@ -33,7 +34,7 @@ export default function ReportPrintTable({
       <thead>
         <tr>
           {columns.map((column) => (
-            <th key={column.key}>{column.label}</th>
+            <th key={column.key}>{toSentenceCase(column.label)}</th>
           ))}
         </tr>
       </thead>

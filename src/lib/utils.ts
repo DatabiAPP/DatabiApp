@@ -8,6 +8,31 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function toSentenceCase(value: string): string {
+  const acronyms: string[] = [];
+  const normalized = value
+    .replace(/(?<![\p{L}\p{N}])[\p{Lu}\d]{2,}(?![\p{L}\p{N}])/gu, (acronym) => {
+      const index = acronyms.push(acronym) - 1;
+      return `__ACRONYM_${index}__`;
+    })
+    .toLocaleLowerCase('es');
+  const restored = normalized.replace(/__acronym_(\d+)__/g, (_match, index: string) =>
+    acronyms[Number(index)] ?? ''
+  );
+  const characters = Array.from(restored);
+  const hasSummationPrefix = ['Σ', 'σ'].includes(characters[0] ?? '') && characters[1] === '(';
+  const firstLetter = hasSummationPrefix
+    ? 2
+    : characters.findIndex((character) => /\p{L}/u.test(character));
+  if (hasSummationPrefix) characters[0] = 'Σ';
+  if (firstLetter >= 0) characters[firstLetter] = characters[firstLetter].toLocaleUpperCase('es');
+  return characters.join('');
+}
+
+export function hasLogicalOperation(expression: string | undefined): boolean {
+  return Boolean(expression && /[+*/-]/.test(expression));
+}
+
 export function localizeLogicalExpression(
   expression: string,
   sourceKey: string | number | undefined,

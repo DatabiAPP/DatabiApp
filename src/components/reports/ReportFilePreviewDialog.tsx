@@ -1,18 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
 } from '@/components/ui/dialog';
+import ModalFooter from '@/components/appModals/ModalFooter';
+import ReportDialogContent from './ReportDialogContent';
 import { Spinner } from '@/components/ui/spinner';
 import { downloadReportSnapshot, type ReportSnapshot } from '@/api/reportServices';
+import { toSentenceCase } from '@/lib/utils';
 
 // Cuántas filas se dibujan por hoja. El archivo completo se obtiene con "Descargar".
 const MAX_PREVIEW_ROWS = 200;
@@ -89,7 +87,8 @@ export default function ReportFilePreviewDialog({
           urlRef.current = url;
           setContent({ kind: 'pdf', url });
         } else {
-          setContent({ kind: 'xlsx', sheets: await readWorkbook(blob) });
+          const sheets = await readWorkbook(blob);
+          if (!cancelled) setContent({ kind: 'xlsx', sheets });
         }
       })
       .catch(() => {
@@ -109,11 +108,12 @@ export default function ReportFilePreviewDialog({
 
   return (
     <Dialog open={snapshot !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[95vh] w-[96vw] flex-col bg-card text-foreground sm:max-w-7xl">
-        <DialogHeader>
-          <DialogTitle className="truncate">{snapshot?.reportName ?? labels.title}</DialogTitle>
-          <DialogDescription>{labels.title}</DialogDescription>
-        </DialogHeader>
+      <ReportDialogContent
+        title={snapshot?.reportName ?? labels.title}
+        description={labels.title}
+        icon={Eye}
+        className="sm:max-w-7xl"
+      >
 
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-border">
           {failed ? (
@@ -128,10 +128,10 @@ export default function ReportFilePreviewDialog({
             <iframe
               title={snapshot?.reportName ?? labels.title}
               src={`${content.url}#view=FitH&navpanes=0`}
-              className="h-[78vh] w-full bg-white"
+              className="h-[60vh] w-full bg-white"
             />
           ) : (
-            <div className="flex max-h-[78vh] flex-col">
+            <div className="flex max-h-[60vh] flex-col">
               {content.sheets.length > 1 && (
                 <div className="flex gap-1 overflow-x-auto border-b border-border p-2" role="tablist">
                   {content.sheets.map((item, index) => (
@@ -162,7 +162,7 @@ export default function ReportFilePreviewDialog({
                               key={index}
                               className="whitespace-nowrap border-b border-border px-3 py-2 text-left font-semibold"
                             >
-                              {cell}
+                              {toSentenceCase(cell)}
                             </th>
                           ))}
                         </tr>
@@ -191,21 +191,15 @@ export default function ReportFilePreviewDialog({
           )}
         </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => snapshot && onDownload(snapshot)}
-            disabled={!snapshot}
-          >
-            <Download className="size-4" aria-hidden="true" />
-            {labels.download}
-          </Button>
-          <Button type="button" onClick={onClose}>
-            {labels.close}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+        <ModalFooter
+          secondaryText={labels.close}
+          onSecondary={onClose}
+          primaryText={labels.download}
+          primaryIcon={<Download />}
+          onPrimary={() => { if (snapshot) onDownload(snapshot); }}
+          primaryDisabled={!snapshot}
+        />
+      </ReportDialogContent>
     </Dialog>
   );
 }

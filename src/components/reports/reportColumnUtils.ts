@@ -1,6 +1,7 @@
 import type {
   ClientReportDefinition,
   ReportColumnDefinition,
+  ReportParameterDefinition,
   ReportComparisonResponse,
 } from '@/api/reportServices';
 import {
@@ -10,6 +11,8 @@ import {
 } from '@/components/reports/reportViewUtils';
 import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import type { TableColumn } from '@/types/tableViewer';
+import { isNumericParameterType, reportColumnKeys } from '@ikxvxn/databi-sharedtypes';
+import { getLocaleTexts } from '@/i18n';
 
 export interface ReportPivotState {
   key: string;
@@ -24,15 +27,40 @@ export interface ReportPivotDimension {
 
 export type ReportPivotAggregation = 'sum' | 'count' | 'exists' | 'average' | 'min' | 'max';
 
+/** Combina parametros y columnas descriptivas sin duplicar claves ni ofrecer medidas como dimensiones.
+ * Anade moneda solo si existe en las filas y no esta declarada en el catalogo. */
+export function buildReportGroupingOptions(
+  report: ClientReportDefinition | undefined,
+  rows: Record<string, unknown>[],
+  currencyLabel: string
+): ReportParameterDefinition[] {
+  const parameters = report?.parameters ?? [];
+  const keys = new Set(parameters.map(parameter => parameter.key));
+  const descriptiveColumns = (report?.columns ?? [])
+    .filter(column => column.key !== 'groupValue' && !keys.has(column.key) && !isNumericParameterType(column.type ?? ''))
+    .map(column => ({ key: column.key, name: column.label, type: column.type ?? 'string', tableName: 'report' }));
+  const currencyKey = reportColumnKeys.currency;
+  const needsCurrency = rows.some(row => Object.prototype.hasOwnProperty.call(row, currencyKey)) &&
+    !keys.has(currencyKey) && !descriptiveColumns.some(column => column.key === currencyKey);
+  return [
+    ...parameters,
+    ...descriptiveColumns,
+    ...(needsCurrency ? [{ key: currencyKey, name: currencyLabel, type: 'string', tableName: 'report' }] : []),
+  ];
+}
+
+/** Normaliza dimensiones vacias sin alterar los datos originales. */
 function normalizePivotValue(value: unknown, emptyLabel: string): string {
   const normalized = String(value ?? '').trim();
   return normalized || emptyLabel;
 }
 
+/** Genera una clave estable para cada valor de pivote y medida. */
 function pivotColumnKey(value: string, metric: string): string {
   return `pivot_${encodeURIComponent(value)}_${metric}`;
 }
 
+/** Agrega solo valores finitos; los grupos vacios no se convierten en ceros falsos. */
 function aggregateValues(
   rows: Record<string, unknown>[],
   metricKey: string,
@@ -46,12 +74,15 @@ function aggregateValues(
     .map((row) => Number(row[metricKey]))
     .filter((value) => Number.isFinite(value));
   if (values.length === 0) return undefined;
-  if (aggregation === 'average') return values.reduce((sum, value) => sum + value, 0) / values.length;
+  if (aggregation === 'average')
+    return values.reduce((sum, value) => sum + value, 0) / values.length;
   if (aggregation === 'min') return Math.min(...values);
   if (aggregation === 'max') return Math.max(...values);
   return values.reduce((sum, value) => sum + value, 0);
 }
 
+/** Construye columnas y filas de pivote a partir de dimensiones y medidas del catalogo.
+ * La moneda se mantiene como dimension para evitar sumar importes incompatibles. */
 export function buildPivotReport(
   rows: Record<string, unknown>[],
   pivot: ReportPivotState,
@@ -69,10 +100,7 @@ export function buildPivotReport(
       (dimension, index, allDimensions) =>
         allDimensions.findIndex((candidate) => candidate.key === dimension.key) === index
     );
-  const numericColumns = reportColumns.filter(
-    (column) =>
-      ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '')
-  );
+  const numericColumns = reportColumns.filter((column) => isNumericParameterType(column.type ?? ''));
   const rowKeys = dimensions.map((dimension) => dimension.key);
   const groups = new Map<string, Record<string, unknown>[]>();
 
@@ -90,13 +118,15 @@ export function buildPivotReport(
   ];
   const columns: TableColumn[] = [
     ...(dimensions.some((dimension) => dimension.key === 'currency')
-      ? [{ key: 'currency', label: 'Moneda', type: 'string' }]
+      ? [{ key: reportColumnKeys.currency, label: getLocaleTexts().pages.clientReports.currency, type: 'string' }]
       : []),
-    ...dimensions.filter((dimension) => dimension.key !== 'currency').map((dimension) => ({
-      key: dimension.key,
-      label: dimension.label,
-      type: dimension.type,
-    })),
+    ...dimensions
+      .filter((dimension) => dimension.key !== 'currency')
+      .map((dimension) => ({
+        key: dimension.key,
+        label: dimension.label,
+        type: dimension.type,
+      })),
     ...numericColumns.flatMap((column) =>
       pivotValues.map((value) => ({
         key: pivotColumnKey(value, column.key),
@@ -111,7 +141,7 @@ export function buildPivotReport(
               ? cellValue == null
                 ? '-'
                 : currencyFormatter.format(Number(cellValue))
-            : formatMonetaryValue(cellValue, currencyFormatter, row),
+              : formatMonetaryValue(cellValue, currencyFormatter, row),
       }))
     ),
   ];
@@ -129,8 +159,11 @@ export function buildPivotReport(
         (row) => normalizePivotValue(getRowValue(row, pivot.key), emptyLabel) === value
       );
       numericColumns.forEach((column) => {
-        result[pivotColumnKey(value, column.key)] =
-          aggregateValues(valueRows, column.key, aggregation);
+        result[pivotColumnKey(value, column.key)] = aggregateValues(
+          valueRows,
+          column.key,
+          aggregation
+        );
       });
     });
     return result;
@@ -138,7 +171,8 @@ export function buildPivotReport(
 
   if (!includeSubtotals || dimensions.length === 0) return { columns, rows: detailRows };
 
-  const firstDimension = dimensions.find((dimension) => dimension.key !== 'currency') ?? dimensions[0];
+  const firstDimension =
+    dimensions.find((dimension) => dimension.key !== 'currency') ?? dimensions[0];
   const subtotalGroups = new Map<string, Record<string, unknown>[]>();
   detailRows.forEach((row) => {
     const value = normalizePivotValue(row[firstDimension.key], emptyLabel);
@@ -183,6 +217,7 @@ interface ComparisonColumnLabels {
   changePercent: string;
 }
 
+/** Formatea un importe con el simbolo de su fila; no cambia su moneda ni su magnitud. */
 function formatMonetaryValue(
   value: unknown,
   currencyFormatter: Intl.NumberFormat,
@@ -194,6 +229,7 @@ function formatMonetaryValue(
   return `${getCurrencySymbol(row.currency)}${currencyFormatter.format(numericValue)}`;
 }
 
+/** Mantiene medidas y dependencias visibles aunque compartan clave con un parametro de agrupacion. */
 export function buildReportColumns(
   selectedReport: ClientReportDefinition | undefined,
   groupBy: ReportSortState[],
@@ -202,6 +238,9 @@ export function buildReportColumns(
 ): TableColumn[] {
   const groupingOptions = selectedReport?.parameters ?? [];
   const parameterColumnKeys = new Set(groupingOptions.map((option) => option.key));
+  const requiredColumnKeys = new Set(
+    selectedReport?.columns?.flatMap((column) => column.dependsOn ?? [])
+  );
   const currencyColumn = selectedReport?.columns?.find((column) => column.key === 'currency');
 
   return [
@@ -209,7 +248,7 @@ export function buildReportColumns(
       ? [
           {
             key: 'currency',
-            label: currencyColumn?.label ?? 'Moneda',
+            label: currencyColumn?.label ?? getLocaleTexts().pages.clientReports.currency,
             type: currencyColumn?.type ?? 'string',
           },
         ]
@@ -227,11 +266,14 @@ export function buildReportColumns(
         (column) =>
           column.key !== 'groupValue' &&
           column.key !== 'currency' &&
-          !parameterColumnKeys.has(column.key)
+          (!parameterColumnKeys.has(column.key) ||
+            Boolean(column.logicalExpression) ||
+            requiredColumnKeys.has(column.key))
       )
       .map((column) => ({
         key: column.key,
         label: column.label,
+        logicalExpression: column.logicalExpression,
         type: column.type,
         exportFormat: column.type === 'number' ? 'currency' : undefined,
         render:
@@ -243,6 +285,7 @@ export function buildReportColumns(
   ];
 }
 
+/** Genera las medidas actuales y de anos seleccionados con etiquetas recibidas del locale. */
 export function buildComparisonColumns(
   selectedReport: ClientReportDefinition | undefined,
   comparison: ReportComparisonResponse | null,
@@ -256,12 +299,14 @@ export function buildComparisonColumns(
   const baseColumns = (selectedReport?.columns ?? []).filter((column) => column.type === 'number');
   const comparisonYears = [
     ...new Set(
-      requestedYears?.length ? requestedYears.map(String) : (comparison?.data ?? []).flatMap((row) =>
-        Object.keys(row)
-          .filter((key) => key.startsWith('previous_'))
-          .map((key) => key.match(/_(\d{4})$/)?.[1])
-          .filter((year): year is string => Boolean(year))
-      )
+      requestedYears?.length
+        ? requestedYears.map(String)
+        : (comparison?.data ?? []).flatMap((row) =>
+            Object.keys(row)
+              .filter((key) => key.startsWith('previous_'))
+              .map((key) => key.match(/_(\d{4})$/)?.[1])
+              .filter((year): year is string => Boolean(year))
+          )
     ),
   ];
   const selectedYear =
@@ -283,14 +328,14 @@ export function buildComparisonColumns(
             key: 'currency',
             label:
               selectedReport?.columns?.find((column) => column.key === 'currency')?.label ??
-              'Currency',
+              getLocaleTexts().pages.clientReports.currency,
           },
         ]
       : []),
     ...baseColumns.flatMap((column) => [
       {
         key: `current_${column.key}`,
-        label: `${column.label} · Actual`,
+        label: `${column.label} · ${labels.currentPeriod}`,
         type: 'number',
         exportFormat: 'currency' as const,
         render: (value: unknown, row: Record<string, unknown>) =>
@@ -309,7 +354,7 @@ export function buildComparisonColumns(
           },
           {
             key: `change_${column.key}${suffix}`,
-            label: `${column.label} · Variación ${year}`,
+            label: `${column.label} · ${labels.change} ${year}`,
             type: 'number',
             exportFormat: 'currency' as const,
             render: (value: unknown, row: Record<string, unknown>) =>
@@ -328,6 +373,7 @@ export function buildComparisonColumns(
   ];
 }
 
+/** Une comparaciones por dimension y moneda, conservando un sufijo por ano en las medidas. */
 export function buildMultiComparisonResponse(
   comparisons: Array<{ year: number; result: ReportComparisonResponse }>
 ): ReportComparisonResponse | null {

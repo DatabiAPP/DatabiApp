@@ -31,6 +31,7 @@ export interface TableViewerState {
 export interface TableColumn {
   key: string;
   label: string;
+  logicalExpression?: string;
   type?: string;
   populationMethod?: VirtualPopulationMethod;
   /** Cómo se escribe el valor al exportar (Excel, PDF): con símbolo de moneda, número o porcentaje. */

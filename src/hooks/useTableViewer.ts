@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
   loadTableData,
+  getTableCacheKey,
   loadTableSchema,
   setCurrentTable,
   clearCurrentTable,
@@ -15,6 +16,12 @@ import type { TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
 import { DEFAULT_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource } from '@/i18n/sourceAliases';
+import {
+  getLogicalExpressionsByName,
+  hasLogicalOperation,
+  localizeLogicalExpression,
+} from '@/lib/utils';
+import { resolveOriginKey } from '@/config/visibleSchema';
 
 export interface UseTableViewerOptions {
   externalDbId: string;
@@ -24,19 +31,8 @@ export interface UseTableViewerOptions {
   limit?: number;
 }
 
-// Cache key helpers (duplicados del slice para consistencia)
-const getCacheKey = (
-  dbId: string,
-  tableName: string,
-  page: number,
-  limit: number,
-  search?: string
-) =>
-  search
-    ? `${dbId}:${tableName}:${page}:${limit}:${search}`
-    : `${dbId}:${tableName}:${page}:${limit}`;
-
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
+const EMPTY_SCHEMA: IParam[] = [];
 
 export function useTableViewer(options: UseTableViewerOptions): UseTableViewerResult {
   const {
@@ -68,10 +64,16 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   }, [limit]);
 
   // Datos cacheados actuales
-  const cacheKey = getCacheKey(externalDbId, tableName, page, limit, searchQuery || undefined);
+  const cacheKey = getTableCacheKey({
+    externalDbId,
+    tableName,
+    page,
+    limit,
+    search: searchQuery || undefined,
+  });
   const schemaKey = getSchemaKey(externalDbId, tableName);
   const tableData = tableCache[cacheKey] ?? null;
-  const schema = schemaCache[schemaKey] ?? [];
+  const schema = schemaCache[schemaKey] ?? EMPTY_SCHEMA;
 
   // Si ya tenemos el esquema pero no hay entrada de tabla en cache (null),
   // tratamos la vista como "loading" hasta que llegue la respuesta de datos.
@@ -118,9 +120,17 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
 
   // Columnas derivadas del schema
   const columns: TableColumn[] = useMemo(() => {
+    const logicalExpressions = getLogicalExpressionsByName(
+      resolveOriginKey(sourceKey),
+      tableName,
+      []
+    );
     return schema.map((param: IParam) => ({
       key: param.name,
       label: getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
+      logicalExpression: hasLogicalOperation(logicalExpressions.get(param.name))
+        ? localizeLogicalExpression(logicalExpressions.get(param.name)!, sourceKey, tableName)
+        : undefined,
       type: param.type,
       populationMethod: param.populationMethod,
     }));
@@ -174,8 +184,8 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const refresh = useCallback(() => {
     if (!externalDbId || !tableName) return;
 
-    // invalidateCache también limpia schemaCache; sin esto las columnas quedan vacías tras invalidar.
-    dispatch(loadTableSchema({ externalDbId, tableName }));
+    dispatch(invalidateCache({ dbId: externalDbId, tableName }));
+    dispatch(loadTableSchema({ externalDbId, tableName, force: true }));
     dispatch(
       loadTableData({
         externalDbId,
@@ -183,6 +193,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
         page,
         limit,
         search: searchQuery || undefined,
+        force: true,
       })
     );
   }, [dispatch, externalDbId, tableName, page, limit, searchQuery]);

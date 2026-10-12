@@ -2,13 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { CalendarDays, Filter, FunnelPlus, Layers3 } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
+import ReportDialogContent from '@/components/reports/ReportDialogContent';
+import ModalFooter from '@/components/appModals/ModalFooter';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -22,6 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { ReportParameterDefinition } from '@/api/reportServices';
+import type { ReportPivotAggregation } from '@/components/reports/reportColumnUtils';
 import type { ReportFilterDefinition } from '@ikxvxn/databi-sharedtypes';
 import {
   getDateRangeForPreset,
@@ -74,6 +71,9 @@ interface ReportAdvancedFiltersModalProps {
   comparisonYears: number[];
   groupBy: { key: string; direction: 'asc' | 'desc' }[];
   filters: ReportFilterState[];
+  pivot: ReportPivotFilterValue;
+  pivotOptions: ReportParameterDefinition[];
+  onPivotChange: (pivot: ReportPivotFilterValue) => void;
   labels: {
     title: string;
     description: string;
@@ -95,6 +95,14 @@ interface ReportAdvancedFiltersModalProps {
     addFilter: string;
     remove: string;
     close: string;
+    cancel: string;
+    pivotBy: string;
+    pivotDescription: string;
+    pivotNone: string;
+    pivotAggregation: string;
+    pivotAggregations: { sum: string };
+    pivotRowMode: string;
+    pivotRowModes: { detail: string; columnTotals: string };
     comparePreviousYear: string;
     comparePreviousYearDescription: string;
     comparisonYearsLoading: string;
@@ -110,6 +118,12 @@ interface ReportAdvancedFiltersModalProps {
   disabled?: boolean;
 }
 
+export interface ReportPivotFilterValue {
+  key: string;
+  aggregation: ReportPivotAggregation;
+  rowMode: 'detail' | 'columnTotals';
+}
+
 export interface ReportAdvancedFiltersValue {
   startDateInput: string;
   endDateInput: string;
@@ -118,6 +132,7 @@ export interface ReportAdvancedFiltersValue {
   groupBy: { key: string; direction: 'asc' | 'desc' }[];
   filters: ReportFilterState[];
   comparisonYears: number[];
+  pivot: ReportPivotFilterValue;
 }
 
 interface ReportAdvancedFiltersProps extends Omit<
@@ -139,15 +154,23 @@ interface ReportAdvancedFiltersProps extends Omit<
   | 'onGroupByChange'
   | 'onFiltersChange'
   | 'onComparisonYearsChange'
+  | 'pivot'
+  | 'onPivotChange'
 > {
   value: ReportAdvancedFiltersValue;
+  /** Distingue disponibilidad vacia de un periodo que aun no se consulto. */
+  comparisonYearsKnown?: boolean;
   /** Rango (dd/mm/aaaa) al que vuelve la opción «Sin período». */
   defaultRange: { start: string; end: string };
   /**
    * Años anteriores con datos para un rango de fechas. Sirve para ofrecer la comparación sobre el
    * rango que se edita en el modal, que puede no ser el que ya está aplicado al reporte.
    */
-  loadComparisonYears?: (startDateInput: string, endDateInput: string) => Promise<number[]>;
+  loadComparisonYears?: (
+    startDateInput: string,
+    endDateInput: string,
+    signal?: AbortSignal
+  ) => Promise<number[]>;
   triggerLabel: string;
   onApply: (value: ReportAdvancedFiltersValue) => void;
 }
@@ -197,6 +220,9 @@ export default function ReportAdvancedFiltersModal({
   comparisonYears,
   groupBy,
   filters,
+  pivot,
+  pivotOptions,
+  onPivotChange,
   labels,
   onDatePresetChange,
   onStartDateChange,
@@ -236,18 +262,11 @@ export default function ReportAdvancedFiltersModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="general-modal-container flex min-h-[70vh] max-h-[90vh] w-[95vw] max-w-4xl flex-col overflow-hidden bg-background sm:w-full">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Filter className="size-5 text-primary" aria-hidden="true" />
-            {labels.title}
-          </DialogTitle>
-          <DialogDescription>{labels.description}</DialogDescription>
-        </DialogHeader>
+      <ReportDialogContent title={labels.title} description={labels.description} icon={Filter}>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+        <div className="space-y-5 [&_input]:min-w-0 [&_button]:min-w-0">
           {dateFilters.length > 0 && (
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="space-y-3">
               <div className="flex items-start gap-3">
                 <CalendarDays className="mt-0.5 size-5 text-primary" aria-hidden="true" />
                 <div>
@@ -313,84 +332,89 @@ export default function ReportAdvancedFiltersModal({
                     availableComparisonYears.length === 0 && (
                       <p className="text-xs text-muted-foreground">{labels.comparisonYearsNone}</p>
                     )}
-                  {canCompareCurrentRange && !comparisonYearsLoading && availableComparisonYears.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm text-muted-foreground">Comparar con:</span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="justify-between font-normal sm:w-72"
-                          aria-expanded={comparisonYearPickerOpen}
-                          disabled={disabled || !canCompareCurrentRange}
-                          onClick={() => setComparisonYearPickerOpen((open) => !open)}
-                        >
-                          {comparisonYears.length === 0
-                            ? 'Seleccionar años'
-                            : `${comparisonYears.length} año${comparisonYears.length === 1 ? '' : 's'} seleccionado${comparisonYears.length === 1 ? '' : 's'}`}
-                        </Button>
-                        {comparisonYears.length > 0 && (
-                          <span className="text-xs text-muted-foreground">
-                            {comparisonYears.slice().sort((a, b) => b - a).join(', ')}
-                          </span>
+                  {canCompareCurrentRange &&
+                    !comparisonYearsLoading &&
+                    availableComparisonYears.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm text-muted-foreground">Comparar con:</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="justify-between font-normal sm:w-72"
+                            aria-expanded={comparisonYearPickerOpen}
+                            disabled={disabled || !canCompareCurrentRange}
+                            onClick={() => setComparisonYearPickerOpen((open) => !open)}
+                          >
+                            {comparisonYears.length === 0
+                              ? 'Seleccionar años'
+                              : `${comparisonYears.length} año${comparisonYears.length === 1 ? '' : 's'} seleccionado${comparisonYears.length === 1 ? '' : 's'}`}
+                          </Button>
+                          {comparisonYears.length > 0 && (
+                            <span className="text-xs text-muted-foreground">
+                              {comparisonYears
+                                .slice()
+                                .sort((a, b) => b - a)
+                                .join(', ')}
+                            </span>
+                          )}
+                        </div>
+                        {comparisonYearPickerOpen && (
+                          <div className="space-y-2 rounded-md border bg-background p-2">
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => onComparisonYearsChange(availableComparisonYears)}
+                                disabled={disabled}
+                              >
+                                Todos
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => onComparisonYearsChange([])}
+                                disabled={disabled || comparisonYears.length === 0}
+                              >
+                                Limpiar
+                              </Button>
+                            </div>
+                            <div className="grid max-h-52 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-4">
+                              {availableComparisonYears.map((year) => {
+                                const selected = comparisonYears.includes(year);
+                                return (
+                                  <label
+                                    key={year}
+                                    className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${
+                                      selected ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={selected}
+                                      onChange={(event) =>
+                                        onComparisonYearsChange(
+                                          event.target.checked
+                                            ? [...comparisonYears, year]
+                                            : comparisonYears.filter(
+                                                (selectedYear) => selectedYear !== year
+                                              )
+                                        )
+                                      }
+                                      disabled={disabled}
+                                      className="size-4 rounded border-input accent-primary"
+                                    />
+                                    {year}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
                         )}
                       </div>
-                      {comparisonYearPickerOpen && (
-                        <div className="space-y-2 rounded-md border bg-background p-2">
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => onComparisonYearsChange(availableComparisonYears)}
-                              disabled={disabled}
-                            >
-                              Todos
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => onComparisonYearsChange([])}
-                              disabled={disabled || comparisonYears.length === 0}
-                            >
-                              Limpiar
-                            </Button>
-                          </div>
-                          <div className="grid max-h-52 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-4">
-                            {availableComparisonYears.map((year) => {
-                              const selected = comparisonYears.includes(year);
-                              return (
-                                <label
-                                  key={year}
-                                  className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${
-                                    selected ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={selected}
-                                    onChange={(event) =>
-                                      onComparisonYearsChange(
-                                        event.target.checked
-                                          ? [...comparisonYears, year]
-                                          : comparisonYears.filter(
-                                              (selectedYear) => selectedYear !== year
-                                            )
-                                      )
-                                    }
-                                    disabled={disabled}
-                                    className="size-4 rounded border-input accent-primary"
-                                  />
-                                  {year}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                    )}
                   {!canCompareCurrentRange && (
                     <p className="text-xs text-muted-foreground">
                       {labels.comparePreviousYearDescription}
@@ -402,7 +426,7 @@ export default function ReportAdvancedFiltersModal({
           )}
 
           {!dateFilters.length && canComparePreviousYear && (
-            <section className="rounded-lg border p-4">
+            <section className="space-y-3">
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -419,7 +443,7 @@ export default function ReportAdvancedFiltersModal({
           )}
 
           {parameters.length > 0 && (
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="space-y-3 border-t border-border pt-4">
               <div className="flex items-start gap-3">
                 <Layers3 className="mt-0.5 size-5 text-primary" aria-hidden="true" />
                 <div>
@@ -429,7 +453,7 @@ export default function ReportAdvancedFiltersModal({
               </div>
               <div className="space-y-2">
                 {groupBy.map((group, index) => (
-                  <div className="flex gap-2" key={`${group.key}-${index}`}>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]" key={`${group.key}-${index}`}>
                     <Select
                       value={group.key}
                       onValueChange={(value) =>
@@ -441,7 +465,7 @@ export default function ReportAdvancedFiltersModal({
                       }
                       disabled={disabled}
                     >
-                      <SelectTrigger className="flex-1">
+                      <SelectTrigger className="col-span-2 w-full sm:col-span-1">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -469,7 +493,7 @@ export default function ReportAdvancedFiltersModal({
                       }
                       disabled={disabled}
                     >
-                      <SelectTrigger className="w-32">
+                      <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -502,8 +526,55 @@ export default function ReportAdvancedFiltersModal({
             </section>
           )}
 
+          {pivotOptions.length > 0 && (
+            <section className="space-y-3 border-t border-border pt-4">
+              <div>
+                <h3 className="font-semibold">{labels.pivotBy}</h3>
+                <p className="text-sm text-muted-foreground">{labels.pivotDescription}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="min-w-0 space-y-1.5">
+                  <Label>{labels.pivotBy}</Label>
+                  <Select value={pivot.key || '__none__'} disabled={disabled}
+                    onValueChange={(key) => onPivotChange({ ...pivot, key: key === '__none__' ? '' : key })}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">{labels.pivotNone}</SelectItem>
+                      {pivotOptions.map((parameter) => (
+                        <SelectItem key={parameter.key} value={parameter.key}>{parameter.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {pivot.key && (
+                  <>
+                    <div className="min-w-0 space-y-1.5">
+                      <Label>{labels.pivotAggregation}</Label>
+                      <Select value={pivot.aggregation} disabled={disabled}
+                        onValueChange={() => onPivotChange({ ...pivot, aggregation: 'sum' })}>
+                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="sum">{labels.pivotAggregations.sum}</SelectItem></SelectContent>
+                      </Select>
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
+                      <Label>{labels.pivotRowMode}</Label>
+                      <Select value={pivot.rowMode} disabled={disabled}
+                        onValueChange={(rowMode: 'detail' | 'columnTotals') => onPivotChange({ ...pivot, rowMode })}>
+                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="detail">{labels.pivotRowModes.detail}</SelectItem>
+                          <SelectItem value="columnTotals">{labels.pivotRowModes.columnTotals}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
+                )}
+              </div>
+            </section>
+          )}
+
           {filterParameters.length > 0 && (
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="space-y-3 border-t border-border pt-4">
               <div>
                 <h3 className="font-semibold">{labels.filtersTitle}</h3>
                 <p className="text-sm text-muted-foreground">{labels.filtersDescription}</p>
@@ -515,7 +586,7 @@ export default function ReportAdvancedFiltersModal({
                   const operators = operatorsFor(parameter.type);
                   return (
                     <div
-                      className="grid gap-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]"
+                      className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
                       key={`${filter.key}-${index}`}
                     >
                       <Select
@@ -626,12 +697,9 @@ export default function ReportAdvancedFiltersModal({
           )}
         </div>
 
-        <div className="flex justify-end border-t pt-4">
-          <Button type="button" onClick={onApply} disabled={disabled || !canApply}>
-            {labels.close}
-          </Button>
-        </div>
-      </DialogContent>
+        <ModalFooter primaryText={labels.close} secondaryText={labels.cancel}
+          onPrimary={onApply} onSecondary={() => onOpenChange(false)} primaryDisabled={disabled || !canApply} />
+      </ReportDialogContent>
     </Dialog>
   );
 }
@@ -643,7 +711,10 @@ type DraftPatch = Partial<ReportAdvancedFiltersValue>;
 
 // La comparación solo existe para rangos dentro del año actual: si el borrador sale de ahí, las
 // selecciones de años dejan de tener sentido y se descartan (si no, «Aplicar» quedaría bloqueado).
-function patchDraft(current: ReportAdvancedFiltersValue, patch: DraftPatch): ReportAdvancedFiltersValue {
+function patchDraft(
+  current: ReportAdvancedFiltersValue,
+  patch: DraftPatch
+): ReportAdvancedFiltersValue {
   const next = { ...current, ...patch };
   return isCurrentYearDateRange(next.startDateInput, next.endDateInput)
     ? next
@@ -657,6 +728,7 @@ export function ReportAdvancedFilters({
   labels,
   defaultRange,
   loadComparisonYears,
+  comparisonYearsKnown = true,
   ...modalProps
 }: ReportAdvancedFiltersProps) {
   const [open, setOpen] = useState(false);
@@ -671,33 +743,45 @@ export function ReportAdvancedFilters({
     if (!open) setFetchedYears(null);
   }, [open]);
 
-  // Los años con datos que conoce el reporte son los del rango YA aplicado. Si en el modal se edita
-  // otro rango (por ejemplo, tras cambiar las fechas fuera del modal), hay que consultarlos para ese.
+  // La disponibilidad se consulta al abrir, o al editar un rango distinto del ya conocido.
   const draftRangeKey = `${draft.startDateInput}|${draft.endDateInput}`;
   const appliedRangeKey = `${value.startDateInput}|${value.endDateInput}`;
   const draftComparable = isCurrentYearDateRange(draft.startDateInput, draft.endDateInput);
   const needsFetch =
-    open && draftComparable && draftRangeKey !== appliedRangeKey && Boolean(loadComparisonYears);
+    open &&
+    modalProps.canComparePreviousYear &&
+    draftComparable &&
+    (draftRangeKey !== appliedRangeKey || !comparisonYearsKnown) &&
+    Boolean(loadComparisonYears);
 
   useEffect(() => {
     if (!needsFetch || !loadComparisonYears || fetchedYears?.key === draftRangeKey) return;
     let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      loadComparisonYears(draft.startDateInput, draft.endDateInput)
+      loadComparisonYears(draft.startDateInput, draft.endDateInput, controller.signal)
         .then((years) => !cancelled && setFetchedYears({ key: draftRangeKey, years }))
         .catch(() => !cancelled && setFetchedYears({ key: draftRangeKey, years: [] }));
     }, COMPARISON_YEARS_DEBOUNCE_MS);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [needsFetch, loadComparisonYears, fetchedYears, draftRangeKey, draft.startDateInput, draft.endDateInput]);
+  }, [
+    needsFetch,
+    loadComparisonYears,
+    fetchedYears,
+    draftRangeKey,
+    draft.startDateInput,
+    draft.endDateInput,
+  ]);
 
   const fetchedForDraft = fetchedYears?.key === draftRangeKey ? fetchedYears.years : null;
   const comparisonYearsLoading = needsFetch && fetchedForDraft === null;
   const availableForDraft = !draftComparable
     ? []
-    : draftRangeKey === appliedRangeKey
+    : draftRangeKey === appliedRangeKey && comparisonYearsKnown
       ? modalProps.availableComparisonYears
       : (fetchedForDraft ?? []);
 
@@ -706,7 +790,9 @@ export function ReportAdvancedFilters({
     if (!open || fetchedForDraft === null) return;
     setDraft((current) => {
       const kept = current.comparisonYears.filter((year) => fetchedForDraft.includes(year));
-      return kept.length === current.comparisonYears.length ? current : { ...current, comparisonYears: kept };
+      return kept.length === current.comparisonYears.length
+        ? current
+        : { ...current, comparisonYears: kept };
     });
   }, [open, fetchedForDraft]);
 
@@ -727,6 +813,9 @@ export function ReportAdvancedFilters({
       <ReportAdvancedFiltersModal
         dateFilters={modalProps.dateFilters}
         parameters={modalProps.parameters}
+        pivotOptions={modalProps.pivotOptions}
+        pivot={draft.pivot}
+        onPivotChange={(pivot) => setDraft((current) => ({ ...current, pivot }))}
         getFilterParameters={modalProps.getFilterParameters}
         datePresetOptions={modalProps.datePresetOptions}
         datePresetPlaceholder={modalProps.datePresetPlaceholder}

@@ -2,27 +2,37 @@ import { createSlice, createAsyncThunk, createSelector, PayloadAction } from '@r
 import type { RootState } from './store';
 import { fetchTableData, fetchTableSchema } from '@/api/tableDataService';
 import type { IParam, IPaginationInfo, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
+import { stableSerializeQuery } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
+import { clearSession, setSelectedCompany, clearSelectedCompany } from './authSlice';
 
 export type { IPaginationInfo };
 
 // TTL para cache (5 minutos)
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 100;
+/** Cache por fuente, tabla y consulta completa, con TTL y limite por separado para datos y esquema.
+ * Los request IDs impiden que una respuesta invalidada vuelva a poblar el cache. */
+export interface TableDataCacheRequest extends ITableDataRequest {
+  filters?: Record<string, unknown>;
+  force?: boolean;
+}
 
-// Helpers para cache keys
-// Los cache keys incluyen limit para evitar conflictos cuando cambia pageSize
-// Formato: dbId:tableName:page:limit o dbId:tableName:page:limit:search
-const getCacheKey = (
-  dbId: string,
-  tableName: string,
-  page: number,
-  limit: number,
-  search?: string
-) =>
-  search
-    ? `${dbId}:${tableName}:${page}:${limit}:${search}`
-    : `${dbId}:${tableName}:${page}:${limit}`;
+/** Normaliza defaults y ordena propiedades; force refresca pero no crea otra identidad de consulta. */
+export function getTableCacheKey(params: TableDataCacheRequest): string {
+  const { externalDbId, tableName, ...query } = params;
+  delete query.force;
+  const normalized = {
+    ...query,
+    page: params.page ?? 1,
+    limit: params.limit ?? 20,
+    search: params.search ?? '',
+    sortOrder: params.sortOrder ?? 'asc',
+  };
+  return `${externalDbId}:${tableName}:${stableSerializeQuery(normalized)}`;
+}
 
+/** El esquema depende de fuente y tabla, no de filtros, pagina ni busqueda. */
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
 
 // Estado inicial
@@ -35,6 +45,9 @@ interface TableCacheEntry {
 interface TableViewerState {
   tableCache: Record<string, TableCacheEntry>;
   schemaCache: Record<string, IParam[]>;
+  schemaFetchedAt: Record<string, number>;
+  pendingData: Record<string, string>;
+  pendingSchemas: Record<string, string>;
   currentDbId: string | null;
   currentTableName: string | null;
   loading: boolean;
@@ -44,6 +57,9 @@ interface TableViewerState {
 const initialState: TableViewerState = {
   tableCache: {},
   schemaCache: {},
+  schemaFetchedAt: {},
+  pendingData: {},
+  pendingSchemas: {},
   currentDbId: null,
   currentTableName: null,
   loading: false,
@@ -61,43 +77,46 @@ interface LoadTableDataResult {
 
 export const loadTableData = createAsyncThunk<
   LoadTableDataResult,
-  ITableDataRequest,
+  TableDataCacheRequest,
   { state: RootState; rejectValue: string }
->('tableViewer/loadTableData', async (params, { getState, rejectWithValue }) => {
-  try {
-    const state = getState();
-    const cacheKey = getCacheKey(
-      params.externalDbId,
-      params.tableName,
-      params.page ?? 1,
-      params.limit ?? 20,
-      params.search
-    );
-    const cached = state.tableViewer.tableCache[cacheKey];
+>(
+  'tableViewer/loadTableData',
+  async (params, { getState, rejectWithValue }) => {
+    try {
+      const state = getState();
+      const cacheKey = getTableCacheKey(params);
+      const cached = state.tableViewer.tableCache[cacheKey];
 
-    // Verificar cache válido
-    if (cached && Date.now() - cached.lastFetched < CACHE_TTL_MS) {
+      // Verificar cache válido
+      if (!params.force && cached && Date.now() - cached.lastFetched < CACHE_TTL_MS) {
+        return {
+          data: cached.data,
+          pagination: cached.pagination,
+          fromCache: true,
+          cacheKey,
+        };
+      }
+
+      const request = { ...params };
+      delete request.force;
+      const response = await fetchTableData(request);
       return {
-        data: cached.data,
-        pagination: cached.pagination,
-        fromCache: true,
+        data: response.data,
+        pagination: response.pagination,
+        fromCache: false,
         cacheKey,
       };
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : getLocaleTexts().common.errors.loadData;
+      return rejectWithValue(message);
     }
-
-    const response = await fetchTableData(params);
-    return {
-      data: response.data,
-      pagination: response.pagination,
-      fromCache: false,
-      cacheKey,
-    };
-  } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : getLocaleTexts().common.errors.loadData;
-    return rejectWithValue(message);
+  },
+  {
+    condition: (params, { getState }) =>
+      params.force || !getState().tableViewer.pendingData[getTableCacheKey(params)],
   }
-});
+);
 
 interface LoadTableSchemaResult {
   params: IParam[];
@@ -107,17 +126,21 @@ interface LoadTableSchemaResult {
 
 export const loadTableSchema = createAsyncThunk<
   LoadTableSchemaResult,
-  { externalDbId: string; tableName: string },
+  { externalDbId: string; tableName: string; force?: boolean },
   { state: RootState; rejectValue: string }
 >(
   'tableViewer/loadTableSchema',
-  async ({ externalDbId, tableName }, { getState, rejectWithValue }) => {
+  async ({ externalDbId, tableName, force }, { getState, rejectWithValue }) => {
     try {
       const state = getState();
       const schemaKey = getSchemaKey(externalDbId, tableName);
       const cached = state.tableViewer.schemaCache[schemaKey];
 
-      if (cached) {
+      if (
+        !force &&
+        cached &&
+        Date.now() - (state.tableViewer.schemaFetchedAt[schemaKey] ?? 0) < CACHE_TTL_MS
+      ) {
         return { params: cached, fromCache: true, schemaKey };
       }
 
@@ -128,8 +151,43 @@ export const loadTableSchema = createAsyncThunk<
         error instanceof Error ? error.message : getLocaleTexts().common.errors.loadSchema;
       return rejectWithValue(message);
     }
+  },
+  {
+    condition: (params, { getState }) =>
+      params.force ||
+      !getState().tableViewer.pendingSchemas[getSchemaKey(params.externalDbId, params.tableName)],
   }
 );
+
+/** Deriva loading de todas las peticiones pendientes, no de la ultima respuesta. */
+function updateLoading(state: TableViewerState) {
+  state.loading =
+    Object.keys(state.pendingData).length > 0 || Object.keys(state.pendingSchemas).length > 0;
+}
+
+/** Elimina entradas expiradas y luego las mas antiguas para respetar el limite de memoria. */
+function pruneCache(state: TableViewerState) {
+  for (const [key, entry] of Object.entries(state.tableCache)) {
+    if (Date.now() - entry.lastFetched >= CACHE_TTL_MS) delete state.tableCache[key];
+  }
+  const dataKeys = Object.keys(state.tableCache).sort(
+    (left, right) => state.tableCache[left].lastFetched - state.tableCache[right].lastFetched
+  );
+  for (const key of dataKeys.slice(0, Math.max(0, dataKeys.length - CACHE_MAX_ENTRIES)))
+    delete state.tableCache[key];
+  const schemaKeys = Object.keys(state.schemaCache).sort(
+    (left, right) => (state.schemaFetchedAt[left] ?? 0) - (state.schemaFetchedAt[right] ?? 0)
+  );
+  for (const [index, key] of schemaKeys.entries()) {
+    if (
+      index < schemaKeys.length - CACHE_MAX_ENTRIES ||
+      Date.now() - (state.schemaFetchedAt[key] ?? 0) >= CACHE_TTL_MS
+    ) {
+      delete state.schemaCache[key];
+      delete state.schemaFetchedAt[key];
+    }
+  }
+}
 
 // Slice
 const tableViewerSlice = createSlice({
@@ -146,46 +204,64 @@ const tableViewerSlice = createSlice({
     },
     invalidateCache(state, action: PayloadAction<{ dbId: string; tableName?: string }>) {
       const { dbId, tableName } = action.payload;
-      const prefix = tableName ? `${dbId}:${tableName}` : dbId;
+      const prefix = tableName ? `${dbId}:${tableName}:` : `${dbId}:`;
 
       Object.keys(state.tableCache).forEach((key) => {
         if (key.startsWith(prefix)) {
           delete state.tableCache[key];
         }
       });
+      for (const key of Object.keys(state.pendingData)) {
+        if (key.startsWith(prefix)) delete state.pendingData[key];
+      }
 
       if (tableName) {
         delete state.schemaCache[`${dbId}:${tableName}`];
+        delete state.schemaFetchedAt[`${dbId}:${tableName}`];
+        delete state.pendingSchemas[`${dbId}:${tableName}`];
       } else {
         Object.keys(state.schemaCache).forEach((key) => {
-          if (key.startsWith(dbId)) {
+          if (key.startsWith(`${dbId}:`)) {
             delete state.schemaCache[key];
+            delete state.schemaFetchedAt[key];
           }
         });
+        for (const key of Object.keys(state.pendingSchemas)) {
+          if (key.startsWith(`${dbId}:`)) delete state.pendingSchemas[key];
+        }
       }
+      updateLoading(state);
     },
     invalidateSearchCache(state, action: PayloadAction<{ dbId: string; tableName: string }>) {
       const { dbId, tableName } = action.payload;
       const prefix = `${dbId}:${tableName}:`;
 
-      // Eliminar solo cache keys con 4 segmentos (búsquedas)
       Object.keys(state.tableCache).forEach((key) => {
-        if (key.startsWith(prefix) && key.split(':').length === 4) {
+        if (key.startsWith(prefix) && JSON.parse(key.slice(prefix.length)).search) {
           delete state.tableCache[key];
         }
       });
+      for (const key of Object.keys(state.pendingData)) {
+        if (key.startsWith(prefix) && JSON.parse(key.slice(prefix.length)).search)
+          delete state.pendingData[key];
+      }
+      updateLoading(state);
     },
     // Invalida solo las filas cacheadas (no el schema/isKey), para refrescar datos
     // tras editar una fila sin romper el keyField/columnas de la tabla.
     invalidateTableData(state, action: PayloadAction<{ dbId: string; tableName: string }>) {
       const { dbId, tableName } = action.payload;
-      const prefix = `${dbId}:${tableName}`;
+      const prefix = `${dbId}:${tableName}:`;
 
       Object.keys(state.tableCache).forEach((key) => {
         if (key.startsWith(prefix)) {
           delete state.tableCache[key];
         }
       });
+      for (const key of Object.keys(state.pendingData)) {
+        if (key.startsWith(prefix)) delete state.pendingData[key];
+      }
+      updateLoading(state);
     },
     updateCachedRow(
       state,
@@ -221,38 +297,60 @@ const tableViewerSlice = createSlice({
   extraReducers: (builder) => {
     builder
       // loadTableData
-      .addCase(loadTableData.pending, (state) => {
-        state.loading = true;
+      .addCase(loadTableData.pending, (state, action) => {
+        state.pendingData[getTableCacheKey(action.meta.arg)] = action.meta.requestId;
+        updateLoading(state);
         state.error = null;
       })
       .addCase(loadTableData.fulfilled, (state, action) => {
-        state.loading = false;
+        const key = getTableCacheKey(action.meta.arg);
+        if (state.pendingData[key] !== action.meta.requestId) return;
+        delete state.pendingData[key];
+        updateLoading(state);
         if (!action.payload.fromCache) {
           state.tableCache[action.payload.cacheKey] = {
             data: action.payload.data,
             pagination: action.payload.pagination,
             lastFetched: Date.now(),
           };
+          pruneCache(state);
         }
       })
       .addCase(loadTableData.rejected, (state, action) => {
-        state.loading = false;
+        const key = getTableCacheKey(action.meta.arg);
+        if (state.pendingData[key] !== action.meta.requestId) return;
+        delete state.pendingData[key];
+        updateLoading(state);
         state.error = action.payload ?? getLocaleTexts().common.errors.unknown;
       })
       // loadTableSchema
-      .addCase(loadTableSchema.pending, (state) => {
-        state.loading = true;
+      .addCase(loadTableSchema.pending, (state, action) => {
+        state.pendingSchemas[
+          getSchemaKey(action.meta.arg.externalDbId, action.meta.arg.tableName)
+        ] = action.meta.requestId;
+        updateLoading(state);
       })
       .addCase(loadTableSchema.fulfilled, (state, action) => {
-        state.loading = false;
+        const key = getSchemaKey(action.meta.arg.externalDbId, action.meta.arg.tableName);
+        if (state.pendingSchemas[key] !== action.meta.requestId) return;
+        delete state.pendingSchemas[key];
+        updateLoading(state);
         if (!action.payload.fromCache) {
           state.schemaCache[action.payload.schemaKey] = action.payload.params;
+          state.schemaFetchedAt[action.payload.schemaKey] = Date.now();
+          pruneCache(state);
         }
       })
       .addCase(loadTableSchema.rejected, (state, action) => {
-        state.loading = false;
+        const key = getSchemaKey(action.meta.arg.externalDbId, action.meta.arg.tableName);
+        if (state.pendingSchemas[key] !== action.meta.requestId) return;
+        delete state.pendingSchemas[key];
+        updateLoading(state);
         state.error = action.payload ?? getLocaleTexts().common.errors.unknown;
-      });
+      })
+      .addCase(clearSession, () => initialState)
+      .addCase(setSelectedCompany, () => initialState)
+      .addCase(clearSelectedCompany, () => initialState);
   },
 });
 
@@ -282,7 +380,7 @@ export const selectCurrentTableData = createSelector(
   ],
   (cache, dbId, tableName, page, limit, search) => {
     if (!dbId || !tableName) return null;
-    const key = getCacheKey(dbId, tableName, page, limit, search);
+    const key = getTableCacheKey({ externalDbId: dbId, tableName, page, limit, search });
     return cache[key] ?? null;
   }
 );

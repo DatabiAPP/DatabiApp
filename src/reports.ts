@@ -57,6 +57,121 @@ export interface ReportParameterDefinition {
   pivotable?: boolean;
 }
 
+export const reportNumericFilterOperators = [
+  "equals", "notEquals", "greaterThan", "greaterThanOrEqual",
+  "lessThan", "lessThanOrEqual", "between",
+] as const;
+
+export const reportTextFilterOperators = [
+  "equals", "notEquals", "contains", "notContains", "startsWith",
+  "endsWith", "caseSensitiveEquals",
+] as const;
+
+export type ReportFilterOperator =
+  | (typeof reportNumericFilterOperators)[number]
+  | (typeof reportTextFilterOperators)[number];
+
+export interface ReportFilterState {
+  key: string;
+  operator: ReportFilterOperator;
+  value: string;
+  secondValue?: string;
+}
+
+export interface ReportSortState {
+  key: string;
+  direction: "asc" | "desc";
+}
+
+export type ReportPivotAggregation = "sum" | "count" | "exists" | "average" | "min" | "max";
+
+export interface ReportPivotFilterValue {
+  key: string;
+  aggregation: ReportPivotAggregation;
+  rowMode: "detail" | "columnTotals";
+}
+
+export function getReportFilterOperators(type: string): readonly ReportFilterOperator[] {
+  if (isNumericParameterType(type)) return reportNumericFilterOperators;
+  if (type.toLowerCase() === "boolean") return ["equals", "notEquals"];
+  return reportTextFilterOperators;
+}
+
+export function isValidReportFilter(filter: ReportFilterState, type?: string): boolean {
+  if (!filter.key.trim() || !filter.value.trim()) return false;
+  const operators = type
+    ? getReportFilterOperators(type)
+    : [...reportNumericFilterOperators, ...reportTextFilterOperators];
+  if (!operators.includes(filter.operator)) return false;
+  const numeric = type ? isNumericParameterType(type) : reportNumericFilterOperators
+    .filter((operator) => operator !== "equals" && operator !== "notEquals")
+    .some((operator) => operator === filter.operator);
+  if (numeric && !Number.isFinite(Number(filter.value))) return false;
+  if (type?.toLowerCase() === "boolean" && !["true", "false"].includes(filter.value)) return false;
+  if (filter.operator !== "between") return true;
+  return Boolean(filter.secondValue?.trim()) &&
+    Number.isFinite(Number(filter.secondValue)) && Number(filter.value) <= Number(filter.secondValue);
+}
+
+export function getReportActiveGroups(
+  groups: ReportSortState[],
+  pivot: ReportPivotFilterValue
+): ReportSortState[] {
+  if (pivot.key && pivot.rowMode === "columnTotals") return [];
+  return groups.filter((group) => group.key !== pivot.key);
+}
+
+export interface ReportViewConfiguration {
+  groupBy: ReportSortState[];
+  filterBy: ReportFilterState[];
+  pivotBy: string;
+  pivotAggregation: "sum";
+  pivotRowMode: ReportPivotFilterValue["rowMode"];
+  comparisonYears: number[];
+}
+
+export function normalizeReportViewConfiguration(
+  filters: Record<string, unknown>
+): ReportViewConfiguration {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  const pivotBy = typeof filters.pivotBy === "string" ? filters.pivotBy : "";
+  const pivotRowMode = filters.pivotRowMode === "columnTotals" ? "columnTotals" : "detail";
+  const groupBy: ReportSortState[] = [];
+  if (Array.isArray(filters.groupBy)) {
+    for (const group of filters.groupBy) {
+      if (!isRecord(group) || typeof group.key !== "string" || !group.key.trim() ||
+        (group.direction !== "asc" && group.direction !== "desc") ||
+        groupBy.some((item) => item.key === group.key)) continue;
+      groupBy.push({ key: group.key, direction: group.direction });
+    }
+  }
+  const filterBy: ReportFilterState[] = [];
+  if (Array.isArray(filters.filterBy)) {
+    for (const filter of filters.filterBy) {
+      if (!isRecord(filter) || typeof filter.key !== "string" ||
+        typeof filter.operator !== "string" || typeof filter.value !== "string" ||
+        (filter.secondValue !== undefined && typeof filter.secondValue !== "string")) continue;
+      const operator = [...reportNumericFilterOperators, ...reportTextFilterOperators]
+        .find((candidate) => candidate === filter.operator);
+      if (!operator) continue;
+      const condition: ReportFilterState = {
+        key: filter.key, operator, value: filter.value,
+        ...(typeof filter.secondValue === "string" ? { secondValue: filter.secondValue } : {}),
+      };
+      if (isValidReportFilter(condition)) filterBy.push(condition);
+    }
+  }
+  const years = isRecord(filters.comparison) && Array.isArray(filters.comparison.years)
+    ? filters.comparison.years : [];
+  return {
+    groupBy: getReportActiveGroups(groupBy, { key: pivotBy, aggregation: "sum", rowMode: pivotRowMode }),
+    filterBy, pivotBy, pivotAggregation: "sum", pivotRowMode,
+    comparisonYears: [...new Set(years.filter((year): year is number =>
+      typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200))],
+  };
+}
+
 export interface ReportDefinition {
   key: string;
   name: string;

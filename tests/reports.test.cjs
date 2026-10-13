@@ -5,7 +5,19 @@ const {
   getReportFilterOperators,
   isValidReportFilter,
   normalizeReportViewConfiguration,
+  ReportFilterOperatorEnum,
+  ReportPivotAggregationEnum,
 } = require('../dist/reports.js');
+
+test('report operator enums retain persisted values and determine valid choices', () => {
+  const operators = new Set(Object.values(ReportFilterOperatorEnum));
+  for (const type of ['number', 'text', 'boolean', 'numeric_discrete']) {
+    assert.ok(getReportFilterOperators(type).every((operator) => operators.has(operator)));
+  }
+  assert.equal(ReportFilterOperatorEnum.between, 'between');
+  assert.equal(ReportPivotAggregationEnum.sum, 'sum');
+  assert.equal(ReportPivotAggregationEnum.average, 'average');
+});
 
 test('operators follow report parameter types', () => {
   for (const type of ['number', 'numeric_discrete', 'numeric_continuous', 'decimal', 'integer']) {

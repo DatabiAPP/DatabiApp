@@ -57,19 +57,42 @@ export interface ReportParameterDefinition {
   pivotable?: boolean;
 }
 
+export enum ReportFilterOperatorEnum {
+  equals = "equals",
+  notEquals = "notEquals",
+  greaterThan = "greaterThan",
+  greaterThanOrEqual = "greaterThanOrEqual",
+  lessThan = "lessThan",
+  lessThanOrEqual = "lessThanOrEqual",
+  between = "between",
+  contains = "contains",
+  notContains = "notContains",
+  startsWith = "startsWith",
+  endsWith = "endsWith",
+  caseSensitiveEquals = "caseSensitiveEquals",
+}
+
 export const reportNumericFilterOperators = [
-  "equals", "notEquals", "greaterThan", "greaterThanOrEqual",
-  "lessThan", "lessThanOrEqual", "between",
+  ReportFilterOperatorEnum.equals,
+  ReportFilterOperatorEnum.notEquals,
+  ReportFilterOperatorEnum.greaterThan,
+  ReportFilterOperatorEnum.greaterThanOrEqual,
+  ReportFilterOperatorEnum.lessThan,
+  ReportFilterOperatorEnum.lessThanOrEqual,
+  ReportFilterOperatorEnum.between,
 ] as const;
 
 export const reportTextFilterOperators = [
-  "equals", "notEquals", "contains", "notContains", "startsWith",
-  "endsWith", "caseSensitiveEquals",
+  ReportFilterOperatorEnum.equals,
+  ReportFilterOperatorEnum.notEquals,
+  ReportFilterOperatorEnum.contains,
+  ReportFilterOperatorEnum.notContains,
+  ReportFilterOperatorEnum.startsWith,
+  ReportFilterOperatorEnum.endsWith,
+  ReportFilterOperatorEnum.caseSensitiveEquals,
 ] as const;
 
-export type ReportFilterOperator =
-  | (typeof reportNumericFilterOperators)[number]
-  | (typeof reportTextFilterOperators)[number];
+export type ReportFilterOperator = `${ReportFilterOperatorEnum}`;
 
 export interface ReportFilterState {
   key: string;
@@ -83,7 +106,16 @@ export interface ReportSortState {
   direction: "asc" | "desc";
 }
 
-export type ReportPivotAggregation = "sum" | "count" | "exists" | "average" | "min" | "max";
+export enum ReportPivotAggregationEnum {
+  sum = "sum",
+  count = "count",
+  exists = "exists",
+  average = "average",
+  min = "min",
+  max = "max",
+}
+
+export type ReportPivotAggregation = `${ReportPivotAggregationEnum}`;
 
 export interface ReportPivotFilterValue {
   key: string;
@@ -93,22 +125,22 @@ export interface ReportPivotFilterValue {
 
 export function getReportFilterOperators(type: string): readonly ReportFilterOperator[] {
   if (isNumericParameterType(type)) return reportNumericFilterOperators;
-  if (type.toLowerCase() === "boolean") return ["equals", "notEquals"];
+  if (type.toLowerCase() === "boolean") return [ReportFilterOperatorEnum.equals, ReportFilterOperatorEnum.notEquals];
   return reportTextFilterOperators;
 }
 
 export function isValidReportFilter(filter: ReportFilterState, type?: string): boolean {
   if (!filter.key.trim() || !filter.value.trim()) return false;
-  const operators = type
+  const operators: readonly ReportFilterOperator[] = type
     ? getReportFilterOperators(type)
-    : [...reportNumericFilterOperators, ...reportTextFilterOperators];
+    : Object.values(ReportFilterOperatorEnum);
   if (!operators.includes(filter.operator)) return false;
   const numeric = type ? isNumericParameterType(type) : reportNumericFilterOperators
-    .filter((operator) => operator !== "equals" && operator !== "notEquals")
+    .filter((operator) => operator !== ReportFilterOperatorEnum.equals && operator !== ReportFilterOperatorEnum.notEquals)
     .some((operator) => operator === filter.operator);
   if (numeric && !Number.isFinite(Number(filter.value))) return false;
   if (type?.toLowerCase() === "boolean" && !["true", "false"].includes(filter.value)) return false;
-  if (filter.operator !== "between") return true;
+  if (filter.operator !== ReportFilterOperatorEnum.between) return true;
   return Boolean(filter.secondValue?.trim()) &&
     Number.isFinite(Number(filter.secondValue)) && Number(filter.value) <= Number(filter.secondValue);
 }
@@ -125,7 +157,7 @@ export interface ReportViewConfiguration {
   groupBy: ReportSortState[];
   filterBy: ReportFilterState[];
   pivotBy: string;
-  pivotAggregation: "sum";
+  pivotAggregation: `${ReportPivotAggregationEnum.sum}`;
   pivotRowMode: ReportPivotFilterValue["rowMode"];
   comparisonYears: number[];
 }
@@ -152,7 +184,7 @@ export function normalizeReportViewConfiguration(
       if (!isRecord(filter) || typeof filter.key !== "string" ||
         typeof filter.operator !== "string" || typeof filter.value !== "string" ||
         (filter.secondValue !== undefined && typeof filter.secondValue !== "string")) continue;
-      const operator = [...reportNumericFilterOperators, ...reportTextFilterOperators]
+      const operator = Object.values(ReportFilterOperatorEnum)
         .find((candidate) => candidate === filter.operator);
       if (!operator) continue;
       const condition: ReportFilterState = {
@@ -167,8 +199,8 @@ export function normalizeReportViewConfiguration(
   const comparisonYears = [...new Set(years.filter((year): year is number =>
     typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200))];
   return {
-    groupBy: comparisonYears.length ? [] : getReportActiveGroups(groupBy, { key: pivotBy, aggregation: "sum", rowMode: pivotRowMode }),
-    filterBy, pivotBy: comparisonYears.length ? "" : pivotBy, pivotAggregation: "sum", pivotRowMode,
+    groupBy: comparisonYears.length ? [] : getReportActiveGroups(groupBy, { key: pivotBy, aggregation: ReportPivotAggregationEnum.sum, rowMode: pivotRowMode }),
+    filterBy, pivotBy: comparisonYears.length ? "" : pivotBy, pivotAggregation: ReportPivotAggregationEnum.sum, pivotRowMode,
     comparisonYears,
   };
 }

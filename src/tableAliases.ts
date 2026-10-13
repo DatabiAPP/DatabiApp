@@ -1,4 +1,6 @@
 import { TypeOfOriginEnum } from "./externalDb";
+import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
+import type { ICanton, IDistrito, IGeoRef, IProvincia } from "./geographic";
 
 /**
  * Alias legibles de una tabla: nombre de tabla, campos físicos y VirtualParams.
@@ -52,6 +54,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           CustomerTypeName: "Tipo de Cliente",
           SalesRepId: "Id Representante de Ventas",
           SalesRepName: "Representante de Ventas",
+          TermsId: "Id Términos",
           TermsName: "Términos",
           Balance: "Saldo",
           CreditLimit: "Límite Crédito",
@@ -981,6 +984,71 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
   },
 };
 
+export const modelAliasesByLang: Record<SupportedAliasLang, Record<string, ITableAliasEntry>> = {
+  es: {
+    Provincia: {
+      alias: "Provincia",
+      fields: {
+        _id: "Id Provincia",
+        idProvincia: "Id Provincia",
+        nombre: "Nombre de Provincia",
+      } satisfies Record<keyof IProvincia | "_id", string>,
+    },
+    Canton: {
+      alias: "Cantón",
+      fields: {
+        _id: "Id Cantón",
+        idCanton: "Id Cantón",
+        idProvincia: "Id Provincia",
+        nombre: "Nombre de Cantón",
+      } satisfies Record<keyof ICanton | "_id", string>,
+    },
+    Distrito: {
+      alias: "Distrito",
+      fields: {
+        _id: "Id Distrito",
+        idDistrito: "Id Distrito",
+        idCanton: "Id Cantón",
+        nombre: "Nombre de Distrito",
+        codigoPostal: "Código Postal",
+      } satisfies Record<keyof IDistrito | "_id", string>,
+    },
+    GeoRef: {
+      alias: "Localización",
+      fields: {
+        provinceId: "Id Provincia",
+        cantonId: "Id Cantón",
+        districtId: "Id Distrito",
+        provincia: "Provincia",
+        canton: "Cantón",
+        distrito: "Distrito",
+        codigoPostal: "Código Postal",
+      } satisfies Record<
+        keyof IGeoRef | "provincia" | "canton" | "distrito" | "codigoPostal",
+        string
+      >,
+    },
+  },
+};
+
+for (const lang of Object.keys(modelAliasesByLang) as SupportedAliasLang[]) {
+  for (const [origin, tables] of Object.entries(defaultTablesByExternalDb)) {
+    for (const table of tables) {
+      const entry =
+        tableAliasesByExternalDb[lang][Number(origin) as TypeOfOriginEnum]?.[table.table];
+      if (!entry) continue;
+      for (const parameter of table.defaultParams ?? []) {
+        if (parameter.parameterType !== "geolocation" || !parameter.name) continue;
+        const parameterAliases = (entry.paramAliases ??= {});
+        for (const [field, alias] of Object.entries(modelAliasesByLang[lang].GeoRef.fields ?? {})) {
+          parameterAliases[`${parameter.name}.${field}`] =
+            `${parameterAliases[parameter.name] ?? parameter.name} · ${alias}`;
+        }
+      }
+    }
+  }
+}
+
 function resolveAliasLang(lang?: string): SupportedAliasLang {
   return lang === "es" ? "es" : DEFAULT_ALIAS_LANG;
 }
@@ -1001,4 +1069,32 @@ export function getTableAliasEntry(
   lang?: string
 ): ITableAliasEntry | undefined {
   return getTableAliasesForOrigin(origin, lang)?.[tableName];
+}
+
+export function getModelAliasEntry(modelName: string, lang?: string): ITableAliasEntry | undefined {
+  return modelAliasesByLang[resolveAliasLang(lang)][modelName];
+}
+
+export function getTableFieldAlias(
+  origin: TypeOfOriginEnum | undefined,
+  tableName: string,
+  fieldName: string,
+  lang?: string
+): string | undefined {
+  const entry = getTableAliasEntry(origin, tableName, lang);
+  const direct = entry?.fields?.[fieldName] ?? entry?.paramAliases?.[fieldName];
+  if (direct) return direct;
+
+  const [parameterName, ...path] = fieldName.split(".");
+  const parameter =
+    origin === undefined
+      ? undefined
+      : defaultTablesByExternalDb[origin]
+          ?.find((table) => table.table === tableName)
+          ?.defaultParams?.find((candidate) => candidate.name === parameterName);
+  if (parameter?.parameterType !== "geolocation" || path.length === 0) return undefined;
+
+  const fieldAlias = getModelAliasEntry("GeoRef", lang)?.fields?.[path.join(".")];
+  if (!fieldAlias) return undefined;
+  return `${entry?.paramAliases?.[parameterName] ?? parameterName} · ${fieldAlias}`;
 }

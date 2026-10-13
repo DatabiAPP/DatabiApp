@@ -8,7 +8,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "release": "npm run build && npm version patch --no-git-tag-version && npm publish --access public",
+    "test": "npm run build && node --test tests/*.test.cjs",
+    "release": "npm test && npm version patch --no-git-tag-version && npm publish --access public",
     "publish:sharedtypes": "npm run release"
   },
   "devDependencies": {

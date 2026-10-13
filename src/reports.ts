@@ -164,11 +164,12 @@ export function normalizeReportViewConfiguration(
   }
   const years = isRecord(filters.comparison) && Array.isArray(filters.comparison.years)
     ? filters.comparison.years : [];
+  const comparisonYears = [...new Set(years.filter((year): year is number =>
+    typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200))];
   return {
-    groupBy: getReportActiveGroups(groupBy, { key: pivotBy, aggregation: "sum", rowMode: pivotRowMode }),
-    filterBy, pivotBy, pivotAggregation: "sum", pivotRowMode,
-    comparisonYears: [...new Set(years.filter((year): year is number =>
-      typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200))],
+    groupBy: comparisonYears.length ? [] : getReportActiveGroups(groupBy, { key: pivotBy, aggregation: "sum", rowMode: pivotRowMode }),
+    filterBy, pivotBy: comparisonYears.length ? "" : pivotBy, pivotAggregation: "sum", pivotRowMode,
+    comparisonYears,
   };
 }
 

@@ -16,8 +16,9 @@ export function toSentenceCase(value: string): string {
       return `__ACRONYM_${index}__`;
     })
     .toLocaleLowerCase('es');
-  const restored = normalized.replace(/__acronym_(\d+)__/g, (_match, index: string) =>
-    acronyms[Number(index)] ?? ''
+  const restored = normalized.replace(
+    /__acronym_(\d+)__/g,
+    (_match, index: string) => acronyms[Number(index)] ?? ''
   );
   const characters = Array.from(restored);
   const hasSummationPrefix = ['Σ', 'σ'].includes(characters[0] ?? '') && characters[1] === '(';

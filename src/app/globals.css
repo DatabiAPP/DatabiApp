@@ -753,6 +753,31 @@
   transform: none !important;
 }
 
+.expandable-list-item button:active,
+.expandable-list-item [role='button']:active {
+  transform: none !important;
+}
+
+.expandable-list-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms ease,
+    opacity 280ms ease;
+}
+
+.expandable-list-content[data-state='open'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expandable-list-content {
+    transition: none;
+  }
+}
+
 /* Navbar items */
 .navbar-item {
   @apply flex items-center gap-2 pt-4 font-normal text-base;

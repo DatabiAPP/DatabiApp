@@ -11,6 +11,7 @@ interface ReportDialogContentProps {
   description?: string;
   icon: LucideIcon;
   children: ReactNode;
+  footer?: ReactNode;
   className?: string;
 }
 
@@ -19,6 +20,7 @@ export default function ReportDialogContent({
   description,
   icon,
   children,
+  footer,
   className,
 }: ReportDialogContentProps) {
   return (
@@ -36,6 +38,7 @@ export default function ReportDialogContent({
       <div className="min-h-0 space-y-4 overflow-y-auto overflow-x-hidden px-1 pb-1">
         {children}
       </div>
+      {footer && <div className="shrink-0">{footer}</div>}
     </DialogContent>
   );
 }

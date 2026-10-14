@@ -1,6 +1,11 @@
 import type { ReportComparisonResponse } from '@/api/reportServices';
-import type { ReportFilterState } from '@/components/reports/ReportAdvancedFiltersModal';
-import { applyLocalFilters } from '@/components/reports/reportViewUtils';
+import {
+  DEFAULT_REPORT_RANKING,
+  isEmptyFilterOperator,
+  type ReportFilterState,
+  type ReportRanking,
+} from '@/app/validators/clientReportValidation';
+import { createReportRowMatcher, rankReportRows } from '@/components/reports/reportViewUtils';
 import type { TableColumn } from '@/types/tableViewer';
 
 function toFiniteNumber(value: unknown): number {
@@ -8,27 +13,41 @@ function toFiniteNumber(value: unknown): number {
   return Number.isFinite(number) ? number : 0;
 }
 
-export function filterComparisonRows(
+export const filterComparisonRows = (
   comparison: ReportComparisonResponse | null,
   filters: ReportFilterState[],
   search: string,
-  columns: TableColumn[]
-): ReportComparisonResponse | null {
-  if (!comparison || (!filters.some((filter) => filter.value.trim()) && !search.trim())) {
+  columns: TableColumn[],
+  ranking: ReportRanking = DEFAULT_REPORT_RANKING,
+  searchColumns: TableColumn[] = columns
+): ReportComparisonResponse | null => {
+  if (
+    !comparison ||
+    (ranking.mode === 'none' &&
+      !filters.some((filter) => isEmptyFilterOperator(filter.operator) || filter.value.trim()) &&
+      !search.trim())
+  ) {
     return comparison;
   }
 
-  const details = comparison.data.filter((row) => {
-    if (row.comparisonType !== 'row') return false;
-    const source = row.filterValues;
-    const values = {
-      ...(source && typeof source === 'object' && !Array.isArray(source) ? source : {}),
-      ...row,
-    };
-    if (!applyLocalFilters([values], { filters, search: '' }).length) return false;
-    const searchable = Object.fromEntries(columns.map((column) => [column.key, row[column.key]]));
-    return applyLocalFilters([searchable], { filters: [], search }).length > 0;
-  });
+  const matchesFilters = createReportRowMatcher({ filters, search: '', columns });
+  const matchesSearch = createReportRowMatcher({ filters: [], search });
+  const details = rankReportRows(
+    comparison.data.filter((row) => {
+      if (row.comparisonType !== 'row') return false;
+      const source = row.filterValues;
+      const values = {
+        ...(source && typeof source === 'object' && !Array.isArray(source) ? source : {}),
+        ...row,
+      };
+      if (!matchesFilters(values)) return false;
+      const searchable = Object.fromEntries(
+        searchColumns.map((column) => [column.key, row[column.key]])
+      );
+      return matchesSearch(searchable);
+    }),
+    ranking
+  );
 
   const totals = comparison.data
     .filter((row) => row.comparisonType === 'total')
@@ -59,4 +78,4 @@ export function filterComparisonRows(
     });
 
   return { ...comparison, data: [...totals, ...details] };
-}
+};

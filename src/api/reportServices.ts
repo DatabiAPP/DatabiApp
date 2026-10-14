@@ -121,7 +121,7 @@ export function deleteReportSnapshot(id: string): Promise<void> {
 
 /** Descarga el binario del archivo; no transforma su contenido. */
 export function downloadReportSnapshot(id: string): Promise<Blob> {
-  return apiFetchBlob(`/report-templates/snapshots/${id}/download`, { timeoutMs: 120_000 });
+  return apiFetchBlob(`/report-templates/snapshots/${id}/download`);
 }
 
 export type { InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';

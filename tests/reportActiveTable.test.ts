@@ -9,48 +9,216 @@ import {
   buildPivotReport,
   buildReportGroupingOptions,
 } from '../src/components/reports/reportColumnUtils';
-import { mapReportAliases } from '../src/components/reports/reportCatalogUtils';
+import {
+  getReportFieldLabel,
+  buildReportConfigurationSummary,
+  restoreReportTemplateConfiguration,
+  sanitizeReportTemplateFilters,
+  getReportSummaryFieldLabel,
+  mapReportAliases,
+} from '../src/components/reports/reportCatalogUtils';
+import {
+  defaultTablesByExternalDb,
+  getTableAliasesForOrigin,
+  getModelAliasEntry,
+  normalizeReportViewConfiguration,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import { buildExportSections } from '../src/components/reports/reportExportSections';
-import { applyLocalFilters } from '../src/components/reports/reportViewUtils';
+import {
+  applyLocalFilters,
+  buildLocalReportRows,
+  getGroupColumnKey,
+  getRowValue,
+  getReportFilterValues,
+  buildSummaryRows,
+  rankReportRows,
+  getReportVisibleRows,
+} from '../src/components/reports/reportViewUtils';
+import {
+  validateReportFilter,
+  normalizeReportViewConfiguration as normalizeAdvancedConfiguration,
+} from '../src/app/validators/clientReportValidation';
 import type { TableColumn } from '../src/types/tableViewer';
 import { hasLogicalOperation, toSentenceCase } from '../src/lib/utils';
 import { getLocaleTexts } from '../src/i18n';
+import { getFieldAliasForSource, getParamAliasForSource } from '../src/i18n/sourceAliases';
 
 test('report dialogs have localized labels and actions', () => {
   const labels = getLocaleTexts().pages.clientReports;
   for (const key of [
-    'savedConfiguration', 'savedReport', 'savedDateRange', 'savedCurrency',
-    'savedAdvancedFilters', 'viewSavedTemplates', 'createTemplateFromCurrent',
-    'viewGeneratedReports', 'actionsMenu', 'reportsMenu', 'saveAs',
-    'reportFileFailureDetails', 'reportFileName', 'generateFileTitle',
-    'generateFileDescription', 'generateFile', 'confirmGenerateFile', 'saveTemplateTitle',
-    'templateName', 'templateNamePlaceholder', 'confirmLoadTemplate',
-    'confirmDeleteTemplate', 'saveWithDifferentName', 'loadTemplate', 'deleteTemplate',
-    'close', 'applyFilters',
+    'savedConfiguration',
+    'savedReport',
+    'savedDateRange',
+    'savedCurrency',
+    'savedAdvancedFilters',
+    'viewSavedTemplates',
+    'createTemplateFromCurrent',
+    'viewGeneratedReports',
+    'actionsMenu',
+    'reportsMenu',
+    'saveAs',
+    'reportFileFailureDetails',
+    'reportFileName',
+    'generateFileTitle',
+    'generateFileDescription',
+    'generateFile',
+    'confirmGenerateFile',
+    'saveTemplateTitle',
+    'templateName',
+    'templateNamePlaceholder',
+    'confirmLoadTemplate',
+    'confirmDeleteTemplate',
+    'saveWithDifferentName',
+    'loadTemplate',
+    'deleteTemplate',
+    'close',
+    'applyFilters',
+    'groupingLevel',
+    'moveGroupingUp',
+    'moveGroupingDown',
+    'groupingDisabledByPivot',
+    'groupingPivotDimension',
+    'comparisonYearsSelect',
+    'comparisonYearsSelectAll',
+    'comparisonYearsClear',
+    'templateSearchLabel',
+    'templateSearchPlaceholder',
+    'noMatchingTemplates',
+    'hideControls',
+    'showControls',
+    'viewerMenu',
   ] as const) {
     assert.ok(labels[key].trim(), `${key} must have visible text`);
   }
   assert.equal(labels.actionsMenu, 'Más acciones');
+  assert.equal(labels.hideControls, 'Ocultar controles');
+  assert.equal(labels.viewerMenu, 'Visor');
   assert.equal(labels.saveTemplateTitle, 'Crear plantilla');
-  assert.equal(labels.loadTemplateTitle, 'Cargar plantilla');
+  assert.equal(labels.templates, 'Plantillas');
+  assert.equal(getLocaleTexts().common.confirmModal.actionTitle, 'Confirmar acción');
   assert.equal(labels.saveTemplate, 'Crear');
-  assert.equal(labels.saveTemplateDescription, 'Guarda los distintos filtros seleccionados para reutilizarlos en el futuro');
-  assert.equal(labels.loadTemplateDescription, 'Carga la configuración de la plantilla para generar su reporte');
+  assert.equal(
+    labels.saveTemplateDescription,
+    'Guarda los distintos filtros seleccionados para reutilizarlos en el futuro'
+  );
   assert.equal(labels.generateFileTitle, 'Generar archivo de reporte');
-  assert.equal(labels.generateFileDescription, 'Genere un archivo de reporte según la configuración seleccionada');
+  assert.equal(
+    labels.generateFileDescription,
+    'Genere un archivo de reporte según la configuración seleccionada'
+  );
   assert.equal(labels.confirmGenerateFile, 'Generar');
   assert.equal(labels.savedConfiguration, 'Configuración seleccionada');
   assert.equal(labels.savedReport, 'Nombre del reporte');
   assert.equal(labels.close, 'Cerrar');
   assert.equal(labels.applyFilters, 'Aplicar filtros');
-  assert.match(getLocaleTexts().common.confirmModal.deleteDescription, /Esta acción no se puede deshacer/);
+  assert.match(
+    getLocaleTexts().common.confirmModal.deleteDescription,
+    /Esta acción no se puede deshacer/
+  );
 });
 
 test('table headers use sentence case and preserve uppercase acronyms', () => {
-  assert.equal(toSentenceCase('Facturación de Notas de Crédito'), 'Facturación de notas de crédito');
+  assert.equal(
+    toSentenceCase('Facturación de Notas de Crédito'),
+    'Facturación de notas de crédito'
+  );
   assert.equal(toSentenceCase('Σ(Notas de Crédito)'), 'Σ(Notas de crédito)');
   assert.equal(toSentenceCase('iva en usd'), 'Iva en usd');
   assert.equal(toSentenceCase('IVA en USD'), 'IVA en USD');
+});
+
+test('report fields use shared aliases without requiring the report catalog', () => {
+  const origin = TypeOfOriginEnum.quickbooks_desktop;
+  assert.equal(getReportFieldLabel(undefined, undefined, 'segment', origin), 'Segmento');
+  const geographicFields = ['provincia', 'canton', 'distrito'];
+  const geographicLabels = geographicFields.map(
+    (field) => getTableAliasesForOrigin(origin)?.Customer.paramAliases?.[`location.${field}`]
+  );
+  geographicFields.forEach((field, index) => {
+    assert.ok(geographicLabels[index]);
+    assert.equal(
+      getReportFieldLabel(undefined, undefined, `location.${field}`, origin),
+      geographicLabels[index]
+    );
+  });
+  assert.equal(
+    getReportFieldLabel(
+      undefined,
+      { parameters: { segment: 'Segmentación comercial' } },
+      'segment',
+      origin
+    ),
+    'Segmentación comercial'
+  );
+  assert.equal(getReportFieldLabel(undefined, undefined, 'miCampo', origin), 'miCampo');
+  const geographicReport = {
+    key: 'customers',
+    name: 'Clientes',
+    endpoint: '',
+    filters: [],
+    parameters: geographicFields.map((field) => ({
+      key: `location.${field}`,
+      name: field,
+      type: 'text',
+      tableName: 'Customer',
+    })),
+    columns: [{ key: 'location.provincia', label: 'provincia' }],
+  };
+  const mapped = mapReportAliases(geographicReport, undefined, origin);
+  assert.deepEqual(
+    mapped.parameters?.map((parameter) => parameter.name),
+    geographicLabels
+  );
+  assert.equal(mapped.columns?.[0].label, geographicLabels[0]);
+  geographicFields.forEach((field, index) => {
+    const label = geographicLabels[index];
+    assert.equal(getParamAliasForSource(origin, 'Customer', `location.${field}`), label);
+    assert.equal(getFieldAliasForSource(origin, 'Customer', `location.${field}`), label);
+  });
+});
+
+test('shared alias catalog covers every default table, field and parameter', () => {
+  for (const [origin, tables] of Object.entries(defaultTablesByExternalDb)) {
+    const aliases = getTableAliasesForOrigin(Number(origin));
+    for (const table of tables) {
+      const entry = aliases?.[table.table];
+      assert.ok(entry?.alias, table.table);
+      for (const field of table.fields)
+        assert.ok(entry.fields?.[field.name], `${table.table}.${field.name}`);
+      for (const parameter of table.defaultParams ?? [])
+        assert.ok(entry.paramAliases?.[parameter.name!], `${table.table}.${parameter.name}`);
+    }
+  }
+  assert.equal(getModelAliasEntry('Provincia')?.fields?.nombre, 'Nombre de Provincia');
+  assert.equal(getModelAliasEntry('Canton')?.alias, 'Cantón');
+  assert.equal(getModelAliasEntry('Distrito')?.fields?.codigoPostal, 'Código Postal');
+});
+
+test('report catalog uses the aliases of its own source table and keeps custom names', () => {
+  const origin = TypeOfOriginEnum.quickbooks_desktop;
+  const report = {
+    key: 'items',
+    name: 'Artículos',
+    endpoint: '/items',
+    filters: [],
+    requiredSourceTable: 'ItemInventory',
+    parameters: [
+      { key: 'brand', name: 'brand', type: 'text', tableName: 'ItemInventory' },
+      { key: 'miCampo', name: 'Notas internas', type: 'text', tableName: 'ItemInventory' },
+    ],
+    columns: [
+      { key: 'Name', label: 'Name' },
+      { key: 'SalesPrice', label: 'SalesPrice' },
+    ],
+  };
+  const mapped = mapReportAliases(report, undefined, origin);
+  assert.equal(mapped.parameters?.[0].name, 'Marca');
+  assert.equal(mapped.parameters?.[1].name, 'Notas internas');
+  assert.equal(mapped.columns?.[0].label, 'Código Articulo');
+  assert.equal(mapped.columns?.[1].label, 'Precio de Venta');
+  assert.equal(report.parameters[0].name, 'brand');
+  assert.equal(mapped.parameters?.[0].key, 'brand');
 });
 
 const periods = {
@@ -89,6 +257,231 @@ test('grouping options preserve parameters, exclude numeric measures and localiz
     ).filter((option) => option.key === 'currency').length,
     1
   );
+});
+
+test('province grouping accepts both flat report fields and nested parameters', () => {
+  const rows = [
+    { 'location.provincia': 'Alajuela', segment: 'A', total: 10 },
+    { location: { provincia: 'Alajuela' }, segment: 'B', total: 20 },
+    { 'location.provincia': 'Heredia', segment: 'A', total: 30 },
+  ];
+  const grouped = buildLocalReportRows(
+    rows,
+    {
+      groupBy: [{ key: 'location.provincia', direction: 'asc' }],
+      sortState: null,
+      groupTotalLabel: 'Total',
+      emptyGroupLabel: 'Sin grupo',
+    },
+    [{ key: 'total', label: 'Total', type: 'number' }]
+  );
+  const groupKey = getGroupColumnKey(0);
+  assert.deepEqual(
+    grouped.filter((row) => row.rowType === 'subtotal').map((row) => [row[groupKey], row.total]),
+    [
+      ['Total Alajuela', 30],
+      ['Total Heredia', 30],
+    ]
+  );
+  assert.equal(
+    getRowValue(
+      { 'location.provincia': null, location: { provincia: 'Heredia' } },
+      'location.provincia'
+    ),
+    null
+  );
+});
+
+test('province pivot keeps its dimensions readable in the resulting flat rows', () => {
+  const sourceRows = [
+    { 'location.provincia': 'Alajuela', segment: 'A', total: 10 },
+    { location: { provincia: 'Alajuela' }, segment: 'B', total: 20 },
+    { 'location.provincia': 'Heredia', segment: 'A', total: 30 },
+  ];
+  const result = buildPivotReport(
+    sourceRows,
+    { key: 'segment', label: 'Segmento' },
+    [{ key: 'location.provincia', label: 'Provincia', type: 'string' }],
+    [{ key: 'total', label: 'Total', type: 'number' }],
+    'Sin grupo',
+    'Total',
+    'sum',
+    false,
+    new Intl.NumberFormat('es-CR')
+  );
+  assert.deepEqual(
+    result.rows.map((row) => getRowValue(row, 'location.provincia')),
+    ['Alajuela', 'Heredia']
+  );
+  assert.equal(result.rows[0].pivot_A_total, 10);
+  assert.equal(result.rows[0].pivot_B_total, 20);
+  assert.equal(result.rows[1].pivot_A_total, 30);
+  const provinceColumns = buildPivotReport(
+    sourceRows,
+    { key: 'location.provincia', label: 'Provincia' },
+    [{ key: 'segment', label: 'Segmento', type: 'string' }],
+    [{ key: 'total', label: 'Total', type: 'number' }],
+    'Sin grupo',
+    'Total',
+    'sum',
+    false,
+    new Intl.NumberFormat('es-CR')
+  );
+  assert.deepEqual(
+    provinceColumns.columns.map((column) => column.key),
+    ['segment', 'pivot_Alajuela_total', 'pivot_Heredia_total']
+  );
+  assert.equal(provinceColumns.rows[0].pivot_Alajuela_total, 10);
+  assert.equal(provinceColumns.rows[0].pivot_Heredia_total, 30);
+  assert.equal(provinceColumns.rows[1].pivot_Alajuela_total, 20);
+});
+
+test('column sorting supports ascending, descending and clearing text, numbers and dates', () => {
+  const rows = [
+    { name: 'Zeta', amount: 2, lastPurchase: '2024-02-14' },
+    { name: 'Alfa', amount: 10, lastPurchase: '2022-11-01' },
+    { name: 'Beta', amount: 1, lastPurchase: null },
+  ];
+  const columns = [
+    { key: 'name', label: 'Cliente', type: 'string' },
+    { key: 'amount', label: 'Importe', type: 'number' },
+    { key: 'lastPurchase', label: 'Ultima compra', type: 'date' },
+  ];
+  const options = { groupBy: [], groupTotalLabel: 'Total', emptyGroupLabel: 'Sin grupo' };
+  for (const [key, ascending, descending] of [
+    ['name', ['Alfa', 'Beta', 'Zeta'], ['Zeta', 'Beta', 'Alfa']],
+    ['amount', ['Beta', 'Zeta', 'Alfa'], ['Alfa', 'Zeta', 'Beta']],
+    ['lastPurchase', ['Alfa', 'Zeta', 'Beta'], ['Zeta', 'Alfa', 'Beta']],
+  ] as const) {
+    assert.deepEqual(
+      buildLocalReportRows(rows, { ...options, sortState: { key, direction: 'asc' } }, columns).map(
+        (row) => row.name
+      ),
+      ascending
+    );
+    assert.deepEqual(
+      buildLocalReportRows(
+        rows,
+        { ...options, sortState: { key, direction: 'desc' } },
+        columns
+      ).map((row) => row.name),
+      descending
+    );
+  }
+  assert.deepEqual(buildLocalReportRows(rows, { ...options, sortState: null }, columns), rows);
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    ['Zeta', 'Alfa', 'Beta']
+  );
+});
+
+test('grouped column sorting preserves province order and subtotal placement', () => {
+  const rows = [
+    { province: 'Heredia', name: 'Beta', amount: 2 },
+    { province: 'Alajuela', name: 'Zeta', amount: 10 },
+    { province: 'Alajuela', name: 'Alfa', amount: 1 },
+  ];
+  const columns = [
+    { key: 'name', label: 'Cliente' },
+    { key: 'amount', label: 'Importe', type: 'number' },
+  ];
+  for (const direction of ['asc', 'desc'] as const) {
+    const result = buildLocalReportRows(
+      rows,
+      {
+        groupBy: [{ key: 'province', direction }],
+        sortState: { key: 'name', direction: 'desc' },
+        groupTotalLabel: 'Total',
+        emptyGroupLabel: 'Sin grupo',
+      },
+      columns
+    );
+    assert.deepEqual(
+      result.filter((row) => row.rowType === 'detail').map((row) => row.name),
+      direction === 'asc' ? ['Zeta', 'Alfa', 'Beta'] : ['Beta', 'Zeta', 'Alfa']
+    );
+    assert.deepEqual(
+      result.filter((row) => row.rowType === 'subtotal').map((row) => row[getGroupColumnKey(0)]),
+      direction === 'asc'
+        ? ['Total Alajuela', 'Total Heredia']
+        : ['Total Heredia', 'Total Alajuela']
+    );
+    assert.equal(result.at(-1)?.rowType, 'subtotal');
+  }
+});
+
+test('pivot column sorting keeps subtotals attached to their detail rows', () => {
+  const pivot = buildPivotReport(
+    [
+      { province: 'Alajuela', name: 'Zeta', segment: 'A', amount: 2 },
+      { province: 'Alajuela', name: 'Alfa', segment: 'A', amount: 10 },
+      { province: 'Heredia', name: 'Beta', segment: 'A', amount: 1 },
+    ],
+    { key: 'segment', label: 'Segmento' },
+    [
+      { key: 'province', label: 'Provincia', type: 'string' },
+      { key: 'name', label: 'Cliente', type: 'string' },
+    ],
+    [{ key: 'amount', label: 'Importe', type: 'number' }],
+    'Sin grupo',
+    'Total',
+    'sum',
+    true,
+    new Intl.NumberFormat('es-CR')
+  );
+  const result = buildLocalReportRows(
+    pivot.rows,
+    {
+      groupBy: [],
+      sortState: { key: 'pivot_A_amount', direction: 'desc' },
+      groupTotalLabel: 'Total',
+      emptyGroupLabel: 'Sin grupo',
+    },
+    pivot.columns
+  );
+  assert.deepEqual(
+    result.filter((row) => row.rowType !== 'subtotal').map((row) => row.name),
+    ['Alfa', 'Zeta', 'Beta']
+  );
+  assert.deepEqual(
+    result.map((row) => (row.rowType === 'subtotal' ? row.province : row.name)),
+    ['Alfa', 'Zeta', 'Total Alajuela', 'Beta', 'Total Heredia']
+  );
+  assert.equal(result.at(-1)?.rowType, 'subtotal');
+  for (const [key, direction, expected] of [
+    ['pivot_A_amount', 'asc', ['Beta', 'Total Heredia', 'Zeta', 'Alfa', 'Total Alajuela']],
+    ['province', 'desc', ['Beta', 'Total Heredia', 'Zeta', 'Alfa', 'Total Alajuela']],
+    ['name', 'asc', ['Alfa', 'Zeta', 'Total Alajuela', 'Beta', 'Total Heredia']],
+  ] as const) {
+    const ordered = buildLocalReportRows(
+      pivot.rows,
+      {
+        groupBy: [],
+        sortState: { key, direction },
+        groupTotalLabel: 'Total',
+        emptyGroupLabel: 'Sin grupo',
+      },
+      pivot.columns
+    );
+    assert.deepEqual(
+      ordered.map((row) => (row.rowType === 'subtotal' ? row.province : row.name)),
+      expected
+    );
+  }
+  assert.deepEqual(
+    buildLocalReportRows(
+      pivot.rows,
+      {
+        groupBy: [],
+        sortState: null,
+        groupTotalLabel: 'Total',
+        emptyGroupLabel: 'Sin grupo',
+      },
+      pivot.columns
+    ),
+    pivot.rows
+  );
+  assert.equal(pivot.rows[0].name, 'Zeta');
 });
 
 test('composite operands stay visible when also listed as grouping parameters', () => {
@@ -211,6 +604,72 @@ test('pivot totals retain separate currency dimensions', () => {
   assert.equal(result.rows.find((row) => row.currency === 'CRC')?.pivot_A_amount, 150);
   assert.equal(result.rows.find((row) => row.currency === 'USD')?.pivot_A_amount, 10);
 });
+test('pivot detail subtotals preserve labels and never combine currencies', () => {
+  const result = buildPivotReport(
+    [
+      { currency: 'CRC', customer: 'Ana', category: 'A', amount: 100 },
+      { currency: 'USD', customer: 'Ana', category: 'A', amount: 10 },
+    ],
+    { key: 'category', label: 'Category' },
+    [
+      { key: 'currency', label: 'Currency' },
+      { key: 'customer', label: 'Customer' },
+    ],
+    [{ key: 'amount', label: 'Amount', type: 'number' }],
+    '-',
+    'Total',
+    'sum',
+    true,
+    new Intl.NumberFormat('en-US')
+  );
+  const subtotals = result.rows.filter((row) => row.rowType === 'subtotal');
+  assert.equal(subtotals.length, 2);
+  assert.equal(subtotals[0].customer, 'Total Ana');
+  assert.equal(subtotals[0].currency, 'CRC');
+  assert.equal(subtotals[0].pivot_A_amount, 100);
+  assert.equal(subtotals[1].currency, 'USD');
+  assert.equal(subtotals[1].pivot_A_amount, 10);
+});
+
+test('pivot rows reuse hierarchical grouping and its sort directions', () => {
+  const pivot = buildPivotReport(
+    [
+      { region: 'North', customer: 'Ana', category: 'A', amount: 100 },
+      { region: 'South', customer: 'Beto', category: 'A', amount: 10 },
+    ],
+    { key: 'category', label: 'Category' },
+    [
+      { key: 'region', label: 'Region' },
+      { key: 'customer', label: 'Customer' },
+    ],
+    [{ key: 'amount', label: 'Amount', type: 'number' }],
+    '-',
+    'Total',
+    'sum',
+    false,
+    new Intl.NumberFormat('en-US')
+  );
+  const rows = buildLocalReportRows(
+    pivot.rows,
+    {
+      groupBy: [
+        { key: 'region', direction: 'desc' },
+        { key: 'customer', direction: 'asc' },
+      ],
+      sortState: null,
+      groupTotalLabel: 'Total',
+      emptyGroupLabel: '-',
+    },
+    pivot.columns
+  );
+  assert.equal(rows[0].region, 'South');
+  assert.equal(rows[0][getGroupColumnKey(0)], 'South');
+  assert.equal(rows[0][getGroupColumnKey(1)], 'Beto');
+  assert.equal(rows[1].pivot_A_amount, 10);
+  assert.equal(rows[1][getGroupColumnKey(1)], 'Total Beto');
+  assert.equal(rows[2][getGroupColumnKey(0)], 'Total South');
+});
+
 const columns: TableColumn[] = [
   { key: 'comparisonLabel', label: 'Comparacion' },
   { key: 'currency', label: 'Moneda' },
@@ -249,6 +708,317 @@ test('normal report keeps using the existing column filters', () => {
     ),
     [{ customer: 'Ana', total: 100 }]
   );
+});
+
+test('advanced filters combine multiple conditions on the same field with AND', () => {
+  assert.deepEqual(
+    applyLocalFilters([{ total: 75 }, { total: 100 }, { total: 125 }], {
+      filters: [
+        { key: 'total', operator: 'greaterThan', value: '75' },
+        { key: 'total', operator: 'lessThanOrEqual', value: '125' },
+      ],
+      search: '',
+    }),
+    [{ total: 100 }, { total: 125 }]
+  );
+});
+
+test('published template normalization preserves repeated conditions through save and load', () => {
+  const saved = {
+    groupBy: [
+      { key: 'customer', direction: 'desc' },
+      { key: 'category', direction: 'asc' },
+    ],
+    filterBy: [
+      { key: 'total', operator: 'greaterThan', value: '75' },
+      { key: 'total', operator: 'lessThanOrEqual', value: '125' },
+    ],
+    pivotBy: 'category',
+    pivotAggregation: 'sum',
+    pivotRowMode: 'detail',
+  };
+  const restored = normalizeReportViewConfiguration(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored.filterBy, saved.filterBy);
+  assert.deepEqual(restored.groupBy, [{ key: 'customer', direction: 'desc' }]);
+  assert.equal(restored.pivotBy, 'category');
+  assert.deepEqual(
+    applyLocalFilters([{ total: 75 }, { total: 100 }, { total: 125 }, { total: 150 }], {
+      filters: restored.filterBy,
+      search: '',
+    }),
+    [{ total: 100 }, { total: 125 }]
+  );
+});
+
+test('equality preserves text identifiers and respects numeric column types', () => {
+  const rows = [
+    { code: '001', amount: '01' },
+    { code: '1', amount: '1' },
+  ];
+  assert.deepEqual(
+    applyLocalFilters(rows, {
+      filters: [{ key: 'code', operator: 'equals', value: '1' }],
+      search: '',
+      columns: [{ key: 'code', label: 'Code', type: 'text' }],
+    }),
+    [rows[1]]
+  );
+  assert.equal(
+    applyLocalFilters(rows, {
+      filters: [{ key: 'amount', operator: 'equals', value: '1' }],
+      search: '',
+      columns: [{ key: 'amount', label: 'Amount', type: 'number' }],
+    }).length,
+    2
+  );
+});
+
+test('empty operators handle absent, null and blank fields but retain zero and false', () => {
+  const rows = [{}, { value: null }, { value: '  ' }, { value: 0 }, { value: false }];
+  assert.deepEqual(
+    applyLocalFilters(rows, {
+      filters: [{ key: 'value', operator: 'isEmpty', value: '' }],
+      search: '',
+    }),
+    rows.slice(0, 3)
+  );
+  assert.deepEqual(
+    applyLocalFilters(rows, {
+      filters: [{ key: 'value', operator: 'isNotEmpty', value: '' }],
+      search: '',
+    }),
+    rows.slice(3)
+  );
+});
+
+test('Zod validates empty conditions and identifies the invalid interval field', () => {
+  assert.equal(
+    validateReportFilter({ key: 'country', operator: 'isEmpty', value: '' }, 'category').success,
+    true
+  );
+  assert.ok(
+    validateReportFilter(
+      { key: 'amount', operator: 'between', value: '20', secondValue: '10' },
+      'number'
+    ).fieldErrors.secondValue
+  );
+  assert.ok(
+    validateReportFilter({ key: 'amount', operator: 'equals', value: '' }, 'number').fieldErrors
+      .value
+  );
+});
+
+test('category values include nested current and historical fields without totals or blanks', () => {
+  assert.deepEqual(
+    getReportFilterValues(
+      [
+        { location: { country: 'CR' } },
+        { filterValues: { location: { country: 'US' } }, comparisonType: 'row' },
+        { location: { country: 'CR' } },
+        { location: { country: 'MX' }, rowType: 'subtotal' },
+        { location: { country: '' } },
+      ],
+      'location.country'
+    ),
+    ['CR', 'US']
+  );
+});
+
+test('hiding descriptive columns does not overwrite monetary totals with their label', () => {
+  assert.deepEqual(
+    buildSummaryRows([{ key: 'amount', label: 'Amount', type: 'number' }], {
+      label: 'Total',
+      values: { amount: 50 },
+    }),
+    [{ rowType: 'summary', amount: 50 }]
+  );
+});
+
+test('comparison ranks detail rows and recalculates totals from the selected records', () => {
+  const result = filterComparisonRows(comparison, [], '', columns, {
+    mode: 'top',
+    key: 'current_total',
+    count: 1,
+  });
+  const detailRows = result?.data.filter((row) => row.comparisonType === 'row') ?? [];
+  const totalRows = result?.data.filter((row) => row.comparisonType === 'total') ?? [];
+  for (const total of totalRows) {
+    const detailTotal = detailRows
+      .filter((row) => total.currency === undefined || row.currency === total.currency)
+      .reduce((sum, row) => sum + Number(row.current_total ?? 0), 0);
+    assert.equal(total.current_total, detailTotal);
+  }
+  assert.ok(detailRows.length > 0);
+});
+
+test('ranking selects highest or lowest detail values per currency without mutating input', () => {
+  const rows = [
+    { name: 'A', amount: 10, currency: 'CRC' },
+    { name: 'B', amount: 30, currency: 'CRC' },
+    { name: 'C', amount: 20, currency: 'USD' },
+    { name: 'D', amount: 5, currency: 'USD' },
+    { amount: 100, currency: 'CRC', rowType: 'subtotal' },
+    { amount: null, currency: 'CRC' },
+  ];
+  assert.deepEqual(
+    rankReportRows(rows, { mode: 'top', key: 'amount', count: 1 }).map((row) => row.name),
+    ['B', 'C']
+  );
+  assert.deepEqual(
+    rankReportRows(rows, { mode: 'bottom', key: 'amount', count: 1 }).map((row) => row.name),
+    ['A', 'D']
+  );
+  assert.equal(rows[0].name, 'A');
+  assert.deepEqual(getReportVisibleRows(rows, 'subtotals'), [rows[4]]);
+  assert.deepEqual(getReportVisibleRows(rows, 'totals'), []);
+});
+
+test('advanced template settings preserve empty filters, ranking and hidden columns', () => {
+  const saved = {
+    filterBy: [{ key: 'country', operator: 'isNotEmpty', value: '' }],
+    ranking: { mode: 'bottom', key: 'amount', count: 5 },
+    hiddenColumnKeys: ['country', 'country'],
+    rowVisibility: 'subtotals',
+  };
+  const restored = normalizeAdvancedConfiguration(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored.filterBy, saved.filterBy);
+  assert.deepEqual(restored.ranking, saved.ranking);
+  assert.deepEqual(restored.hiddenColumnKeys, ['country']);
+  assert.equal(restored.rowVisibility, 'subtotals');
+  const locale = getLocaleTexts();
+  const labels = locale.pages.clientReports;
+  const fields = buildReportConfigurationSummary(
+    {
+      ...saved,
+      groupBy: [
+        { key: 'country', direction: 'desc' },
+        { key: 'customer', direction: 'asc' },
+      ],
+      pivotBy: 'category',
+      pivotRowMode: 'detail',
+    },
+    ['currency', getGroupColumnKey(0), 'amount'],
+    labels,
+    (key) => key
+  );
+  const field = (label: string) => fields.find((item) => item.label === label)?.value;
+  assert.match(field(labels.savedGrouping)!, /^1\. country .*; 2\. customer /);
+  assert.ok(field(labels.savedGrouping)!.includes('\u2193'));
+  assert.ok(field(labels.savedGrouping)!.includes('\u2191'));
+  assert.equal(
+    field(labels.savedGrouping)!.includes(locale.common.ariaLabels.sortDescending),
+    false
+  );
+  assert.ok(field(labels.savedPivot)!.includes(labels.pivotRowModes.detail));
+  assert.ok(field(labels.savedRanking)!.includes(labels.rankingBottom));
+  assert.equal(field(labels.savedHiddenColumns), 'country');
+  assert.equal(field(labels.columnVisibility), `${labels.currency}, country, amount`);
+  assert.equal(getReportFieldLabel(undefined, undefined, 'currency'), labels.currency);
+  assert.equal(field(labels.savedView), labels.rowVisibilitySummary);
+  assert.equal(field(labels.savedAdvancedFilters), `country: ${labels.filterOperators.isNotEmpty}`);
+  const template = {
+    ...saved,
+    startDate: '01-01-2026',
+    endDate: '30-06-2026',
+    datePreset: 'currentYear',
+    customPeriodActive: false,
+    sortBy: 'amount',
+    sortDirection: 'desc',
+    comparison: { enabled: true, years: [2025, 2024] },
+    activeComparisonYear: 2024,
+    showAllComparisonYears: false,
+  };
+  const loaded = restoreReportTemplateConfiguration(JSON.parse(JSON.stringify(template)), {
+    startDate: '',
+    endDate: '',
+  });
+  assert.equal(loaded.startDate, '2026-01-01');
+  assert.equal(loaded.endDate, '2026-06-30');
+  assert.equal(loaded.datePreset, 'currentYear');
+  assert.equal(loaded.customPeriodActive, false);
+  assert.deepEqual(loaded.sortState, { key: 'amount', direction: 'desc' });
+  assert.equal(loaded.activeComparisonYear, 2024);
+  assert.equal(loaded.showAllComparisonYears, false);
+  assert.deepEqual(loaded.groupBy, restored.groupBy);
+  assert.deepEqual(loaded.filterBy, restored.filterBy);
+  assert.deepEqual(loaded.ranking, restored.ranking);
+  assert.deepEqual(loaded.hiddenColumnKeys, restored.hiddenColumnKeys);
+  assert.equal(loaded.pivotRowMode, restored.pivotRowMode);
+  const legacy = restoreReportTemplateConfiguration(
+    { startDate: template.startDate, endDate: template.endDate },
+    { startDate: '', endDate: '' }
+  );
+  assert.equal(legacy.customPeriodActive, true);
+  const report = mapReportAliases(
+    {
+      key: 'customers',
+      name: 'Clientes',
+      endpoint: '',
+      filters: [],
+      columns: [
+        {
+          key: 'amount',
+          label: 'Amount',
+          type: 'number',
+          logicalExpression: 'sum(Customer.amount)',
+        },
+      ],
+      parameters: [{ key: 'route', name: 'Route', type: 'text', tableName: 'Customer' }],
+    },
+    {
+      parameters: { route: 'Ruta' },
+      columns: { amount: 'Importe' },
+      aggregateColumns: ['amount'],
+      formulaOperands: { amount: 'Saldo' },
+    }
+  );
+  assert.equal(getReportSummaryFieldLabel('amount', report), '\u03a3(Saldo)');
+  assert.equal(
+    getReportSummaryFieldLabel('pivot_Ruta%20principal_amount', report),
+    '\u03a3(Saldo) \u00b7 Ruta principal'
+  );
+  assert.equal(
+    getReportSummaryFieldLabel('previous_amount_2025', report),
+    `\u03a3(Saldo) \u00b7 2025`
+  );
+  const clean = sanitizeReportTemplateFilters(template, report);
+  for (const key of [
+    'startDate',
+    'endDate',
+    'datePreset',
+    'customPeriodActive',
+    'comparison',
+    'activeComparisonYear',
+    'showAllComparisonYears',
+  ]) {
+    assert.equal(Object.hasOwn(clean, key), false);
+  }
+  assert.deepEqual(clean.ranking, template.ranking);
+  const summary = buildReportConfigurationSummary(
+    { ...template, groupBy: [{ key: 'route', direction: 'asc' }] },
+    ['currency', getGroupColumnKey(0), 'amount'],
+    labels,
+    (key) => getReportSummaryFieldLabel(key, report),
+    report
+  );
+  assert.equal(
+    summary.find((item) => item.label === labels.columnVisibility)?.value,
+    `${labels.currency}, Ruta, \u03a3(Saldo)`
+  );
+  assert.equal(
+    summary.some(
+      (item) =>
+        item.label === labels.savedDateRange ||
+        item.label === labels.datePreset ||
+        item.label === labels.savedComparison
+    ),
+    false
+  );
+  const datedReport = {
+    ...report,
+    filters: [{ key: 'startDate', type: 'date' as const, required: true }],
+  };
+  assert.deepEqual(sanitizeReportTemplateFilters(template, datedReport), template);
 });
 
 test('comparison applies descriptive filters and recalculates totals', () => {
@@ -307,6 +1077,20 @@ test('comparison filters historical values, negative changes and null percentage
 test('search uses visible comparison columns, not hidden source metadata', () => {
   assert.equal(filterComparisonRows(comparison, [], 'San Jose', columns)?.data.length, 0);
   assert.equal(filterComparisonRows(comparison, [], 'USD', columns)?.data.length, 2);
+  const visibleColumns = columns.filter((column) => column.key !== 'currency');
+  assert.equal(
+    filterComparisonRows(comparison, [], 'USD', columns, undefined, visibleColumns)?.data.length,
+    0
+  );
+  const filtered = filterComparisonRows(
+    comparison,
+    [{ key: 'current_total', operator: 'equals', value: '0100' }],
+    'Ana',
+    columns,
+    undefined,
+    visibleColumns.filter((column) => column.key !== 'current_total')
+  );
+  assert.equal(filtered?.data[1].comparisonLabel, 'Ana');
 });
 
 test('no filters preserve the response and an empty search result stays empty', () => {

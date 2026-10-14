@@ -3,10 +3,12 @@ import type { ReactNode } from 'react';
 
 type SeccionTitleGroupProps = {
   title: string;
-  description?: string;
+  description?: ReactNode;
   Icon?: LucideIcon;
   ordinal?: number;
   action?: ReactNode;
+  iconColor?: 'primary' | 'foreground';
+  balancedSpacing?: boolean;
 };
 
 type TitleGroupProps = SeccionTitleGroupProps & {
@@ -23,6 +25,7 @@ function TitleGroup({
   Icon,
   ordinal,
   action,
+  balancedSpacing = false,
   headingLevel,
   titleClassName,
   iconClassName,
@@ -32,8 +35,10 @@ function TitleGroup({
   const Heading = headingLevel;
 
   return (
-    <div className="mt-2 mb-2 flex flex-col gap-2 text-left">
-      <div className="flex h-9 shrink-0 items-start justify-between gap-4">
+    <div
+      className={`mt-2 ${balancedSpacing ? 'mb-0 gap-4' : 'mb-2 gap-2'} flex flex-col text-left`}
+    >
+      <div className={`flex shrink-0 items-start justify-between gap-4 ${balancedSpacing ? 'h-auto' : 'h-9'}`}>
         <div className="flex min-w-0 items-center gap-2">
           {Icon && <Icon className={iconClassName} />}
           {ordinal !== undefined && <span className={ordinalClassName}>{ordinal}</span>}
@@ -60,12 +65,14 @@ export function SeccionTitleGroup(props: SeccionTitleGroupProps) {
 }
 
 export function SubseccionTitleGroup(props: SeccionTitleGroupProps) {
+  const iconColorClass = props.iconColor === 'foreground' ? 'text-foreground' : 'text-[var(--databi-primary)]';
+
   return (
     <TitleGroup
       {...props}
       headingLevel="h3"
       titleClassName="text-base font-semibold tracking-tight text-foreground"
-      iconClassName="h-5 w-5 text-[var(--databi-primary)]"
+      iconClassName={`h-5 w-5 ${iconColorClass}`}
       ordinalClassName="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--databi-primary)] text-xs font-semibold text-primary-foreground"
       descriptionClassName="text-sm text-muted-foreground"
     />

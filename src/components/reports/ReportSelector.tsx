@@ -17,7 +17,6 @@ interface ReportSelectorProps {
   selectedSourceId: string;
   selectedReportKey: string;
   reports: ReportDefinition[];
-  reportLabels: Record<string, string>;
   labels: {
     selectSource: string;
     sourcePlaceholder: string;
@@ -34,7 +33,6 @@ function ReportSelector({
   selectedSourceId,
   selectedReportKey,
   reports,
-  reportLabels,
   labels,
   onSourceChange,
   onReportChange,
@@ -72,7 +70,7 @@ function ReportSelector({
           <SelectContent>
             {reports.map((report) => (
               <SelectItem key={report.key} value={report.key}>
-                {reportLabels[report.key] ?? report.name ?? report.key}
+                {report.name ?? report.key}
               </SelectItem>
             ))}
           </SelectContent>

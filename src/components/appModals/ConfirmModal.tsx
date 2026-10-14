@@ -8,10 +8,17 @@ import { getLocaleTexts } from '@/i18n';
 
 const locale = getLocaleTexts();
 
+export enum ConfirmModalIntent {
+  Confirm = 'confirm',
+  Delete = 'delete',
+  Action = 'action',
+}
+
 interface ConfirmModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  intent?: 'confirm' | 'delete';
+  intent?: ConfirmModalIntent;
+  children?: React.ReactNode;
   title?: string;
   description?: string;
   confirmText?: string;
@@ -22,12 +29,21 @@ interface ConfirmModalProps {
 export default function ConfirmModal({
   open,
   onOpenChange,
-  intent = 'confirm',
-  title = intent === 'delete' ? locale.common.confirmModal.deleteTitle : locale.common.confirmModal.title,
-  description = intent === 'delete' ? locale.common.confirmModal.deleteDescription : locale.common.confirmModal.description,
-  confirmText = intent === 'delete' ? locale.common.confirmModal.deleteConfirm : locale.common.confirmModal.confirm,
+  intent = ConfirmModalIntent.Confirm,
+  title = intent === ConfirmModalIntent.Delete
+    ? locale.common.confirmModal.deleteTitle
+    : intent === ConfirmModalIntent.Action
+      ? locale.common.confirmModal.actionTitle
+      : locale.common.confirmModal.title,
+  description = intent === ConfirmModalIntent.Delete
+    ? locale.common.confirmModal.deleteDescription
+    : locale.common.confirmModal.description,
+  confirmText = intent === ConfirmModalIntent.Delete
+    ? locale.common.confirmModal.deleteConfirm
+    : locale.common.confirmModal.confirm,
   cancelText = locale.common.confirmModal.cancel,
   onConfirm,
+  children,
 }: ConfirmModalProps) {
   const [loading, setLoading] = useState(false);
 
@@ -47,15 +63,21 @@ export default function ConfirmModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md w-[95vw] sm:w-full general-modal-container">
+      <DialogContent className="general-modal-container flex max-h-[90vh] w-[95vw] max-w-md flex-col sm:w-full">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <CircleAlert className="h-5 w-5 text-destructive" aria-hidden="true" />
+            <CircleAlert
+              className={`h-5 w-5 shrink-0 ${intent === ConfirmModalIntent.Action ? 'text-[var(--databi-primary)]' : 'text-destructive'}`}
+              aria-hidden="true"
+            />
             {title}
           </DialogTitle>
         </DialogHeader>
 
-        <div className="py-4 text-sm">{description}</div>
+        <div className="min-h-0 space-y-4 overflow-y-auto py-4 text-sm">
+          {description && <p>{description}</p>}
+          {children}
+        </div>
 
         <ModalFooter
           primaryText={confirmText}
@@ -63,7 +85,7 @@ export default function ConfirmModal({
           onPrimary={handleConfirm}
           onSecondary={handleCancel}
           primaryLoading={loading}
-          primaryColor="danger"
+          primaryColor={intent === ConfirmModalIntent.Action ? 'primary' : 'danger'}
           secondaryColor="primary"
         />
       </DialogContent>

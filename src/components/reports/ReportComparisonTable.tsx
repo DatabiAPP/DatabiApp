@@ -45,10 +45,7 @@ export default function ReportComparisonTable({
 
   if (loading) {
     return (
-      <TableState
-        icon={<Spinner className="size-8 text-muted-foreground" />}
-        text={loadingText}
-      />
+      <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={loadingText} />
     );
   }
   if (rows.length === 0) return null;

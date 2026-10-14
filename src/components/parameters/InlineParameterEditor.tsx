@@ -305,7 +305,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
 
   return (
     <div
-      className="mt-3 flex flex-col gap-5 border-t px-1 pt-4"
+      className="flex flex-col gap-5"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
@@ -435,7 +435,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                   </Select>
                 </div>
               ) : (
-                <div className="common-tag flex items-center gap-2 px-3">
+                <div className="common-tag flex items-center gap-2 px-3" data-edit-row>
                   <Input
                     type={
                       parameterType === VirtualParameterTypeEnum.numeric_continuous ||

@@ -7,8 +7,8 @@ import type {
 import {
   getGroupColumnKey,
   getRowValue,
-  type ReportSortState,
 } from '@/components/reports/reportViewUtils';
+import type { ReportSortState, ReportPivotAggregation } from '@ikxvxn/databi-sharedtypes';
 import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import type { TableColumn } from '@/types/tableViewer';
 import { isNumericParameterType, reportColumnKeys } from '@ikxvxn/databi-sharedtypes';
@@ -24,8 +24,6 @@ export interface ReportPivotDimension {
   label: string;
   type?: string;
 }
-
-export type ReportPivotAggregation = 'sum' | 'count' | 'exists' | 'average' | 'min' | 'max';
 
 /** Combina parametros y columnas descriptivas sin duplicar claves ni ofrecer medidas como dimensiones.
  * Anade moneda solo si existe en las filas y no esta declarada en el catalogo. */
@@ -175,20 +173,25 @@ export function buildPivotReport(
     dimensions.find((dimension) => dimension.key !== 'currency') ?? dimensions[0];
   const subtotalGroups = new Map<string, Record<string, unknown>[]>();
   detailRows.forEach((row) => {
-    const value = normalizePivotValue(row[firstDimension.key], emptyLabel);
-    const group = subtotalGroups.get(value) ?? [];
+    const key = JSON.stringify([row[firstDimension.key], row[reportColumnKeys.currency]]);
+    const group = subtotalGroups.get(key) ?? [];
     group.push(row);
-    subtotalGroups.set(value, group);
+    subtotalGroups.set(key, group);
   });
 
   const rowsWithSubtotals: Record<string, unknown>[] = [];
-  subtotalGroups.forEach((groupRows, groupValue) => {
+  subtotalGroups.forEach((groupRows) => {
     rowsWithSubtotals.push(...groupRows);
+    const groupValue = normalizePivotValue(groupRows[0][firstDimension.key], emptyLabel);
     const subtotal: Record<string, unknown> = {
       [firstDimension.key]: `${subtotalLabel} ${groupValue}`,
       rowType: 'subtotal',
     };
-    dimensions.slice(1).forEach((dimension) => {
+    dimensions.filter((dimension) => dimension.key !== firstDimension.key).forEach((dimension) => {
+      if (dimension.key === reportColumnKeys.currency) {
+        subtotal[dimension.key] = groupRows[0][dimension.key];
+        return;
+      }
       subtotal[dimension.key] = '';
     });
     pivotValues.forEach((value) => {

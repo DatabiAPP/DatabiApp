@@ -6,7 +6,7 @@ import { Sliders } from 'lucide-react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { ResponsivePageAction } from '@/components/floatingActionButton';
+import { ActionButton } from '@/components/ui/action-button';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { useAppSelector } from '@/hooks/useStore';
@@ -150,9 +150,15 @@ export default function ParametrosPage() {
         description={page.description}
         Icon={Sliders}
         action={
-          <ResponsivePageAction icon={Sliders} onClick={handleAdd} ariaLabel={page.addButton}>
+          <ActionButton
+            responsive
+            variant="primary"
+            icon={<Sliders />}
+            onClick={handleAdd}
+            aria-label={page.addButton}
+          >
             {page.addButtonShort}
-          </ResponsivePageAction>
+          </ActionButton>
         }
       />
 

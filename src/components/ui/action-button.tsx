@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/spinner';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'outline';
@@ -10,6 +11,7 @@ interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement
   shape?: 'default' | 'circle';
   icon?: React.ReactNode;
   loading?: boolean;
+  responsive?: boolean;
   children?: React.ReactNode;
 }
 
@@ -21,6 +23,7 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
       shape = 'default',
       icon,
       loading = false,
+      responsive = false,
       disabled,
       className,
       children,
@@ -28,8 +31,12 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
     },
     ref
   ) => {
+    const isMobile = useIsMobile();
+    const isFloating = responsive && isMobile;
+    const resolvedShape = isFloating ? 'circle' : shape;
+    const visibleChildren = isFloating ? null : children;
     const isDisabled = disabled || loading;
-    const hasText = !!children;
+    const hasText = !!visibleChildren;
     const hasIcon = !!icon;
 
     // Base classes
@@ -37,11 +44,11 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
       'inline-flex items-center justify-center font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
 
     // Shape classes
-    const shapeClasses = shape === 'circle' ? 'rounded-full' : 'rounded-md';
+    const shapeClasses = resolvedShape === 'circle' ? 'rounded-full' : 'rounded-md';
 
     // Size classes based on shape and content
     const sizeClasses =
-      shape === 'circle'
+      resolvedShape === 'circle'
         ? 'h-14 w-14 p-0'
         : hasText && hasIcon
           ? 'h-9 px-4 gap-2'
@@ -53,9 +60,9 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
     let variantClasses = '';
     if (variant === 'primary') {
       if (color === 'danger') {
-        variantClasses = shape === 'circle' ? 'btn-fab-danger' : 'btn-danger';
+        variantClasses = resolvedShape === 'circle' ? 'btn-fab-danger' : 'btn-danger';
       } else {
-        variantClasses = shape === 'circle' ? 'btn-fab' : 'btn-primary';
+        variantClasses = resolvedShape === 'circle' ? 'btn-fab' : 'btn-primary';
       }
     } else {
       // outline variant
@@ -83,25 +90,26 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
           variantClasses,
           textSizeClasses,
           'whitespace-nowrap',
+          isFloating && 'fixed bottom-6 right-6 z-40 shadow-lg',
           className
         )}
         {...props}
       >
         {loading ? (
           <span className="flex-shrink-0 flex items-center" aria-hidden="true">
-            <Spinner className={shape === 'circle' ? 'h-6 w-6' : 'icon-sm'} />
+            <Spinner className={resolvedShape === 'circle' ? 'h-6 w-6' : 'icon-sm'} />
           </span>
         ) : icon && React.isValidElement(icon) ? (
           <span className="flex-shrink-0 flex items-center" aria-hidden="true">
             {React.cloneElement(icon as React.ReactElement<React.SVGAttributes<SVGElement>>, {
               className: cn(
-                shape === 'circle' ? 'h-6 w-6' : 'icon-sm',
+                resolvedShape === 'circle' ? 'h-6 w-6' : 'icon-sm',
                 (icon.props as React.SVGAttributes<SVGElement>).className
               ),
             })}
           </span>
         ) : null}
-        {children}
+        {visibleChildren}
       </button>
     );
   }

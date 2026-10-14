@@ -62,7 +62,12 @@ export function getFieldAliasForSource(
   fieldName: string,
   fallback: string = fieldName
 ): string {
-  return findAliasEntry(resolveTableEntry(sourceKey, tableName)?.fields, fieldName, fallback);
+  const entry = resolveTableEntry(sourceKey, tableName);
+  return findAliasEntry(
+    entry?.fields,
+    fieldName,
+    findAliasEntry(entry?.paramAliases, fieldName, fallback)
+  );
 }
 
 export function getParamAliasForSource(

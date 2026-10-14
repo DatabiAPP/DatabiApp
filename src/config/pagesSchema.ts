@@ -11,12 +11,41 @@ import {
   CircleCheck,
   CircleX,
   Trash2,
+  Type,
+  Hash,
+  Tags,
+  MapPin,
+  CalendarDays,
+  ToggleLeft,
 } from 'lucide-react';
 import {
   DataSourceStatus,
+  VirtualParameterTypeEnum,
+  isNumericParameterType,
   VirtualParameterStatusEnum,
   type VirtualParameterStatus,
 } from '@ikxvxn/databi-sharedtypes';
+
+const parameterTypeIcons = new Map([
+  [VirtualParameterTypeEnum.text, Type],
+  [VirtualParameterTypeEnum.category, Tags],
+  [VirtualParameterTypeEnum.geolocation, MapPin],
+  [VirtualParameterTypeEnum.numeric_continuous, Hash],
+  [VirtualParameterTypeEnum.numeric_discrete, Hash],
+]);
+
+export function getParameterTypeIcon(type: string | number) {
+  if (type === 'date') return CalendarDays;
+  if (type === 'boolean') return ToggleLeft;
+  const parameterType = typeof type === 'number'
+    ? type
+    : VirtualParameterTypeEnum[type as keyof typeof VirtualParameterTypeEnum];
+  return parameterTypeIcons.get(
+    typeof parameterType === 'number' ? parameterType
+      : isNumericParameterType(String(type)) ? VirtualParameterTypeEnum.numeric_continuous
+        : VirtualParameterTypeEnum.text
+  ) ?? Type;
+}
 
 export type StatusConfig = {
   label: string;

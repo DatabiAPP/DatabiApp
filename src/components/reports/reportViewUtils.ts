@@ -1,12 +1,12 @@
 import type { ReportColumnDefinition, ReportSummary } from '@/api/reportServices';
-import type { ReportFilterState } from '@/components/reports/ReportAdvancedFiltersModal';
+import type { ReportSortState } from '@ikxvxn/databi-sharedtypes';
+import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
+import type { ReportFilterState, ReportRanking, ReportRowVisibility } from '@/app/validators/clientReportValidation';
 import type { TableColumn } from '@/types/tableViewer';
 import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
 import { getCurrencyLabel } from '@/components/reports/reportCurrencyUtils';
 
 export const REPORT_GROUP_COLUMN_PREFIX = '__reportGroupColumn';
-
-export type ReportSortState = { key: string; direction: 'asc' | 'desc' };
 
 export function getGroupColumnKey(index: number): string {
   return `${REPORT_GROUP_COLUMN_PREFIX}${index}`;
@@ -20,10 +20,23 @@ function normalizeValue(value: unknown): string {
 }
 
 export function getRowValue(row: Record<string, unknown>, key: string): unknown {
+  if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
   return key.split('.').reduce<unknown>((value, part) => {
     if (!value || typeof value !== 'object') return undefined;
     return (value as Record<string, unknown>)[part];
   }, row);
+}
+
+export function getReportFilterValues(rows: Record<string, unknown>[], key: string): string[] {
+  const values = rows.filter((row) => row.rowType !== 'subtotal' && row.rowType !== 'summary' && row.comparisonType !== 'total')
+    .map((row) => {
+      const metadata = row.filterValues;
+      const source = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
+      return getRowValue({ ...source, ...row }, key);
+    })
+    .filter((value) => value != null && String(value).trim() !== '')
+    .map(String);
+  return [...new Set(values)].sort((left, right) => left.localeCompare(right, 'es'));
 }
 
 function compareValues(
@@ -71,7 +84,10 @@ function compareRows(
   );
 }
 
-function matchesFilter(value: unknown, filter: ReportFilterState): boolean {
+function matchesFilter(value: unknown, filter: ReportFilterState, type?: string): boolean {
+  const empty = value == null || (typeof value === 'string' && !value.trim());
+  if (filter.operator === 'isEmpty') return empty;
+  if (filter.operator === 'isNotEmpty') return !empty;
   if (!filter.value.trim()) return true;
   const rawValue = String(value ?? '');
   const normalizedValue = normalizeValue(rawValue);
@@ -84,12 +100,13 @@ function matchesFilter(value: unknown, filter: ReportFilterState): boolean {
     !(typeof value === 'string' && value.trim() === '') &&
     Number.isFinite(numericValue) &&
     Number.isFinite(numericFilter);
+  const numericEquality = type ? isNumericParameterType(type) : typeof value === 'number';
 
   switch (filter.operator) {
     case 'equals':
-      return isNumeric ? numericValue === numericFilter : normalizedValue === normalizedFilter;
+      return numericEquality ? isNumeric && numericValue === numericFilter : normalizedValue === normalizedFilter;
     case 'notEquals':
-      return isNumeric ? numericValue !== numericFilter : normalizedValue !== normalizedFilter;
+      return numericEquality ? !isNumeric || numericValue !== numericFilter : normalizedValue !== normalizedFilter;
     case 'greaterThan':
       return isNumeric && numericValue > numericFilter;
     case 'greaterThanOrEqual':
@@ -148,20 +165,24 @@ function containsSearchValue(
   return false;
 }
 
-export function applyLocalFilters(
-  sourceRows: Record<string, unknown>[],
-  options: { filters: ReportFilterState[]; search: string; columns?: ReportColumnDefinition[] }
-): Record<string, unknown>[] {
+interface ReportRowFilterOptions {
+  filters: ReportFilterState[];
+  search: string;
+  columns?: ReportColumnDefinition[];
+}
+
+export const createReportRowMatcher = (options: ReportRowFilterOptions) => {
   const normalizedSearch = normalizeValue(options.search.trim());
+  const columnTypes = new Map((options.columns ?? []).map((column) => [column.key, column.type]));
   const dateColumns = new Set(
     (options.columns ?? [])
       .filter((column) => column.type?.toLowerCase().includes('date'))
       .map((column) => column.key)
   );
 
-  return sourceRows.filter((row) => {
+  return (row: Record<string, unknown>) => {
     const matchesFilters = options.filters.every((filter) =>
-      matchesFilter(getRowValue(row, filter.key), filter)
+      matchesFilter(getRowValue(row, filter.key), filter, columnTypes.get(filter.key))
     );
     const matchesSearch =
       !normalizedSearch ||
@@ -169,7 +190,40 @@ export function applyLocalFilters(
         key !== 'rowType' && containsSearchValue(value, normalizedSearch, key, dateColumns)
       );
     return matchesFilters && matchesSearch;
-  });
+  };
+};
+
+export const applyLocalFilters = (
+  sourceRows: Record<string, unknown>[],
+  options: ReportRowFilterOptions
+): Record<string, unknown>[] => sourceRows.filter(createReportRowMatcher(options));
+
+export function rankReportRows(
+  rows: Record<string, unknown>[],
+  ranking: ReportRanking
+): Record<string, unknown>[] {
+  if (ranking.mode === 'none') return rows;
+  if (!ranking.key || !Number.isInteger(ranking.count) || ranking.count < 1) return [];
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    if (row.rowType === 'subtotal' || row.comparisonType === 'total') continue;
+    const value = getRowValue(row, ranking.key);
+    if (value == null || (typeof value === 'string' && !value.trim()) || !Number.isFinite(Number(value))) continue;
+    const currency = String(row.currency ?? '');
+    const group = groups.get(currency) ?? [];
+    group.push(row);
+    groups.set(currency, group);
+  }
+  return [...groups.values()].flatMap((group) => group.toSorted((left, right) => {
+    const difference = Number(getRowValue(left, ranking.key)) - Number(getRowValue(right, ranking.key));
+    return ranking.mode === 'top' ? -difference : difference;
+  }).slice(0, ranking.count));
+}
+
+export function getReportVisibleRows(rows: Record<string, unknown>[], visibility: ReportRowVisibility) {
+  if (visibility === 'totals') return rows.filter((row) => row.comparisonType === 'total');
+  if (visibility === 'subtotals') return rows.filter((row) => row.rowType === 'subtotal');
+  return rows;
 }
 
 function applyLocalGrouping(
@@ -278,7 +332,20 @@ export function buildLocalReportRows(
 
   const sortState = options.sortState;
   if (options.groupBy.length > 0 || !sortState) return groupedRows;
-  return [...groupedRows].sort((left, right) => compareRows(left, right, sortState, columns));
+  const compare = (left: Record<string, unknown>, right: Record<string, unknown>) =>
+    compareRows(left, right, sortState, columns);
+  const blocks: Record<string, unknown>[][] = [];
+  let details: Record<string, unknown>[] = [];
+  for (const row of groupedRows) {
+    if (row.rowType === 'subtotal') {
+      blocks.push([...details.sort(compare), row]);
+      details = [];
+    } else {
+      details.push(row);
+    }
+  }
+  if (details.length > 0) blocks.push(details.sort(compare));
+  return blocks.sort((left, right) => compare(left[0], right[0])).flat();
 }
 
 export function calculateLocalSummary(
@@ -322,7 +389,7 @@ export function buildSummaryRow(
 ): Record<string, unknown> | null {
   if (!summary) return null;
 
-  const labelColumn = columns.find((column) => column.key !== 'currency') ?? columns[0];
+  const labelColumn = columns.find((column) => column.key !== 'currency' && !isNumericParameterType(column.type ?? ''));
   return columns.reduce<Record<string, unknown>>(
     (row, column) => {
       if (column.key === labelColumn?.key) {
@@ -348,7 +415,7 @@ export function buildSummaryRows(
   }
 
   return Object.entries(summary.valuesByCurrency).map(([currency, values]) => {
-    const labelColumn = columns.find((column) => column.key !== 'currency') ?? columns[0];
+    const labelColumn = columns.find((column) => column.key !== 'currency' && !isNumericParameterType(column.type ?? ''));
     const summaryLabel = `${summary.label} (${getCurrencyLabel(currency)})`;
     return columns.reduce<Record<string, unknown>>(
       (row, column) => {

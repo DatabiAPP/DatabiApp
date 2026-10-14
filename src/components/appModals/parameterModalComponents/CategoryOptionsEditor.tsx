@@ -4,8 +4,8 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { ActionButton } from '@/components/ui/action-button';
+import { Check, Pencil, Trash2, X } from 'lucide-react';
+import FieldAddControl from '@/components/fieldAddControl';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import type { getLocaleTexts } from '@/i18n';
@@ -83,7 +83,12 @@ function CategoryOptionsEditor({
     <div className="flex flex-col gap-2">
       {showLabel && <Label>{ui.categoriesLabel}</Label>}
 
-      <div className="flex gap-2">
+      <FieldAddControl
+        addLabel={ui.addCategoryButton}
+        buttonText={ui.addCategoryButton}
+        disabled={disabled || !inputValue.trim()}
+        onAdd={handleAdd}
+      >
         <Input
           aria-label={ui.categoryNameAriaLabel}
           placeholder={ui.categoryNamePlaceholder}
@@ -93,17 +98,7 @@ function CategoryOptionsEditor({
           className="flex-1"
           disabled={disabled}
         />
-        <ActionButton
-          variant="outline"
-          color="primary"
-          icon={<Plus />}
-          disabled={disabled || !inputValue.trim()}
-          onClick={handleAdd}
-          type="button"
-        >
-          {ui.addCategoryButton}
-        </ActionButton>
-      </div>
+      </FieldAddControl>
 
       {categories.length > 0 && (
         <div className="flex flex-col gap-2">

@@ -4,16 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Database,
   FileSpreadsheet,
-  Hash,
-  MapPin,
   RefreshCw,
   SearchX,
   Table2,
-  Tags,
   Trash2,
-  Type,
 } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { getLocaleTexts } from '@/i18n';
@@ -25,14 +21,14 @@ import {
   VirtualSyncMethodEnum,
   type VirtualParam,
 } from '@ikxvxn/databi-sharedtypes';
-import { SearchInput } from '@/components/searchInput';
+import SearchableListModalContent from '@/components/appModals/SearchableListModalContent';
 import { FilterSelect } from '@/components/filters/FilterSelect';
 import { EmptyState } from '@/components/emptyState';
 import { StatItem } from '@/components/statItem';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { getParameterStatusConfig } from '@/config/pagesSchema';
+import { getParameterStatusConfig, getParameterTypeIcon } from '@/config/pagesSchema';
 import { InlineParameterEditor } from '@/components/parameters/InlineParameterEditor';
-import { ExpandableListItem } from '@/components/expandableListItem';
+import { ExpandableListIcon, ExpandableListItem } from '@/components/expandableListItem';
 import type { ParameterGroup } from '@/components/parameters/parameterGrouping';
 import { toEnumKey } from '@/lib/utils';
 
@@ -108,52 +104,29 @@ export function ParameterConfigurationModal({
     [group?.dataSourceOrigin, searchQuery, statusFilter, typeFilter, visibleParameters]
   );
 
-  const parameterTypeIcons = {
-    category: Tags,
-    numeric_continuous: Hash,
-    numeric_discrete: Hash,
-    geolocation: MapPin,
-    text: Type,
-  } as const;
   if (!group) return null;
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex max-w-4xl min-h-[90vh] max-h-[90vh] flex-col overflow-hidden w-[95vw] sm:w-full general-modal-container">
-          <DialogHeader>
-            <DialogTitle className="sr-only">{group.tableLabel}</DialogTitle>
-            <div className="mb-2 mt-4 text-left">
-              <div className="flex items-center gap-2">
-                <Table2
-                  className="h-6 w-6 shrink-0 text-[var(--databi-primary)]"
-                  aria-hidden="true"
-                />
-                <h2 className="text-xl font-bold tracking-tight text-foreground">
-                  {group.tableLabel}
-                </h2>
-              </div>
-              <p className="mt-2 flex items-center gap-2 text-base text-muted-foreground">
-                <Database className="size-4 shrink-0" aria-hidden="true" />
-                {group.dataSourceName}
-              </p>
-            </div>
-          </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <div className="flex flex-1 flex-col gap-1.5">
-                <Label htmlFor="parameter-modal-search">
-                  {locale.pages.parameters.ariaLabels.search}
-                </Label>
-                <SearchInput
-                  id="parameter-modal-search"
-                  value={searchQuery}
-                  onChange={setSearchQuery}
-                  placeholder={locale.pages.parameters.searchPlaceholder}
-                  ariaLabel={locale.pages.parameters.ariaLabels.search}
-                  clearAriaLabel={locale.common.ariaLabels.clearSearch}
-                />
-              </div>
+        <SearchableListModalContent
+          title={group.tableLabel}
+          icon={Table2}
+          description={
+            <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
+              <Database className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{group.dataSourceName}</span>
+            </span>
+          }
+          search={{
+            id: 'parameter-modal-search',
+            value: searchQuery,
+            onChange: setSearchQuery,
+            placeholder: locale.pages.parameters.searchPlaceholder,
+            ariaLabel: locale.pages.parameters.ariaLabels.search,
+            clearAriaLabel: locale.common.ariaLabels.clearSearch,
+          }}
+          filters={
               <div className="flex w-full flex-col gap-1.5 sm:w-auto">
                 <Label>{locale.pages.parameters.filterByCategory}</Label>
                 <div className="flex gap-2">
@@ -179,8 +152,8 @@ export function ParameterConfigurationModal({
                   </div>
                 </div>
               </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
+          }
+        >
               {sortedParameters.length === 0 ? (
                 <div className="flex h-full min-h-[16rem] items-center justify-center">
                   <EmptyState
@@ -199,11 +172,7 @@ export function ParameterConfigurationModal({
                     const typeLabel =
                       (modal.types as Record<string, string>)[String(parameter.parameterType)] ??
                       String(parameter.parameterType);
-                    const typePresentation =
-                      parameterTypeIcons[
-                        parameter.parameterType as keyof typeof parameterTypeIcons
-                      ] ?? parameterTypeIcons.text;
-                    const ParameterTypeIcon = typePresentation;
+                    const ParameterTypeIcon = getParameterTypeIcon(parameter.parameterType);
                     const statusPresentation = parameterStatusConfig[parameter.status];
                     const typeIconBackground = statusPresentation?.bgColor ?? 'bg-muted';
                     const typeIconColor = statusPresentation?.iconColor ?? 'text-muted-foreground';
@@ -234,14 +203,13 @@ export function ParameterConfigurationModal({
                         icon={
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <span
-                                className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${typeIconBackground}`}
-                                aria-label={typeLabel}
-                              >
+                              <span className="inline-flex" aria-label={typeLabel}>
+                                <ExpandableListIcon className={typeIconBackground}>
                                 <ParameterTypeIcon
                                   className={`size-4 ${typeIconColor}`}
                                   aria-hidden="true"
                                 />
+                                </ExpandableListIcon>
                               </span>
                             </TooltipTrigger>
                             <TooltipContent side="top">{typeLabel}</TooltipContent>
@@ -285,9 +253,7 @@ export function ParameterConfigurationModal({
                   })}
                 </div>
               )}
-            </div>
-          </div>
-        </DialogContent>
+        </SearchableListModalContent>
       </Dialog>
 
       <ConfirmModal

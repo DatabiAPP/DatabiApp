@@ -5,7 +5,7 @@ import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { ResponsivePageAction } from '@/components/floatingActionButton';
+import { ActionButton } from '@/components/ui/action-button';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
@@ -117,13 +117,15 @@ export default function DataSourcesPage() {
         description={pageDataSources.description}
         Icon={Database}
         action={
-          <ResponsivePageAction
-            icon={DatabaseZap}
+          <ActionButton
+            responsive
+            variant="primary"
+            icon={<DatabaseZap />}
             onClick={handleAddDataSource}
-            ariaLabel={pageDataSources.addButton}
+            aria-label={pageDataSources.addButton}
           >
             {pageDataSources.addButtonShort}
-          </ResponsivePageAction>
+          </ActionButton>
         }
       />
 

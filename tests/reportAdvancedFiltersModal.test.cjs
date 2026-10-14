@@ -1,0 +1,1141 @@
+const assert = require('node:assert/strict');
+const { afterEach, test } = require('node:test');
+const { JSDOM } = require('jsdom');
+require('ts-node').register({
+  transpileOnly: true,
+  compilerOptions: { module: 'CommonJS', moduleResolution: 'node', jsx: 'react-jsx' },
+});
+const tsconfig = require('../tsconfig.json');
+require('tsconfig-paths').register({
+  baseUrl: require('node:path').resolve(__dirname, '..'),
+  paths: tsconfig.compilerOptions.paths,
+});
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost',
+  pretendToBeVisual: true,
+});
+for (const name of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Element',
+  'Node',
+  'NodeFilter',
+  'MutationObserver',
+  'CustomEvent',
+  'Event',
+  'MouseEvent',
+  'HTMLInputElement',
+  'DocumentFragment',
+]) {
+  globalThis[name] = name === 'window' ? dom.window : dom.window[name];
+}
+globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+dom.window.PointerEvent = dom.window.MouseEvent;
+dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+dom.window.HTMLElement.prototype.hasPointerCapture = () => false;
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
+dom.window.matchMedia = () => ({
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+});
+
+const React = require('react');
+const { render, fireEvent, cleanup, within, waitFor } = require('@testing-library/react');
+const { TooltipProvider } = require('../src/components/ui/tooltip');
+const { ExpandableListItem } = require('../src/components/expandableListItem');
+const Modal = require('../src/components/reports/ReportAdvancedFiltersModal').default;
+const { ReportAdvancedFilters } = require('../src/components/reports/ReportAdvancedFiltersModal');
+const ReportResults = require('../src/components/reports/ReportResults').default;
+const { buildReportColumns } = require('../src/components/reports/reportColumnUtils');
+const {
+  applyLocalFilters,
+  buildLocalReportRows,
+  getGroupColumnKey,
+} = require('../src/components/reports/reportViewUtils');
+const { getLocaleTexts } = require('../src/i18n');
+const texts = getLocaleTexts().pages.clientReports;
+const labels = {
+  ...texts,
+  title: texts.advancedFilters,
+  description: texts.advancedFiltersDescription,
+  selectionSearchClearLabel: getLocaleTexts().common.ariaLabels.clearSearch,
+  timeTitle: texts.timeFiltersTitle,
+  timeDescription: texts.timeFiltersDescription,
+  operators: texts.filterOperators,
+  boolTrue: 'True',
+  boolFalse: 'False',
+  cancel: getLocaleTexts().common.cancel,
+};
+const parameters = [
+  { key: 'region', name: 'Region', type: 'text', tableName: 'test' },
+  { key: 'customer', name: 'Customer', type: 'text', tableName: 'test' },
+];
+const filterParameters = [
+  ...parameters,
+  { key: 'amount', name: 'Amount', type: 'number', tableName: 'test' },
+];
+
+afterEach(cleanup);
+
+function mount(initial = {}) {
+  let current;
+  let applied = false;
+  function Harness() {
+    const [groups, setGroups] = React.useState(initial.groups ?? []);
+    const [filters, setFilters] = React.useState(initial.filters ?? []);
+    const [ranking, setRanking] = React.useState(
+      initial.ranking ?? { mode: 'none', key: '', count: 10 }
+    );
+    const [hiddenColumnKeys, setHiddenColumnKeys] = React.useState(initial.hiddenColumnKeys ?? []);
+    const [comparisonYears, setComparisonYears] = React.useState(initial.comparisonYears ?? []);
+    const [pivot, setPivot] = React.useState(
+      initial.pivot ?? { key: '', aggregation: 'sum', rowMode: 'detail' }
+    );
+    current = { groups, filters, ranking, hiddenColumnKeys, comparisonYears, pivot };
+    return React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(Modal, {
+        open: initial.open ?? true,
+        onOpenChange() {},
+        onApply() {
+          applied = true;
+        },
+        dateFilters: initial.dateFilters ?? [],
+        parameters,
+        getFilterParameters: () => initial.filterParameters ?? filterParameters,
+        getFilterValues: initial.getFilterValues,
+        ranking,
+        onRankingChange: initial.withoutRankingChange ? undefined : setRanking,
+        columns: initial.columns ?? [],
+        hiddenColumnKeys,
+        onHiddenColumnKeysChange: setHiddenColumnKeys,
+        startDateInput: initial.startDateInput ?? '',
+        endDateInput: initial.endDateInput ?? '',
+        datePreset: '',
+        datePresetOptions: [],
+        dateLabels: { start: 'Start', end: 'End', period: 'Period' },
+        canComparePreviousYear: initial.canComparePreviousYear ?? false,
+        availableComparisonYears: initial.availableComparisonYears ?? [],
+        comparisonYearsLoading: initial.comparisonYearsLoading ?? false,
+        comparisonYears,
+        groupBy: groups,
+        filters,
+        pivot,
+        pivotOptions: initial.pivotOptions ?? [],
+        onPivotChange: setPivot,
+        labels,
+        onDatePresetChange() {},
+        onStartDateChange() {},
+        onEndDateChange() {},
+        onGroupByChange: setGroups,
+        onFiltersChange: setFilters,
+        onComparisonYearsChange: setComparisonYears,
+      })
+    );
+  }
+  const view = render(React.createElement(Harness));
+  return {
+    ...view,
+    state: () => current,
+    applied: () => applied,
+    updateProps: (patch) => {
+      initial = { ...initial, ...patch };
+      view.rerender(React.createElement(Harness));
+    },
+  };
+}
+
+function select(view, name, option) {
+  const sectionTitle =
+    name === labels.groupBy
+      ? labels.groupingTitle
+      : name === texts.rankingMode || name === texts.rankingBy
+        ? texts.rankingTitle
+        : name === labels.pivotBy
+          ? labels.pivotBy
+          : labels.filtersTitle;
+  expandSection(view, sectionTitle);
+  const controlName =
+    name === labels.filterOperatorLabel ? new RegExp(`^${labels.filterOperatorLabel}:`) : name;
+  const control = view.getAllByRole('combobox', { name: controlName })[0];
+  fireEvent.click(control);
+  fireEvent.keyDown(control, { key: 'ArrowDown' });
+  fireEvent.click(view.getByRole('option', { name: option }));
+}
+
+function expandSection(view, title) {
+  const trigger = view
+    .getAllByRole('button')
+    .find((button) => button.hasAttribute('aria-controls') && button.textContent.includes(title));
+  assert.ok(trigger, `expected expandable section "${title}"`);
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
+  return trigger.closest('.expandable-list-item');
+}
+
+test('ExpandableListItem shares background, status, description and divider styles', () => {
+  const view = render(
+    React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(
+        ExpandableListItem,
+        {
+          id: 'background-on',
+          title: 'Background on',
+          description: 'Section description',
+          iconStatus: 'error',
+          icon: React.createElement('span', null, '!'),
+        },
+        React.createElement('div', null, 'Section content')
+      ),
+      React.createElement(ExpandableListItem, {
+        id: 'background-off',
+        title: 'Background off',
+        withBackground: false,
+        iconStatus: 'active',
+        icon: React.createElement('span', null, '+'),
+      })
+    )
+  );
+  const items = view.container.querySelectorAll('.expandable-list-item');
+  assert.ok(items[0].classList.contains('bg-card'));
+  assert.ok(items[1].classList.contains('bg-transparent'));
+  assert.ok(items[0].querySelector('.rounded-full').classList.contains('bg-[var(--color-error)]'));
+  assert.ok(items[1].querySelector('.rounded-full').classList.contains('bg-[var(--color-info)]'));
+  assert.ok(view.getByText('Section description').classList.contains('text-detail'));
+  const closedContent = items[0].querySelector('[data-slot="collapsible-content"]');
+  assert.equal(closedContent.getAttribute('aria-hidden'), 'true');
+  assert.ok(closedContent.hasAttribute('inert'));
+  const animation = closedContent.querySelector('.expandable-list-content');
+  assert.equal(animation.dataset.state, 'closed');
+  assert.ok(animation.firstElementChild.classList.contains('min-h-0'));
+  assert.ok(animation.firstElementChild.classList.contains('overflow-hidden'));
+  assert.ok(animation.firstElementChild.firstElementChild.classList.contains('border-t'));
+  assert.ok(items[0].querySelector('.rounded-full').classList.contains('transition-colors'));
+  assert.equal(view.queryByText('Section content'), null);
+});
+
+test('adding a condition opens its editor, validates it and preserves repeated fields', () => {
+  const view = mount();
+  const dialog = view.getByRole('dialog');
+  assert.equal(
+    document.getElementById(dialog.getAttribute('aria-describedby')).textContent,
+    labels.description
+  );
+  const fieldSearch = view.getAllByRole('combobox', { name: labels.filterBy })[0];
+  const filterSection = expandSection(view, labels.filtersTitle);
+  const sectionCircle = () => filterSection.querySelector('button .rounded-full');
+  const filterCircle = () =>
+    filterSection.querySelector('[aria-controls$="-filter-0"] .rounded-full');
+  assert.ok(sectionCircle().classList.contains('bg-[var(--color-inactive)]'));
+  const addButton = within(filterSection).getByRole('button', { name: labels.addFilter });
+  assert.ok(addButton.querySelector('svg'));
+  assert.equal(addButton.disabled, true);
+  assert.equal(fieldSearch.getAttribute('aria-expanded'), 'false');
+  assert.equal(view.queryByRole('option', { name: 'Amount' }), null);
+  fireEvent.change(fieldSearch, { target: { value: 'Amount' } });
+  fireEvent.click(view.getByRole('option', { name: 'Amount' }));
+  const operatorControl = view.getByRole('combobox', {
+    name: `${labels.filterOperatorLabel}: ${labels.operators.equals}`,
+  });
+  assert.equal(operatorControl.textContent, '');
+  assert.ok(operatorControl.className.includes('left-1/2'));
+  const apply = view.getByRole('button', { name: labels.applyFilters });
+  assert.equal(apply.disabled, true);
+  assert.ok(sectionCircle().classList.contains('bg-[var(--color-error)]'));
+  assert.ok(filterCircle().classList.contains('bg-[var(--color-error)]'));
+  fireEvent.change(
+    view.getByRole('spinbutton', { name: `${labels.filterValuePlaceholder} Amount` }),
+    { target: { value: '10' } }
+  );
+  assert.equal(apply.disabled, false);
+  assert.ok(sectionCircle().classList.contains('bg-[var(--color-info)]'));
+  assert.ok(filterCircle().classList.contains('bg-[var(--color-info)]'));
+  assert.equal(view.state().filters[0].value, '10');
+  const conditionTrigger = filterSection.querySelector('[aria-controls$="-filter-0"]');
+  const valueInput = view.getByRole('spinbutton', {
+    name: `${labels.filterValuePlaceholder} Amount`,
+  });
+  fireEvent.click(conditionTrigger);
+  assert.equal(valueInput.isConnected, true);
+  assert.equal(
+    valueInput.closest('[data-slot="collapsible-content"]').getAttribute('aria-hidden'),
+    'true'
+  );
+  fireEvent.click(conditionTrigger);
+  assert.equal(valueInput.value, '10');
+  select(view, labels.filterOperatorLabel, labels.operators.equals);
+  const nextFieldSearch = view.getAllByRole('combobox', { name: labels.filterBy })[0];
+  fireEvent.change(nextFieldSearch, { target: { value: 'Amount' } });
+  fireEvent.click(view.getByRole('option', { name: 'Amount' }));
+  assert.equal(view.state().filters.length, 2);
+  assert.ok(sectionCircle().classList.contains('bg-[var(--color-error)]'));
+  assert.ok(filterCircle().classList.contains('bg-[var(--color-info)]'));
+  assert.ok(
+    filterSection
+      .querySelector('[aria-controls$="-filter-1"] .rounded-full')
+      .classList.contains('bg-[var(--color-error)]')
+  );
+  fireEvent.change(
+    view.getByRole('spinbutton', { name: `${labels.filterValuePlaceholder} Amount` }),
+    { target: { value: '20' } }
+  );
+  fireEvent.click(view.getAllByRole('button', { name: `${labels.remove} Amount` })[0]);
+  assert.deepEqual(
+    view.state().filters.map((filter) => filter.value),
+    ['20']
+  );
+  assert.equal(
+    view.getByRole('spinbutton', { name: `${labels.filterValuePlaceholder} Amount` }).value,
+    '20'
+  );
+  fireEvent.click(apply);
+  assert.equal(view.applied(), true);
+});
+
+test('typing a field without selecting an option keeps Add disabled and Enter adds nothing', () => {
+  const view = mount();
+  const fieldSearch = view.getAllByRole('combobox', { name: labels.filterBy })[0];
+  const filterSection = expandSection(view, labels.filtersTitle);
+  const addButton = within(filterSection).getByRole('button', { name: labels.addFilter });
+  assert.equal(addButton.disabled, true);
+  assert.equal(fieldSearch.getAttribute('aria-expanded'), 'false');
+  assert.equal(view.queryByRole('option'), null);
+  fireEvent.change(fieldSearch, { target: { value: 'Amount' } });
+  assert.equal(
+    within(filterSection).getByRole('button', { name: labels.addFilter }).disabled,
+    true
+  );
+  assert.ok(view.getAllByRole('option').every((option) => !option.hasAttribute('disabled')));
+  fireEvent.keyDown(fieldSearch, { key: 'Enter' });
+  assert.equal(view.state().filters.length, 0);
+});
+
+test('groups remain static, retain priority and can move or be removed', () => {
+  const view = mount();
+  select(view, labels.groupBy, 'Region');
+  assert.ok(view.getByRole('button', { name: `${labels.moveGroupingDown} Region` }).disabled);
+  select(view, labels.groupBy, 'Customer');
+  fireEvent.click(view.getByRole('button', { name: `${labels.moveGroupingUp} Customer` }));
+  assert.deepEqual(
+    view.state().groups.map((group) => group.key),
+    ['customer', 'region']
+  );
+  fireEvent.click(view.getByRole('button', { name: `${labels.remove} Region` }));
+  assert.deepEqual(
+    view.state().groups.map((group) => group.key),
+    ['customer']
+  );
+});
+
+test('Enter adds the grouping highlighted with arrow keys', () => {
+  const view = mount();
+  expandSection(view, labels.groupingTitle);
+  const groupSearch = view.getByRole('combobox', { name: labels.groupBy });
+  fireEvent.click(groupSearch);
+  const listbox = view.getByRole('listbox', { name: labels.groupBy });
+  assert.equal(listbox.style.overflowY, 'auto');
+  assert.equal(listbox.style.overscrollBehaviorY, 'contain');
+  let scrolledToCustomer = false;
+  view.getByRole('option', { name: 'Customer' }).scrollIntoView = (options) => {
+    scrolledToCustomer = options.block === 'nearest';
+  };
+  fireEvent.keyDown(groupSearch, { key: 'ArrowDown' });
+  fireEvent.keyDown(groupSearch, { key: 'ArrowDown' });
+  assert.equal(scrolledToCustomer, true);
+  fireEvent.keyDown(groupSearch, { key: 'Enter' });
+  assert.deepEqual(view.state().groups, [{ key: 'customer', direction: 'asc' }]);
+});
+
+test('pointer interaction on the listbox scrollbar does not dismiss the popover', () => {
+  const view = mount();
+  expandSection(view, labels.groupingTitle);
+  const groupSearch = view.getByRole('combobox', { name: labels.groupBy });
+  fireEvent.click(groupSearch);
+  const listbox = view.getByRole('listbox', { name: labels.groupBy });
+  listbox.getBoundingClientRect = () => ({
+    left: 20,
+    top: 30,
+    right: 220,
+    bottom: 100,
+    width: 200,
+    height: 70,
+    x: 20,
+    y: 30,
+    toJSON() {},
+  });
+
+  fireEvent.pointerDown(document.body, { clientX: 215, clientY: 90 });
+
+  assert.equal(groupSearch.getAttribute('aria-expanded'), 'true');
+});
+
+test('category values are selectable and empty operators need no value', () => {
+  const view = mount({
+    filterParameters: [{ key: 'country', name: 'Country', type: 'category', tableName: 'test' }],
+    getFilterValues: () => ['CR', 'US'],
+  });
+  select(view, labels.filterBy, 'Country');
+  assert.ok(view.getByText(texts.filterValidation.valueRequired));
+  assert.ok(view.getByText(texts.filterValueUndefined));
+  assert.equal(
+    view.baseElement.querySelector('[id$="-value-error-transition"]').dataset.state,
+    'open'
+  );
+  const apply = view.getByRole('button', { name: labels.applyFilters });
+  assert.equal(apply.disabled, true);
+  select(view, `${labels.filterValuePlaceholder} Country`, 'CR');
+  assert.equal(
+    view.baseElement.querySelector('[id$="-value-error-transition"]').dataset.state,
+    'closed'
+  );
+  assert.equal(view.baseElement.querySelector('[id$="-value-error"][role="alert"]'), null);
+  assert.equal(apply.disabled, false);
+  select(view, labels.filterOperatorLabel, labels.operators.isEmpty);
+  const valueControl = view.getByRole('combobox', {
+    name: `${labels.filterValuePlaceholder} Country`,
+  });
+  assert.equal(valueControl.disabled, true);
+  assert.equal(apply.disabled, false);
+  assert.equal(view.state().filters[0].operator, 'isEmpty');
+});
+
+test('between filters show each validation message only under its triggering value', () => {
+  const view = mount({
+    getFilterValues: () => assert.fail('Numeric filters must not enumerate category options'),
+  });
+  const fieldSearch = view.getAllByRole('combobox', { name: labels.filterBy })[0];
+  fireEvent.change(fieldSearch, { target: { value: 'Amount' } });
+  fireEvent.click(fieldSearch);
+  fireEvent.click(view.getByRole('option', { name: 'Amount' }));
+
+  assert.equal(view.queryByRole('spinbutton', { name: texts.filterValueEndLabel }), null);
+  select(view, labels.filterOperatorLabel, labels.operators.between);
+
+  const startInput = view.getByRole('spinbutton', { name: texts.filterValueStartLabel });
+  const endInput = view.getByRole('spinbutton', { name: texts.filterValueEndLabel });
+  const pairedValues = startInput.closest('div.grid');
+  assert.ok(pairedValues.classList.contains('grid-cols-1'));
+  assert.ok(pairedValues.classList.contains('sm:grid-cols-2'));
+
+  const startError = view.baseElement.querySelector('[id$="-value-error-transition"]');
+  const endError = view.baseElement.querySelector('[id$="-upper-error-transition"]');
+  assert.equal(startError.textContent, texts.filterValidation.valueRequired);
+  assert.equal(startError.dataset.state, 'open');
+  assert.equal(endError.dataset.state, 'closed');
+
+  fireEvent.change(startInput, { target: { value: '10' } });
+  assert.equal(startError.dataset.state, 'closed');
+  assert.equal(endError.textContent, texts.filterValidation.numberInvalid);
+  assert.equal(endError.dataset.state, 'open');
+
+  fireEvent.change(endInput, { target: { value: '20' } });
+  assert.equal(startError.dataset.state, 'closed');
+  assert.equal(endError.dataset.state, 'closed');
+
+  fireEvent.change(endInput, { target: { value: '1' } });
+  assert.equal(startError.dataset.state, 'closed');
+  assert.equal(endError.textContent, texts.filterValidation.rangeInvalid);
+  assert.equal(endError.dataset.state, 'open');
+
+  fireEvent.change(endInput, { target: { value: '20' } });
+  assert.equal(endError.dataset.state, 'closed');
+
+  select(view, labels.filterOperatorLabel, labels.operators.equals);
+  assert.equal(view.queryByRole('spinbutton', { name: texts.filterValueEndLabel }), null);
+  assert.ok(
+    view.getByRole('spinbutton', {
+      name: `${labels.filterValuePlaceholder} Amount`,
+    })
+  );
+});
+
+test('a filter whose parameter disappears remains visible with disabled controls', () => {
+  const view = mount({
+    filters: [{ key: 'retired', operator: 'equals', value: 'old value' }],
+    filterParameters: [],
+  });
+  const filterSection = expandSection(view, labels.filtersTitle);
+  assert.ok(within(filterSection).getByText('retired'));
+  fireEvent.click(within(filterSection).getByRole('button', { name: /Texto retired/ }));
+  const fieldControls = within(filterSection).getAllByRole('combobox', { name: labels.filterBy });
+  assert.equal(fieldControls.at(-1).disabled, true);
+  assert.equal(
+    within(filterSection).getByRole('combobox', {
+      name: `${labels.filterOperatorLabel}: ${labels.operators.equals}`,
+    }).disabled,
+    true
+  );
+  assert.equal(
+    within(filterSection).getByRole('textbox', { name: `${labels.filterValuePlaceholder} retired` })
+      .disabled,
+    true
+  );
+});
+
+test('ranking validates its measure and count and columns only change visibility', () => {
+  const view = mount({
+    columns: [
+      { key: 'region', label: 'Region' },
+      { key: 'amount', label: 'Amount' },
+    ],
+  });
+  const rankingSection = expandSection(view, texts.rankingTitle);
+  assert.ok(within(rankingSection).getByText(texts.rankingDescription));
+  assert.ok(within(rankingSection).getByText(texts.rankingMode));
+  const measureControl = view.getByRole('combobox', { name: texts.rankingBy });
+  const countControl = view.getByRole('spinbutton', { name: texts.rankingCount });
+  assert.equal(measureControl.disabled, true);
+  assert.equal(countControl.disabled, true);
+  select(view, texts.rankingMode, texts.rankingTop);
+  assert.ok(
+    rankingSection
+      .querySelector('button .rounded-full')
+      .classList.contains('bg-[var(--color-error)]')
+  );
+  assert.ok(view.getByText(texts.filterValidation.fieldRequired));
+  assert.equal(
+    view.baseElement.querySelector('[id$="-ranking-key-error-transition"]').dataset.state,
+    'open'
+  );
+  fireEvent.click(measureControl);
+  const measureOptions = view.getAllByRole('option');
+  assert.deepEqual(
+    measureOptions.map((option) => option.textContent.trim()),
+    ['Amount']
+  );
+  assert.ok(measureOptions[0].querySelector('svg') === null);
+  fireEvent.click(measureOptions[0]);
+  assert.equal(
+    view.baseElement.querySelector('[id$="-ranking-key-error-transition"]').dataset.state,
+    'closed'
+  );
+  fireEvent.change(view.getByRole('spinbutton', { name: texts.rankingCount }), {
+    target: { value: '0' },
+  });
+  assert.ok(view.getByText(texts.filterValidation.countInvalid));
+  assert.equal(
+    view.baseElement.querySelector('[id$="-ranking-count-error-transition"]').dataset.state,
+    'open'
+  );
+  assert.equal(view.getByRole('button', { name: labels.applyFilters }).disabled, true);
+  select(view, texts.rankingMode, texts.rankingNone);
+  assert.equal(view.getByRole('combobox', { name: texts.rankingBy }).disabled, true);
+  assert.equal(view.getByRole('spinbutton', { name: texts.rankingCount }).disabled, true);
+  assert.ok(view.getByText(texts.rankingBy));
+  assert.ok(view.getByText(texts.rankingCount));
+  assert.ok(view.getByText(texts.rankingMode));
+  assert.equal(view.getByRole('button', { name: labels.applyFilters }).disabled, false);
+  select(view, texts.rankingMode, texts.rankingTop);
+  fireEvent.change(view.getByRole('spinbutton', { name: texts.rankingCount }), {
+    target: { value: '2' },
+  });
+  assert.equal(
+    view.baseElement.querySelector('[id$="-ranking-count-error-transition"]').dataset.state,
+    'closed'
+  );
+  select(view, texts.rankingMode, texts.rankingBottom);
+  expandSection(view, texts.columnVisibility);
+  fireEvent.click(view.getByRole('checkbox', { name: 'Region' }));
+  assert.deepEqual(view.state().ranking, { mode: 'bottom', key: 'amount', count: 2 });
+  assert.deepEqual(view.state().hiddenColumnKeys, ['region']);
+  assert.equal(view.getByRole('checkbox', { name: 'Amount' }).disabled, true);
+  assert.equal(view.getByRole('button', { name: labels.applyFilters }).disabled, false);
+});
+
+test('ranking remains visible without numeric fields or an edit callback', () => {
+  const noNumericParameters = mount({
+    filterParameters: parameters,
+    ranking: { mode: 'top', key: '', count: 10 },
+  });
+  const section = expandSection(noNumericParameters, texts.rankingTitle);
+  assert.ok(within(section).getByText(texts.rankingDescription));
+  assert.equal(noNumericParameters.getByRole('combobox', { name: texts.rankingBy }).disabled, true);
+  assert.equal(
+    noNumericParameters.getByRole('spinbutton', { name: texts.rankingCount }).disabled,
+    false
+  );
+
+  cleanup();
+  const readOnly = mount({ withoutRankingChange: true });
+  const readOnlySection = expandSection(readOnly, texts.rankingTitle);
+  assert.ok(within(readOnlySection).getByText(texts.rankingDescription));
+  assert.equal(readOnly.getByRole('combobox', { name: texts.rankingMode }).disabled, true);
+  assert.equal(readOnly.getByRole('combobox', { name: texts.rankingBy }).disabled, true);
+  assert.equal(readOnly.getByRole('spinbutton', { name: texts.rankingCount }).disabled, true);
+});
+
+test('ranking mode options use the shared select and show directional icons', () => {
+  const view = mount();
+  expandSection(view, texts.rankingTitle);
+  const modeControl = view.getByRole('combobox', { name: texts.rankingMode });
+  fireEvent.click(modeControl);
+  const topOption = view.getByRole('option', { name: texts.rankingTop });
+  const bottomOption = view.getByRole('option', { name: texts.rankingBottom });
+  assert.ok(topOption.querySelector('svg.lucide-arrow-up'));
+  assert.ok(bottomOption.querySelector('svg.lucide-arrow-down'));
+  assert.ok(view.getByRole('option', { name: texts.rankingNone }));
+  fireEvent.click(topOption);
+  assert.ok(modeControl.querySelector('svg.lucide-arrow-up'));
+});
+
+test('year and column visibility share a checklist with right-aligned actions and loading skeleton', () => {
+  const longColumnLabel = 'Nombre de columna de reporte que debe truncarse cuando no cabe';
+  const currentYear = new Date().getFullYear();
+  const view = mount({
+    dateFilters: [{ key: 'createdAt', name: 'Created', type: 'date' }],
+    canComparePreviousYear: true,
+    availableComparisonYears: [currentYear - 1, currentYear - 2],
+    comparisonYears: [currentYear - 1],
+    startDateInput: `01/01/${currentYear}`,
+    endDateInput: `31/12/${currentYear}`,
+    columns: [
+      { key: 'long', label: longColumnLabel },
+      { key: 'amount', label: 'Amount' },
+    ],
+    hiddenColumnKeys: ['amount'],
+  });
+
+  expandSection(view, texts.timeFiltersTitle);
+  assert.ok(view.getByText(texts.timeFiltersDescription));
+  assert.ok(view.getByText('Start').classList.contains('font-light'));
+  assert.ok(view.getByLabelText('Start').classList.contains('font-light'));
+  assert.equal(view.queryByText('Comparativa'), null);
+
+  const selectAllButtons = view.getAllByRole('button', {
+    name: texts.comparisonYearsSelectAll,
+  });
+  const clearButtons = view.getAllByRole('button', { name: texts.comparisonYearsClear });
+  assert.equal(selectAllButtons.length, 1);
+  assert.equal(clearButtons.length, 1);
+  assert.ok(selectAllButtons.every((button) => button.querySelector('svg')));
+  assert.ok(clearButtons.every((button) => button.querySelector('svg')));
+  assert.ok(selectAllButtons[0].className.includes('text-[var(--databi-primary)]'));
+  assert.ok(clearButtons[0].className.includes('text-[var(--color-error)]'));
+  const yearChecklist = view
+    .getAllByRole('group', { name: texts.comparisonYearsSelect })
+    .find((group) => group.className.includes('xl:grid-cols-5'));
+  assert.ok(
+    yearChecklist.className.includes('xl:grid-cols-5'),
+    'comparison years checklist should allow up to five columns at xl'
+  );
+  const yearSearch = view.getByRole('textbox', {
+    name: texts.selectionSearchLabel,
+  });
+  assert.equal(yearSearch.placeholder, 'Buscar año');
+  const yearControlsRow = yearSearch.parentElement.parentElement;
+  assert.ok(yearControlsRow.className.includes('items-center'));
+  assert.ok(yearControlsRow.contains(selectAllButtons[0]));
+  assert.ok(yearControlsRow.contains(clearButtons[0]));
+  fireEvent.change(yearSearch, { target: { value: String(currentYear - 2) } });
+  assert.ok(view.getByText(String(currentYear - 2)));
+  assert.equal(view.queryByText(String(currentYear - 1)), null);
+  assert.deepEqual(view.state().comparisonYears, [currentYear - 1]);
+  fireEvent.click(
+    view.getByRole('button', { name: getLocaleTexts().common.ariaLabels.clearSearch })
+  );
+  assert.ok(view.getByText(String(currentYear - 1)));
+
+  fireEvent.click(selectAllButtons[0]);
+  assert.deepEqual(view.state().comparisonYears, [currentYear - 1, currentYear - 2]);
+  fireEvent.click(clearButtons[0]);
+  assert.deepEqual(view.state().comparisonYears, []);
+
+  const columnSection = expandSection(view, texts.columnVisibility);
+  const columnSelectAll = view.getByRole('button', {
+    name: texts.comparisonYearsSelectAll,
+  });
+  const columnClear = view.getByRole('button', { name: texts.comparisonYearsClear });
+  const columnCircle = () => columnSection.querySelector('button .rounded-full');
+  assert.ok(columnCircle().classList.contains('bg-[var(--color-info)]'));
+  const columnChecklist = view
+    .getAllByRole('group', { name: texts.columnVisibility })
+    .find((group) => group.className.includes('lg:grid-cols-3'));
+  assert.ok(columnChecklist.className.includes('lg:grid-cols-3'));
+  const columnSearch = view.getByRole('textbox', { name: texts.selectionSearchLabel });
+  assert.equal(columnSearch.placeholder, 'Buscar columna');
+  const columnControlsRow = columnSearch.parentElement.parentElement;
+  assert.ok(columnControlsRow.contains(columnSelectAll));
+  assert.ok(columnControlsRow.contains(columnClear));
+  fireEvent.change(columnSearch, { target: { value: 'AMOUNT' } });
+  assert.ok(view.getByText('Amount'));
+  assert.equal(view.queryByText(longColumnLabel), null);
+  fireEvent.change(columnSearch, { target: { value: 'sin-coincidencias' } });
+  assert.ok(view.getByText(texts.selectionSearchNoResults));
+  fireEvent.click(
+    view.getByRole('button', { name: getLocaleTexts().common.ariaLabels.clearSearch })
+  );
+  assert.ok(view.getByText(longColumnLabel));
+
+  fireEvent.click(columnSelectAll);
+  assert.deepEqual(view.state().hiddenColumnKeys, []);
+  assert.ok(view.getByText(longColumnLabel).classList.contains('truncate'));
+  fireEvent.click(columnClear);
+  assert.deepEqual(view.state().hiddenColumnKeys, ['long', 'amount']);
+  assert.ok(columnCircle().classList.contains('bg-[var(--color-error)]'));
+  assert.ok(view.getByText(texts.filterValidation.columnsRequired));
+  fireEvent.click(view.getByRole('checkbox', { name: longColumnLabel }));
+  assert.ok(columnCircle().classList.contains('bg-[var(--color-info)]'));
+
+  cleanup();
+  const loadingView = mount({
+    dateFilters: [{ key: 'createdAt', name: 'Created', type: 'date' }],
+    canComparePreviousYear: true,
+    comparisonYearsLoading: true,
+    startDateInput: `01/01/${currentYear}`,
+    endDateInput: `31/12/${currentYear}`,
+  });
+  const loadingStatus = loadingView.getByRole('status', {
+    name: texts.comparisonYearsLoading,
+  });
+  assert.ok(loadingStatus.querySelectorAll('[data-slot="skeleton"]').length > 8);
+  const loadingActions = [
+    loadingView.getByRole('button', { name: texts.comparisonYearsSelectAll }),
+    loadingView.getByRole('button', { name: texts.comparisonYearsClear }),
+  ];
+  assert.ok(loadingActions.every((button) => button.disabled));
+  assert.ok(loadingActions.every((button) => button.querySelector('svg')));
+});
+
+test('sections follow filtering, grouping, ranking, pivoting and visibility order', () => {
+  const view = mount({
+    pivotOptions: [{ key: 'region', name: 'Region', type: 'category', tableName: 'test' }],
+    columns: [{ key: 'amount', label: 'Amount' }],
+  });
+  const sections = [
+    labels.filtersTitle,
+    labels.groupingTitle,
+    texts.rankingTitle,
+    labels.pivotBy,
+    texts.columnVisibility,
+  ];
+  const triggers = [...view.baseElement.querySelectorAll('[data-slot="collapsible-trigger"]')];
+  const sectionTriggers = triggers.filter((trigger) =>
+    sections.some((section) => trigger.textContent.includes(section))
+  );
+  assert.equal(sectionTriggers[0].getAttribute('aria-expanded'), 'true');
+  assert.ok(
+    sectionTriggers.slice(1).every((trigger) => trigger.getAttribute('aria-expanded') === 'false')
+  );
+  const headerTexts = sectionTriggers.map((trigger) => trigger.textContent);
+  const positions = sections.map((section) =>
+    headerTexts.findIndex((text) => text.includes(section))
+  );
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right)
+  );
+  assert.ok(view.getByText(texts.columnVisibilityDescription));
+  const expandedContent = view.baseElement.querySelector('.expandable-list-content .border-t');
+  assert.ok(expandedContent.classList.contains('pb-1.5'));
+  assert.ok(expandedContent.classList.contains('pt-3'));
+  for (const trigger of sectionTriggers) {
+    assert.ok(trigger.querySelector('.rounded-full'));
+    assert.ok(trigger.getAttribute('aria-controls'));
+  }
+  const pivotSection = expandSection(view, labels.pivotBy);
+  const operation = view.getByRole('combobox', { name: labels.pivotAggregation });
+  const rows = view.getByRole('combobox', { name: labels.pivotRowMode });
+  assert.equal(operation.disabled, true);
+  assert.equal(rows.disabled, true);
+  assert.ok(
+    pivotSection.querySelector('.rounded-full').classList.contains('bg-[var(--color-inactive)]')
+  );
+  select(view, labels.pivotBy, 'Region');
+  assert.equal(operation.disabled, false);
+  assert.equal(rows.disabled, false);
+  assert.equal(view.state().pivot.key, 'region');
+  assert.ok(
+    pivotSection.querySelector('.rounded-full').classList.contains('bg-[var(--color-info)]')
+  );
+  cleanup();
+  const groupingOnlyView = mount({ filterParameters: [] });
+  assert.equal(
+    groupingOnlyView
+      .getByRole('button', {
+        name: `${labels.groupingTitle} ${labels.groupingDescription}`,
+      })
+      .getAttribute('aria-expanded'),
+    'true'
+  );
+  groupingOnlyView.updateProps({
+    open: false,
+    dateFilters: [{ key: 'createdAt', type: 'date', required: true }],
+  });
+  groupingOnlyView.updateProps({ open: true });
+  assert.equal(
+    groupingOnlyView
+      .getByRole('button', {
+        name: `${labels.timeTitle} ${labels.timeDescription}`,
+      })
+      .getAttribute('aria-expanded'),
+    'true'
+  );
+});
+
+test('cancel discards ranking and column visibility drafts', () => {
+  let applied = null;
+  const value = {
+    startDateInput: '',
+    endDateInput: '',
+    datePreset: '',
+    customPeriodActive: false,
+    groupBy: [],
+    filters: [],
+    comparisonYears: [],
+    pivot: { key: '', aggregation: 'sum', rowMode: 'detail' },
+    ranking: { mode: 'none', key: '', count: 10 },
+    hiddenColumnKeys: [],
+  };
+  const view = render(
+    React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(ReportAdvancedFilters, {
+        value,
+        onApply: (next) => {
+          applied = next;
+        },
+        triggerLabel: labels.title,
+        dateFilters: [],
+        parameters,
+        getFilterParameters: () => filterParameters,
+        columns: [
+          { key: 'region', label: 'Region' },
+          { key: 'amount', label: 'Amount' },
+        ],
+        datePresetOptions: [],
+        dateLabels: { start: 'Start', end: 'End', period: 'Period' },
+        canComparePreviousYear: false,
+        availableComparisonYears: [],
+        pivotOptions: [],
+        defaultRange: { start: '', end: '' },
+        labels,
+      })
+    )
+  );
+  fireEvent.click(view.getByRole('button', { name: labels.title }));
+  select(view, texts.rankingMode, texts.rankingTop);
+  select(view, texts.rankingBy, 'Amount');
+  expandSection(view, texts.columnVisibility);
+  fireEvent.click(view.getByRole('checkbox', { name: 'Region' }));
+  fireEvent.click(view.getByRole('button', { name: labels.cancel }));
+  assert.equal(applied, null);
+  fireEvent.click(view.getByRole('button', { name: labels.title }));
+  assert.equal(
+    view
+      .getByRole('button', { name: `${labels.filtersTitle} ${labels.filtersDescription}` })
+      .getAttribute('aria-expanded'),
+    'true'
+  );
+  expandSection(view, texts.rankingTitle);
+  assert.ok(view.getByText(texts.rankingNone));
+  expandSection(view, texts.columnVisibility);
+  assert.equal(view.getByRole('checkbox', { name: 'Region' }).checked, true);
+});
+
+test('column totals explains disabled grouping instead of offering incompatible edits', () => {
+  const view = mount({
+    groups: [{ key: 'region', direction: 'asc' }],
+    pivot: { key: 'category', aggregation: 'sum', rowMode: 'columnTotals' },
+  });
+  const groupingSection = expandSection(view, labels.groupingTitle);
+  assert.ok(within(groupingSection).getByText(labels.groupingDisabledByPivot));
+  assert.equal(
+    within(groupingSection).getByRole('button', { name: `${labels.remove} Region` }).disabled,
+    true
+  );
+  assert.equal(
+    within(groupingSection).getByRole('button', { name: labels.addGrouping }).disabled,
+    true
+  );
+  cleanup();
+  let applied;
+  const value = {
+    startDateInput: '',
+    endDateInput: '',
+    datePreset: '',
+    customPeriodActive: false,
+    groupBy: [{ key: 'region', direction: 'desc' }],
+    filters: [],
+    comparisonYears: [],
+    pivot: { key: 'customer', aggregation: 'sum', rowMode: 'columnTotals' },
+    ranking: { mode: 'none', key: '', count: 10 },
+    hiddenColumnKeys: [],
+  };
+  const wrapper = render(
+    React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(ReportAdvancedFilters, {
+        value,
+        onApply: (next) => {
+          applied = next;
+        },
+        triggerLabel: labels.title,
+        dateFilters: [],
+        parameters,
+        pivotOptions: [parameters[1]],
+        columns: [{ key: 'amount', label: 'Amount' }],
+        datePresetOptions: [],
+        dateLabels: { start: 'Start', end: 'End', period: 'Period' },
+        canComparePreviousYear: false,
+        availableComparisonYears: [],
+        defaultRange: { start: '', end: '' },
+        labels,
+      })
+    )
+  );
+  fireEvent.click(wrapper.getByRole('button', { name: labels.title }));
+  fireEvent.click(wrapper.getByRole('button', { name: labels.applyFilters }));
+  assert.deepEqual(applied.groupBy, value.groupBy);
+  assert.deepEqual(applied.pivot, value.pivot);
+});
+
+test('template preview localizes generated fields, omits unsupported dates and loads without an action confirmation', async () => {
+  const services = require('../src/api/reportServices');
+  const storeHooks = require('../src/hooks/useStore');
+  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
+  const { FileText } = require('lucide-react');
+  const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  const originalSelector = storeHooks.useAppSelector;
+  const originalServices = {
+    fetchReportTemplates: services.fetchReportTemplates,
+    fetchReportSnapshots: services.fetchReportSnapshots,
+    fetchReports: services.fetchReports,
+  };
+  const sources = [{ id: 'source-a', name: 'Fuente A', typeOfOrigin: 'quickbooks_desktop' }];
+  const template = {
+    id: 'template-a',
+    name: 'Reporte ABC',
+    externalDbId: 'source-a',
+    reportKey: 'customer-list',
+    filters: {
+      startDate: '12-04-2026',
+      endDate: '12-10-2026',
+      currency: 'ALL',
+      groupBy: [{ key: 'route', direction: 'asc' }],
+    },
+    visibleColumns: ['currency', getGroupColumnKey(0), 'name', 'balance'],
+  };
+  const report = {
+    key: 'customer-list',
+    name: 'Customer list',
+    endpoint: '',
+    filters: [],
+    parameters: [{ key: 'route', name: 'Route', type: 'text', tableName: 'Customer' }],
+    columns: [
+      { key: 'name', label: 'Name' },
+      { key: 'balance', label: 'Balance', type: 'number' },
+    ],
+  };
+  const requests = [];
+  storeHooks.useAppSelector = (selector) =>
+    selector === selectNormalizedDataSources ? sources : false;
+  services.fetchReportTemplates = async () => [template];
+  services.fetchReportSnapshots = async () => [];
+  services.fetchReports = async () => ({ reports: [report] });
+  try {
+    const locale = getLocaleTexts();
+    const view = render(
+      React.createElement(
+        TooltipProvider,
+        null,
+        React.createElement(ReportViewer, {
+          labels: texts,
+          commonLabels: { ...locale.common, ...locale.pages.dataViewer },
+          icon: FileText,
+          reportAliases: {
+            'customer-list': {
+              name: 'Listado de clientes',
+              parameters: { route: 'Ruta' },
+              columns: { name: 'Nombre', balance: 'Saldo' },
+            },
+          },
+          createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+          exportReport: async (_report, request) => {
+            requests.push(request);
+            return {
+              report: 'customer-list',
+              filters: {},
+              data: [{ name: 'Ana', balance: 10, currency: 'CRC', route: 'R1' }],
+            };
+          },
+        })
+      )
+    );
+    fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+    fireEvent.click(view.getByRole('menuitem', { name: texts.viewSavedTemplates }));
+    await waitFor(() =>
+      assert.ok(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }))
+    );
+    expandSection(view, template.name);
+    await waitFor(() => assert.ok(view.getByText('Moneda, Ruta, Nombre, Saldo')));
+    assert.ok(view.getByText('1. Ruta (\u2191)'));
+    assert.equal(view.queryByText(texts.savedDateRange), null);
+    fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }));
+    const preview = view.getByRole('dialog');
+    assert.ok(within(preview).getAllByRole('heading', { name: texts.loadTemplate }).length);
+    assert.equal(view.queryByText(locale.common.confirmModal.actionTitle), null);
+    assert.equal(within(preview).queryByText(texts.savedDateRange), null);
+    fireEvent.click(within(preview).getByRole('button', { name: texts.confirmLoadTemplate }));
+    await waitFor(() => assert.ok(requests.length));
+    assert.deepEqual(requests[0].filters, {});
+    assert.equal(view.queryByText(locale.common.confirmModal.actionTitle), null);
+  } finally {
+    cleanup();
+    storeHooks.useAppSelector = originalSelector;
+    Object.assign(services, originalServices);
+  }
+});
+
+test('customer list groups by province in the viewer and retains grouping when filtering', () => {
+  const customerParameters = [
+    { key: 'location.provincia', name: 'Provincia', type: 'text', tableName: 'Customer' },
+    { key: 'location.canton', name: 'Canton', type: 'text', tableName: 'Customer' },
+  ];
+  const report = {
+    key: 'customer-list',
+    name: 'customer-list',
+    endpoint: '/reports/customer-list/run',
+    filters: [],
+    parameters: customerParameters,
+    columns: [
+      { key: 'groupValue', label: 'Grupo' },
+      { key: 'name', label: 'Cliente' },
+      { key: 'balance', label: 'Saldo', type: 'number' },
+    ],
+  };
+  const sourceRows = [
+    {
+      name: 'Ana',
+      balance: 100,
+      currency: 'CRC',
+      location: {
+        provinceId: 2,
+        cantonId: 201,
+        districtId: 20101,
+        provincia: 'Alajuela',
+        canton: 'Alajuela',
+        distrito: 'Alajuela',
+      },
+    },
+    {
+      name: 'Beto',
+      balance: 20,
+      currency: 'CRC',
+      location: {
+        provinceId: 4,
+        cantonId: 401,
+        districtId: 40101,
+        provincia: 'Heredia',
+        canton: 'Heredia',
+        distrito: 'Heredia',
+      },
+    },
+  ];
+  function ViewerHarness() {
+    const [value, setValue] = React.useState({
+      startDateInput: '',
+      endDateInput: '',
+      datePreset: '',
+      customPeriodActive: false,
+      groupBy: [],
+      filters: [],
+      comparisonYears: [],
+      pivot: { key: '', aggregation: 'sum', rowMode: 'detail' },
+    });
+    const columns = buildReportColumns(report, value.groupBy, new Intl.NumberFormat('en-US'), true);
+    const filteredRows = applyLocalFilters(sourceRows, { filters: value.filters, search: '' });
+    const rows = buildLocalReportRows(
+      filteredRows,
+      {
+        groupBy: value.groupBy,
+        sortState: null,
+        groupTotalLabel: 'Total',
+        emptyGroupLabel: '-',
+      },
+      columns
+    );
+    return React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(ReportAdvancedFilters, {
+        value,
+        onApply: setValue,
+        triggerLabel: labels.title,
+        dateFilters: [],
+        parameters: customerParameters,
+        getFilterParameters: () => customerParameters,
+        datePresetOptions: [],
+        dateLabels: { start: 'Start', end: 'End', period: 'Period' },
+        canComparePreviousYear: false,
+        availableComparisonYears: [],
+        pivotOptions: [],
+        defaultRange: { start: '', end: '' },
+        labels,
+      }),
+      React.createElement(ReportResults, {
+        error: null,
+        selected: true,
+        hasDateError: false,
+        rowCount: sourceRows.length,
+        filteredRowCount: rows.length,
+        columns,
+        rows,
+        summary: null,
+        loading: false,
+        emptyText: 'Empty',
+        initialStateText: 'Select',
+        loadingText: 'Loading',
+        boolLabels: { true: 'True', false: 'False' },
+        sortLabels: { ascending: 'Ascending', descending: 'Descending', unsorted: 'Unsorted' },
+        sortStates: [],
+        persistentSortKeys: [],
+        onSortColumnChange() {},
+        currentPage: 1,
+        totalPages: 0,
+        onPageChange() {},
+        pagination: {},
+      })
+    );
+  }
+  const view = render(React.createElement(ViewerHarness));
+  fireEvent.click(view.getByRole('button', { name: labels.title }));
+  select(view, labels.groupBy, 'Provincia');
+  fireEvent.click(view.getByRole('button', { name: labels.applyFilters }));
+  assert.ok(view.getByRole('columnheader', { name: /Provincia/ }));
+  assert.ok(view.getByRole('cell', { name: 'Alajuela' }));
+  assert.ok(view.getByRole('cell', { name: /^Total Alajuela/ }));
+  assert.ok(view.getByRole('cell', { name: /^Total Heredia/ }));
+  fireEvent.click(view.getByRole('button', { name: labels.title }));
+  select(view, labels.groupBy, 'Canton');
+  fireEvent.click(view.getByRole('button', { name: labels.cancel }));
+  fireEvent.click(view.getByRole('button', { name: labels.title }));
+  select(view, labels.filterBy, 'Provincia');
+  fireEvent.change(
+    view.getByRole('textbox', { name: `${labels.filterValuePlaceholder} Provincia` }),
+    {
+      target: { value: 'Alajuela' },
+    }
+  );
+  fireEvent.click(view.getByRole('button', { name: labels.applyFilters }));
+  assert.ok(view.getByRole('columnheader', { name: /Provincia/ }));
+  assert.equal(view.queryByRole('columnheader', { name: /Canton/ }), null);
+  assert.ok(view.getByRole('cell', { name: /^Total Alajuela/ }));
+  assert.equal(view.queryByRole('cell', { name: 'Heredia' }), null);
+  assert.equal(view.queryByRole('cell', { name: /^Total Heredia/ }), null);
+});

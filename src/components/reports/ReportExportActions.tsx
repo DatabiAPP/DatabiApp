@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Download, FileDown, FileSpreadsheet, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActionButton } from '@/components/ui/action-button';
-import { FloatingActionButton } from '@/components/floatingActionButton';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -112,9 +111,12 @@ export default function ReportExportActions({
       <div className="md:hidden">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <FloatingActionButton
-              icon={Download}
-              ariaLabel={exportLabel}
+            <ActionButton
+              variant="primary"
+              shape="circle"
+              className="fixed bottom-6 right-6 shadow-lg"
+              icon={<Download />}
+              aria-label={exportLabel}
               disabled={disabled || activeFormat !== null || !hasExportableSections}
             />
           </DropdownMenuTrigger>

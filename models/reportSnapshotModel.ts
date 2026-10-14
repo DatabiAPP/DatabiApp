@@ -1,6 +1,7 @@
 import mongoose, { Schema, type Document, type Model } from 'mongoose';
+import type { ReportSnapshotExportSection, ReportSnapshotStatus } from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
-export type ReportSnapshotStatus = 'pending' | 'completed' | 'failed';
+export type { ReportSnapshotStatus } from '@ikxvxn/databi-sharedtypes';
 
 export interface IReportSnapshot extends Document {
   companyId: mongoose.Types.ObjectId;
@@ -11,18 +12,9 @@ export interface IReportSnapshot extends Document {
   reportName: string;
   filters: Record<string, unknown>;
   visibleColumns: string[];
-  exportRows?: Record<string, unknown>[];
-  exportColumns?: Array<{
-    key: string;
-    label: string;
-    format?: 'currency' | 'number' | 'percent';
-  }>;
-  exportSections?: Array<{
-    title: string;
-    columns: Array<{ key: string; label: string }>;
-    rows: Record<string, unknown>[];
-    kind?: 'table' | 'comparison';
-  }>;
+  exportRows?: ReportSnapshotExportSection['rows'];
+  exportColumns?: ReportSnapshotExportSection['columns'];
+  exportSections?: ReportSnapshotExportSection[];
   format: ReportTemplateSnapshotFormat;
   status: ReportSnapshotStatus;
   fileUrl?: string;
@@ -47,11 +39,22 @@ const ReportSnapshotSchema = new Schema<IReportSnapshot>(
     visibleColumns: { type: [String], required: true, default: [] },
     exportRows: { type: [Schema.Types.Mixed] },
     exportColumns: {
-      type: [{ key: String, label: String, format: { type: String, enum: ['currency', 'number', 'percent'] } }],
+      type: [
+        {
+          key: String,
+          label: String,
+          format: { type: String, enum: ['currency', 'number', 'percent'] },
+        },
+      ],
     },
     exportSections: { type: [Schema.Types.Mixed] },
     format: { type: String, enum: ['xlsx', 'pdf'], required: true },
-    status: { type: String, enum: ['pending', 'completed', 'failed'], required: true, default: 'pending' },
+    status: {
+      type: String,
+      enum: ['pending', 'completed', 'failed'],
+      required: true,
+      default: 'pending',
+    },
     fileUrl: { type: String },
     fileName: { type: String },
     fileSize: { type: Number },

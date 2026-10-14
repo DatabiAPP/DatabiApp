@@ -25,11 +25,7 @@ import type {
   ServerReportDefinition,
   ServerReportParameterDefinition,
 } from '../reports/reportTypes.js';
-import type {
-  ClientReportsResponse,
-  IExternalDb,
-  ReportDefinition,
-} from '@ikxvxn/databi-sharedtypes';
+import type { ClientReportsResponse, IExternalDb } from '@ikxvxn/databi-sharedtypes';
 import {
   defaultTablesByExternalDb,
   getGeneralInfoSchema,

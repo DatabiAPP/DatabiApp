@@ -5,6 +5,8 @@ import { resolveOriginKey } from '../../utils/modelUtils.js';
 import { buildReportSummary } from '../reportSummary.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
 import { normalizeCurrency } from '../currency.js';
+import { GeoDataCache } from '../../utils/geoDataCache.js';
+import type { IGeoRef } from '@ikxvxn/databi-sharedtypes';
 import type mongoose from 'mongoose';
 import type { ReportStrategy } from '../reportTypes.js';
 
@@ -20,6 +22,7 @@ export interface CustomerListReportRow {
   balance: number;
   creditLimit: number;
   available: number;
+  location?: (IGeoRef & { provincia?: string; canton?: string; distrito?: string }) | null;
   groupValue?: string;
   rowType?: 'detail' | 'subtotal';
 }
@@ -213,9 +216,34 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       const detailRows = await model
         .aggregate<CustomerListReportRow>(pipeline as unknown as mongoose.PipelineStage[])
         .exec();
+      const geoCache = GeoDataCache.getInstance();
+      if (detailRows.some(row => row.location)) await geoCache.ensureLoaded();
+      const geoGroupPart = groupBy === 'location.provincia' ? 'provincia'
+        : groupBy === 'location.canton' ? 'canton'
+        : groupBy === 'location.distrito' ? 'distrito' : null;
       detailRows.forEach(row => {
         row.currency = normalizeCurrency(row.currency, context.lang);
+        if (row.location) {
+          const ancestry = geoCache.resolveGeoRefToAncestry(row.location);
+          if (ancestry) {
+            row.location = {
+              ...row.location,
+              provincia: ancestry.provincia.nombre,
+              canton: ancestry.canton.nombre,
+              distrito: ancestry.distrito.nombre,
+            };
+          }
+        }
+        if (geoGroupPart) {
+          row.groupValue = row.location?.[geoGroupPart] ?? row.groupValue ?? t.REPORT_GROUP_EMPTY_VALUE;
+        }
       });
+      if (geoGroupPart) {
+        detailRows.sort((left, right) =>
+          String(left.groupValue).localeCompare(String(right.groupValue)) ||
+          left.currency.localeCompare(right.currency)
+        );
+      }
       const data = groupBy
         ? addGroupSubtotals(detailRows, {
             total: t.REPORT_GROUP_TOTAL,

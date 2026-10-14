@@ -18,7 +18,7 @@ function sessionOrThrow(req: Request, res: Response) {
 }
 
 export const listTemplates = asyncHandler(async (req, res) => {
-  res.json(await service.listTemplates(sessionOrThrow(req, res), res.locals.lang));
+  res.json(await service.listTemplates(sessionOrThrow(req, res)));
 });
 
 export const createTemplate = asyncHandler(async (req, res) => {
@@ -69,7 +69,7 @@ export const deleteTemplate = asyncHandler(async (req, res) => {
 });
 
 export const listSnapshots = asyncHandler(async (req, res) => {
-  res.json(await service.listSnapshots(sessionOrThrow(req, res), res.locals.lang));
+  res.json(await service.listSnapshots(sessionOrThrow(req, res)));
 });
 
 export const createSnapshot = asyncHandler(async (req, res) => {

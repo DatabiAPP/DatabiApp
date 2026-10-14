@@ -6,7 +6,9 @@ import mongoose from 'mongoose';
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
-const { excelNumberFormat, formatExportText, splitComparisonColumns } = await import('../reports/exportFormat.js');
+const { excelNumberFormat, formatExportText, splitComparisonColumns } = await import(
+  '../reports/exportFormat.js'
+);
 const { default: xlsxStrategy } = await import('../reports/strategies/xlsxSnapshotStrategy.js');
 const { default: pdfStrategy } = await import('../reports/strategies/pdfSnapshotStrategy.js');
 const { default: printStrategy } = await import('../reports/strategies/printSnapshotStrategy.js');
@@ -27,7 +29,12 @@ const rows = [
   { currency: 'Moneda no encontrada', customerName: 'Carla', total: 50, pct: 0 },
 ];
 const context = (sections = [{ title: 'Reporte', columns, rows }]) => ({
-  rows, columns, fileName: 'r.xlsx', reportName: 'Reporte', filters: {}, sections,
+  rows,
+  columns,
+  fileName: 'r.xlsx',
+  reportName: 'Reporte',
+  filters: {},
+  sections,
 });
 
 test('formatExportText: símbolo de la moneda de la fila, es-CR y dos decimales', () => {
@@ -89,7 +96,8 @@ test('Impresión: los importes salen con símbolo', async () => {
 
 test('generateReportFile (Imprimir reporte): las columnas numéricas del reporte llevan símbolo', async () => {
   const result = {
-    report: 'invoices', filters: {},
+    report: 'invoices',
+    filters: {},
     data: [{ customerName: 'Ana', currency: 'CRC', subtotal: 9000, iva: 1170, total: 10170 }],
   };
   const file = await generateReportFile('invoices', result, 'print');
@@ -107,18 +115,32 @@ test('Imprimir respeta las secciones visibles, incluidos los años de comparaci�
     { key: 'changePercent_total_2025', label: 'Total · % 2025', format: 'percent' as const },
     { key: 'current_iva', label: 'IVA · Actual', format: 'currency' as const },
   ];
-  const sections = [{
-    title: 'Comparación <2025>',
-    kind: 'comparison' as const,
-    columns: comparisonColumns,
-    rows: [{
-      comparisonLabel: '<script>alert(1)</script>', currency: 'CRC',
-      current_total: 100, previous_total_2025: 50, changePercent_total_2025: 100, current_iva: 13,
-    }],
-  }];
+  const sections = [
+    {
+      title: 'Comparación <2025>',
+      kind: 'comparison' as const,
+      columns: comparisonColumns,
+      rows: [
+        {
+          comparisonLabel: '<script>alert(1)</script>',
+          currency: 'CRC',
+          current_total: 100,
+          previous_total_2025: 50,
+          changePercent_total_2025: 100,
+          current_iva: 13,
+        },
+      ],
+    },
+  ];
   const file = await generateReportFile(
-    'invoices', { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN', total: 999 }] },
-    'print', undefined, undefined, undefined, undefined, sections
+    'invoices',
+    { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN', total: 999 }] },
+    'print',
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    sections
   );
   const html = file.body.toString('utf8');
   assert.ok(!html.includes('ORIGINAL HIDDEN'));
@@ -133,9 +155,21 @@ test('Imprimir respeta las secciones visibles, incluidos los años de comparaci�
 
 test('una comparación vacía se imprime sin volver al reporte original', async () => {
   const file = await generateReportFile(
-    'invoices', { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN' }] },
-    'print', undefined, undefined, undefined, undefined,
-    [{ title: 'Comparación', columns: [{ key: 'comparisonLabel', label: 'Cliente' }], rows: [], kind: 'comparison' }]
+    'invoices',
+    { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN' }] },
+    'print',
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    [
+      {
+        title: 'Comparación',
+        columns: [{ key: 'comparisonLabel', label: 'Cliente' }],
+        rows: [],
+        kind: 'comparison',
+      },
+    ]
   );
   const html = file.body.toString('utf8');
   assert.ok(html.includes('<th>Cliente</th>'));
@@ -146,26 +180,45 @@ test('export-file valida y conserva secciones de impresión como los snapshots',
   const body = {
     externalDbId: '507f1f77bcf86cd799439011',
     format: 'print',
-    sections: [{ title: 'Comparación', columns: [{ key: 'current_total', label: 'Actual', format: 'currency' }], rows: [{ current_total: 100 }] }],
+    sections: [
+      {
+        title: 'Comparación',
+        columns: [{ key: 'current_total', label: 'Actual', format: 'currency' }],
+        rows: [{ current_total: 100 }],
+      },
+    ],
   };
   const parsed = reportSchemas.exportFile.body.parse(body);
   assert.equal(parsed.sections?.[0].columns[0].format, 'currency');
   assert.equal(reportSchemas.exportFile.body.safeParse({ ...body, sections: [] }).success, false);
-  assert.equal(reportSchemas.exportFile.body.safeParse({
-    ...body, sections: [{ ...body.sections[0], columns: [{ key: 'total', label: 'Total', format: 'invented' }] }],
-  }).success, false);
+  assert.equal(
+    reportSchemas.exportFile.body.safeParse({
+      ...body,
+      sections: [
+        { ...body.sections[0], columns: [{ key: 'total', label: 'Total', format: 'invented' }] },
+      ],
+    }).success,
+    false
+  );
 });
 
 test('el esquema de snapshots conserva el formato de cada columna (y rechaza formatos inventados)', () => {
   const body = {
     format: 'pdf',
-    sections: [{ title: 'R', columns: [{ key: 'total', label: 'Total', format: 'currency' }], rows: [{ total: 1 }] }],
+    sections: [
+      {
+        title: 'R',
+        columns: [{ key: 'total', label: 'Total', format: 'currency' }],
+        rows: [{ total: 1 }],
+      },
+    ],
   };
   const parsed = reportTemplateSchemas.createSnapshot.body.parse(body);
   assert.equal(parsed.sections?.[0].columns[0].format, 'currency');
   assert.equal(
     reportTemplateSchemas.createSnapshot.body.safeParse({
-      ...body, sections: [{ ...body.sections[0], columns: [{ key: 'a', label: 'A', format: 'eur' }] }],
+      ...body,
+      sections: [{ ...body.sections[0], columns: [{ key: 'a', label: 'A', format: 'eur' }] }],
     }).success,
     false
   );
@@ -181,20 +234,35 @@ test('comparación ancha: se divide en una tabla por importe con las columnas de
     { key: 'change_iva_2025', label: 'IVA · Variación 2025' },
   ];
   const groups = splitComparisonColumns(columns);
-  assert.deepEqual(groups.map(group => group.title), ['Total', 'IVA']);
-  assert.deepEqual(groups[0].columns.map(column => column.label), ['Comparación', 'Actual', '2025', '% 2025']);
-  assert.deepEqual(groups[1].columns.map(column => column.key), ['comparisonLabel', 'current_iva', 'change_iva_2025']);
+  assert.deepEqual(
+    groups.map(group => group.title),
+    ['Total', 'IVA']
+  );
+  assert.deepEqual(
+    groups[0].columns.map(column => column.label),
+    ['Comparación', 'Actual', '2025', '% 2025']
+  );
+  assert.deepEqual(
+    groups[1].columns.map(column => column.key),
+    ['comparisonLabel', 'current_iva', 'change_iva_2025']
+  );
   assert.equal(splitComparisonColumns([columns[0]]).length, 1);
 });
 
 test('PDF del servidor: una comparación ancha se genera como un documento válido', async () => {
   const wide = [{ key: 'comparisonLabel', label: 'Comparación' }];
-  const row: Record<string, unknown> = { comparisonType: 'row', comparisonLabel: 'Ana', currency: 'CRC' };
+  const row: Record<string, unknown> = {
+    comparisonType: 'row',
+    comparisonLabel: 'Ana',
+    currency: 'CRC',
+  };
   for (const metric of ['subtotal', 'iva', 'total']) {
     wide.push({ key: `current_${metric}`, label: `${metric} · Actual` });
     row[`current_${metric}`] = 10;
   }
-  const file = await pdfStrategy.generate(context([{ title: 'Comparación', columns: wide, rows: [row], kind: 'comparison' } as never]));
+  const file = await pdfStrategy.generate(
+    context([{ title: 'Comparación', columns: wide, rows: [row], kind: 'comparison' } as never])
+  );
   assert.ok(file.body.toString('latin1').startsWith('%PDF'));
 });
 
@@ -209,11 +277,13 @@ test('el modelo de snapshots conserva filas, secciones y formatos de columna par
     visibleColumns: ['total'],
     exportRows: [{ total: 125, currency: 'USD' }],
     exportColumns: [{ key: 'total', label: 'Total', format: 'currency' }],
-    exportSections: [{
-      title: 'Facturas',
-      columns: [{ key: 'total', label: 'Total', format: 'currency' }],
-      rows: [{ total: 125, currency: 'USD' }],
-    }],
+    exportSections: [
+      {
+        title: 'Facturas',
+        columns: [{ key: 'total', label: 'Total', format: 'currency' }],
+        rows: [{ total: 125, currency: 'USD' }],
+      },
+    ],
     format: 'xlsx',
     status: 'pending',
   });

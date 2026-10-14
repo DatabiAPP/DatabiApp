@@ -9,25 +9,15 @@ import { assertUserOwnsCompany, assertUserOwnsExternalDb } from '../utils/author
 import { executeReport } from './reportService.js';
 import { escapeRegex } from '../utils/regexUtils.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
-import type { AuthSession } from '@ikxvxn/databi-sharedtypes';
+import type {
+  AuthSession,
+  CreateReportSnapshotPayload,
+  CreateReportTemplatePayload,
+  ReportSnapshotExportSection,
+} from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
 
-interface TemplateInput {
-  name?: string;
-  module?: string;
-  reportKey?: string;
-  externalDbId?: string;
-  filters?: Record<string, unknown>;
-  visibleColumns?: string[];
-  exportRows?: Record<string, unknown>[];
-  exportColumns?: Array<{ key: string; label: string }>;
-  exportSections?: Array<{
-    title: string;
-    columns: Array<{ key: string; label: string }>;
-    rows: Record<string, unknown>[];
-    kind?: 'table' | 'comparison';
-  }>;
-}
+type TemplateInput = Partial<CreateReportTemplatePayload>;
 
 function objectId(value: string | undefined, message: string) {
   assertOrThrow(value && Types.ObjectId.isValid(value), 400, message);
@@ -54,7 +44,7 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
   assertOrThrow(input.reportKey, 400, t.ERR_REQUIRED_FIELD('reportKey'));
   const externalDbId = objectId(input.externalDbId, t.ERR_EXTERNAL_DB_ID_INVALID);
   await assertUserOwnsExternalDb(session, String(externalDbId), lang);
-  const externalDb = (await (await import('../models/externalDbModel.js')).default
+  const externalDb = (await ExternalDb
     .findById(externalDbId)
     .select('companyId')
     .lean()
@@ -77,7 +67,7 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
   });
 }
 
-export async function listTemplates(session: AuthSession, lang?: string) {
+export async function listTemplates(session: AuthSession) {
   return ReportTemplate.find({ companyId: { $in: session.user.companyIds } })
     .sort({ updatedAt: -1 })
     .lean()
@@ -97,13 +87,20 @@ export async function updateTemplate(
   const template = await getTemplateForSession(id, session, lang);
   if (input.externalDbId && input.externalDbId !== String(template.externalDbId)) {
     await assertUserOwnsExternalDb(session, input.externalDbId, lang);
-    const externalDb = (await (await import('../models/externalDbModel.js')).default
+    const externalDb = (await ExternalDb
       .findById(input.externalDbId)
       .select('companyId')
       .lean()
       .exec()) as { companyId: Types.ObjectId } | null;
-    assertOrThrow(externalDb && String(externalDb.companyId) === String(template.companyId), 403, getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED);
-    template.externalDbId = objectId(input.externalDbId, getServerTexts(lang).ERR_EXTERNAL_DB_ID_INVALID);
+    assertOrThrow(
+      externalDb && String(externalDb.companyId) === String(template.companyId),
+      403,
+      getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED
+    );
+    template.externalDbId = objectId(
+      input.externalDbId,
+      getServerTexts(lang).ERR_EXTERNAL_DB_ID_INVALID
+    );
   }
   if (input.name !== undefined) template.name = input.name.trim();
   if (input.module !== undefined) template.module = input.module.trim();
@@ -124,25 +121,10 @@ export async function deleteTemplate(id: string, session: AuthSession, lang?: st
 }
 
 export async function createSnapshot(
-  input: {
-    templateId?: string;
-    reportKey?: string;
-    externalDbId?: string;
-    reportName?: string;
-    filters?: Record<string, unknown>;
-    visibleColumns?: string[];
-    exportRows?: Record<string, unknown>[];
-    exportColumns?: Array<{
-      key: string;
-      label: string;
-      format?: 'currency' | 'number' | 'percent';
-    }>;
-    exportSections?: Array<{
-      title: string;
-      columns: Array<{ key: string; label: string }>;
-      rows: Record<string, unknown>[];
-      kind?: 'table' | 'comparison';
-    }>;
+  input: Omit<CreateReportSnapshotPayload, 'format' | 'rows' | 'columns' | 'sections'> & {
+    exportRows?: ReportSnapshotExportSection['rows'];
+    exportColumns?: ReportSnapshotExportSection['columns'];
+    exportSections?: ReportSnapshotExportSection[];
   },
   format: ReportTemplateSnapshotFormat,
   session: AuthSession,
@@ -169,7 +151,10 @@ export async function createSnapshot(
     assertOrThrow(requestedReportKey, 400, texts.ERR_REQUIRED_FIELD('reportKey'));
     externalDbId = objectId(input.externalDbId, texts.ERR_EXTERNAL_DB_ID_INVALID);
     await assertUserOwnsExternalDb(session, String(externalDbId), lang);
-    const externalDb = await ExternalDb.findById(externalDbId).select('companyId').lean().exec() as {
+    const externalDb = (await ExternalDb.findById(externalDbId)
+      .select('companyId')
+      .lean()
+      .exec()) as {
       companyId: Types.ObjectId;
     } | null;
     assertOrThrow(externalDb, 404, texts.REPORT_EXTERNAL_DB_NOT_FOUND);
@@ -200,12 +185,7 @@ export async function createSnapshot(
 export async function processSnapshot(
   snapshotId: string,
   lang?: string,
-  requestSections?: Array<{
-    title: string;
-    columns: Array<{ key: string; label: string }>;
-    rows: Record<string, unknown>[];
-    kind?: 'table' | 'comparison';
-  }>
+  requestSections?: ReportSnapshotExportSection[]
 ) {
   const texts = getServerTexts(lang);
   const snapshot = await ReportSnapshot.findById(snapshotId);
@@ -233,16 +213,17 @@ export async function processSnapshot(
   assertOrThrow(reportKey && externalDbId, 500, texts.REPORT_TEMPLATE_NOT_FOUND);
 
   try {
-    const result = exportRows && exportColumns
-      ? { report: reportKey, filters, data: exportRows }
-      : await executeReport(
-          reportKey,
-          String(externalDbId),
-          String(snapshot.requestedBy),
-          filters,
-          lang,
-          { paginate: false }
-        );
+    const result =
+      exportRows && exportColumns
+        ? { report: reportKey, filters, data: exportRows }
+        : await executeReport(
+            reportKey,
+            String(externalDbId),
+            String(snapshot.requestedBy),
+            filters,
+            lang,
+            { paginate: false }
+          );
     const file = await generateReportFile(
       reportKey,
       result,
@@ -282,7 +263,7 @@ export async function processSnapshot(
   return snapshot;
 }
 
-export async function listSnapshots(session: AuthSession, lang?: string) {
+export async function listSnapshots(session: AuthSession) {
   const snapshots = await ReportSnapshot.find({ companyId: { $in: session.user.companyIds } })
     .sort({ createdAt: -1 })
     .lean()

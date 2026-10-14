@@ -58,6 +58,8 @@ export interface ReportParameterDefinition {
 }
 
 export enum ReportFilterOperatorEnum {
+  isEmpty = "isEmpty",
+  isNotEmpty = "isNotEmpty",
   equals = "equals",
   notEquals = "notEquals",
   greaterThan = "greaterThan",
@@ -124,25 +126,39 @@ export interface ReportPivotFilterValue {
 }
 
 export function getReportFilterOperators(type: string): readonly ReportFilterOperator[] {
-  if (isNumericParameterType(type)) return reportNumericFilterOperators;
-  if (type.toLowerCase() === "boolean") return [ReportFilterOperatorEnum.equals, ReportFilterOperatorEnum.notEquals];
-  return reportTextFilterOperators;
+  const operators = isNumericParameterType(type)
+    ? reportNumericFilterOperators
+    : type.toLowerCase() === "boolean"
+      ? [ReportFilterOperatorEnum.equals, ReportFilterOperatorEnum.notEquals]
+      : reportTextFilterOperators;
+  return [...operators, ReportFilterOperatorEnum.isEmpty, ReportFilterOperatorEnum.isNotEmpty];
 }
 
 export function isValidReportFilter(filter: ReportFilterState, type?: string): boolean {
-  if (!filter.key.trim() || !filter.value.trim()) return false;
+  if (!filter.key.trim()) return false;
+  if (filter.operator === ReportFilterOperatorEnum.isEmpty || filter.operator === ReportFilterOperatorEnum.isNotEmpty) return true;
+  if (!filter.value.trim()) return false;
   const operators: readonly ReportFilterOperator[] = type
     ? getReportFilterOperators(type)
     : Object.values(ReportFilterOperatorEnum);
   if (!operators.includes(filter.operator)) return false;
-  const numeric = type ? isNumericParameterType(type) : reportNumericFilterOperators
-    .filter((operator) => operator !== ReportFilterOperatorEnum.equals && operator !== ReportFilterOperatorEnum.notEquals)
-    .some((operator) => operator === filter.operator);
+  const numeric = type
+    ? isNumericParameterType(type)
+    : reportNumericFilterOperators
+        .filter(
+          (operator) =>
+            operator !== ReportFilterOperatorEnum.equals &&
+            operator !== ReportFilterOperatorEnum.notEquals
+        )
+        .some((operator) => operator === filter.operator);
   if (numeric && !Number.isFinite(Number(filter.value))) return false;
   if (type?.toLowerCase() === "boolean" && !["true", "false"].includes(filter.value)) return false;
   if (filter.operator !== ReportFilterOperatorEnum.between) return true;
-  return Boolean(filter.secondValue?.trim()) &&
-    Number.isFinite(Number(filter.secondValue)) && Number(filter.value) <= Number(filter.secondValue);
+  return (
+    Boolean(filter.secondValue?.trim()) &&
+    Number.isFinite(Number(filter.secondValue)) &&
+    Number(filter.value) <= Number(filter.secondValue)
+  );
 }
 
 export function getReportActiveGroups(
@@ -153,6 +169,14 @@ export function getReportActiveGroups(
   return groups.filter((group) => group.key !== pivot.key);
 }
 
+export interface ReportRanking {
+  mode: "none" | "top" | "bottom";
+  key: string;
+  count: number;
+}
+
+export type ReportRowVisibility = "all" | "totals" | "subtotals";
+
 export interface ReportViewConfiguration {
   groupBy: ReportSortState[];
   filterBy: ReportFilterState[];
@@ -160,6 +184,9 @@ export interface ReportViewConfiguration {
   pivotAggregation: `${ReportPivotAggregationEnum.sum}`;
   pivotRowMode: ReportPivotFilterValue["rowMode"];
   comparisonYears: number[];
+  ranking: ReportRanking;
+  hiddenColumnKeys: string[];
+  rowVisibility: ReportRowVisibility;
 }
 
 export function normalizeReportViewConfiguration(
@@ -172,35 +199,80 @@ export function normalizeReportViewConfiguration(
   const groupBy: ReportSortState[] = [];
   if (Array.isArray(filters.groupBy)) {
     for (const group of filters.groupBy) {
-      if (!isRecord(group) || typeof group.key !== "string" || !group.key.trim() ||
+      if (
+        !isRecord(group) ||
+        typeof group.key !== "string" ||
+        !group.key.trim() ||
         (group.direction !== "asc" && group.direction !== "desc") ||
-        groupBy.some((item) => item.key === group.key)) continue;
+        groupBy.some((item) => item.key === group.key)
+      )
+        continue;
       groupBy.push({ key: group.key, direction: group.direction });
     }
   }
   const filterBy: ReportFilterState[] = [];
   if (Array.isArray(filters.filterBy)) {
     for (const filter of filters.filterBy) {
-      if (!isRecord(filter) || typeof filter.key !== "string" ||
-        typeof filter.operator !== "string" || typeof filter.value !== "string" ||
-        (filter.secondValue !== undefined && typeof filter.secondValue !== "string")) continue;
-      const operator = Object.values(ReportFilterOperatorEnum)
-        .find((candidate) => candidate === filter.operator);
+      if (
+        !isRecord(filter) ||
+        typeof filter.key !== "string" ||
+        typeof filter.operator !== "string" ||
+        typeof filter.value !== "string" ||
+        (filter.secondValue !== undefined && typeof filter.secondValue !== "string")
+      )
+        continue;
+      const operator = Object.values(ReportFilterOperatorEnum).find(
+        (candidate) => candidate === filter.operator
+      );
       if (!operator) continue;
       const condition: ReportFilterState = {
-        key: filter.key, operator, value: filter.value,
+        key: filter.key,
+        operator,
+        value: filter.value,
         ...(typeof filter.secondValue === "string" ? { secondValue: filter.secondValue } : {}),
       };
       if (isValidReportFilter(condition)) filterBy.push(condition);
     }
   }
-  const years = isRecord(filters.comparison) && Array.isArray(filters.comparison.years)
-    ? filters.comparison.years : [];
-  const comparisonYears = [...new Set(years.filter((year): year is number =>
-    typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200))];
+  const years =
+    isRecord(filters.comparison) && Array.isArray(filters.comparison.years)
+      ? filters.comparison.years
+      : [];
+  const comparisonYears = [
+    ...new Set(
+      years.filter(
+        (year): year is number =>
+          typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200
+      )
+    ),
+  ];
+  const rankingValue = filters.ranking;
+  const ranking: ReportRanking = isRecord(rankingValue) &&
+    (rankingValue.mode === "top" || rankingValue.mode === "bottom") &&
+    typeof rankingValue.key === "string" && Boolean(rankingValue.key.trim()) &&
+    typeof rankingValue.count === "number" && Number.isInteger(rankingValue.count) && rankingValue.count > 0
+    ? { mode: rankingValue.mode, key: rankingValue.key, count: rankingValue.count }
+    : { mode: "none", key: "", count: 10 };
+  const hiddenColumnKeys = Array.isArray(filters.hiddenColumnKeys)
+    ? [...new Set(filters.hiddenColumnKeys.filter((key): key is string => typeof key === "string" && Boolean(key.trim())))]
+    : [];
+  const rowVisibility = filters.rowVisibility === "totals" || filters.rowVisibility === "subtotals"
+    ? filters.rowVisibility : "all";
   return {
-    groupBy: comparisonYears.length ? [] : getReportActiveGroups(groupBy, { key: pivotBy, aggregation: ReportPivotAggregationEnum.sum, rowMode: pivotRowMode }),
-    filterBy, pivotBy: comparisonYears.length ? "" : pivotBy, pivotAggregation: ReportPivotAggregationEnum.sum, pivotRowMode,
+    ranking,
+    hiddenColumnKeys,
+    rowVisibility,
+    groupBy: comparisonYears.length
+      ? []
+      : getReportActiveGroups(groupBy, {
+          key: pivotBy,
+          aggregation: ReportPivotAggregationEnum.sum,
+          rowMode: pivotRowMode,
+        }),
+    filterBy,
+    pivotBy: comparisonYears.length ? "" : pivotBy,
+    pivotAggregation: ReportPivotAggregationEnum.sum,
+    pivotRowMode,
     comparisonYears,
   };
 }

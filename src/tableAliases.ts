@@ -1041,8 +1041,7 @@ for (const lang of Object.keys(modelAliasesByLang) as SupportedAliasLang[]) {
         if (parameter.parameterType !== "geolocation" || !parameter.name) continue;
         const parameterAliases = (entry.paramAliases ??= {});
         for (const [field, alias] of Object.entries(modelAliasesByLang[lang].GeoRef.fields ?? {})) {
-          parameterAliases[`${parameter.name}.${field}`] =
-            `${parameterAliases[parameter.name] ?? parameter.name} · ${alias}`;
+          parameterAliases[`${parameter.name}.${field}`] = alias;
         }
       }
     }
@@ -1094,7 +1093,5 @@ export function getTableFieldAlias(
           ?.defaultParams?.find((candidate) => candidate.name === parameterName);
   if (parameter?.parameterType !== "geolocation" || path.length === 0) return undefined;
 
-  const fieldAlias = getModelAliasEntry("GeoRef", lang)?.fields?.[path.join(".")];
-  if (!fieldAlias) return undefined;
-  return `${entry?.paramAliases?.[parameterName] ?? parameterName} · ${fieldAlias}`;
+  return getModelAliasEntry("GeoRef", lang)?.fields?.[path.join(".")];
 }

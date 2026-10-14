@@ -1074,12 +1074,12 @@ export function getModelAliasEntry(modelName: string, lang?: string): ITableAlia
   return modelAliasesByLang[resolveAliasLang(lang)][modelName];
 }
 
-export function getTableFieldAlias(
+export const getTableFieldAlias = (
   origin: TypeOfOriginEnum | undefined,
   tableName: string,
   fieldName: string,
   lang?: string
-): string | undefined {
+): string | undefined => {
   const entry = getTableAliasEntry(origin, tableName, lang);
   const direct = entry?.fields?.[fieldName] ?? entry?.paramAliases?.[fieldName];
   if (direct) return direct;
@@ -1094,4 +1094,4 @@ export function getTableFieldAlias(
   if (parameter?.parameterType !== "geolocation" || path.length === 0) return undefined;
 
   return getModelAliasEntry("GeoRef", lang)?.fields?.[path.join(".")];
-}
+};

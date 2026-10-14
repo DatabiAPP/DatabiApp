@@ -1,6 +1,6 @@
 {
   "name": "@ikxvxn/databi-sharedtypes",
-  "version": "0.0.104",
+  "version": "0.0.105",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test tests/*.test.cjs",
-    "release": "npm whoami || npm login --auth-type=web --browser=false && npm test && npm version patch --no-git-tag-version && npm publish --access public",
+    "release": "(npm whoami || npm login --auth-type=web) && npm test && npm version patch --no-git-tag-version && npm publish --access public",
     "publish:sharedtypes": "npm run release"
   },
   "devDependencies": {

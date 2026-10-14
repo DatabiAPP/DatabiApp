@@ -8,15 +8,26 @@ const {
   ReportFilterOperatorEnum,
   ReportPivotAggregationEnum,
 } = require("../dist/reports.js");
-const { getTableFieldAlias, getTableAliasesForOrigin, getModelAliasEntry } = require("../dist/tableAliases.js");
+const {
+  getTableFieldAlias,
+  getTableAliasesForOrigin,
+  getModelAliasEntry,
+} = require("../dist/tableAliases.js");
 const { defaultTablesByExternalDb } = require("../dist/defaultTablesByExternalDb.js");
 const { TypeOfOriginEnum } = require("../dist/externalDb.js");
 
 test("geographic field labels omit the location prefix", () => {
   const origin = TypeOfOriginEnum.quickbooks_desktop;
-  for (const [field, label] of [["provincia", "Provincia"], ["canton", "Cantón"], ["distrito", "Distrito"]]) {
+  for (const [field, label] of [
+    ["provincia", "Provincia"],
+    ["canton", "Cantón"],
+    ["distrito", "Distrito"],
+  ]) {
     assert.equal(getTableFieldAlias(origin, "Customer", `location.${field}`), label);
-    assert.equal(getTableAliasesForOrigin(origin).Customer.paramAliases[`location.${field}`], label);
+    assert.equal(
+      getTableAliasesForOrigin(origin).Customer.paramAliases[`location.${field}`],
+      label
+    );
   }
   assert.equal(getTableFieldAlias(origin, "Customer", "location.provinceId"), "Id Provincia");
   for (const [originKey, tables] of Object.entries(defaultTablesByExternalDb)) {
@@ -24,7 +35,10 @@ test("geographic field labels omit the location prefix", () => {
       for (const parameter of table.defaultParams ?? []) {
         if (parameter.parameterType !== "geolocation" || !parameter.name) continue;
         for (const [field, label] of Object.entries(getModelAliasEntry("GeoRef").fields)) {
-          assert.equal(getTableFieldAlias(Number(originKey), table.table, `${parameter.name}.${field}`), label);
+          assert.equal(
+            getTableFieldAlias(Number(originKey), table.table, `${parameter.name}.${field}`),
+            label
+          );
         }
       }
     }
@@ -47,13 +61,21 @@ test("operators follow report parameter types", () => {
     assert.ok(!getReportFilterOperators(type).includes("contains"));
   }
   assert.ok(getReportFilterOperators("string").includes("contains"));
-  assert.deepEqual(getReportFilterOperators("boolean"), ["equals", "notEquals", "isEmpty", "isNotEmpty"]);
+  assert.deepEqual(getReportFilterOperators("boolean"), [
+    "equals",
+    "notEquals",
+    "isEmpty",
+    "isNotEmpty",
+  ]);
 });
 
 test("conditions reject empty, incompatible and invalid numeric values", () => {
   for (const type of ["number", "boolean", "category", "geolocation"]) {
     assert.equal(isValidReportFilter({ key: "value", operator: "isEmpty", value: "" }, type), true);
-    assert.equal(isValidReportFilter({ key: "value", operator: "isNotEmpty", value: "" }, type), true);
+    assert.equal(
+      isValidReportFilter({ key: "value", operator: "isNotEmpty", value: "" }, type),
+      true
+    );
   }
   const filter = { key: "amount", operator: "equals", value: "" };
   assert.equal(isValidReportFilter(filter, "number"), false);
@@ -120,7 +142,8 @@ test("legacy and malformed templates normalize without unchecked casts", () => {
   const advanced = normalizeReportViewConfiguration({
     filterBy: [{ key: "country", operator: "isEmpty", value: "" }],
     ranking: { mode: "top", key: "amount", count: 3 },
-    hiddenColumnKeys: ["phone", "phone", null], rowVisibility: "totals",
+    hiddenColumnKeys: ["phone", "phone", null],
+    rowVisibility: "totals",
   });
   assert.equal(advanced.filterBy[0].operator, "isEmpty");
   assert.deepEqual(advanced.ranking, { mode: "top", key: "amount", count: 3 });

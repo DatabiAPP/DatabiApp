@@ -15,10 +15,10 @@ export function isPivotableParameterType(type: string): boolean {
 }
 
 /** Reconoce medidas numericas, incluidos los tipos numeric_discrete y numeric_continuous. */
-export function isNumericParameterType(type: string): boolean {
+export const isNumericParameterType = (type: string): boolean => {
   const normalized = type.toLowerCase();
   return normalized.includes("numeric") || ["number", "decimal", "integer"].includes(normalized);
-}
+};
 
 /** Etiquetas localizadas de un reporte; las claves conservan los identificadores canonicos. */
 export interface ReportAliasDefinition {
@@ -74,6 +74,8 @@ export enum ReportFilterOperatorEnum {
   caseSensitiveEquals = "caseSensitiveEquals",
 }
 
+const reportFilterOperatorValues = Object.values(ReportFilterOperatorEnum);
+
 export const reportNumericFilterOperators = [
   ReportFilterOperatorEnum.equals,
   ReportFilterOperatorEnum.notEquals,
@@ -125,22 +127,22 @@ export interface ReportPivotFilterValue {
   rowMode: "detail" | "columnTotals";
 }
 
-export function getReportFilterOperators(type: string): readonly ReportFilterOperator[] {
+export const getReportFilterOperators = (type: string): readonly ReportFilterOperator[] => {
   const operators = isNumericParameterType(type)
     ? reportNumericFilterOperators
     : type.toLowerCase() === "boolean"
       ? [ReportFilterOperatorEnum.equals, ReportFilterOperatorEnum.notEquals]
       : reportTextFilterOperators;
   return [...operators, ReportFilterOperatorEnum.isEmpty, ReportFilterOperatorEnum.isNotEmpty];
-}
+};
 
-export function isValidReportFilter(filter: ReportFilterState, type?: string): boolean {
+export const isValidReportFilter = (filter: ReportFilterState, type?: string): boolean => {
   if (!filter.key.trim()) return false;
   if (filter.operator === ReportFilterOperatorEnum.isEmpty || filter.operator === ReportFilterOperatorEnum.isNotEmpty) return true;
   if (!filter.value.trim()) return false;
   const operators: readonly ReportFilterOperator[] = type
     ? getReportFilterOperators(type)
-    : Object.values(ReportFilterOperatorEnum);
+    : reportFilterOperatorValues;
   if (!operators.includes(filter.operator)) return false;
   const numeric = type
     ? isNumericParameterType(type)
@@ -159,15 +161,15 @@ export function isValidReportFilter(filter: ReportFilterState, type?: string): b
     Number.isFinite(Number(filter.secondValue)) &&
     Number(filter.value) <= Number(filter.secondValue)
   );
-}
+};
 
-export function getReportActiveGroups(
+export const getReportActiveGroups = (
   groups: ReportSortState[],
   pivot: ReportPivotFilterValue
-): ReportSortState[] {
+): ReportSortState[] => {
   if (pivot.key && pivot.rowMode === "columnTotals") return [];
   return groups.filter((group) => group.key !== pivot.key);
-}
+};
 
 export interface ReportRanking {
   mode: "none" | "top" | "bottom";
@@ -189,14 +191,15 @@ export interface ReportViewConfiguration {
   rowVisibility: ReportRowVisibility;
 }
 
-export function normalizeReportViewConfiguration(
+export const normalizeReportViewConfiguration = (
   filters: Record<string, unknown>
-): ReportViewConfiguration {
+): ReportViewConfiguration => {
   const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === "object" && !Array.isArray(value);
   const pivotBy = typeof filters.pivotBy === "string" ? filters.pivotBy : "";
   const pivotRowMode = filters.pivotRowMode === "columnTotals" ? "columnTotals" : "detail";
   const groupBy: ReportSortState[] = [];
+  const groupKeys = new Set<string>();
   if (Array.isArray(filters.groupBy)) {
     for (const group of filters.groupBy) {
       if (
@@ -204,10 +207,11 @@ export function normalizeReportViewConfiguration(
         typeof group.key !== "string" ||
         !group.key.trim() ||
         (group.direction !== "asc" && group.direction !== "desc") ||
-        groupBy.some((item) => item.key === group.key)
+        groupKeys.has(group.key)
       )
         continue;
       groupBy.push({ key: group.key, direction: group.direction });
+      groupKeys.add(group.key);
     }
   }
   const filterBy: ReportFilterState[] = [];
@@ -221,7 +225,7 @@ export function normalizeReportViewConfiguration(
         (filter.secondValue !== undefined && typeof filter.secondValue !== "string")
       )
         continue;
-      const operator = Object.values(ReportFilterOperatorEnum).find(
+      const operator = reportFilterOperatorValues.find(
         (candidate) => candidate === filter.operator
       );
       if (!operator) continue;
@@ -275,7 +279,7 @@ export function normalizeReportViewConfiguration(
     pivotRowMode,
     comparisonYears,
   };
-}
+};
 
 export interface ReportDefinition {
   key: string;

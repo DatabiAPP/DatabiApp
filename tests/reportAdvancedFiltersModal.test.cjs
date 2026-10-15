@@ -28,6 +28,7 @@ for (const name of [
   'MouseEvent',
   'HTMLInputElement',
   'DocumentFragment',
+  'ShadowRoot',
 ]) {
   globalThis[name] = name === 'window' ? dom.window : dom.window[name];
 }
@@ -51,7 +52,7 @@ dom.window.matchMedia = () => ({
 });
 
 const React = require('react');
-const { render, fireEvent, cleanup, within, waitFor } = require('@testing-library/react');
+const { render, renderHook, act, fireEvent, cleanup, within, waitFor } = require('@testing-library/react');
 const { TooltipProvider } = require('../src/components/ui/tooltip');
 const { ExpandableListItem } = require('../src/components/expandableListItem');
 const Modal = require('../src/components/reports/ReportAdvancedFiltersModal').default;
@@ -87,6 +88,288 @@ const filterParameters = [
 ];
 
 afterEach(cleanup);
+
+function deferredResult() {
+  let resolve;
+  let reject;
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+test('source revalidation keeps the report and filter modal stable and local visibility does not refetch', async (context) => {
+  const services = require('../src/api/reportServices');
+  const storeHooks = require('../src/hooks/useStore');
+  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
+  const { selectSession } = require('../src/store/authSlice');
+  const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  const { FileText } = require('lucide-react');
+  const response = deferredResult();
+  const template = {
+    id: 'template-a', name: 'Guardada', externalDbId: 'source-a', reportKey: 'customer-list',
+    filters: {}, visibleColumns: [], updatedAt: '2026-10-14',
+  };
+  const report = {
+    key: 'customer-list', name: 'Clientes', endpoint: '/customer-list/run', filters: [],
+    parameters: [{ key: 'route', name: 'Ruta', type: 'text', tableName: 'Customer' }],
+    columns: [{ key: 'name', label: 'Nombre' }, { key: 'balance', label: 'Saldo', type: 'number' }],
+  };
+  let sources = [{ id: 'source-a', name: 'Fuente', typeOfOrigin: 0, tables: [{ name: 'Customer', params: [] }] }];
+  let catalogRequests = 0;
+  let reportRequests = 0;
+  let catalogReports = [report];
+  context.mock.method(storeHooks, 'useAppSelector', (selector) =>
+    selector === selectNormalizedDataSources ? sources
+      : selector === selectSession ? { user: { id: 'user-a', companyIds: ['company-a'] } } : false);
+  context.mock.method(services, 'fetchReportTemplates', async () => [template]);
+  context.mock.method(services, 'fetchReportSnapshots', async () => []);
+  context.mock.method(services, 'fetchReports', async () => {
+    catalogRequests += 1;
+    return { reports: catalogReports };
+  });
+  const locale = getLocaleTexts();
+  const element = React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
+    labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
+    reportAliases: {}, createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    exportReport: async () => {
+      reportRequests += 1;
+      return response.promise;
+    },
+  }));
+  const view = render(element);
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  fireEvent.click(view.getByRole('menuitem', { name: texts.viewSavedTemplates }));
+  await waitFor(() => assert.ok(view.getByRole('button', { name: `${texts.loadTemplate}: Guardada` })));
+  fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: Guardada` }));
+  await waitFor(() => assert.equal(view.getByRole('button', { name: texts.confirmLoadTemplate }).disabled, false));
+  fireEvent.click(view.getByRole('button', { name: texts.confirmLoadTemplate }));
+  assert.ok(view.getByText(texts.loading));
+  assert.equal(view.queryByText(texts.noResults), null);
+  await waitFor(() => assert.equal(reportRequests, 1));
+  await act(async () => response.resolve({ data: [{ name: 'Ana', balance: 10, currency: 'CRC' }] }));
+  await waitFor(() => assert.ok(view.getAllByText('Ana').length));
+  fireEvent.click(view.getByRole('button', { name: texts.advancedFilters }));
+  const beforeRefresh = catalogRequests;
+  sources = sources.map((source) => ({ ...source, tables: source.tables.map((table) => ({ ...table, lastSync: '2026-10-14' })) }));
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.ok(view.getByRole('dialog'));
+  assert.ok(view.getByText(texts.groupingTitle));
+  assert.equal(catalogRequests, beforeRefresh);
+  assert.equal(reportRequests, 1);
+  expandSection(view, texts.columnVisibility);
+  fireEvent.click(view.getByRole('checkbox', { name: 'Nombre' }));
+  fireEvent.click(view.getByRole('button', { name: texts.applyFilters }));
+  await act(async () => {});
+  assert.equal(reportRequests, 1);
+  catalogReports = [];
+  sources = sources.map((source) => ({ ...source, tables: [] }));
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  await waitFor(() => assert.equal(catalogRequests, beforeRefresh + 1));
+  await waitFor(() => assert.equal(view.queryByText(texts.loading), null));
+});
+
+test('template queries wait for the session and ignore responses from a previous scope', async (context) => {
+  const services = require('../src/api/reportServices');
+  const { useReportTemplates } = require('../src/hooks/useReportTemplates');
+  const first = deferredResult();
+  const second = deferredResult();
+  let calls = 0;
+  context.mock.method(services, 'fetchReportTemplates', () => (++calls === 1 ? first.promise : second.promise));
+  const hook = renderHook(({ scope }) => useReportTemplates(scope, false), { initialProps: { scope: null } });
+  assert.equal(calls, 0);
+  hook.rerender({ scope: 'user-a' });
+  assert.equal(calls, 1);
+  hook.rerender({ scope: 'user-b' });
+  await act(async () => {
+    second.resolve([{ id: 'new', updatedAt: '2026-10-14' }]);
+    first.resolve([{ id: 'old', updatedAt: '2026-10-13' }]);
+  });
+  assert.deepEqual(hook.result.current.templates.map((item) => item.id), ['new']);
+});
+
+test('a slow template list preserves creations, updates and deletions committed during the request', async (context) => {
+  const services = require('../src/api/reportServices');
+  const { useReportTemplates } = require('../src/hooks/useReportTemplates');
+  const pending = deferredResult();
+  context.mock.method(services, 'fetchReportTemplates', () => pending.promise);
+  const hook = renderHook(() => useReportTemplates('user-a', false));
+  act(() => {
+    hook.result.current.upsert({ id: 'created', name: 'Nueva', updatedAt: '2026-10-14' });
+    hook.result.current.upsert({ id: 'updated', name: 'Actualizada', updatedAt: '2026-10-14' });
+    hook.result.current.remove('deleted');
+  });
+  await act(async () => pending.resolve([
+    { id: 'existing', name: 'Existente', updatedAt: '2026-10-13' },
+    { id: 'updated', name: 'Anterior', updatedAt: '2026-10-12' },
+    { id: 'deleted', name: 'Eliminada', updatedAt: '2026-10-12' },
+  ]));
+  assert.deepEqual(new Set(hook.result.current.templates.map((item) => item.id)), new Set(['created', 'updated', 'existing']));
+  assert.equal(hook.result.current.templates.find((item) => item.id === 'updated').name, 'Actualizada');
+});
+
+test('opening templates retries a failed first load and a refresh failure preserves the list', async (context) => {
+  const services = require('../src/api/reportServices');
+  const { useReportTemplates } = require('../src/hooks/useReportTemplates');
+  let calls = 0;
+  context.mock.method(services, 'fetchReportTemplates', async () => {
+    calls += 1;
+    if (calls !== 2) throw new Error('offline');
+    return [{ id: 'existing', updatedAt: '2026-10-14' }];
+  });
+  const hook = renderHook(({ open }) => useReportTemplates('user-a', open), { initialProps: { open: false } });
+  await waitFor(() => assert.equal(hook.result.current.error, texts.templateListError));
+  hook.rerender({ open: true });
+  await waitFor(() => assert.equal(hook.result.current.templates.length, 1));
+  await act(async () => hook.result.current.refresh());
+  assert.equal(hook.result.current.error, texts.templateListError);
+  assert.equal(hook.result.current.templates[0].id, 'existing');
+});
+
+test('template modal uses shared centered states and distinguishes an error from an empty list', () => {
+  const List = require('../src/components/reports/ReportTemplatesList').default;
+  const props = {
+    open: true, onOpenChange() {}, templates: [], loading: false, labels: texts,
+    idPrefix: 'test', clearSearchLabel: labels.selectionSearchClearLabel,
+    getReportName: () => '', renderSummary: () => null, onLoad() {}, onDelete() {},
+  };
+  const view = render(React.createElement(TooltipProvider, null, React.createElement(List, props)));
+  assert.ok(view.getByText(texts.noTemplates).closest('.flex-1'));
+  const dialog = view.getByRole('dialog');
+  assert.ok(dialog.classList.contains('h-[90vh]'));
+  view.rerender(React.createElement(TooltipProvider, null, React.createElement(List, {
+    ...props, error: texts.templateListError, onRetry() {},
+  })));
+  assert.equal(view.queryByText(texts.noTemplates), null);
+  assert.ok(view.getByRole('alert'));
+  assert.ok(view.getByRole('button', { name: texts.templateRetry }));
+});
+
+test('column visibility search uses the shared no-results component without changing selections', () => {
+  const view = mount({ columns: [{ key: 'amount', label: 'Importe' }], hiddenColumnKeys: [] });
+  expandSection(view, texts.columnVisibility);
+  fireEvent.change(view.getByPlaceholderText(texts.columnVisibilitySearchPlaceholder), { target: { value: 'inexistente' } });
+  const state = view.getByText(texts.selectionSearchNoResults);
+  assert.ok(state.closest('[role="status"]').querySelector('svg'));
+  assert.deepEqual(view.state().hiddenColumnKeys, []);
+});
+
+test('loading takes precedence over empty results and obsolete errors and hides pagination', () => {
+  const props = {
+    error: 'Error anterior', selected: true, hasDateError: false, rowCount: 0,
+    filteredRowCount: 0, columns: [], rows: [], summary: null, loading: true,
+    emptyText: texts.noResults, initialStateText: texts.initialState, loadingText: texts.loading,
+    boolLabels: { true: 'Sí', false: 'No' }, sortLabels: {}, sortStates: [], persistentSortKeys: [],
+    onSortColumnChange() {}, currentPage: 1, totalPages: 3, onPageChange() {}, pagination: {},
+  };
+  const view = render(React.createElement(ReportResults, props));
+  assert.ok(view.getByText(texts.loading));
+  assert.equal(view.queryByText(texts.noResults), null);
+  assert.equal(view.queryByText('Error anterior'), null);
+  assert.equal(view.queryByRole('navigation'), null);
+});
+
+test('binary download timeout covers reading the body, not just receiving headers', async (context) => {
+  const { apiFetchBlob } = require('../src/api/apiClient');
+  context.mock.method(globalThis, 'fetch', async (_url, options) => ({
+    ok: true,
+    blob: () => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+    }),
+  }));
+  await assert.rejects(apiFetchBlob('/report-templates/snapshots/test/download', { timeoutMs: 10 }), {
+    status: 408, message: getLocaleTexts().common.errors.requestTimeout,
+  });
+});
+
+test('snapshot polling never overlaps slow requests and is cancelled on unmount', async (context) => {
+  const services = require('../src/api/reportServices');
+  const storeHooks = require('../src/hooks/useStore');
+  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
+  const { selectSession } = require('../src/store/authSlice');
+  const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  const { FileText } = require('lucide-react');
+  const timers = new Map();
+  let nextTimer = 100000;
+  const originalSetTimeout = window.setTimeout.bind(window);
+  const originalClearTimeout = window.clearTimeout.bind(window);
+  context.mock.method(window, 'setTimeout', (callback, delay, ...args) => {
+    if (delay !== 5000) return originalSetTimeout(callback, delay, ...args);
+    timers.set(++nextTimer, callback);
+    return nextTimer;
+  });
+  context.mock.method(window, 'clearTimeout', (timer) => {
+    if (timers.delete(timer)) return;
+    originalClearTimeout(timer);
+  });
+  context.mock.method(storeHooks, 'useAppSelector', (selector) =>
+    selector === selectNormalizedDataSources ? []
+      : selector === selectSession ? { user: { id: 'user-a', companyIds: ['company-a'] } } : false);
+  context.mock.method(services, 'fetchReportTemplates', async () => []);
+  const pending = deferredResult();
+  const snapshot = { id: 'pending', status: 'pending', createdAt: '2026-10-14', format: 'pdf' };
+  let calls = 0;
+  let signal;
+  context.mock.method(services, 'fetchReportSnapshots', async (requestSignal) => {
+    signal = requestSignal;
+    return ++calls === 1 ? [snapshot] : pending.promise;
+  });
+  const locale = getLocaleTexts();
+  const view = render(React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
+    labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
+    createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    exportReport: async () => ({ data: [] }), reportAliases: {},
+  })));
+  await waitFor(() => assert.equal(timers.size, 1));
+  const [timer, callback] = [...timers][0];
+  timers.delete(timer);
+  act(() => { void callback(); });
+  assert.equal(calls, 2);
+  assert.equal(timers.size, 0);
+  view.unmount();
+  assert.equal(signal.aborted, true);
+  await act(async () => pending.resolve([snapshot]));
+  assert.equal(timers.size, 0);
+});
+
+test('preview opens the downloaded PDF and XLSX and aborts a preview closed during download', async (context) => {
+  const services = require('../src/api/reportServices');
+  const Preview = require('../src/components/reports/ReportFilePreviewDialog').default;
+  const XLSX = require('xlsx');
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Cliente', 'Saldo'], ['Ana', 125]]), 'Clientes');
+  const excel = new Blob([XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })]);
+  const pending = deferredResult();
+  let signal;
+  context.mock.method(services, 'downloadReportSnapshot', async (id, requestSignal) => {
+    signal = requestSignal;
+    if (id === 'pending') return pending.promise;
+    return id === 'pdf' ? new Blob(['%PDF-test'], { type: 'application/pdf' }) : excel;
+  });
+  const createUrl = context.mock.method(URL, 'createObjectURL', () => 'blob:http://localhost/report');
+  const revokeUrl = context.mock.method(URL, 'revokeObjectURL', () => {});
+  const previewLabels = {
+    title: texts.reportFilePreviewTitle, loading: texts.reportFilePreviewLoading,
+    error: texts.reportFilePreviewError, empty: texts.reportFilePreviewEmpty,
+    truncated: texts.reportFilePreviewTruncated, download: texts.reportFileDownload, close: texts.reportFilePreviewClose,
+  };
+  const element = (snapshot) => React.createElement(Preview, {
+    snapshot, labels: previewLabels, onDownload() {}, onClose() {},
+  });
+  const view = render(element({ id: 'pdf', format: 'pdf', reportName: 'PDF' }));
+  await waitFor(() => assert.ok(view.getByTitle('PDF').getAttribute('src').startsWith('blob:')));
+  view.rerender(element({ id: 'xlsx', format: 'xlsx', reportName: 'Excel' }));
+  await waitFor(() => assert.ok(view.getByText('Ana')));
+  assert.ok(view.getByText('125'));
+  assert.equal(revokeUrl.mock.callCount(), 1);
+  view.rerender(element({ id: 'pending', format: 'pdf', reportName: 'Pendiente' }));
+  view.rerender(element(null));
+  assert.equal(signal.aborted, true);
+  await act(async () => pending.resolve(new Blob(['%PDF-late'])));
+  assert.equal(createUrl.mock.callCount(), 1);
+  assert.equal(view.queryByRole('dialog'), null);
+});
 
 function mount(initial = {}) {
   let current;
@@ -357,6 +640,49 @@ test('Enter adds the grouping highlighted with arrow keys', () => {
   assert.equal(scrolledToCustomer, true);
   fireEvent.keyDown(groupSearch, { key: 'Enter' });
   assert.deepEqual(view.state().groups, [{ key: 'customer', direction: 'asc' }]);
+});
+
+test('portalled field lists allow wheel and touch scrolling while the modal keeps the background locked', async () => {
+  const view = mount();
+  for (const [section, label] of [
+    [labels.filtersTitle, labels.filterBy],
+    [labels.groupingTitle, labels.groupBy],
+  ]) {
+    expandSection(view, section);
+    const input = view.getAllByRole('combobox', { name: label })[0];
+    fireEvent.click(input);
+    const listbox = view.getByRole('listbox', { name: label });
+    const option = within(listbox).getAllByRole('option')[0];
+    Object.defineProperties(listbox, {
+      clientHeight: { configurable: true, value: 100 },
+      scrollHeight: { configurable: true, value: 500 },
+    });
+    listbox.scrollTop = 100;
+    await act(async () => {});
+    const wheel = new dom.window.WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY: 80,
+    });
+    fireEvent(option, wheel);
+    assert.equal(wheel.defaultPrevented, false, `${label}: wheel must reach native scrolling`);
+    fireEvent.touchStart(option, {
+      touches: [{ clientX: 0, clientY: 100 }],
+      changedTouches: [{ clientX: 0, clientY: 100 }],
+    });
+    const touch = new dom.window.Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperties(touch, {
+      touches: { value: [{ clientX: 0, clientY: 20 }] },
+      changedTouches: { value: [{ clientX: 0, clientY: 20 }] },
+    });
+    fireEvent(option, touch);
+    assert.equal(touch.defaultPrevented, false, `${label}: touch must reach native scrolling`);
+    const backgroundWheel = new dom.window.WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY: 80,
+    });
+    fireEvent(document.body, backgroundWheel);
+    assert.equal(backgroundWheel.defaultPrevented, true, 'the page remains locked behind the modal');
+    assert.equal(input.getAttribute('aria-expanded'), 'true');
+    fireEvent.keyDown(input, { key: 'Escape' });
+  }
 });
 
 test('pointer interaction on the listbox scrollbar does not dismiss the popover', () => {
@@ -909,6 +1235,7 @@ test('template preview localizes generated fields, omits unsupported dates and l
   const services = require('../src/api/reportServices');
   const storeHooks = require('../src/hooks/useStore');
   const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
+  const { selectSession } = require('../src/store/authSlice');
   const { FileText } = require('lucide-react');
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const originalSelector = storeHooks.useAppSelector;
@@ -944,7 +1271,8 @@ test('template preview localizes generated fields, omits unsupported dates and l
   };
   const requests = [];
   storeHooks.useAppSelector = (selector) =>
-    selector === selectNormalizedDataSources ? sources : false;
+    selector === selectNormalizedDataSources ? sources
+      : selector === selectSession ? { user: { id: 'user-a', companyIds: ['company-a'] } } : false;
   services.fetchReportTemplates = async () => [template];
   services.fetchReportSnapshots = async () => [];
   services.fetchReports = async () => ({ reports: [report] });

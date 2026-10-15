@@ -1,7 +1,9 @@
 'use client';
 
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
-import { FileInput, FileText, Files, Trash2 } from 'lucide-react';
+import { AlertCircle, FileInput, FileText, Files, SearchX, Trash2 } from 'lucide-react';
+import { TableState } from '@/components/tableState';
+import { Spinner } from '@/components/ui/spinner';
 import type { ReportTemplate } from '@/api/reportServices';
 import SearchableListModalContent from '@/components/appModals/SearchableListModalContent';
 import { ExpandableListItem } from '@/components/expandableListItem';
@@ -21,6 +23,7 @@ interface TemplateListLabels {
   noMatchingTemplates: string;
   loadTemplate: string;
   deleteTemplate: string;
+  templateRetry: string;
 }
 
 interface TemplateRowProps {
@@ -96,6 +99,8 @@ interface ReportTemplatesListProps {
   onOpenChange: (open: boolean) => void;
   templates: ReportTemplate[];
   loading: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   idPrefix: string;
   clearSearchLabel: string;
   labels: TemplateListLabels;
@@ -110,6 +115,8 @@ export default function ReportTemplatesList({
   onOpenChange,
   templates,
   loading,
+  error,
+  onRetry,
   idPrefix,
   clearSearchLabel,
   labels,
@@ -160,12 +167,20 @@ export default function ReportTemplatesList({
           clearAriaLabel: clearSearchLabel,
         }}
       >
+        {error && (
+          <div role="alert" className={`flex flex-col items-center gap-3 p-4 ${templates.length === 0 ? 'min-h-0 flex-1 justify-center' : 'shrink-0'}`}>
+            <TableState icon={<AlertCircle />} text={error} className="h-auto" />
+            {onRetry && <Button variant="outline" onClick={onRetry}>{labels.templateRetry}</Button>}
+          </div>
+        )}
         {loading && templates.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">{labels.loading}</p>
-        ) : visibleTemplates.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            {templates.length === 0 ? labels.noTemplates : labels.noMatchingTemplates}
-          </p>
+          <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={labels.loading} className="min-h-0 flex-1" />
+        ) : error && templates.length === 0 ? null : visibleTemplates.length === 0 ? (
+          <TableState
+            icon={templates.length === 0 ? <Files /> : <SearchX />}
+            text={templates.length === 0 ? labels.noTemplates : labels.noMatchingTemplates}
+            className="min-h-0 flex-1"
+          />
         ) : (
           <div className="flex flex-col gap-2">
             {visibleTemplates.map((template) => (

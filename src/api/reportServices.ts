@@ -73,8 +73,8 @@ export function createReportTemplate(
 }
 
 /** Lista configuraciones autorizadas de la empresa activa. */
-export async function fetchReportTemplates(): Promise<ReportTemplate[]> {
-  const templates = await apiFetch<ReportTemplateApiResponse[]>('/report-templates');
+export async function fetchReportTemplates(signal?: AbortSignal): Promise<ReportTemplate[]> {
+  const templates = await apiFetch<ReportTemplateApiResponse[]>('/report-templates', { signal });
   return templates.map(normalizeReportTemplate);
 }
 
@@ -108,8 +108,8 @@ export function createReportSnapshot(
 }
 
 /** Lista archivos y normaliza sus identificadores para seleccion y descarga. */
-export function fetchReportSnapshots(): Promise<ReportSnapshot[]> {
-  return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots').then((snapshots) =>
+export function fetchReportSnapshots(signal?: AbortSignal): Promise<ReportSnapshot[]> {
+  return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots', { signal }).then((snapshots) =>
     snapshots.map(normalizeReportSnapshot)
   );
 }
@@ -120,8 +120,8 @@ export function deleteReportSnapshot(id: string): Promise<void> {
 }
 
 /** Descarga el binario del archivo; no transforma su contenido. */
-export function downloadReportSnapshot(id: string): Promise<Blob> {
-  return apiFetchBlob(`/report-templates/snapshots/${id}/download`);
+export function downloadReportSnapshot(id: string, signal?: AbortSignal): Promise<Blob> {
+  return apiFetchBlob(`/report-templates/snapshots/${id}/download`, { signal });
 }
 
 export type { InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';

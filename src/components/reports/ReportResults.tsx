@@ -5,6 +5,7 @@ import { AlertCircle, Clipboard, FileText, SearchX } from 'lucide-react';
 import { DataPagination } from '@/components/dataPagination';
 import DataTable from '@/components/tableViewer/DataTable';
 import { TableState } from '@/components/tableState';
+import { Spinner } from '@/components/ui/spinner';
 import type { TableColumn } from '@/types/tableViewer';
 import type { ReportSummary } from '@/api/reportServices';
 import { buildSummaryRows } from '@/components/reports/reportViewUtils';
@@ -51,6 +52,7 @@ function getStateContent({
   filteredRowCount,
   emptyText,
   initialStateText,
+  loadingText,
 }: Pick<
   ReportResultsProps,
   | 'error'
@@ -61,7 +63,9 @@ function getStateContent({
   | 'filteredRowCount'
   | 'emptyText'
   | 'initialStateText'
+  | 'loadingText'
 >): { icon: ReactNode; text: string } | null {
+  if (loading) return { icon: <Spinner className="size-8 text-muted-foreground" />, text: loadingText };
   if (error) return { icon: <AlertCircle />, text: error };
   if (!selected) return { icon: <Clipboard />, text: initialStateText };
   if (hasDateError || (!loading && (rowCount === 0 || filteredRowCount === 0))) {
@@ -102,11 +106,12 @@ export default function ReportResults({
     filteredRowCount,
     emptyText,
     initialStateText,
+    loadingText,
   });
   const summaryRows = buildSummaryRows(columns, summary);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" aria-busy={loading}>
       {stateContent ? (
         <TableState
           icon={stateContent.icon}
@@ -140,7 +145,7 @@ export default function ReportResults({
         </div>
       )}
 
-      {totalPages > 0 && (
+      {!loading && totalPages > 0 && (
         <div className="shrink-0">
           <DataPagination
             currentPage={currentPage}

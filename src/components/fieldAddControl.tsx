@@ -194,6 +194,8 @@ export const SearchableFieldAddControl = ({
             id={listboxId}
             role="listbox"
             aria-label={ariaLabel}
+            onWheel={(event) => event.stopPropagation()}
+            onTouchMove={(event) => event.stopPropagation()}
             className="overflow-x-hidden overflow-y-auto overscroll-contain p-1"
             style={{
               maxHeight: 'min(13rem, var(--radix-popover-content-available-height, 13rem))',

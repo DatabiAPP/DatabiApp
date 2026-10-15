@@ -11,7 +11,7 @@
     "test:report-filters": "node --test tests/reportAdvancedFiltersModal.test.cjs"
   },
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "^0.0.104",
+    "@ikxvxn/databi-sharedtypes": "^0.0.106",
     "@radix-ui/react-avatar": "^1.1.10",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",

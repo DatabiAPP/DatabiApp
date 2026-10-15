@@ -10,6 +10,7 @@ import ModalFooter from '@/components/appModals/ModalFooter';
 import ReportDialogContent from './ReportDialogContent';
 import { Spinner } from '@/components/ui/spinner';
 import { downloadReportSnapshot, type ReportSnapshot } from '@/api/reportServices';
+import { ApiError } from '@/api/apiClient';
 import { toSentenceCase } from '@/lib/utils';
 
 // Cuántas filas se dibujan por hoja. El archivo completo se obtiene con "Descargar".
@@ -68,21 +69,24 @@ export default function ReportFilePreviewDialog({
   onClose,
 }: ReportFilePreviewDialogProps) {
   const [content, setContent] = useState<PreviewContent | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState(0);
   const urlRef = useRef<string | null>(null);
+  const snapshotId = snapshot?.id;
+  const snapshotFormat = snapshot?.format;
 
   useEffect(() => {
-    if (!snapshot) return;
+    if (!snapshotId) return;
     let cancelled = false;
+    const controller = new AbortController();
     setContent(null);
-    setFailed(false);
+    setFailure(null);
     setActiveSheet(0);
 
-    downloadReportSnapshot(snapshot.id)
+    downloadReportSnapshot(snapshotId, controller.signal)
       .then(async (blob) => {
         if (cancelled) return;
-        if (snapshot.format === 'pdf') {
+        if (snapshotFormat === 'pdf') {
           const url = URL.createObjectURL(blob);
           urlRef.current = url;
           setContent({ kind: 'pdf', url });
@@ -91,18 +95,19 @@ export default function ReportFilePreviewDialog({
           if (!cancelled) setContent({ kind: 'xlsx', sheets });
         }
       })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
+      .catch((error: unknown) => {
+        if (!cancelled) setFailure(error instanceof ApiError ? error.message : labels.error);
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
       if (urlRef.current) {
         URL.revokeObjectURL(urlRef.current);
         urlRef.current = null;
       }
     };
-  }, [snapshot]);
+  }, [snapshotId, snapshotFormat, labels.error]);
 
   const sheet = content?.kind === 'xlsx' ? content.sheets[activeSheet] : undefined;
 
@@ -116,9 +121,9 @@ export default function ReportFilePreviewDialog({
       >
 
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-border">
-          {failed ? (
+          {failure ? (
             <p className="p-6 text-sm text-destructive" role="alert">
-              {labels.error}
+              {failure}
             </p>
           ) : !content ? (
             <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">

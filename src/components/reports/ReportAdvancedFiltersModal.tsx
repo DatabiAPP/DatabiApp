@@ -26,10 +26,12 @@ import {
   ListChecks,
   ListX,
   Eye,
+  SearchX,
   type LucideIcon,
 } from 'lucide-react';
 import { Dialog } from '@/components/ui/dialog';
 import SearchableListModalContent from '@/components/appModals/SearchableListModalContent';
+import { TableState } from '@/components/tableState';
 import { SearchInput } from '@/components/searchInput';
 import { SearchableFieldAddControl } from '@/components/fieldAddControl';
 import { ExpandableListItem } from '@/components/expandableListItem';
@@ -271,9 +273,9 @@ const SelectionChecklist = ({
           maxColumns={maxColumns}
         />
       ) : filteredOptions.length === 0 ? (
-        <p className="py-2 text-sm text-muted-foreground" role="status">
-          {noSearchResultsLabel}
-        </p>
+        <div role="status">
+          <TableState icon={<SearchX />} text={noSearchResultsLabel} className="min-h-32" />
+        </div>
       ) : (
         <div
           role="group"

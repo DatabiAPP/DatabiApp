@@ -1,5 +1,6 @@
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import { API_BASE_URL, AUTH_PATH } from '@/config/api';
+import { getLocaleTexts } from '@/i18n';
 
 const LANG = process.env.NEXT_PUBLIC_DEFAULT_LANG || 'es';
 const DEFAULT_API_TIMEOUT_MS = 15_000;
@@ -104,11 +105,16 @@ export async function apiFetchBlob(
 ): Promise<Blob> {
   const { timeoutMs = DEFAULT_API_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort('timeout'), timeoutMs);
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort('timeout');
+  }, timeoutMs);
+  const abortFromExternal = () => controller.abort(externalSignal?.reason);
   if (externalSignal) {
     if (externalSignal.aborted) controller.abort(externalSignal.reason);
     else
-      externalSignal.addEventListener('abort', () => controller.abort(externalSignal.reason), {
+      externalSignal.addEventListener('abort', abortFromExternal, {
         once: true,
       });
   }
@@ -135,8 +141,12 @@ export async function apiFetchBlob(
       }
       throw new ApiError(message, res.status);
     }
-    return res.blob();
+    return await res.blob();
+  } catch (error: unknown) {
+    if (timedOut) throw new ApiError(getLocaleTexts().common.errors.requestTimeout, 408);
+    throw error;
   } finally {
     window.clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', abortFromExternal);
   }
 }

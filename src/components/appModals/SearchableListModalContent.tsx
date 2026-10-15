@@ -27,7 +27,7 @@ export default function SearchableListModalContent({
   children,
 }: SearchableListModalContentProps) {
   return (
-    <DialogContent {...(description ? {} : { 'aria-describedby': undefined })} className="general-modal-container flex min-h-[90vh] max-h-[90vh] w-[95vw] max-w-4xl flex-col overflow-hidden sm:w-full">
+    <DialogContent {...(description ? {} : { 'aria-describedby': undefined })} className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] max-w-4xl flex-col overflow-hidden sm:w-full">
       <DialogHeader className="shrink-0 [&>div>div]:h-auto [&_h2]:break-words">
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <SeccionTitleGroup
@@ -52,7 +52,7 @@ export default function SearchableListModalContent({
             {filters}
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
       </div>
       {footer && <div className="shrink-0">{footer}</div>}
     </DialogContent>

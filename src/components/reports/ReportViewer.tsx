@@ -80,14 +80,16 @@ import {
 } from '@/components/reports/ReportAdvancedFiltersModal';
 import ReportResults from '@/components/reports/ReportResults';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
+import { selectSession } from '@/store/authSlice';
 import { useAppSelector } from '@/hooks/useStore';
+import { useReportTemplates } from '@/hooks/useReportTemplates';
+import { ApiError } from '@/api/apiClient';
 import {
   fetchReports,
   fetchReportComparisonYears,
   printReport,
   createReportTemplate,
   deleteReportTemplate,
-  fetchReportTemplates,
   createReportSnapshot,
   fetchReportSnapshots,
   deleteReportSnapshot,
@@ -212,11 +214,18 @@ export default function ReportViewer({
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
-  const { error, handleError, clearError } = useErrorHandler();
+  const session = useAppSelector(selectSession);
+  const templateScope = session ? stableSerialize({
+    userId: session.user.id,
+    companyIds: [...session.user.companyIds].sort(),
+  }) : null;
+  const { error: requestError, handleError, clearError } = useErrorHandler();
+  const { error: catalogError, handleError: handleCatalogError, clearError: clearCatalogError } = useErrorHandler();
   const initialRange = useMemo(getInitialDateRange, []);
   const validator = useMemo(createValidator, [createValidator]);
 
   const [reports, setReports] = useState<ClientReportDefinition[]>([]);
+  const [catalogSourceId, setCatalogSourceId] = useState('');
   const [templateCatalogs, setTemplateCatalogs] = useState<Record<string, ClientReportDefinition[]>>({});
   const [reportsLoading, setReportsLoading] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState('');
@@ -242,8 +251,14 @@ export default function ReportViewer({
   const [saveAsNewTemplate, setSaveAsNewTemplate] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [savingTemplate, setSavingTemplate] = useState(false);
-  const [templates, setTemplates] = useState<ReportTemplate[]>([]);
-  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const {
+    templates,
+    loading: templatesLoading,
+    error: templatesError,
+    refresh: refreshTemplates,
+    upsert: upsertTemplate,
+    remove: removeTemplate,
+  } = useReportTemplates(templateScope, isTemplatesListOpen);
   const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
   const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
@@ -255,6 +270,9 @@ export default function ReportViewer({
   );
   const [snapshots, setSnapshots] = useState<ReportSnapshot[]>([]);
   const [snapshotsLoading, setSnapshotsLoading] = useState(false);
+  const requestedSnapshots = useRef(new Set<string>());
+  const snapshotRevision = useRef(0);
+  const snapshotsScope = useRef<string | null>(null);
   const [isReportFilesOpen, setIsReportFilesOpen] = useState(false);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [pendingSnapshotFormat, setPendingSnapshotFormat] = useState<ReportSnapshotFormat | null>(
@@ -273,7 +291,8 @@ export default function ReportViewer({
   const [comparisonYearsKnown, setComparisonYearsKnown] = useState(false);
   const [currencyFilter, setCurrencyFilter] = useState(ALL_CURRENCIES_VALUE);
   const [availableCurrencies, setAvailableCurrencies] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [fetching, setLoading] = useState(false);
+  const [settledQueryKey, setSettledQueryKey] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortState, setSortState] = useState<{
     key: string;
@@ -282,48 +301,50 @@ export default function ReportViewer({
   const { searchQuery, setSearchQuery, debouncedSearch } = useDebouncedSearch('', 300);
 
   useEffect(() => {
+    if (snapshotsScope.current !== templateScope) {
+      snapshotsScope.current = templateScope;
+      requestedSnapshots.current.clear();
+      setSnapshots([]);
+    }
+    if (!templateScope) return;
     let cancelled = false;
-    setTemplatesLoading(true);
-    fetchReportTemplates()
-      .then((items) => {
-        if (!cancelled) setTemplates(items);
-      })
-      .catch(() => {
-        if (!cancelled) setTemplates([]);
-      })
-      .finally(() => {
-        if (!cancelled) setTemplatesLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setSnapshotsLoading(true);
-    fetchReportSnapshots()
-      .then((items) => {
-        if (!cancelled) setSnapshots(items);
-      })
-      .catch(() => {
-        if (!cancelled) setSnapshots([]);
-      })
-      .finally(() => {
+    const load = async (): Promise<void> => {
+      const revision = snapshotRevision.current;
+      try {
+        const items = await fetchReportSnapshots(controller.signal);
+        if (cancelled) return;
+        if (revision !== snapshotRevision.current) return await load();
+        setSnapshots(items);
+      } catch (requestError: unknown) {
+        if (!cancelled) toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
+      } finally {
         if (!cancelled) setSnapshotsLoading(false);
-      });
+      }
+    };
+    void load();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, []);
+  }, [templateScope, isReportFilesOpen, labels.reportFileError]);
 
   useEffect(() => {
     if (!snapshots.some((snapshot) => snapshot.status === 'pending')) return;
     let cancelled = false;
-    const interval = window.setInterval(async () => {
+    const controller = new AbortController();
+    let timer: number;
+    const poll = async () => {
+      const revision = snapshotRevision.current;
       try {
-        const items = await fetchReportSnapshots();
-        if (cancelled) return;
+        const items = await fetchReportSnapshots(controller.signal);
+        if (cancelled || revision !== snapshotRevision.current) return;
+        for (const item of items) {
+          if (item.status === 'pending' || !requestedSnapshots.current.delete(item.id)) continue;
+          if (item.status === 'completed') toast.success(labels.reportFileGenerated);
+          else toast.error(item.errorMessage || labels.reportFileError);
+        }
         setSnapshots((current) => {
           const currentSignature = current
             .map((snapshot) => `${snapshot.id}:${snapshot.status}`)
@@ -334,19 +355,57 @@ export default function ReportViewer({
           return currentSignature === nextSignature ? current : items;
         });
       } catch {
-        // Preserve the current history while a transient polling request fails.
+      } finally {
+        if (!cancelled) timer = window.setTimeout(poll, 5000);
       }
-    }, 5000);
+    };
+    timer = window.setTimeout(poll, 5000);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [snapshots]);
+  }, [snapshots, labels.reportFileGenerated, labels.reportFileError]);
 
   const selectedReport = useMemo(
-    () => reports.find((report) => report.key === selectedReportKey),
-    [reports, selectedReportKey]
+    () => catalogSourceId === selectedSourceId
+      ? reports.find((report) => report.key === selectedReportKey)
+      : undefined,
+    [catalogSourceId, reports, selectedReportKey, selectedSourceId]
   );
+  const selectedSource = dataSources.find((source) => source.id === selectedSourceId);
+  const selectedSourceOrigin = selectedSource?.typeOfOrigin;
+  const sourceSchemaKey = stableSerialize(selectedSource?.tables?.map((table) => ({
+    name: table.name,
+    params: table.params,
+    virtualParamIds: table.virtualParamIds,
+  })) ?? []);
+  const validation = useMemo(() => validator.validate({
+    sourceId: selectedSourceId,
+    reportKey: selectedReportKey,
+    startDate,
+    endDate,
+  }), [validator, selectedSourceId, selectedReportKey, startDate, endDate]);
+  const requestSignature = stableSerialize({
+    externalDbId: selectedSourceId,
+    filters: selectedReport?.filters.some((filter) => filter.type === 'date') ? {
+      startDate: toBackendDate(startDate), endDate: toBackendDate(endDate),
+    } : {},
+    currency: currencyFilter,
+    ...(comparisonYears.length > 0 && isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
+      ? { comparison: { enabled: true, years: comparisonYears } } : {}),
+  });
+  const reportRequest = useMemo(() => JSON.parse(requestSignature) as ReportRequest, [requestSignature]);
+  const reportQueryKey = stableSerialize({
+    requestSignature,
+    reportKey: selectedReportKey,
+    sourceSchemaKey,
+    refreshKey: datePresetRefreshKey,
+  });
+  const error = catalogError ?? (settledQueryKey === reportQueryKey ? requestError : null);
+  const loading = Boolean(selectedSourceId && selectedReportKey && validation.success && !error && (
+    fetching || reportsLoading || catalogSourceId !== selectedSourceId || settledQueryKey !== reportQueryKey
+  ));
   const getTemplateReport = useCallback(
     (template: Pick<ReportTemplate, 'reportKey' | 'externalDbId'>) =>
       templateCatalogs[template.externalDbId]?.find((report) => report.key === template.reportKey),
@@ -578,7 +637,7 @@ export default function ReportViewer({
     let cancelled = false;
     const controller = new AbortController();
     setReportsLoading(true);
-    setReports([]);
+    clearCatalogError();
 
     fetchReports(selectedSourceId, controller.signal)
       .then((catalog) => {
@@ -587,17 +646,20 @@ export default function ReportViewer({
               mapReportAliases(
                 report,
                 reportAliases[report.key],
-                dataSources.find((source) => source.id === selectedSourceId)?.typeOfOrigin
+                selectedSourceOrigin
               )
           );
           setReports(localizedReports);
+          setCatalogSourceId(selectedSourceId);
+          setSelectedReportKey((currentKey) =>
+            localizedReports.some((report) => report.key === currentKey) ? currentKey : ''
+          );
           setTemplateCatalogs((current) => ({ ...current, [selectedSourceId]: localizedReports }));
         }
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
-          setReports([]);
-          handleError(requestError);
+          handleCatalogError(requestError);
         }
       })
       .finally(() => {
@@ -608,7 +670,7 @@ export default function ReportViewer({
       cancelled = true;
       controller.abort();
     };
-  }, [dataSources, handleError, reportAliases, selectedSourceId]);
+  }, [clearCatalogError, handleCatalogError, reportAliases, selectedSourceId, selectedSourceOrigin, sourceSchemaKey]);
 
   useEffect(() => {
     if (!isTemplatesListOpen && !isTemplateLoadOpen) return;
@@ -624,7 +686,7 @@ export default function ReportViewer({
         const origin = dataSources.find((source) => source.id === sourceId)?.typeOfOrigin;
         return [sourceId, catalog.reports.map((report) => mapReportAliases(report, reportAliases[report.key], origin))] as const;
       } catch (requestError: unknown) {
-        if (!controller.signal.aborted) handleError(requestError);
+        if (!controller.signal.aborted) toast.error(requestError instanceof ApiError ? requestError.message : labels.templateListError);
         return null;
       }
     })).then((results) => {
@@ -634,7 +696,7 @@ export default function ReportViewer({
       }
     });
     return () => controller.abort();
-  }, [isTemplatesListOpen, isTemplateLoadOpen, pendingTemplate, templates, templateCatalogs, dataSources, reportAliases, handleError]);
+  }, [isTemplatesListOpen, isTemplateLoadOpen, pendingTemplate, templates, templateCatalogs, dataSources, reportAliases, labels.templateListError]);
 
   useEffect(() => {
     if (selectedSourceId && !dataSources.some((source) => source.id === selectedSourceId)) {
@@ -651,14 +713,11 @@ export default function ReportViewer({
   useEffect(() => {
     if (!selectedReportKey || !selectedReport) return;
 
-    const validation = validator.validate({
-      sourceId: selectedSourceId,
-      reportKey: selectedReportKey,
-      startDate,
-      endDate,
-    });
     setFieldErrors(validation.fieldErrors);
-    if (!validation.success) return;
+    if (!validation.success) {
+      setLoading(false);
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
@@ -667,27 +726,15 @@ export default function ReportViewer({
     setAvailableComparisonYears([]);
     clearError();
 
-    const request: ReportRequest = {
-      externalDbId: selectedSourceId,
-      currency: currencyFilter,
-      filters: selectedReport.filters.some((filter) => filter.type === 'date') ? {
-        startDate: toBackendDate(startDate),
-        endDate: toBackendDate(endDate),
-      } : {},
-      ...(comparisonYears.length > 0 &&
-      isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
-        ? { comparison: { enabled: true, years: comparisonYears } }
-        : {}),
-    };
-
-    exportReport(selectedReport, request, controller.signal)
+    const requestedYears = reportRequest.comparison?.years ?? [];
+    exportReport(selectedReport, reportRequest, controller.signal)
       .then((response) => {
         if (!cancelled) {
           const responseComparisonYears = response.comparisonOptions?.availableYears ?? [];
           setAllRows(response.data);
           setAvailableComparisonYears(responseComparisonYears);
           setComparisonYearsKnown(Boolean(response.comparisonOptions));
-          if (currencyFilter === ALL_CURRENCIES_VALUE) {
+          if (reportRequest.currency === ALL_CURRENCIES_VALUE) {
             const responseCurrencies = [
               ...new Set(response.data.map((row) => String(row.currency ?? '')).filter(Boolean)),
             ].sort();
@@ -703,11 +750,11 @@ export default function ReportViewer({
             toast.success(labels.templateLoaded);
             pendingTemplateLoadRef.current = null;
           }
-          if (comparisonYears.length > 0) {
+          if (requestedYears.length > 0) {
             setActiveComparisonYear((currentYear) =>
-              currentYear && comparisonYears.includes(currentYear)
+              currentYear && requestedYears.includes(currentYear)
                 ? currentYear
-                : (comparisonYears[0] ?? null)
+                : (requestedYears[0] ?? null)
             );
           }
         }
@@ -722,7 +769,10 @@ export default function ReportViewer({
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setSettledQueryKey(reportQueryKey);
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -731,18 +781,14 @@ export default function ReportViewer({
     };
   }, [
     clearError,
-    currencyFilter,
-    endDate,
     handleError,
     selectedReport,
     selectedReportKey,
-    selectedSourceId,
-    startDate,
     labels.templateLoaded,
-    validator,
-    datePresetRefreshKey,
-    comparisonYears,
     exportReport,
+    reportQueryKey,
+    reportRequest,
+    validation,
   ]);
 
   const groupedRows = useMemo(
@@ -902,26 +948,22 @@ export default function ReportViewer({
     }
     setSnapshotBusy(true);
     try {
-      await createReportSnapshot({
+      const snapshot = await createReportSnapshot({
         format: pendingSnapshotFormat,
         reportName: trimmedSnapshotName,
         reportKey: selectedReport.key,
         externalDbId: selectedSourceId,
         filters: snapshotFilters,
         visibleColumns: (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
-        rows: filteredRows,
-        columns: visibleReportColumns.map((column) => ({
-          key: column.key,
-          label: column.label,
-          format: column.exportFormat,
-        })),
         sections: exportSections,
       });
-      toast.success(labels.reportFileGenerated);
-      const items = await fetchReportSnapshots();
-      setSnapshots(items);
+      if (snapshotsScope.current !== templateScope) return;
+      snapshotRevision.current += 1;
+      requestedSnapshots.current.add(snapshot.id);
+      setSnapshots((items) => [snapshot, ...items.filter((item) => item.id !== snapshot.id)]);
+      toast.success(labels.reportFileRequested);
     } catch (requestError: unknown) {
-      handleError(requestError);
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
     } finally {
       setSnapshotBusy(false);
       setPendingSnapshotFormat(null);
@@ -940,17 +982,19 @@ export default function ReportViewer({
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (requestError: unknown) {
-      handleError(requestError);
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
     }
   };
 
   const handleDeleteSnapshot = async (snapshot: ReportSnapshot) => {
     try {
       await deleteReportSnapshot(snapshot.id);
+      snapshotRevision.current += 1;
+      requestedSnapshots.current.delete(snapshot.id);
       setSnapshots((current) => current.filter((item) => item.id !== snapshot.id));
       toast.success(labels.reportFileDeleted);
     } catch (requestError: unknown) {
-      handleError(requestError);
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
     }
   };
 
@@ -1000,10 +1044,8 @@ export default function ReportViewer({
         !shouldCreateNew && loadedTemplateId
           ? await updateReportTemplate(loadedTemplateId, payload)
           : await createReportTemplate(payload);
-      setTemplates((items) => {
-        const withoutSaved = items.filter((item) => item.id !== saved.id);
-        return [saved, ...withoutSaved];
-      });
+      upsertTemplate(saved);
+      void refreshTemplates();
       setLoadedTemplateId(saved.id);
       toast.success(labels.templateSaved);
       setTemplateName(saved.name);
@@ -1020,6 +1062,7 @@ export default function ReportViewer({
 
   /** Restaura una configuracion guardada y su seleccion de fuente y reporte. */
   const applyTemplate = (template: ReportTemplate) => {
+    clearCatalogError();
     setSelectedSourceId(template.externalDbId);
     setSelectedReportKey(template.reportKey);
     const filters = sanitizeReportTemplateFilters(template.filters, getTemplateReport(template));
@@ -1068,7 +1111,7 @@ export default function ReportViewer({
     if (!templateToDelete) return false;
     try {
       await deleteReportTemplate(templateToDelete.id);
-      setTemplates((items) => items.filter((item) => item.id !== templateToDelete.id));
+      removeTemplate(templateToDelete.id);
       if (loadedTemplateId === templateToDelete.id) {
         setLoadedTemplateId(null);
         setTemplateName('');
@@ -1084,22 +1127,26 @@ export default function ReportViewer({
 
   const handlePrint = async () => {
     if (!selectedReport || !selectedSourceId) return;
-    await printReport(
-      selectedReport,
-      {
-        externalDbId: selectedSourceId,
-        currency: currencyFilter,
-        filters: dateFilters.length ? {
-          startDate: toBackendDate(startDate),
-          endDate: toBackendDate(endDate),
-        } : {},
-        ...(comparisonYears.length > 0
-          ? { comparison: { enabled: true, years: comparisonYears } }
-          : {}),
-      },
-      (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
-      exportSections
-    );
+    try {
+      await printReport(
+        selectedReport,
+        {
+          externalDbId: selectedSourceId,
+          currency: currencyFilter,
+          filters: dateFilters.length ? {
+            startDate: toBackendDate(startDate),
+            endDate: toBackendDate(endDate),
+          } : {},
+          ...(comparisonYears.length > 0
+            ? { comparison: { enabled: true, years: comparisonYears } }
+            : {}),
+        },
+        (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
+        exportSections
+      );
+    } catch (requestError: unknown) {
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
+    }
   };
 
   const getTemplateReportName = useCallback(
@@ -1155,6 +1202,7 @@ export default function ReportViewer({
     setReportsLoading(false);
     setLoading(false);
     clearError();
+    clearCatalogError();
   };
 
   /** Consulta historicos solo al abrir el selector; reutiliza los del periodo aplicado mientras no cambie. */
@@ -1200,6 +1248,8 @@ export default function ReportViewer({
   }, [startDate, endDate, comparisonYearsCount]);
   /** Cambia el reporte y reinicia sus opciones dependientes. */
   const handleReportChange = (reportKey: string) => {
+    clearError();
+    setLoading(false);
     setSelectedReportKey(reportKey);
     setAllRows([]);
     setLoadedTemplateId(null);
@@ -1237,7 +1287,6 @@ export default function ReportViewer({
       setEndDate(initialRange.endDate);
       setDatePreset('');
       setCustomPeriodActive(false);
-      setDatePresetRefreshKey((currentKey) => currentKey + 1);
       return;
     }
 
@@ -1676,6 +1725,8 @@ export default function ReportViewer({
         onOpenChange={setIsTemplatesListOpen}
         templates={templates}
         loading={templatesLoading}
+        error={templatesError}
+        onRetry={() => void refreshTemplates()}
         idPrefix={idPrefix}
         clearSearchLabel={commonLabels.ariaLabels.clearSearch}
         labels={labels}

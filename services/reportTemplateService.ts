@@ -1,7 +1,7 @@
 import { del, get, put } from '@vercel/blob';
 import { Types } from 'mongoose';
 import { ReportTemplate } from '../models/reportTemplateModel.js';
-import { ReportSnapshot } from '../models/reportSnapshotModel.js';
+import { ReportSnapshot, type IReportSnapshot } from '../models/reportSnapshotModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
@@ -14,6 +14,7 @@ import type {
   CreateReportSnapshotPayload,
   CreateReportTemplatePayload,
   ReportSnapshotExportSection,
+  ReportSnapshot as ReportSnapshotResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
 
@@ -25,8 +26,8 @@ function objectId(value: string | undefined, message: string) {
 }
 
 function getBlobToken(lang?: string): string {
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  assertOrThrow(token, 500, getServerTexts(lang).REPORT_SNAPSHOT_GENERATION_FAILED);
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  assertOrThrow(token, 503, getServerTexts(lang).REPORT_STORAGE_NOT_CONFIGURED);
   return token;
 }
 
@@ -44,8 +45,7 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
   assertOrThrow(input.reportKey, 400, t.ERR_REQUIRED_FIELD('reportKey'));
   const externalDbId = objectId(input.externalDbId, t.ERR_EXTERNAL_DB_ID_INVALID);
   await assertUserOwnsExternalDb(session, String(externalDbId), lang);
-  const externalDb = (await ExternalDb
-    .findById(externalDbId)
+  const externalDb = (await ExternalDb.findById(externalDbId)
     .select('companyId')
     .lean()
     .exec()) as { companyId: Types.ObjectId } | null;
@@ -87,8 +87,7 @@ export async function updateTemplate(
   const template = await getTemplateForSession(id, session, lang);
   if (input.externalDbId && input.externalDbId !== String(template.externalDbId)) {
     await assertUserOwnsExternalDb(session, input.externalDbId, lang);
-    const externalDb = (await ExternalDb
-      .findById(input.externalDbId)
+    const externalDb = (await ExternalDb.findById(input.externalDbId)
       .select('companyId')
       .lean()
       .exec()) as { companyId: Types.ObjectId } | null;
@@ -165,6 +164,7 @@ export async function createSnapshot(
     visibleColumns = input.visibleColumns ?? [];
   }
 
+  getBlobToken(lang);
   return ReportSnapshot.create({
     companyId,
     ...(input.templateId ? { templateId: new Types.ObjectId(input.templateId) } : {}),
@@ -174,48 +174,50 @@ export async function createSnapshot(
     reportName,
     filters,
     visibleColumns,
-    exportRows: input.exportRows,
-    exportColumns: input.exportColumns,
+    exportRows: input.exportSections !== undefined ? undefined : input.exportRows,
+    exportColumns: input.exportSections !== undefined ? undefined : input.exportColumns,
     exportSections: input.exportSections,
     format,
     status: 'pending',
   });
 }
 
-export async function processSnapshot(
-  snapshotId: string,
-  lang?: string,
-  requestSections?: ReportSnapshotExportSection[]
-) {
+export async function processSnapshot(snapshotId: string, lang?: string) {
   const texts = getServerTexts(lang);
   const snapshot = await ReportSnapshot.findById(snapshotId);
   assertOrThrow(snapshot, 404, texts.REPORT_SNAPSHOT_NOT_FOUND);
-  let reportKey = snapshot.reportKey;
-  let externalDbId = snapshot.externalDbId;
-  let filters = snapshot.filters;
-  let visibleColumns = snapshot.visibleColumns;
-  const exportRows = snapshot.exportRows;
-  const exportColumns = snapshot.exportColumns;
-  const exportSections = snapshot.exportSections ?? requestSections;
-  if ((!reportKey || !externalDbId) && snapshot.templateId) {
-    const template = await ReportTemplate.findById(snapshot.templateId);
-    assertOrThrow(
-      template && String(template.companyId) === String(snapshot.companyId),
-      404,
-      texts.REPORT_TEMPLATE_NOT_FOUND
-    );
-    if (!template) throw new Error(texts.REPORT_TEMPLATE_NOT_FOUND);
-    reportKey = template.reportKey;
-    externalDbId = template.externalDbId;
-    filters = template.filters;
-    visibleColumns = template.visibleColumns;
-  }
-  assertOrThrow(reportKey && externalDbId, 500, texts.REPORT_TEMPLATE_NOT_FOUND);
-
+  if (snapshot.status !== 'pending') return snapshot;
   try {
+    const token = getBlobToken(lang);
+    let reportKey = snapshot.reportKey;
+    let externalDbId = snapshot.externalDbId;
+    let filters = snapshot.filters;
+    let visibleColumns = snapshot.visibleColumns;
+    const exportRows = snapshot.exportRows;
+    const exportSections = snapshot.exportSections;
+    const exportColumns = snapshot.exportColumns ?? exportSections?.[0]?.columns;
+    if ((!reportKey || !externalDbId) && snapshot.templateId) {
+      const template = await ReportTemplate.findById(snapshot.templateId);
+      assertOrThrow(
+        template && String(template.companyId) === String(snapshot.companyId),
+        404,
+        texts.REPORT_TEMPLATE_NOT_FOUND
+      );
+      if (!template) throw new Error(texts.REPORT_TEMPLATE_NOT_FOUND);
+      reportKey = template.reportKey;
+      externalDbId = template.externalDbId;
+      filters = template.filters;
+      visibleColumns = template.visibleColumns;
+    }
+    assertOrThrow(reportKey && externalDbId, 500, texts.REPORT_TEMPLATE_NOT_FOUND);
+
     const result =
-      exportRows && exportColumns
-        ? { report: reportKey, filters, data: exportRows }
+      exportSections !== undefined || (exportRows !== undefined && exportColumns !== undefined)
+        ? {
+            report: reportKey,
+            filters,
+            data: exportRows ?? exportSections?.flatMap(section => section.rows) ?? [],
+          }
         : await executeReport(
             reportKey,
             String(externalDbId),
@@ -234,15 +236,12 @@ export async function processSnapshot(
       exportColumns,
       exportSections
     );
-    snapshot.exportRows = undefined;
-    snapshot.exportColumns = undefined;
-    snapshot.exportSections = undefined;
     const pathname = `report-snapshots/${snapshot.companyId}/${snapshot.id}/${file.fileName}`;
     const blob = await put(pathname, file.body, {
       access: 'private',
       addRandomSuffix: false,
       contentType: file.contentType,
-      token: getBlobToken(lang),
+      token,
     });
     snapshot.status = 'completed';
     snapshot.fileUrl = blob.url;
@@ -251,27 +250,70 @@ export async function processSnapshot(
     snapshot.fileSize = file.body.byteLength;
     snapshot.generatedAt = new Date();
     snapshot.errorMessage = undefined;
-    await snapshot.save();
   } catch (error) {
     snapshot.status = 'failed';
     snapshot.errorMessage =
-      error instanceof Error
+      error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
         ? error.message.slice(0, 1000)
         : texts.REPORT_SNAPSHOT_GENERATION_FAILED;
-    await snapshot.save();
   }
+  snapshot.exportRows = undefined;
+  snapshot.exportColumns = undefined;
+  snapshot.exportSections = undefined;
+  await snapshot.save();
   return snapshot;
+}
+
+export function snapshotResponse(
+  snapshot: Pick<
+    IReportSnapshot,
+    | '_id'
+    | 'templateId'
+    | 'companyId'
+    | 'requestedBy'
+    | 'reportKey'
+    | 'externalDbId'
+    | 'reportName'
+    | 'filters'
+    | 'visibleColumns'
+    | 'format'
+    | 'status'
+    | 'fileName'
+    | 'fileSize'
+    | 'generatedAt'
+    | 'errorMessage'
+    | 'createdAt'
+    | 'updatedAt'
+  >
+): ReportSnapshotResponse {
+  return {
+    id: String(snapshot._id),
+    templateId: snapshot.templateId ? String(snapshot.templateId) : undefined,
+    companyId: String(snapshot.companyId),
+    requestedBy: String(snapshot.requestedBy),
+    reportKey: snapshot.reportKey,
+    externalDbId: String(snapshot.externalDbId),
+    reportName: snapshot.reportName ?? snapshot.reportKey,
+    filters: snapshot.filters,
+    visibleColumns: snapshot.visibleColumns,
+    format: snapshot.format,
+    status: snapshot.status,
+    fileName: snapshot.fileName,
+    fileSize: snapshot.fileSize,
+    generatedAt: snapshot.generatedAt?.toISOString(),
+    errorMessage: snapshot.errorMessage,
+    createdAt: snapshot.createdAt.toISOString(),
+    updatedAt: snapshot.updatedAt.toISOString(),
+  };
 }
 
 export async function listSnapshots(session: AuthSession) {
   const snapshots = await ReportSnapshot.find({ companyId: { $in: session.user.companyIds } })
+    .select('-fileUrl -blobPathname -exportRows -exportColumns -exportSections')
     .sort({ createdAt: -1 })
     .lean()
     .exec();
-  return snapshots.map(({ fileUrl: _fileUrl, blobPathname: _blobPathname, ...snapshot }) => ({
-    ...snapshot,
-    reportName: snapshot.reportName ?? snapshot.reportKey,
-  }));
+  return snapshots.map(snapshotResponse);
 }
 
 export async function getSnapshot(id: string, session: AuthSession, lang?: string) {
@@ -293,29 +335,20 @@ export async function getSnapshotFile(id: string, session: AuthSession, lang?: s
   assertOrThrow(
     snapshot.status === 'completed' && (snapshot.blobPathname || snapshot.fileUrl),
     409,
-    texts.REPORT_SNAPSHOT_NOT_FOUND
+    snapshot.status === 'failed'
+      ? texts.REPORT_SNAPSHOT_GENERATION_FAILED
+      : texts.REPORT_SNAPSHOT_NOT_READY
   );
-  const blob = snapshot.fileUrl
-    ? await get(snapshot.fileUrl, { access: 'private', token: getBlobToken(lang) })
-    : null;
-  if (blob?.statusCode === 200) {
-    return {
-      stream: blob.stream,
-      contentType: blob.blob.contentType,
-      fileName: snapshot.fileName ?? `${snapshot.reportName}.${snapshot.format}`,
-    };
-  }
-  assertOrThrow(snapshot.fileUrl, 502, texts.REPORT_SNAPSHOT_GENERATION_FAILED);
-  const response = await fetch(snapshot.fileUrl);
-  assertOrThrow(response.ok, 502, texts.REPORT_SNAPSHOT_GENERATION_FAILED);
+  const blob = await get(snapshot.blobPathname || snapshot.fileUrl!, {
+    access: 'private',
+    token: getBlobToken(lang),
+  }).catch(cause => {
+    throw Object.assign(new Error(texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED), { status: 502, cause });
+  });
+  assertOrThrow(blob?.statusCode === 200, 502, texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED);
   return {
-    stream: new ReadableStream({
-      async start(controller) {
-        controller.enqueue(new Uint8Array(await response.arrayBuffer()));
-        controller.close();
-      },
-    }),
-    contentType: response.headers.get('content-type') ?? 'application/octet-stream',
+    stream: blob.stream,
+    contentType: blob.blob.contentType,
     fileName: snapshot.fileName ?? `${snapshot.reportName}.${snapshot.format}`,
   };
 }

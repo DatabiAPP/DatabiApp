@@ -243,5 +243,9 @@ export const es = {
   REPORT_EXPORT_FORMAT_INVALID: 'Formato de exportación no válido',
   REPORT_EXPORT_FORMAT_UNSUPPORTED: 'Formato de exportación no soportado',
   REPORT_SNAPSHOT_GENERATION_FAILED: 'No se pudo generar el snapshot del reporte',
+  REPORT_SNAPSHOT_NOT_READY: 'El archivo de reporte todavía se está generando',
+  REPORT_SNAPSHOT_DOWNLOAD_FAILED: 'No se pudo descargar el archivo de reporte',
+  REPORT_STORAGE_NOT_CONFIGURED:
+    'El almacenamiento de reportes no está configurado. Contacta al administrador para habilitar la generación, descarga y vista previa de archivos.',
   REPORT_TEMPLATE_NAME_ALREADY_EXISTS: 'Ya existe una plantilla con ese nombre',
 } as const;

@@ -37,7 +37,7 @@ const ReportSnapshotSchema = new Schema<IReportSnapshot>(
     reportName: { type: String, required: true },
     filters: { type: Schema.Types.Mixed, required: true, default: {} },
     visibleColumns: { type: [String], required: true, default: [] },
-    exportRows: { type: [Schema.Types.Mixed] },
+    exportRows: { type: [Schema.Types.Mixed], default: undefined },
     exportColumns: {
       type: [
         {
@@ -46,8 +46,9 @@ const ReportSnapshotSchema = new Schema<IReportSnapshot>(
           format: { type: String, enum: ['currency', 'number', 'percent'] },
         },
       ],
+      default: undefined,
     },
-    exportSections: { type: [Schema.Types.Mixed] },
+    exportSections: { type: [Schema.Types.Mixed], default: undefined },
     format: { type: String, enum: ['xlsx', 'pdf'], required: true },
     status: {
       type: String,

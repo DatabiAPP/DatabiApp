@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
+import express from 'express';
+import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
+import type { AuthSession } from '@ikxvxn/databi-sharedtypes';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -15,6 +18,10 @@ const { default: printStrategy } = await import('../reports/strategies/printSnap
 const { generateReportFile } = await import('../reports/exportPipeline.js');
 const { reportSchemas, reportTemplateSchemas } = await import('../schemas/report.js');
 const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
+const { ReportTemplate } = await import('../models/reportTemplateModel.js');
+const { createSnapshot, processSnapshot, getSnapshotFile, snapshotResponse } = await import(
+  '../services/reportTemplateService.js'
+);
 
 const NBSP = '\u00a0';
 const columns = [
@@ -291,4 +298,281 @@ test('el modelo de snapshots conserva filas, secciones y formatos de columna par
   assert.equal(persisted.exportRows?.[0].total, 125);
   assert.equal(persisted.exportColumns?.[0].format, 'currency');
   assert.equal(persisted.exportSections?.[0].rows[0].currency, 'USD');
+});
+
+function snapshotFixture() {
+  const snapshot = new ReportSnapshot({
+    companyId: new mongoose.Types.ObjectId(),
+    requestedBy: new mongoose.Types.ObjectId(),
+    externalDbId: new mongoose.Types.ObjectId(),
+    reportKey: 'customer-list',
+    reportName: 'Clientes ₡ 2026',
+    filters: {},
+    visibleColumns: ['customerName', 'total'],
+    exportSections: [{ title: 'Clientes', columns, rows }],
+    format: 'xlsx',
+    status: 'pending',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const session = {
+    user: { id: String(snapshot.requestedBy), companyIds: [String(snapshot.companyId)] },
+  } as AuthSession;
+  return { snapshot, session };
+}
+
+function useBlobToken(context: TestContext, token: string | null = 'vercel_blob_rw_teststore_secret') {
+  const original = process.env.BLOB_READ_WRITE_TOKEN;
+  if (token === null) delete process.env.BLOB_READ_WRITE_TOKEN;
+  else process.env.BLOB_READ_WRITE_TOKEN = token;
+  context.after(() => {
+    if (original === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = original;
+  });
+}
+
+function mockBlobRequests(context: TestContext) {
+  const previous = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  context.after(async () => {
+    setGlobalDispatcher(previous);
+    await agent.close();
+  });
+  return agent;
+}
+
+test('la ausencia de datos exportados no se convierte en arreglos vacíos al hidratar el trabajo', () => {
+  const snapshot = new ReportSnapshot({});
+  assert.equal(snapshot.exportRows, undefined);
+  assert.equal(snapshot.exportColumns, undefined);
+  assert.equal(snapshot.exportSections, undefined);
+});
+
+test('la creación persiste una sola representación del contenido y responde solo con metadatos', async context => {
+  useBlobToken(context);
+  const { snapshot, session } = snapshotFixture();
+  const template = new ReportTemplate({
+    companyId: snapshot.companyId,
+    externalDbId: snapshot.externalDbId,
+    reportKey: snapshot.reportKey,
+    name: snapshot.reportName,
+    module: 'reports',
+    filters: {},
+    visibleColumns: snapshot.visibleColumns,
+    createdBy: snapshot.requestedBy,
+  });
+  context.mock.method(ReportTemplate, 'findById', async () => template);
+  context.mock.method(
+    ReportSnapshot,
+    'create',
+    async input =>
+      new ReportSnapshot({
+        ...input,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+  );
+  const created = await createSnapshot(
+    {
+      templateId: String(template._id),
+      exportRows: rows,
+      exportColumns: columns,
+      exportSections: snapshot.exportSections,
+    },
+    'xlsx',
+    session
+  );
+  assert.equal(created.exportRows, undefined);
+  assert.equal(created.exportColumns, undefined);
+  assert.equal(created.exportSections?.[0].rows.length, rows.length);
+  const response = snapshotResponse(created);
+  for (const field of [
+    'exportRows',
+    'exportColumns',
+    'exportSections',
+    'fileUrl',
+    'blobPathname',
+  ]) {
+    assert.equal(field in response, false);
+  }
+  assert.equal(response.status, 'pending');
+  assert.equal(response.id, String(created._id));
+});
+
+test('sin almacenamiento configurado no crea trabajos y la descarga informa la causa', async context => {
+  const { snapshot, session } = snapshotFixture();
+  const template = new ReportTemplate({
+    companyId: snapshot.companyId,
+    externalDbId: snapshot.externalDbId,
+    reportKey: snapshot.reportKey,
+    name: snapshot.reportName,
+    module: 'reports',
+    filters: {},
+    visibleColumns: snapshot.visibleColumns,
+    createdBy: snapshot.requestedBy,
+  });
+  context.mock.method(ReportTemplate, 'findById', async () => template);
+  const create = context.mock.method(ReportSnapshot, 'create', async () => snapshot);
+  snapshot.status = 'completed';
+  snapshot.blobPathname = 'report-snapshots/existing.xlsx';
+  context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
+  mockBlobRequests(context);
+  const { getServerTexts } = await import('../i18n/index.js');
+  const expected = { status: 503, message: getServerTexts().REPORT_STORAGE_NOT_CONFIGURED };
+  for (const token of [null, '', '   ']) {
+    useBlobToken(context, token);
+    await assert.rejects(createSnapshot({ templateId: String(template._id) }, 'xlsx', session), expected);
+    await assert.rejects(getSnapshotFile(String(snapshot._id), session), expected);
+  }
+  assert.equal(create.mock.callCount(), 0);
+  await assert.rejects(
+    getSnapshotFile(String(snapshot._id), { user: { companyIds: [] } } as unknown as AuthSession),
+    { status: 403 }
+  );
+});
+
+test('el worker conserva el diagnóstico de configuración al procesar un trabajo pendiente', async context => {
+  useBlobToken(context, null);
+  const { snapshot } = snapshotFixture();
+  context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
+  context.mock.method(snapshot, 'save', async () => snapshot);
+  mockBlobRequests(context);
+  const { getServerTexts } = await import('../i18n/index.js');
+  await processSnapshot(String(snapshot._id));
+  assert.equal(snapshot.status, 'failed');
+  assert.equal(snapshot.errorMessage, getServerTexts().REPORT_STORAGE_NOT_CONFIGURED);
+});
+
+test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso privado', async context => {
+  useBlobToken(context);
+  const { snapshot, session } = snapshotFixture();
+  const artifacts = new Map<string, { body: Uint8Array; contentType: string }>();
+  const requests: { method: string; authorization: string | null }[] = [];
+  const agent = mockBlobRequests(context);
+  const pool = agent.get(/.*/);
+  pool
+    .intercept({ path: /.*/, method: 'PUT' })
+    .reply(options => {
+      const url = new URL(options.path, 'https://blob.vercel-storage.com');
+      const headers = new Headers(options.headers as HeadersInit);
+      requests.push({ method: options.method, authorization: headers.get('authorization') });
+      assert.equal(headers.get('x-vercel-blob-access'), 'private');
+      const pathname = url.searchParams.get('pathname')!;
+      const body = Buffer.from(options.body as Uint8Array);
+      const contentType = headers.get('x-content-type')!;
+      artifacts.set(pathname, { body, contentType });
+      return {
+        statusCode: 200,
+        data: {
+          url: `https://teststore.private.blob.vercel-storage.com/${pathname}`,
+          pathname,
+          contentType,
+          downloadUrl: '',
+          contentDisposition: '',
+        },
+      };
+    })
+    .persist();
+  pool
+    .intercept({ path: /.*/, method: 'GET' })
+    .reply(options => {
+      const url = new URL(options.path, 'https://teststore.private.blob.vercel-storage.com');
+      const headers = new Headers(options.headers as HeadersInit);
+      requests.push({ method: options.method, authorization: headers.get('authorization') });
+      const artifact = artifacts.get(decodeURIComponent(url.pathname.slice(1)))!;
+      return {
+        statusCode: 200,
+        data: Buffer.from(artifact.body),
+        responseOptions: { headers: { 'content-type': artifact.contentType } },
+      };
+    })
+    .persist();
+  let current = snapshot;
+  context.mock.method(ReportSnapshot, 'findById', async () => current);
+  for (const format of ['pdf', 'xlsx'] as const) {
+    current = new ReportSnapshot({ ...snapshot.toObject(), format });
+    context.mock.method(current, 'save', async () => current);
+    const result = await processSnapshot(String(current._id));
+    assert.equal(result.status, 'completed', result.errorMessage);
+    assert.equal(result.exportSections, undefined);
+    const file = await getSnapshotFile(String(result._id), session);
+    const bytes = Buffer.from(await new Response(file.stream).arrayBuffer());
+    assert.equal(bytes.length, result.fileSize);
+    if (format === 'pdf') assert.ok(bytes.toString('latin1').startsWith('%PDF'));
+    else {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(bytes as unknown as ArrayBuffer);
+      assert.equal(workbook.worksheets[0].getCell('B2').value, 'Ana');
+      assert.equal(workbook.worksheets[0].getCell('C2').value, 9000.5);
+    }
+  }
+  assert.equal(requests.length, 4);
+  assert.ok(
+    requests.every(request => request.authorization === 'Bearer vercel_blob_rw_teststore_secret')
+  );
+});
+
+test('validaciones del worker terminan el trabajo fallido en lugar de dejarlo pendiente', async context => {
+  const { snapshot } = snapshotFixture();
+  snapshot.reportKey = '';
+  context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
+  let saves = 0;
+  context.mock.method(snapshot, 'save', async () => {
+    saves += 1;
+    return snapshot;
+  });
+  await processSnapshot(String(snapshot._id));
+  assert.equal(snapshot.status, 'failed');
+  assert.ok(snapshot.errorMessage);
+  assert.equal(snapshot.exportSections, undefined);
+  assert.equal(saves, 1);
+});
+
+test('la descarga rechaza trabajos pendientes y empresas no autorizadas sin consultar almacenamiento', async context => {
+  const { snapshot, session } = snapshotFixture();
+  context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
+  mockBlobRequests(context);
+  await assert.rejects(getSnapshotFile(String(snapshot._id), session), { status: 409 });
+  await assert.rejects(
+    getSnapshotFile(String(snapshot._id), { user: { companyIds: [] } } as unknown as AuthSession),
+    { status: 403 }
+  );
+});
+
+test('archivos privados ausentes no provocan un segundo intento público de descarga', async context => {
+  useBlobToken(context);
+  const { snapshot, session } = snapshotFixture();
+  snapshot.status = 'completed';
+  snapshot.blobPathname = 'report-snapshots/missing.xlsx';
+  context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
+  const agent = mockBlobRequests(context);
+  let requests = 0;
+  agent
+    .get(/.*/)
+    .intercept({ path: /.*/, method: 'GET' })
+    .reply(() => {
+      requests += 1;
+      return { statusCode: 404 };
+    });
+  await assert.rejects(getSnapshotFile(String(snapshot._id), session), { status: 502 });
+  assert.equal(requests, 1);
+});
+
+test('la cabecera de descarga admite nombres Unicode sin caracteres inválidos en HTTP', () => {
+  const headers = new Map();
+  const response = {
+    type() {
+      return this;
+    },
+    set(name: string, value: string) {
+      headers.set(name, value);
+      return this;
+    },
+  };
+  express.response.attachment.call(response as unknown as express.Response, 'Clientes ₡ 2026.pdf');
+  const disposition = headers.get('Content-Disposition');
+  assert.match(disposition, /filename\*=UTF-8''Clientes%20%E2%82%A1%202026.pdf/);
+  assert.ok([...disposition].every(character => character.charCodeAt(0) <= 255));
 });

@@ -5,6 +5,7 @@ import { getServerTexts } from '../i18n/index.js';
 import * as service from '../services/reportTemplateService.js';
 import { waitUntil } from '@vercel/functions';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type reportTemplateSchemas } from '../schemas/report.js';
 import { pickDefined } from '../schemas/common.js';
@@ -90,25 +91,22 @@ export const createSnapshot = asyncHandler(async (req, res) => {
     sessionOrThrow(req, res),
     res.locals.lang
   );
-  waitUntil(service.processSnapshot(String(snapshot._id), res.locals.lang, body.sections));
-  res.status(201).json(snapshot);
+  waitUntil(service.processSnapshot(String(snapshot._id), res.locals.lang));
+  res.status(201).json(service.snapshotResponse(snapshot));
 });
 
 export const downloadSnapshot = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
   const file = await service.getSnapshotFile(params.id, sessionOrThrow(req, res), res.locals.lang);
+  res.attachment(file.fileName);
   res.setHeader('Content-Type', file.contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replace(/["\r\n]/g, '')}"`);
-  Readable.fromWeb(file.stream).pipe(res);
+  await pipeline(Readable.fromWeb(file.stream), res);
 });
 
 export const getSnapshot = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
   const snapshot = await service.getSnapshot(params.id, sessionOrThrow(req, res), res.locals.lang);
-  const response = snapshot.toJSON();
-  delete response.fileUrl;
-  delete response.blobPathname;
-  res.json(response);
+  res.json(service.snapshotResponse(snapshot));
 });
 
 export const deleteSnapshot = asyncHandler(async (req, res) => {

@@ -14,6 +14,7 @@ export const es = {
     add: 'Agregar',
     previous: 'Anterior',
     next: 'Siguiente',
+    unknownCurrency: 'Moneda desconocida',
     ariaLabels: {
       clearSearch: 'Limpiar búsqueda',
       goToPage: 'Ir a página',
@@ -769,6 +770,26 @@ export const es = {
         email: 'Correo electrónico',
         password: 'Contraseña',
         confirmPassword: 'Confirmar contraseña',
+        passwordHint:
+          'Usa al menos 12 caracteres y combina mayúsculas, minúsculas, números o símbolos, o usa una frase de al menos 16 caracteres.',
+        passwordStrength: {
+          label: 'Seguridad',
+          weak: 'Débil',
+          fair: 'Media',
+          strong: 'Fuerte',
+        },
+        passwordRules: {
+          min_length: 'Usa al menos 12 caracteres.',
+          max_bytes: 'La contraseña no puede superar los 72 bytes.',
+          control_chars: 'No incluyas caracteres de control.',
+          char_classes:
+            'Combina al menos tres tipos de caracteres: mayúsculas, minúsculas, números o símbolos, o usa una frase de al menos 16 caracteres.',
+          distinct_chars: 'Usa al menos 6 caracteres diferentes.',
+          repeated_run: 'No repitas el mismo carácter más de 3 veces seguidas.',
+          sequence: 'Evita secuencias de 5 caracteres, como abcde o 12345.',
+          common_password: 'Evita contraseñas comunes o fáciles de adivinar.',
+          personal_info: 'No incluyas tu correo ni el nombre de tu negocio.',
+        },
       },
       errors: {
         emailInvalid: 'Correo electrónico inválido',
@@ -799,9 +820,64 @@ export const es = {
         emailInvalid: 'Correo electrónico inválido',
         passwordRequired: 'Contraseña requerida',
         invalidCredentials: 'Correo o contraseña incorrectos',
+        emailNotVerified: 'Confirma tu correo electrónico antes de iniciar sesión.',
+        resendVerification: 'Reenviar correo de verificación',
         validationError: 'Por favor, verifica los datos ingresados',
         serverUnavailable: 'El servidor no está disponible. Por favor, intenta más tarde.',
       },
+    },
+
+    forgotPassword: {
+      title: 'Recupera tu contraseña',
+      subtitle: 'Ingresa tu correo electrónico para solicitar un enlace de recuperación.',
+      emailLabel: 'Correo electrónico',
+      submit: 'Enviar enlace de recuperación',
+      submitting: 'Enviando...',
+      back: 'Volver al inicio de sesión',
+      sentTitle: 'Revisa tu correo',
+      sentDescription:
+        'Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer tu contraseña.',
+      spamHint: 'Revisa también tu carpeta de correo no deseado.',
+      failed: 'No se pudo solicitar el enlace. Intenta de nuevo más tarde.',
+    },
+
+    resetPassword: {
+      title: 'Restablece tu contraseña',
+      password: 'Nueva contraseña',
+      confirmPassword: 'Confirmar nueva contraseña',
+      submit: 'Guardar contraseña',
+      submitting: 'Guardando...',
+      missingToken: 'El enlace de recuperación está incompleto. Solicita uno nuevo.',
+      successTitle: 'Contraseña actualizada',
+      successDescription: 'Ya puedes iniciar sesión con tu nueva contraseña.',
+      goToLogin: 'Ir al inicio de sesión',
+      errorTitle: 'No se pudo restablecer la contraseña',
+      requestNew: 'Solicitar un nuevo enlace',
+    },
+
+    verifyNotice: {
+      title: 'Confirma tu correo electrónico',
+      description: (email: string) =>
+        `Enviamos un enlace de verificación a ${email}. Abre el enlace para activar tu cuenta.`,
+      spamHint: 'Revisa también tu carpeta de correo no deseado.',
+      backToLogin: 'Volver al inicio de sesión',
+      resend: 'Reenviar correo de verificación',
+      resending: 'Reenviando...',
+      resendIn: (seconds: number) => `Podrás reenviar el correo en ${seconds} segundos`,
+      resent:
+        'Si la cuenta está pendiente de verificación, recibirás un nuevo enlace en tu correo.',
+      resendFailed: 'No se pudo solicitar el correo de verificación. Intenta de nuevo más tarde.',
+    },
+
+    verifyEmail: {
+      verifying: 'Verificando tu correo...',
+      missingToken: 'El enlace de verificación está incompleto. Solicita uno nuevo.',
+      successTitle: 'Correo verificado',
+      successDescription: 'Tu cuenta está activa. Ya puedes iniciar sesión.',
+      goToLogin: 'Ir al inicio de sesión',
+      errorTitle: 'No se pudo verificar tu correo',
+      requestNew: 'Ingresa tu correo electrónico para solicitar un nuevo enlace de verificación.',
+      emailPlaceholder: 'Correo electrónico',
     },
 
     companyCreated: {

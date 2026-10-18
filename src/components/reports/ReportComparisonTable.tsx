@@ -117,7 +117,7 @@ export default function ReportComparisonTable({
                     <td
                       key={column.key}
                       className={`whitespace-nowrap p-1.5 align-middle ${
-                        column.type === 'number' ? 'text-right' : ''
+                        column.type === 'number' ? 'text-right tabular-nums' : ''
                       } ${
                         column.key.startsWith('current_')
                           ? 'font-semibold'

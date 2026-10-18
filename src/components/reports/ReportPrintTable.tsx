@@ -30,7 +30,7 @@ export default function ReportPrintTable({
   const summarySpan = firstNumericIndex >= 0 ? firstNumericIndex : columns.length;
 
   return (
-    <table className="report-print-table">
+    <table className="report-print-table tabular-nums">
       <thead>
         <tr>
           {columns.map((column) => (

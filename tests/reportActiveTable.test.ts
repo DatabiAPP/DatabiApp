@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReportPrintTable from '../src/components/reports/ReportPrintTable';
 import type { ReportComparisonResponse } from '../src/api/reportServices';
 import { filterComparisonRows } from '../src/components/reports/reportComparisonUtils';
 import {
@@ -87,13 +90,12 @@ test('report dialogs have localized labels and actions', () => {
     'noMatchingTemplates',
     'hideControls',
     'showControls',
-    'viewerMenu',
   ] as const) {
     assert.ok(labels[key].trim(), `${key} must have visible text`);
   }
   assert.equal(labels.actionsMenu, 'Más acciones');
   assert.equal(labels.hideControls, 'Ocultar controles');
-  assert.equal(labels.viewerMenu, 'Visor');
+  assert.equal(getLocaleTexts().common.viewerMenu, 'Visor');
   assert.equal(labels.saveTemplateTitle, 'Crear plantilla');
   assert.equal(labels.templates, 'Plantillas');
   assert.equal(getLocaleTexts().common.confirmModal.actionTitle, 'Confirmar acción');
@@ -1129,6 +1131,72 @@ test('comparison filter columns are available before applying the comparison', (
   );
   assert.ok(result.some((column) => column.key === 'previous_total_2024'));
   assert.ok(result.some((column) => column.key === 'changePercent_total_2025'));
+});
+
+const agingReport = {
+  key: 'accounts-receivable-aging',
+  name: 'Antigüedad de cuentas por cobrar',
+  endpoint: '/reports/accounts-receivable-aging/run',
+  filters: [],
+  columns: [
+    { key: 'invoices', label: 'Facturas' },
+    { key: 'totalBalance', label: 'Saldo total', type: 'number' },
+  ],
+};
+
+test('aging invoices show only their numbers on screen, print and export without mutating rows', () => {
+  const invoices = [
+    { number: '0000015756', balance: 124509.05, date: '2026-06-11', agingCategory: 'fuera-de-rango' },
+    { number: '0000015757', balance: 13695.6, date: '2026-06-11', agingCategory: 'fuera-de-rango' },
+  ];
+  const row = { invoices, totalBalance: 138204.65, currency: 'CRC' };
+  const original = structuredClone(row);
+  const reportColumns = buildReportColumns(agingReport, [], new Intl.NumberFormat('es-CR'));
+  const invoiceColumn = reportColumns.find((column) => column.key === 'invoices')!;
+  const expected = '0000015756, 0000015757';
+  assert.equal(invoiceColumn.render?.(invoices, row), expected);
+
+  const markup = renderToStaticMarkup(createElement(ReportPrintTable, {
+    columns: reportColumns,
+    rows: [row],
+    summary: null,
+    boolLabels: { true: 'Sí', false: 'No' },
+  }));
+  assert.ok(markup.includes(expected));
+  assert.ok(!markup.includes('agingCategory'));
+
+  const sections = buildExportSections([row], null, null, reportColumns, [], {
+    title: agingReport.name, comparison: 'Comparación',
+  });
+  assert.equal(sections[0].rows[0].invoices, expected);
+  assert.equal(sections[0].rows[0].totalBalance, row.totalBalance);
+  assert.ok(!JSON.stringify(sections).includes('agingCategory'));
+  assert.deepEqual(row, original);
+  assert.equal(row.invoices, invoices);
+});
+
+test('aging invoice numbers handle empty or malformed details without exposing objects', () => {
+  const invoiceColumn = buildReportColumns(agingReport, [], new Intl.NumberFormat('es-CR'))[0];
+  for (const value of [null, undefined, [], {}, 'invalid', [null, {}, { number: ' ' }, { number: {} }]]) {
+    assert.equal(invoiceColumn.render?.(value, {}), '—');
+    assert.equal(invoiceColumn.exportValue?.(value, {}), '—');
+  }
+  assert.equal(invoiceColumn.render?.([{ number: ' 00001 ' }, { number: 0 }], {}), '00001, 0');
+});
+
+test('invoice formatting does not affect other reports or numeric amounts', () => {
+  const reportColumns = buildReportColumns({ ...agingReport, key: 'other-report' }, [], new Intl.NumberFormat('es-CR'));
+  const invoiceColumn = reportColumns[0];
+  assert.equal(invoiceColumn.render, undefined);
+  assert.equal(invoiceColumn.exportValue, undefined);
+  const row = { invoices: [{ number: '00001', balance: 100 }], totalBalance: 100, currency: 'CRC' };
+  const sections = buildExportSections([row], null, null, reportColumns, [], {
+    title: 'Otro reporte', comparison: 'Comparación',
+  });
+  assert.equal(sections[0].rows[0], row);
+  assert.equal(reportColumns[1].exportFormat, 'currency');
+  assert.equal(reportColumns[1].exportValue, undefined);
+  assert.match(String(reportColumns[1].render?.(100, row)), /100/);
 });
 
 test('empty comparisons never export the hidden normal report', () => {

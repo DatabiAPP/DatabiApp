@@ -1,0 +1,442 @@
+const assert = require('node:assert/strict');
+const { afterEach, test } = require('node:test');
+const { JSDOM } = require('jsdom');
+require('ts-node').register({
+  transpileOnly: true,
+  compilerOptions: { module: 'CommonJS', moduleResolution: 'node', jsx: 'react-jsx' },
+});
+require('tsconfig-paths').register({
+  baseUrl: require('node:path').resolve(__dirname, '..'),
+  paths: require('../tsconfig.json').compilerOptions.paths,
+});
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost', pretendToBeVisual: true,
+});
+for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'NodeFilter',
+  'MutationObserver', 'CustomEvent', 'Event', 'MouseEvent', 'DocumentFragment']) {
+  globalThis[name] = name === 'window' ? dom.window : dom.window[name];
+}
+globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let containerHeight = 480;
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => containerHeight });
+const resizeCallbacks = new Set();
+globalThis.ResizeObserver = class {
+  constructor(callback) { this.callback = callback; }
+  observe() { resizeCallbacks.add(this.callback); }
+  unobserve() { resizeCallbacks.delete(this.callback); }
+  disconnect() { resizeCallbacks.delete(this.callback); }
+};
+
+const React = require('react');
+const { render, renderHook, cleanup, act, fireEvent, waitFor } = require('@testing-library/react');
+const { Provider } = require('react-redux');
+const { configureStore } = require('@reduxjs/toolkit');
+const tableViewerSlice = require('../src/store/tableViewerSlice');
+const { useTableViewer } = require('../src/hooks/useTableViewer');
+const DataTable = require('../src/components/tableViewer/DataTable').default;
+const DataViewer = require('../src/components/tableViewer/DataViewer').default;
+const { DataViewerProvider, useColumnSizing } = require('../src/components/tableViewer/DataViewerContext');
+const { ReportControls } = require('../src/components/reports/ReportControls');
+const { buildReportColumns } = require('../src/components/reports/reportColumnUtils');
+const { getLocaleTexts } = require('../src/i18n');
+const texts = getLocaleTexts().pages.dataViewer;
+const columns = [
+  { key: 'customer', label: 'Cliente', type: 'string' },
+  { key: 'amount', label: 'Monto', type: 'number' },
+];
+function props(overrides = {}) {
+  return {
+    columns, data: [{ customer: 'Ana', amount: 10 }], loading: false,
+    pageSize: 50, totalItems: 1, layoutKey: 'source:table:filter',
+    emptyText: texts.noData, loadingText: texts.loadingText,
+    boolLabels: { true: texts.boolTrue, false: texts.boolFalse },
+    contentSized: true, fitContent: true,
+    ...overrides,
+  };
+}
+function widths(view) {
+  return [...view.container.querySelectorAll('col')].map(column => column.style.width);
+}
+function resize(height) {
+  act(() => {
+    containerHeight = height;
+    resizeCallbacks.forEach(callback => callback());
+    window.dispatchEvent(new Event('resize'));
+  });
+}
+afterEach(() => { cleanup(); containerHeight = 480; });
+
+test('column sizing updates only its consumers without rerendering the screen or formatting cells', () => {
+  const locale = getLocaleTexts();
+  let screenRenders = 0;
+  let formattedValues = 0;
+  function SizingControl() {
+    const { fitted, onFittedChange } = useColumnSizing();
+    return React.createElement('button', { onClick: () => onFittedChange(!fitted) },
+      fitted ? locale.common.columnSizing.release : locale.common.columnSizing.fit);
+  }
+  function Screen() {
+    screenRenders += 1;
+    return React.createElement(DataViewerProvider, null,
+      React.createElement(SizingControl),
+      React.createElement(DataViewer, {
+        ...props({ columns: [{ key: 'name', label: 'Nombre', type: 'string', render: value => {
+          formattedValues += 1;
+          return value;
+        } }], data: [{ name: 'Ana' }] }),
+        pagination: { currentPage: 1, totalPages: 1, onPageChange: () => {},
+          ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+          nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage },
+      }));
+  }
+  const view = render(React.createElement(Screen));
+  const fittedWidths = widths(view);
+  const initialCalls = formattedValues;
+  fireEvent.click(view.getByRole('button', { name: locale.common.columnSizing.release }));
+  assert.notDeepEqual(widths(view), fittedWidths);
+  fireEvent.click(view.getByRole('button', { name: locale.common.columnSizing.fit }));
+  assert.deepEqual(widths(view), fittedWidths);
+  assert.equal(screenRenders, 1);
+  assert.equal(formattedValues, initialCalls);
+});
+
+test('controls animate locally without rendering their screen or children again', () => {
+  const labels = getLocaleTexts().pages.clientReports;
+  let screenRenders = 0;
+  let childRenders = 0;
+  function Child() {
+    childRenders += 1;
+    return React.createElement('input', { defaultValue: 'unchanged' });
+  }
+  function Screen() {
+    screenRenders += 1;
+    return React.createElement(ReportControls, { id: 'controls', title: labels.title,
+      showText: labels.showControls, hideText: labels.hideControls }, React.createElement(Child));
+  }
+  const view = render(React.createElement(Screen));
+  fireEvent.click(view.getByRole('button', { name: labels.hideControls }));
+  const controls = view.container.querySelector('#controls');
+  assert.equal(controls.getAttribute('data-state'), 'closed');
+  assert.equal(controls.getAttribute('aria-hidden'), 'true');
+  assert.equal(controls.hasAttribute('inert'), true);
+  fireEvent.click(view.getByRole('button', { name: labels.showControls }));
+  assert.equal(controls.getAttribute('data-state'), 'open');
+  assert.equal(view.getByRole('textbox').value, 'unchanged');
+  assert.equal(screenRenders, 1);
+  assert.equal(childRenders, 1);
+});
+
+for (const tableClassName of [undefined, 'rounded-lg border']) {
+  test(`shared viewer preserves pagination, loading and layouts (${tableClassName ?? 'report'})`, () => {
+    const locale = getLocaleTexts();
+    const pagination = {
+      currentPage: 1, totalPages: 0, onPageChange: () => {},
+      ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+      nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage,
+    };
+    const initial = { ...props({ data: [], loading: true, totalItems: 0 }), pagination, tableClassName };
+    const view = render(React.createElement(DataViewer, initial));
+    assert.equal(view.queryByRole('table'), null);
+    assert.ok(view.getByRole('navigation', { name: pagination.ariaLabel }));
+    assert.ok(view.getByRole('link', { name: `${pagination.goToPageText} 1` }));
+    assert.ok(view.getByText(texts.loadingText));
+    const loaded = { ...initial, loading: false, data: [{ customer: 'Ana', amount: 10 }], totalItems: 120,
+      pagination: { ...pagination, totalPages: 3 } };
+    view.rerender(React.createElement(DataViewer, loaded));
+    const initialWidths = widths(view);
+    view.rerender(React.createElement(DataViewer, { ...loaded, loading: true, data: [],
+      pagination: { ...loaded.pagination, currentPage: 2 } }));
+    assert.deepEqual(widths(view), initialWidths);
+    assert.equal(view.getAllByRole('columnheader').length, 2);
+    assert.equal(view.container.querySelectorAll('tbody tr').length, 50);
+    assert.equal(view.getByRole('link', { name: `${pagination.goToPageText} 2` }).getAttribute('aria-current'), 'page');
+    assert.equal(view.getByRole('link', { name: pagination.nextText }).getAttribute('aria-disabled'), 'true');
+  });
+}
+
+test('initial loads have no mock columns, including known schemas and empty results', () => {
+  const initial = props({ data: [], loading: true, totalItems: 0 });
+  const view = render(React.createElement(DataTable, initial));
+  assert.equal(view.queryByRole('table'), null);
+  assert.ok(view.getByText(texts.loadingText));
+  assert.equal(view.container.querySelector('[data-slot="skeleton"]'), null);
+  view.rerender(React.createElement(DataTable, { ...initial, loading: false }));
+  assert.ok(view.getByText(texts.noData));
+  view.rerender(React.createElement(DataTable, initial));
+  assert.equal(view.container.querySelector('[data-slot="skeleton"]'), null);
+});
+
+test('confirmed layouts preserve headers and widths and paginate with a full page of skeletons', () => {
+  const initial = props({ totalItems: 120, data: Array.from({ length: 50 }, () => ({ customer: 'Ana', amount: 10 })) });
+  const view = render(React.createElement(DataTable, initial));
+  const originalWidths = widths(view);
+  view.rerender(React.createElement(DataTable, { ...initial, data: [], loading: true }));
+  assert.equal(view.getAllByRole('columnheader').length, 2);
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 50);
+  assert.equal(view.container.querySelectorAll('[data-slot="skeleton"]').length, 100);
+  assert.deepEqual(widths(view), originalWidths);
+  resize(180);
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 50);
+  view.rerender(React.createElement(DataTable, { ...initial, data: [{ customer: 'Nombre de cliente mucho más largo', amount: 999999999 }] }));
+  assert.deepEqual(widths(view), originalWidths);
+  view.rerender(React.createElement(DataTable, { ...initial, loading: true, layoutKey: 'other-filter' }));
+  assert.equal(view.queryByRole('table'), null);
+});
+
+test('single-page reloads use the available height and never exceed the confirmed count', () => {
+  const initial = props({ totalItems: 20, data: Array.from({ length: 20 }, () => ({ customer: 'Ana', amount: 10 })) });
+  const view = render(React.createElement(DataTable, initial));
+  resize(300);
+  view.rerender(React.createElement(DataTable, { ...initial, data: [], loading: true }));
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 6);
+  resize(186);
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 3);
+  resize(2000);
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 20);
+});
+
+test('overflow tooltips reuse formatted aging invoice numbers, never their raw JSON', async () => {
+  const invoiceColumns = buildReportColumns({
+    key: 'accounts-receivable-aging', parameters: [],
+    columns: [{ key: 'invoices', label: 'Facturas', type: 'string' }],
+  }, [], new Intl.NumberFormat('es-CR'));
+  const invoiceNumbers = '0000015756, 0000015757';
+  const view = render(React.createElement(DataTable, props({
+    columns: invoiceColumns,
+    data: [{ invoices: [{ number: '0000015756', balance: 10 }, { number: '0000015757', balance: 20 }] }],
+  })));
+  const trigger = view.getByText(invoiceNumbers);
+  Object.defineProperty(trigger, 'scrollWidth', { configurable: true, value: 300 });
+  Object.defineProperty(trigger, 'clientWidth', { configurable: true, value: 100 });
+  fireEvent.focus(trigger);
+  await waitFor(() => assert.equal(view.getByRole('tooltip').textContent, invoiceNumbers));
+  assert.equal(view.container.querySelector('[title]'), null);
+  assert.equal(document.body.textContent.includes('balance'), false);
+});
+
+test('text without overflow does not open a tooltip', () => {
+  const view = render(React.createElement(DataTable, props()));
+  fireEvent.focus(view.getByText('Ana'));
+  assert.equal(view.queryByRole('tooltip'), null);
+});
+
+test('an empty 32-row sample uses only the header width even when later rows contain data', () => {
+  const view = render(React.createElement(DataTable, props({
+    columns: [{ key: 'empty', label: 'Campo', type: 'string' }],
+    totalItems: 50,
+    data: Array.from({ length: 50 }, (_, index) => ({ empty: index < 32 ? [null, undefined, '', '   '][index % 4] : 'Texto muy largo fuera de la muestra' })),
+  })));
+  assert.equal(parseFloat(widths(view)[0]), (5 + 3) * 7.2 + 48);
+});
+
+test('sizing modes reuse the first sample and toggling back restores its widths', () => {
+  let renderCalls = 0;
+  const initial = props({
+    columns: [{ key: 'customer', label: 'Cliente', type: 'string', render(value) { renderCalls += 1; return value; } }],
+    data: Array.from({ length: 50 }, () => ({ customer: 'Ana' })), totalItems: 120,
+  });
+  const view = render(React.createElement(DataTable, initial));
+  const fitted = widths(view);
+  renderCalls = 0;
+  view.rerender(React.createElement(DataTable, { ...initial, fitColumnWidths: false }));
+  assert.equal(parseFloat(widths(view)[0]), 256);
+  assert.equal(renderCalls, 0);
+  view.rerender(React.createElement(DataTable, { ...initial, loading: true, data: [] }));
+  assert.deepEqual(widths(view), fitted);
+});
+
+test('grand totals reserve their formatted width in both sizing modes and during pagination', () => {
+  const formattedTotal = '₡123 456 789 012 345,67';
+  const initial = props({
+    columns: [{ key: 'amount', label: 'Monto', type: 'number', render: value => value }],
+    data: [{ amount: '₡1,00' }], totalItems: 120,
+    summaryRows: [{ rowType: 'summary', amount: formattedTotal }],
+  });
+  const view = render(React.createElement(DataTable, initial));
+  const fitted = widths(view);
+  assert.ok(parseFloat(fitted[0]) >= formattedTotal.length * 8 + 24);
+  view.rerender(React.createElement(DataTable, { ...initial, fitColumnWidths: false }));
+  assert.ok(parseFloat(widths(view)[0]) >= formattedTotal.length * 8 + 24);
+  view.rerender(React.createElement(DataTable, { ...initial, loading: true, data: [], summaryRows: [] }));
+  assert.deepEqual(widths(view), fitted);
+});
+
+test('detail controls use the same row density as report cells', () => {
+  const view = render(React.createElement(DataTable, props({ onRowDetail() {} })));
+  const row = view.container.querySelector('tbody tr');
+  const button = view.getByRole('button', { name: texts.rowDetailTooltip });
+  assert.ok(row.classList.contains('h-[37px]'));
+  assert.ok(button.classList.contains('size-5'));
+  assert.equal(button.classList.contains('p-1'), false);
+});
+
+test('short currency values reserve three extra header characters and logical-rule icon space', () => {
+  const initial = props({
+    columns: [{ key: 'currency', label: 'Moneda', type: 'string' }],
+    data: [{ currency: 'CRC' }], enableSorting: true, sortStringColumns: true,
+  });
+  const view = render(React.createElement(DataTable, initial));
+  const fittedWidth = parseFloat(widths(view)[0]);
+  assert.equal(fittedWidth, (6 + 3) * 7.2 + 48);
+  view.rerender(React.createElement(DataTable, { ...initial,
+    layoutKey: 'currency-with-rule',
+    columns: [{ ...initial.columns[0], logicalExpression: 'currency' }],
+  }));
+  assert.equal(parseFloat(widths(view)[0]), fittedWidth + 20);
+});
+
+test('generated columns and auxiliary actions retain minimum widths in every sizing and loading mode', () => {
+  const initial = props({
+    columns: [{ key: 'generated', label: '', type: 'string' }],
+    data: [{ generated: null }], totalItems: 120, onRowDetail() {},
+  });
+  const view = render(React.createElement(DataTable, initial));
+  for (const mode of [true, false]) {
+    view.rerender(React.createElement(DataTable, { ...initial, fitColumnWidths: mode }));
+    assert.ok(parseFloat(widths(view)[0]) >= 80);
+    assert.equal(parseFloat(widths(view)[1]), 48);
+    assert.ok(view.getAllByRole('columnheader')[1].classList.contains('min-w-12'));
+    assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-12'));
+    view.rerender(React.createElement(DataTable, {
+      ...initial, fitColumnWidths: mode, loading: true, data: [],
+    }));
+    assert.equal(parseFloat(widths(view)[1]), 48);
+    assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-12'));
+  }
+});
+
+test('only columns animate widths so the table follows their layout without a competing transition', () => {
+  const view = render(React.createElement(DataTable, props()));
+  const table = view.getByRole('table');
+  assert.equal(table.style.width, '1px');
+  assert.equal(table.classList.contains('transition-[width]'), false);
+  assert.ok(table.classList.contains('min-w-full'));
+  for (const column of view.container.querySelectorAll('col')) {
+    assert.ok(column.classList.contains('transition-[width]'));
+    assert.ok(column.classList.contains('motion-reduce:transition-none'));
+  }
+});
+
+test('memoized cells still update when rows or translated boolean labels change', () => {
+  const initial = props({
+    columns: [{ key: 'enabled', label: 'Activo', type: 'boolean' }],
+    data: [{ enabled: true }],
+  });
+  const view = render(React.createElement(DataTable, initial));
+  assert.ok(view.getByText(initial.boolLabels.true));
+  view.rerender(React.createElement(DataTable, { ...initial, boolLabels: { true: 'Verdadero', false: 'Falso' } }));
+  assert.ok(view.getByText('Verdadero'));
+  view.rerender(React.createElement(DataTable, { ...initial, data: [{ enabled: false }] }));
+  assert.ok(view.getByText(initial.boolLabels.false));
+});
+
+test('container animations update skeleton capacity only after resizing settles', async () => {
+  const initial = props({ totalItems: 20, data: Array.from({ length: 20 }, () => ({ customer: 'Ana', amount: 10 })) });
+  const view = render(React.createElement(DataTable, initial));
+  resize(300);
+  view.rerender(React.createElement(DataTable, { ...initial, loading: true, data: [] }));
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 6);
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+  act(() => {
+    for (const height of [190, 205, 224]) {
+      containerHeight = height;
+      resizeCallbacks.forEach(callback => callback());
+    }
+  });
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 6);
+  await waitFor(() => assert.equal(view.container.querySelectorAll('tbody tr').length, 4));
+});
+
+function cachedViewerStore() {
+  const state = tableViewerSlice.default(undefined, { type: 'init' });
+  const tableCache = {};
+  const schemaCache = {};
+  const schemaFetchedAt = {};
+  for (const tableName of ['Invoice', 'Customer']) {
+    schemaCache[`db:${tableName}`] = [{ name: 'name', type: 'string' }];
+    schemaFetchedAt[`db:${tableName}`] = Date.now();
+    for (const page of [1, 2]) {
+      tableCache[tableViewerSlice.getTableCacheKey({ externalDbId: 'db', tableName, page, limit: 50 })] = {
+        data: [{ name: `${tableName}-${page}` }], lastFetched: Date.now(),
+        pagination: { page, limit: 50, totalItems: 100, totalPages: 2, hasNextPage: page === 1, hasPrevPage: page === 2 },
+      };
+    }
+  }
+  return configureStore({
+    reducer: { tableViewer: tableViewerSlice.default },
+    preloadedState: { tableViewer: { ...state, tableCache, schemaCache, schemaFetchedAt } },
+  });
+}
+
+test('cached tables and pages show loading before presenting rows without requesting data again', async () => {
+  const store = cachedViewerStore();
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => { requests += 1; throw new Error('Unexpected cache miss'); };
+  try {
+    const view = renderHook(({ tableName }) => useTableViewer({ externalDbId: 'db', tableName, limit: 50 }), {
+      initialProps: { tableName: 'Invoice' },
+      wrapper: ({ children }) => React.createElement(Provider, { store }, children),
+    });
+    assert.equal(view.result.current.loading, true);
+    assert.deepEqual(view.result.current.data, []);
+    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.data[0].name, 'Invoice-1');
+    act(() => view.result.current.goToPage(2));
+    assert.equal(view.result.current.loading, true);
+    assert.deepEqual(view.result.current.data, []);
+    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.data[0].name, 'Invoice-2');
+    view.rerender({ tableName: 'Customer' });
+    assert.equal(view.result.current.loading, true);
+    assert.deepEqual(view.result.current.data, []);
+    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.data[0].name, 'Customer-1');
+    view.rerender({ tableName: 'Invoice' });
+    assert.equal(view.result.current.loading, true);
+    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.data[0].name, 'Invoice-1');
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('superseded cached presentations never reveal the previously selected table', async () => {
+  const store = cachedViewerStore();
+  const presentations = [];
+  const view = renderHook(({ tableName }) => {
+    const viewer = useTableViewer({ externalDbId: 'db', tableName, limit: 50 });
+    presentations.push({ tableName, loading: viewer.loading, name: viewer.data[0]?.name });
+    return viewer;
+  }, {
+    initialProps: { tableName: 'Invoice' },
+    wrapper: ({ children }) => React.createElement(Provider, { store }, children),
+  });
+  view.rerender({ tableName: 'Customer' });
+  view.rerender({ tableName: 'Invoice' });
+  assert.equal(view.result.current.loading, true);
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  assert.equal(view.result.current.data[0].name, 'Invoice-1');
+  assert.equal(presentations.some(({ tableName, name }) => name && !name.startsWith(tableName)), false);
+});
+
+test('updating an unrelated cached table does not render the active viewer again', async () => {
+  const store = cachedViewerStore();
+  let renders = 0;
+  const view = renderHook(() => {
+    renders += 1;
+    return useTableViewer({ externalDbId: 'db', tableName: 'Invoice', limit: 50 });
+  }, { wrapper: ({ children }) => React.createElement(Provider, { store }, children) });
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  const settledRenders = renders;
+  act(() => store.dispatch(tableViewerSlice.updateCachedRow({
+    dbId: 'db', tableName: 'Customer', keyField: 'name', rowKey: 'Customer-1', values: { status: 'updated' },
+  })));
+  assert.equal(renders, settledRenders);
+  assert.equal(view.result.current.data[0].name, 'Invoice-1');
+});

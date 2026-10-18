@@ -36,6 +36,7 @@ export interface TableColumn {
   populationMethod?: VirtualPopulationMethod;
   /** Cómo se escribe el valor al exportar (Excel, PDF): con símbolo de moneda, número o porcentaje. */
   exportFormat?: 'currency' | 'number' | 'percent';
+  exportValue?: (value: unknown, row: Record<string, unknown>) => string | number | boolean;
   render?: (value: unknown, row: Record<string, unknown>) => ReactNode;
 }
 
@@ -59,6 +60,7 @@ export interface UseTableViewerResult {
   loading: boolean;
   error: string | null;
   keyField: string | null;
+  searchQuery: string;
   // Acciones
   goToPage: (page: number) => void;
   nextPage: () => void;

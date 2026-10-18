@@ -145,11 +145,28 @@ test('source revalidation keeps the report and filter modal stable and local vis
   fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: Guardada` }));
   await waitFor(() => assert.equal(view.getByRole('button', { name: texts.confirmLoadTemplate }).disabled, false));
   fireEvent.click(view.getByRole('button', { name: texts.confirmLoadTemplate }));
-  assert.ok(view.getByText(texts.loading));
+  assert.equal(view.getByRole('status').textContent, texts.loading);
   assert.equal(view.queryByText(texts.noResults), null);
   await waitFor(() => assert.equal(reportRequests, 1));
   await act(async () => response.resolve({ data: [{ name: 'Ana', balance: 10, currency: 'CRC' }] }));
   await waitFor(() => assert.ok(view.getAllByText('Ana').length));
+  const columnWidths = () => [...view.container.querySelectorAll('.report-screen-only col')].map(column => column.style.width);
+  const fittedWidths = columnWidths();
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  assert.ok(view.getByText(locale.common.viewerMenu));
+  fireEvent.click(view.getByRole('menuitem', { name: locale.common.columnSizing.release }));
+  assert.notDeepEqual(columnWidths(), fittedWidths);
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  fireEvent.click(view.getByRole('menuitem', { name: locale.common.columnSizing.fit }));
+  assert.deepEqual(columnWidths(), fittedWidths);
+  const hideControls = view.getByRole('button', { name: texts.hideControls });
+  const controls = document.getElementById(hideControls.getAttribute('aria-controls'));
+  fireEvent.click(hideControls);
+  assert.equal(controls.getAttribute('data-state'), 'closed');
+  assert.equal(controls.hasAttribute('inert'), true);
+  fireEvent.click(view.getByRole('button', { name: texts.showControls }));
+  assert.equal(controls.getAttribute('data-state'), 'open');
+  assert.equal(reportRequests, 1);
   fireEvent.click(view.getByRole('button', { name: texts.advancedFilters }));
   const beforeRefresh = catalogRequests;
   sources = sources.map((source) => ({ ...source, tables: source.tables.map((table) => ({ ...table, lastSync: '2026-10-14' })) }));
@@ -255,7 +272,7 @@ test('column visibility search uses the shared no-results component without chan
   assert.deepEqual(view.state().hiddenColumnKeys, []);
 });
 
-test('loading takes precedence over empty results and obsolete errors and hides pagination', () => {
+test('loading takes precedence over empty results and obsolete errors and keeps pagination', () => {
   const props = {
     error: 'Error anterior', selected: true, hasDateError: false, rowCount: 0,
     filteredRowCount: 0, columns: [], rows: [], summary: null, loading: true,
@@ -264,10 +281,120 @@ test('loading takes precedence over empty results and obsolete errors and hides 
     onSortColumnChange() {}, currentPage: 1, totalPages: 3, onPageChange() {}, pagination: {},
   };
   const view = render(React.createElement(ReportResults, props));
-  assert.ok(view.getByText(texts.loading));
+  assert.equal(view.getByRole('status').textContent, texts.loading);
   assert.equal(view.queryByText(texts.noResults), null);
   assert.equal(view.queryByText('Error anterior'), null);
-  assert.equal(view.queryByRole('navigation'), null);
+  assert.ok(view.getByRole('navigation'));
+});
+
+test('report selectors retain accessible names after selecting source and report', () => {
+  const ReportSelector = require('../src/components/reports/ReportSelector').default;
+  const props = {
+    dataSources: [{ id: 'source-1', name: 'Fuente de prueba' }],
+    reports: [{ key: 'invoices', name: 'Facturas' }],
+    selectedSourceId: '', selectedReportKey: '', labels: texts,
+    onSourceChange() {}, onReportChange() {},
+  };
+  const view = render(React.createElement(ReportSelector, props));
+  assert.ok(view.getByRole('combobox', { name: texts.selectSource }));
+  assert.ok(view.getByRole('combobox', { name: texts.selectReport }));
+  view.rerender(React.createElement(ReportSelector, {
+    ...props, selectedSourceId: 'source-1', selectedReportKey: 'invoices',
+  }));
+  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente de prueba');
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'Facturas');
+});
+
+test('currency selectors associate labels with unique controls', () => {
+  const CurrencySelector = require('../src/components/CurrencySelector').default;
+  const props = { options: ['CRC', 'USD'], value: 'ALL', allLabel: texts.allCurrencies, onChange() {} };
+  const view = render(React.createElement(React.Fragment, null,
+    React.createElement(CurrencySelector, { ...props, label: 'Moneda principal' }),
+    React.createElement(CurrencySelector, { ...props, label: 'Moneda de comparación' })
+  ));
+  const primary = view.getByRole('combobox', { name: 'Moneda principal' });
+  const comparison = view.getByRole('combobox', { name: 'Moneda de comparación' });
+  assert.notEqual(primary.id, comparison.id);
+  assert.equal(view.getByLabelText('Moneda principal'), primary);
+});
+
+test('report refresh keeps the table structure without exposing obsolete data', () => {
+  const props = {
+    error: null, selected: true, hasDateError: false, rowCount: 1, filteredRowCount: 1,
+    columns: [{ key: 'customer', label: 'Cliente', type: 'string' }, { key: 'amount', label: 'Monto', type: 'number' }],
+    rows: [{ customer: 'Dato anterior', amount: 123 }], summary: null, loading: false,
+    emptyText: texts.noResults, initialStateText: texts.initialState, loadingText: texts.loading,
+    resultsCountText: texts.resultsCount,
+    boolLabels: { true: 'Sí', false: 'No' },
+    sortLabels: { ascending: 'Ascendente', descending: 'Descendente', unsorted: 'Sin orden' },
+    sortStates: [{ key: 'amount', direction: 'asc' }], persistentSortKeys: [],
+    onSortColumnChange() {}, currentPage: 1, totalPages: 0, pageSize: 50, onPageChange() {}, pagination: {},
+  };
+  const view = render(React.createElement(ReportResults, props));
+  const table = view.getByRole('table');
+  assert.equal(view.getByRole('status').textContent, texts.resultsCount(1));
+  assert.equal(table.closest('[aria-live]'), null);
+  Object.defineProperty(table.parentElement.parentElement, 'clientHeight', { value: 480 });
+  fireEvent(window, new Event('resize'));
+  assert.equal(view.getByRole('columnheader', { name: /Monto/ }).getAttribute('aria-sort'), 'ascending');
+  assert.ok(view.getByRole('cell', { name: '123' }).classList.contains('tabular-nums'));
+
+  view.rerender(React.createElement(ReportResults, { ...props, loading: true, error: 'Error anterior' }));
+  assert.equal(view.getByRole('table'), table);
+  assert.equal(view.queryByText('Dato anterior'), null);
+  assert.equal(view.queryByText('Error anterior'), null);
+  assert.equal(view.getByRole('status').textContent, texts.loading);
+  assert.ok(table.querySelectorAll('[data-slot="skeleton"]').length > 0);
+  assert.ok(view.getByRole('navigation'));
+
+  view.rerender(React.createElement(ReportResults, { ...props, rows: [{ customer: 'Dato actualizado', amount: 456 }] }));
+  assert.ok(view.getByRole('cell', { name: 'Dato actualizado' }));
+  assert.equal(view.queryByText('Dato anterior'), null);
+});
+
+test('sidebar tablet breakpoint does not change floating action button breakpoint', (context) => {
+  const { useIsMobile } = require('../src/hooks/use-mobile');
+  const subscriptions = [];
+  let viewportWidth = 900;
+  context.mock.method(dom.window, 'matchMedia', (query) => {
+    const limit = Number(query.match(/\d+/)[0]);
+    const media = {
+      matches: viewportWidth <= limit,
+      addEventListener(_event, listener) { subscriptions.push({ media, limit, listener }); },
+      removeEventListener() {},
+    };
+    return media;
+  });
+  const view = renderHook(() => ({ sidebar: useIsMobile(1024), action: useIsMobile() }));
+  assert.deepEqual(view.result.current, { sidebar: true, action: false });
+  act(() => {
+    viewportWidth = 390;
+    subscriptions.forEach(({ media, limit, listener }) => {
+      media.matches = viewportWidth <= limit;
+      listener();
+    });
+  });
+  assert.deepEqual(view.result.current, { sidebar: true, action: true });
+});
+
+test('shared dialogs localize close actions and contain list scrolling', () => {
+  const { Dialog } = require('../src/components/ui/dialog');
+  const SearchableListModalContent = require('../src/components/appModals/SearchableListModalContent').default;
+  const { FileText } = require('lucide-react');
+  const view = render(React.createElement(Dialog, { open: true },
+    React.createElement(SearchableListModalContent, { title: 'Modal de prueba', icon: FileText },
+      React.createElement('p', null, 'Contenido de prueba')
+    )
+  ));
+  const dialog = view.getByRole('dialog', { name: 'Modal de prueba' });
+  assert.ok(within(dialog).getByRole('button', { name: getLocaleTexts().common.close }));
+  assert.ok(view.getByText('Contenido de prueba').parentElement.classList.contains('overscroll-contain'));
+});
+
+test('advanced period selector is associated with its visible label', () => {
+  const view = mount({ dateFilters: [{ key: 'createdAt', name: 'Created', type: 'date' }] });
+  const period = view.getByRole('combobox', { name: 'Period' });
+  assert.equal(view.getByLabelText('Period'), period);
 });
 
 test('binary download timeout covers reading the body, not just receiving headers', async (context) => {
@@ -1429,6 +1556,7 @@ test('customer list groups by province in the viewer and retains grouping when f
         emptyText: 'Empty',
         initialStateText: 'Select',
         loadingText: 'Loading',
+        resultsCountText: texts.resultsCount,
         boolLabels: { true: 'True', false: 'False' },
         sortLabels: { ascending: 'Ascending', descending: 'Descending', unsorted: 'Unsorted' },
         sortStates: [],

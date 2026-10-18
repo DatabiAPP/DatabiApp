@@ -35,7 +35,7 @@ export default function ReportDialogContent({
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <SeccionTitleGroup title={title} description={description} Icon={icon} />
       </DialogHeader>
-      <div className="min-h-0 space-y-4 overflow-y-auto overflow-x-hidden px-1 pb-1">
+      <div className="min-h-0 space-y-4 overflow-y-auto overflow-x-hidden overscroll-contain px-1 pb-1">
         {children}
       </div>
       {footer && <div className="shrink-0">{footer}</div>}

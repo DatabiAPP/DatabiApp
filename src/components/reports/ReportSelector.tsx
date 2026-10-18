@@ -43,7 +43,7 @@ function ReportSelector({
       <div className="flex-1">
         <SubseccionTitleGroup title={labels.selectSource} ordinal={1} />
         <Select value={selectedSourceId} onValueChange={onSourceChange} disabled={disabled}>
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="w-full" aria-label={labels.selectSource}>
             <SelectValue placeholder={labels.sourcePlaceholder} />
           </SelectTrigger>
           <SelectContent>
@@ -60,11 +60,11 @@ function ReportSelector({
         <SubseccionTitleGroup title={labels.selectReport} ordinal={2} />
         <Select
           key={selectedSourceId || 'no-source'}
-          value={selectedReportKey || undefined}
+          value={selectedReportKey}
           onValueChange={onReportChange}
           disabled={disabled || !selectedSourceId || reports.length === 0}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="w-full" aria-label={labels.selectReport}>
             <SelectValue placeholder={labels.reportPlaceholder} />
           </SelectTrigger>
           <SelectContent>

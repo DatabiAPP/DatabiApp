@@ -49,7 +49,7 @@ export default function ReportComparisonTotals({
 
   return (
     <section
-      className="sticky top-0 z-20 min-w-0 max-w-full space-y-3 border-t bg-card pb-3 pt-5"
+      className="sticky top-0 z-20 min-w-0 max-w-full space-y-3 border-t bg-card pb-3 pt-5 tabular-nums"
       aria-label={title}
     >
       {loading ? (

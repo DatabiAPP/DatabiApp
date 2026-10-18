@@ -1,11 +1,9 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { AlertCircle, Clipboard, FileText, SearchX } from 'lucide-react';
-import { DataPagination } from '@/components/dataPagination';
-import DataTable from '@/components/tableViewer/DataTable';
+import DataViewer from '@/components/tableViewer/DataViewer';
 import { TableState } from '@/components/tableState';
-import { Spinner } from '@/components/ui/spinner';
 import type { TableColumn } from '@/types/tableViewer';
 import type { ReportSummary } from '@/api/reportServices';
 import { buildSummaryRows } from '@/components/reports/reportViewUtils';
@@ -17,12 +15,14 @@ interface ReportResultsProps {
   rowCount: number;
   filteredRowCount: number;
   columns: TableColumn[];
+  layoutKey: string;
   rows: Record<string, unknown>[];
   summary: ReportSummary | null;
   loading: boolean;
   emptyText: string;
   initialStateText: string;
   loadingText: string;
+  resultsCountText: (count: number) => string;
   boolLabels: { true: string; false: string };
   sortLabels: {
     ascending: string;
@@ -34,6 +34,7 @@ interface ReportResultsProps {
   onSortColumnChange: (key: string, direction: 'asc' | 'desc' | null) => void;
   currentPage: number;
   totalPages: number;
+  pageSize: number;
   onPageChange: (page: number) => void;
   pagination: {
     ariaLabel: string;
@@ -52,7 +53,6 @@ function getStateContent({
   filteredRowCount,
   emptyText,
   initialStateText,
-  loadingText,
 }: Pick<
   ReportResultsProps,
   | 'error'
@@ -63,12 +63,13 @@ function getStateContent({
   | 'filteredRowCount'
   | 'emptyText'
   | 'initialStateText'
-  | 'loadingText'
 >): { icon: ReactNode; text: string } | null {
-  if (loading) return { icon: <Spinner className="size-8 text-muted-foreground" />, text: loadingText };
+  if (loading) {
+    return null;
+  }
   if (error) return { icon: <AlertCircle />, text: error };
   if (!selected) return { icon: <Clipboard />, text: initialStateText };
-  if (hasDateError || (!loading && (rowCount === 0 || filteredRowCount === 0))) {
+  if (hasDateError || rowCount === 0 || filteredRowCount === 0) {
     return { icon: hasDateError ? <FileText /> : <SearchX />, text: emptyText };
   }
   return null;
@@ -81,12 +82,14 @@ export default function ReportResults({
   rowCount,
   filteredRowCount,
   columns,
+  layoutKey,
   rows,
   summary,
   loading,
   emptyText,
   initialStateText,
   loadingText,
+  resultsCountText,
   boolLabels,
   sortLabels,
   sortStates,
@@ -94,6 +97,7 @@ export default function ReportResults({
   onSortColumnChange,
   currentPage,
   totalPages,
+  pageSize,
   onPageChange,
   pagination,
 }: ReportResultsProps) {
@@ -106,59 +110,48 @@ export default function ReportResults({
     filteredRowCount,
     emptyText,
     initialStateText,
-    loadingText,
   });
-  const summaryRows = buildSummaryRows(columns, summary);
+  const summaryRows = useMemo(
+    () => loading ? [] : buildSummaryRows(columns, summary),
+    [loading, columns, summary]
+  );
+  const statusText = loading
+    ? loadingText
+    : stateContent?.text ?? resultsCountText(filteredRowCount);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-busy={loading}>
-      {stateContent ? (
-        <TableState
-          icon={stateContent.icon}
-          text={stateContent.text}
-          className="min-h-0 flex-1"
-        />
-      ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <DataTable
-            columns={columns}
-            data={rows}
-            loading={loading}
-            loadingMode="spinner"
-            emptyText={emptyText}
-            loadingText={loadingText}
-            boolLabels={boolLabels}
-            skeletonRows={50}
-            fillEmptyRows={false}
-            fitContent
-            stableLayout
-            stickyHeader
-            summaryRows={summaryRows}
-            enableSorting
-            sortData={false}
-            sortStringColumns
-            sortLabels={sortLabels}
-            sortStates={sortStates}
-            persistentSortKeys={persistentSortKeys}
-            onSortColumnChange={onSortColumnChange}
+    <>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {statusText}
+      </p>
+      <DataViewer
+        stateContent={stateContent ? (
+          <TableState
+            icon={stateContent.icon}
+            text={stateContent.text}
+            className="min-h-0 flex-1"
           />
-        </div>
-      )}
-
-      {!loading && totalPages > 0 && (
-        <div className="shrink-0">
-          <DataPagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={onPageChange}
-            ariaLabel={pagination.ariaLabel}
-            previousText={pagination.previousText}
-            nextText={pagination.nextText}
-            goToPageText={pagination.goToPageText}
-            disabled={loading}
-          />
-        </div>
-      )}
-    </div>
+        ) : undefined}
+        columns={columns}
+        layoutKey={layoutKey}
+        data={rows}
+        pageSize={pageSize}
+        totalItems={filteredRowCount}
+        loading={loading}
+        emptyText={emptyText}
+        loadingText={loadingText}
+        boolLabels={boolLabels}
+        stickyHeader
+        summaryRows={summaryRows}
+        enableSorting
+        sortData={false}
+        sortStringColumns
+        sortLabels={sortLabels}
+        sortStates={sortStates}
+        persistentSortKeys={persistentSortKeys}
+        onSortColumnChange={loading ? undefined : onSortColumnChange}
+        pagination={{ ...pagination, currentPage, totalPages, onPageChange }}
+      />
+    </>
   );
 }

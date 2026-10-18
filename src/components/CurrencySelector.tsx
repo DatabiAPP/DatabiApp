@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import {
   Select,
   SelectContent,
@@ -32,11 +33,13 @@ export default function CurrencySelector({
   disabled = false,
   onChange,
 }: CurrencySelectorProps) {
+  const selectId = useId();
+
   return (
     <div className={`min-w-0 space-y-1 ${className}`}>
-      <Label>{label}</Label>
+      <Label htmlFor={selectId}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger>
+        <SelectTrigger id={selectId}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

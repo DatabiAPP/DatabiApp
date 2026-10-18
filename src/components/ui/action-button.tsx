@@ -41,7 +41,7 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
 
     // Base classes
     const baseClasses =
-      'inline-flex items-center justify-center font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
+      'inline-flex items-center justify-center font-medium transition-[color,background-color,border-color,opacity,transform,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
 
     // Shape classes
     const shapeClasses = resolvedShape === 'circle' ? 'rounded-full' : 'rounded-md';

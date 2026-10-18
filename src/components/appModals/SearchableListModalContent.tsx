@@ -52,7 +52,7 @@ export default function SearchableListModalContent({
             {filters}
           </div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
       </div>
       {footer && <div className="shrink-0">{footer}</div>}
     </DialogContent>

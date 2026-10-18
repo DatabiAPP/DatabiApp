@@ -687,13 +687,13 @@ export default function ReportAdvancedFiltersModal({
             >
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5 sm:col-span-1">
-                  <Label>{dateLabels.period}</Label>
+                  <Label htmlFor={`${formId}-period`}>{dateLabels.period}</Label>
                   <Select
                     value={datePreset || '__none__'}
                     onValueChange={onDatePresetChange}
                     disabled={disabled}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id={`${formId}-period`}>
                       <SelectValue placeholder={datePresetPlaceholder} />
                     </SelectTrigger>
                     <SelectContent>

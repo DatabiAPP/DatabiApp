@@ -232,6 +232,20 @@ function formatMonetaryValue(
   return `${getCurrencySymbol(row.currency)}${currencyFormatter.format(numericValue)}`;
 }
 
+function formatAgingInvoiceNumbers(value: unknown): string {
+  if (!Array.isArray(value)) return '—';
+
+  const numbers = value.flatMap((invoice) => {
+    if (!invoice || typeof invoice !== 'object') return [];
+    const number = (invoice as Record<string, unknown>).number;
+    if (typeof number !== 'string' && typeof number !== 'number') return [];
+    const text = String(number).trim();
+    return text ? [text] : [];
+  });
+
+  return numbers.length ? numbers.join(', ') : '—';
+}
+
 /** Mantiene medidas y dependencias visibles aunque compartan clave con un parametro de agrupacion. */
 export function buildReportColumns(
   selectedReport: ClientReportDefinition | undefined,
@@ -279,11 +293,17 @@ export function buildReportColumns(
         logicalExpression: column.logicalExpression,
         type: column.type,
         exportFormat: column.type === 'number' ? 'currency' : undefined,
-        render:
-          column.type === 'number'
-            ? (value: unknown, row: Record<string, unknown>) =>
-                formatMonetaryValue(value, currencyFormatter, row)
+        exportValue:
+          selectedReport?.key === 'accounts-receivable-aging' && column.key === 'invoices'
+            ? formatAgingInvoiceNumbers
             : undefined,
+        render:
+          selectedReport?.key === 'accounts-receivable-aging' && column.key === 'invoices'
+            ? formatAgingInvoiceNumbers
+            : column.type === 'number'
+              ? (value: unknown, row: Record<string, unknown>) =>
+                  formatMonetaryValue(value, currencyFormatter, row)
+              : undefined,
       })),
   ];
 }

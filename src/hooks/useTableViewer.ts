@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { startTransition, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
   loadTableData,
@@ -33,6 +33,7 @@ export interface UseTableViewerOptions {
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
 const EMPTY_SCHEMA: IParam[] = [];
+const EMPTY_DATA: Record<string, unknown>[] = [];
 
 export function useTableViewer(options: UseTableViewerOptions): UseTableViewerResult {
   const {
@@ -46,12 +47,11 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const dispatch = useAppDispatch();
   const loading = useAppSelector(selectTableViewerLoading);
   const error = useAppSelector(selectTableViewerError);
-  const tableCache = useAppSelector((state) => state.tableViewer.tableCache);
-  const schemaCache = useAppSelector((state) => state.tableViewer.schemaCache);
 
   // Estado local para página actual y búsqueda
   const [page, setPage] = useState(initialPage);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchQueryRef = useRef(searchQuery);
   const lastPaginationRef = useRef<IPaginationInfo | null>(null);
   const lastLimitRef = useRef(limit);
 
@@ -72,16 +72,36 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     search: searchQuery || undefined,
   });
   const schemaKey = getSchemaKey(externalDbId, tableName);
-  const tableData = tableCache[cacheKey] ?? null;
-  const schema = schemaCache[schemaKey] ?? EMPTY_SCHEMA;
+  const tableData = useAppSelector((state) => state.tableViewer.tableCache[cacheKey] ?? null);
+  const schema = useAppSelector((state) => state.tableViewer.schemaCache[schemaKey] ?? EMPTY_SCHEMA);
+  const [presentedCacheKey, setPresentedCacheKey] = useState<string | null>(null);
+  const hasTableData = tableData !== null;
+  const hasSelection = Boolean(externalDbId && tableName && limit > 0);
+  const presentationPending = presentedCacheKey !== cacheKey;
 
-  // Si ya tenemos el esquema pero no hay entrada de tabla en cache (null),
-  // tratamos la vista como "loading" hasta que llegue la respuesta de datos.
-  const effectiveLoading = loading || (schema.length > 0 && tableData === null);
+  const effectiveLoading = loading || (hasSelection && !error && (!hasTableData || presentationPending));
+
+  useEffect(() => {
+    setPresentedCacheKey(null);
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (!hasSelection || !hasTableData || loading || error) return;
+
+    let renderTimer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      renderTimer = setTimeout(() => {
+        startTransition(() => setPresentedCacheKey(cacheKey));
+      }, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(renderTimer);
+    };
+  }, [cacheKey, hasSelection, hasTableData, loading, error]);
 
   const lastFetched = tableData?.lastFetched ?? null;
-  // Hay que revisarlo para usar lo del server
-  const lastSync = lastFetched ?? null;
+  const lastSync = lastFetched;
 
   // Establecer tabla actual al montar/cambiar
   useEffect(() => {
@@ -115,6 +135,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   useEffect(() => {
     setPage(initialPage);
     setSearchQuery('');
+    searchQueryRef.current = '';
     lastPaginationRef.current = null;
   }, [externalDbId, tableName, initialPage]);
 
@@ -161,8 +182,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       hasPrevPage: false,
     };
 
-  // Datos memoizados para evitar re-renders innecesarios
-  const data = useMemo(() => tableData?.data ?? [], [tableData]);
+  const data = presentationPending ? EMPTY_DATA : tableData?.data ?? EMPTY_DATA;
 
   // Acciones
   const goToPage = useCallback((newPage: number) => {
@@ -201,13 +221,14 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const search = useCallback(
     (query: string) => {
       // Si estábamos buscando y ahora limpiamos, invalidar cache de búsquedas
-      if (searchQuery && !query) {
+      if (searchQueryRef.current && !query) {
         dispatch(invalidateSearchCache({ dbId: externalDbId, tableName }));
       }
+      searchQueryRef.current = query;
       setSearchQuery(query);
       setPage(1); // Reset a primera página al buscar
     },
-    [searchQuery, dispatch, externalDbId, tableName]
+    [dispatch, externalDbId, tableName]
   );
 
   return {
@@ -223,6 +244,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     hasPrevPage: pagination.hasPrevPage,
     loading: effectiveLoading,
     error,
+    searchQuery,
     goToPage,
     nextPage,
     prevPage,

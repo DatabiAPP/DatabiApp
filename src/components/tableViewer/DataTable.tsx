@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Table,
   TableBody,
@@ -32,8 +32,25 @@ import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
 import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 import { toSentenceCase } from '@/lib/utils';
+import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 
 type TableSortState = { key: string; direction: 'asc' | 'desc' };
+
+const MIN_COLUMN_WIDTH = 80;
+const ACTION_COLUMN_WIDTH = 48;
+const EMPTY_ROWS: Record<string, unknown>[] = [];
+const EMPTY_COLUMN_KEYS: string[] = [];
+const EMPTY_SORT_STATES: TableSortState[] = [];
+const DEFAULT_SORT_LABELS = {
+  ascending: getLocaleTexts().common.ariaLabels.sortAscending,
+  descending: getLocaleTexts().common.ariaLabels.sortDescending,
+  unsorted: getLocaleTexts().common.ariaLabels.sortUnsorted,
+};
+
+interface ColumnLayoutWidths {
+  fittedWidths: Record<string, number>;
+  baseWidths: Record<string, number>;
+}
 
 interface DataTableProps {
   columns: TableColumn[];
@@ -43,16 +60,16 @@ interface DataTableProps {
   loadingText: string;
   errorText?: string;
   boolLabels: { true: string; false: string };
-  skeletonRows?: number;
+  pageSize: number;
+  totalItems: number;
   onRowDetail?: (row: Record<string, unknown>) => void;
   rowDetailTooltip?: string;
   stickyHeader?: boolean;
-  summaryRow?: Record<string, unknown>;
   summaryRows?: Record<string, unknown>[];
-  fillEmptyRows?: boolean;
-  loadingMode?: 'auto' | 'skeleton' | 'spinner';
   fitContent?: boolean;
-  stableLayout?: boolean;
+  contentSized?: boolean;
+  fitColumnWidths?: boolean;
+  layoutKey?: string;
   enableSorting?: boolean;
   sortData?: boolean;
   sortStringColumns?: boolean;
@@ -161,6 +178,117 @@ function compareOrderedValues(left: number | null, right: number | null, directi
   return direction === 'asc' ? result : -result;
 }
 
+function getSampleValueLength(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') return value.trim().length || null;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value).length;
+  }
+  if (value instanceof Date) return 10;
+  if (Array.isArray(value)) return value.length === 0 ? null : Math.min(48, value.length * 12);
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.name === 'string') return record.name.length;
+    if (Object.keys(record).length === 1) return getSampleValueLength(record.value);
+    return 36;
+  }
+  return null;
+}
+
+function getBaseColumnWidth(column: TableColumn): number {
+  const type = getColumnType(column);
+  if (isDateColumn(column)) return 168;
+  if (isNumericColumn(column)) return 144;
+  if (['boolean', 'bool'].includes(type)) return 112;
+  if (['json', 'object', 'array', 'binary', 'blob', 'geometry', 'geography', 'geolocation']
+    .some((otherType) => type.includes(otherType))) return 96;
+  return 256;
+}
+
+function renderCellValue(
+  column: TableColumn,
+  row: Record<string, unknown>,
+  boolLabels: { true: string; false: string }
+): React.ReactNode {
+  const value = getCellValue(row, column.key);
+  return column.render ? column.render(value, row) : formatCellValue(value, boolLabels, column.type);
+}
+
+const TruncatedCellContent = React.memo(function TruncatedCellContent({
+  children,
+  focusable = true,
+}: {
+  children: React.ReactNode;
+  focusable?: boolean;
+}) {
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Tooltip
+      open={open}
+      onOpenChange={(nextOpen) => {
+        const trigger = triggerRef.current;
+        setOpen(Boolean(nextOpen && trigger && trigger.scrollWidth > trigger.clientWidth));
+      }}
+    >
+      <TooltipTrigger asChild>
+        <span
+          ref={triggerRef}
+          tabIndex={focusable ? 0 : undefined}
+          className="block min-w-0 truncate leading-5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[min(32rem,calc(100vw-2rem))] whitespace-normal break-words">
+        {children}
+      </TooltipContent>
+    </Tooltip>
+  );
+});
+
+function calculateColumnWidths(
+  columns: TableColumn[],
+  rows: Record<string, unknown>[],
+  boolLabels: { true: string; false: string },
+  generalTotals: Record<string, unknown>[]
+): ColumnLayoutWidths {
+  const fittedWidths: Record<string, number> = {};
+  const baseWidths: Record<string, number> = {};
+  const sampleLimit = Math.min(rows.length, 32);
+  const totals = [...generalTotals, ...rows.filter((row) => row.rowType === 'summary')];
+  for (const column of columns) {
+    const baseWidth = getBaseColumnWidth(column);
+    const headerWidth = Math.min(320, Math.max(
+      MIN_COLUMN_WIDTH,
+      (column.label.length + 3) * 7.2 + 48 + (column.logicalExpression ? 20 : 0)
+    ));
+    let totalLength = 0;
+    let sampledValues = 0;
+    for (let index = 0; index < sampleLimit; index += 1) {
+      const rawValue = getCellValue(rows[index], column.key);
+      if (rawValue === null || rawValue === undefined || (typeof rawValue === 'string' && !rawValue.trim())) continue;
+      const length = getSampleValueLength(renderCellValue(column, rows[index], boolLabels));
+      if (length === null) continue;
+      totalLength += length;
+      sampledValues += 1;
+    }
+    const averageLength = sampledValues > 0 ? totalLength / sampledValues : null;
+    const contentWidth = averageLength === null ? headerWidth : Math.max(MIN_COLUMN_WIDTH, averageLength * 7 + 24);
+    let totalWidth = 0;
+    if (isNumericColumn(column)) {
+      for (const total of totals) {
+        const length = getSampleValueLength(renderCellValue(column, total, boolLabels));
+        if (length !== null) totalWidth = Math.max(totalWidth, length * 8 + 24);
+      }
+    }
+    fittedWidths[column.key] = Math.max(headerWidth, totalWidth, Math.min(baseWidth, contentWidth));
+    baseWidths[column.key] = Math.max(headerWidth, totalWidth, baseWidth);
+  }
+  return { fittedWidths, baseWidths };
+}
+
 /** Presenta columnas del catalogo, estado de carga y resumenes; ordena una copia cuando se solicita. */
 function DataTable({
   columns,
@@ -170,31 +298,63 @@ function DataTable({
   loadingText,
   errorText,
   boolLabels,
-  skeletonRows = 0,
+  pageSize,
+  totalItems,
   onRowDetail,
   rowDetailTooltip = getLocaleTexts().pages.dataViewer.rowDetailTooltip,
   stickyHeader = true,
-  summaryRow,
-  summaryRows = [],
-  fillEmptyRows = true,
-  loadingMode = 'auto',
+  summaryRows = EMPTY_ROWS,
   fitContent = false,
-  stableLayout = false,
+  contentSized = false,
+  fitColumnWidths = true,
+  layoutKey = 'default',
   enableSorting = false,
   sortData = true,
   sortStringColumns = false,
-  sortLabels = {
-    ascending: getLocaleTexts().common.ariaLabels.sortAscending,
-    descending: getLocaleTexts().common.ariaLabels.sortDescending,
-    unsorted: getLocaleTexts().common.ariaLabels.sortUnsorted,
-  },
+  sortLabels = DEFAULT_SORT_LABELS,
   sortState: controlledSortState,
-  sortStates = [],
-  persistentSortKeys = [],
-  stickyColumnKeys = [],
+  sortStates = EMPTY_SORT_STATES,
+  persistentSortKeys = EMPTY_COLUMN_KEYS,
+  stickyColumnKeys = EMPTY_COLUMN_KEYS,
   onSortChange,
   onSortColumnChange,
 }: DataTableProps) {
+  const { pageSize: visibleRowCapacity, containerRef } = useDynamicPageSize({
+    maxPageSize: pageSize,
+    paddingBuffer: 24,
+    observeContainerResize: true,
+    resizeDebounceMs: 200,
+  });
+  const [columnLayouts, setColumnLayouts] = useState<Record<string, ColumnLayoutWidths & {
+    rowCount: number;
+    paginated: boolean;
+  }>>({});
+  const cachedLayout = columnLayouts[layoutKey];
+  const initialLayout = useMemo(() => {
+    if (loading || errorText || !columns.length || !data.length || cachedLayout) return null;
+    return {
+      ...(contentSized
+        ? calculateColumnWidths(columns, data, boolLabels, summaryRows)
+        : { fittedWidths: {}, baseWidths: {} }),
+      rowCount: Math.min(pageSize, totalItems, data.length),
+      paginated: totalItems > pageSize,
+    };
+  }, [loading, errorText, columns, data, cachedLayout, contentSized, boolLabels, pageSize, totalItems, summaryRows]);
+  const layout = cachedLayout ?? initialLayout;
+  const columnWidths = fitColumnWidths ? layout?.fittedWidths : layout?.baseWidths;
+  const skeletonRows = layout
+    ? layout.paginated ? pageSize : Math.min(layout.rowCount, visibleRowCapacity)
+    : 0;
+
+  useEffect(() => {
+    if (!initialLayout) return;
+    setColumnLayouts((current) => {
+      if (current[layoutKey]) return current;
+      const recentLayouts = Object.entries(current).slice(-7);
+      return { ...Object.fromEntries(recentLayouts), [layoutKey]: initialLayout };
+    });
+  }, [initialLayout, layoutKey]);
+
   const [internalSortState, setInternalSortState] = useState<{
     key: string;
     direction: 'asc' | 'desc';
@@ -264,14 +424,14 @@ function DataTable({
   };
 
   /** Calcula posicion y fondo de una columna fijada sin modificar su ancho. */
-  const getStickyColumnClass = (columnKey: string) => {
+  const getStickyColumnClass = React.useCallback((columnKey: string) => {
     const stickyIndex = stickyColumnKeys.indexOf(columnKey);
     if (stickyIndex < 0) return '';
     if (stickyIndex === 0) {
       return 'sticky left-0 z-20 w-64 min-w-64 bg-card shadow-[2px_0_0_var(--border)]';
     }
     return 'sticky left-64 z-20 w-24 min-w-24 bg-card shadow-[2px_0_0_var(--border)]';
-  };
+  }, [stickyColumnKeys]);
   // Función reutilizable para manejar detalle de fila
   const handleRowDetailClick = React.useCallback(
     (e: React.MouseEvent, row: Record<string, unknown>) => {
@@ -280,66 +440,165 @@ function DataTable({
     },
     [onRowDetail]
   );
-  // Primera carga: mostrar estado de carga con ícono
-  if (loading && (columns.length === 0 || loadingMode === 'spinner')) {
+  const boolTrueLabel = boolLabels.true;
+  const boolFalseLabel = boolLabels.false;
+  const tableBody = useMemo(() => {
+    const boolLabels = { true: boolTrueLabel, false: boolFalseLabel };
+    const stickyRows = summaryRows;
+    const numericColumnKeys = new Set(columns.filter(isNumericColumn).map((column) => column.key));
+    const firstNumericIndex = columns.findIndex((column) => numericColumnKeys.has(column.key));
+    const summarySpan = firstNumericIndex >= 0 ? firstNumericIndex : Math.max(columns.length, 1);
+    const fallbackSummaryColumn = columns.find((column) => column.key !== 'currency');
     return (
-      <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={loadingText} />
+      <TableBody>
+        {loading ? (
+          Array.from({ length: skeletonRows }).map((_, rowIdx) => (
+            <TableRow key={`skeleton-${rowIdx}`} className="h-[37px]">
+              {columns.map((col) => (
+                <TableCell
+                  key={col.key}
+                  className={numericColumnKeys.has(col.key) ? 'text-right tabular-nums' : undefined}
+                >
+                  <Skeleton className="h-5 w-full" />
+                </TableCell>
+              ))}
+              {onRowDetail && <TableCell className="w-12 min-w-12" />}
+            </TableRow>
+          ))
+        ) : (
+          <>
+            {[...stickyRows, ...sortedData].map((row, rowIdx) => {
+              const summaryIndex = row.rowType === 'summary' && rowIdx < stickyRows.length ? rowIdx : -1;
+              const isSummaryRow = row.rowType === 'summary';
+              const summaryColumn = isSummaryRow
+                ? columns.find(
+                  (column) =>
+                    column.key !== 'currency' &&
+                    !numericColumnKeys.has(column.key) &&
+                    getCellValue(row, column.key) !== '-'
+                ) ?? fallbackSummaryColumn
+                : undefined;
+              return (
+                <TableRow
+                  key={row.rowType === 'summary' ? `summary-row-${rowIdx}` : `data-row-${rowIdx}`}
+                  className={[
+                    'h-[37px]',
+                    row.rowType === 'summary'
+                      ? 'sticky z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
+                      : '',
+                    row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
+                    onRowDetail
+                      ? 'cursor-pointer hover:bg-primary/10 transition-colors'
+                      : 'transition-colors',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  style={
+                    summaryIndex >= 0 ? { top: `${40 + summaryIndex * 37}px` } : undefined
+                  }
+                  onClick={onRowDetail ? () => onRowDetail(row) : undefined}
+                >
+                  {columns.map((col, columnIndex) => {
+                    if (isSummaryRow && columnIndex < summarySpan) {
+                      if (columnIndex > 0) return null;
+                      const summaryText = summaryColumn
+                        ? formatCellValue(
+                            getCellValue(row, summaryColumn.key),
+                            boolLabels,
+                            summaryColumn.type
+                          )
+                        : formatCellValue(getCellValue(row, 'currency'), boolLabels, 'string');
+                      return (
+                        <TableCell
+                          key={col.key}
+                          colSpan={summarySpan}
+                          className={`max-w-0 font-semibold ${getStickyColumnClass(col.key)}`}
+                        >
+                          <TruncatedCellContent>{summaryText}</TruncatedCellContent>
+                        </TableCell>
+                      );
+                    }
+                    return (
+                      <TableCell
+                        key={col.key}
+                        className={`${contentSized ? 'max-w-0 overflow-hidden text-ellipsis' : ''} ${numericColumnKeys.has(col.key) ? 'text-right tabular-nums' : ''} ${getStickyColumnClass(col.key)}`}
+                      >
+                        <TruncatedCellContent>{renderCellValue(col, row, boolLabels)}</TruncatedCellContent>
+                      </TableCell>
+                    );
+                  })}
+                  {onRowDetail && (
+                    <TableCell className="w-12 min-w-12 p-2" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={(e) => handleRowDetailClick(e, row)}
+                        className="flex size-5 items-center justify-center rounded hover:bg-primary/20 transition-colors text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={rowDetailTooltip}
+                      >
+                        <Eye className="size-4" aria-hidden="true" />
+                      </button>
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </>
+        )}
+      </TableBody>
     );
-  }
+  }, [loading, skeletonRows, columns, onRowDetail, summaryRows, sortedData,
+    boolTrueLabel, boolFalseLabel, getStickyColumnClass, contentSized, handleRowDetailClick,
+    rowDetailTooltip]);
 
-  // Mostrar error si existe
-  if (errorText) {
-    return <TableState icon={<AlertCircle />} text={errorText} />;
-  }
-
-  // Sin datos después de cargar (solo si no estamos cargando)
-  if (!loading && data.length === 0 && columns.length > 0) {
-    return <TableState text={emptyText} icon={<Database />} />;
-  }
+  const stateContent = loading && (!layout || columns.length === 0)
+    ? <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={loadingText} />
+    : !loading && errorText
+      ? <TableState icon={<AlertCircle />} text={errorText} />
+      : !loading && data.length === 0
+        ? <TableState text={emptyText} icon={<Database />} />
+        : null;
 
   return (
-    <Table
-      className={
-        [
-          fitContent ? 'h-auto' : '',
-          stableLayout ? 'table-fixed min-w-max' : '',
-          stickyColumnKeys.length > 0 ? 'min-w-max' : '',
-        ]
-          .filter(Boolean)
-          .join(' ') || undefined
-      }
-    >
-      {stableLayout && (
-        <colgroup>
-          {columns.map((column) => (
-            <col
-              key={column.key}
-              style={{
-                width: isNumericColumn(column) ? '11rem' : isDateColumn(column) ? '10rem' : '12rem',
-              }}
-            />
-          ))}
-          {onRowDetail && <col style={{ width: '3rem' }} />}
-        </colgroup>
-      )}
-      <TableHeader
-        className={
-          stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined
-        }
-      >
-        <TableRow>
-          {loading && columns.length === 0
-            ? // Skeleton headers durante primera carga
-              Array.from({ length: 5 }).map((_, i) => (
-                <TableHead key={`skeleton-head-${i}`}>
-                  <Skeleton className="h-4 w-20" />
-                </TableHead>
-              ))
-            : columns.map((col) => {
-              const headerLabel = toSentenceCase(col.label);
+    <div ref={containerRef} className="h-full min-h-0 min-w-0">
+      {stateContent ?? (
+        <Table
+          containerClassName="[scrollbar-gutter:stable]"
+          style={contentSized ? { width: 1 } : undefined}
+          className={
+            [
+              fitContent ? 'h-auto' : '',
+              contentSized ? 'table-fixed min-w-full' : '',
+              stickyColumnKeys.length > 0 ? 'min-w-max' : '',
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+        >
+          {contentSized && (
+            <colgroup>
+              {columns.map((column) => (
+                <col
+                  key={column.key}
+                  className="transition-[width] duration-200 ease-linear motion-reduce:transition-none"
+                  style={{
+                    width: columnWidths?.[column.key]
+                      ? `${columnWidths[column.key]}px`
+                      : `${getBaseColumnWidth(column)}px`,
+                  }}
+                />
+              ))}
+              {onRowDetail && <col style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH }} />}
+            </colgroup>
+          )}
+          <TableHeader
+            className={
+              stickyHeader ? '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card' : undefined
+            }
+          >
+            <TableRow>
+              {columns.map((col) => {
+                const headerLabel = toSentenceCase(col.label);
                 const sortable =
-                  enableSorting &&
-                  (isSortableColumn(col) || (sortStringColumns && isStringColumn(col)));
+                  enableSorting && (isSortableColumn(col) || (sortStringColumns && isStringColumn(col)));
                 const sortDirection =
                   sortStates.find((state) => state.key === col.key)?.direction ??
                   (sortState?.key === col.key ? sortState.direction : null);
@@ -348,20 +607,47 @@ function DataTable({
                 const logicalRule = col.logicalExpression ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span className="inline-flex text-muted-foreground" aria-label="Regla lógica">
+                      <span className="inline-flex shrink-0 text-muted-foreground" aria-label={getLocaleTexts().pages.dataViewer.logicalRule} tabIndex={0}>
                         <Info className="size-3.5" aria-hidden="true" />
                       </span>
                     </TooltipTrigger>
                     <TooltipContent side="top">{col.logicalExpression}</TooltipContent>
                   </Tooltip>
                 ) : null;
-                const header = loading ? (
-                  <Skeleton className="h-4 w-20" />
-                ) : sortable ? (
+                const sortIcon = sortDirection
+                  ? date
+                    ? sortDirection === 'asc'
+                      ? <CalendarArrowUp className="size-4" aria-hidden="true" />
+                      : <CalendarArrowDown className="size-4" aria-hidden="true" />
+                    : numeric
+                      ? sortDirection === 'asc'
+                        ? <ArrowUp10 className="size-4" aria-hidden="true" />
+                        : <ArrowDown10 className="size-4" aria-hidden="true" />
+                      : sortDirection === 'asc'
+                        ? <ArrowDownAZ className="size-4" aria-hidden="true" />
+                        : <ArrowUpAZ className="size-4" aria-hidden="true" />
+                  : date
+                    ? <CalendarDays className="size-4" aria-hidden="true" />
+                    : <ArrowUpDown className="size-4" aria-hidden="true" />;
+                const headerContent = (
+                  <span
+                    className={`inline-flex min-w-0 items-center gap-1.5 ${contentSized ? 'max-w-full' : ''}`}
+                  >
+                    <span className="min-w-0">
+                      <TruncatedCellContent focusable={!sortable}>
+                      {headerLabel}
+                      </TruncatedCellContent>
+                    </span>
+                    {sortable && <span className="shrink-0">{sortIcon}</span>}
+                    {logicalRule}
+                  </span>
+                );
+                const header = sortable ? (
                   <button
                     type="button"
-                    className="inline-flex items-center gap-2 font-medium hover:text-primary"
+                    className="inline-flex max-w-full min-h-8 items-center gap-2 rounded-sm font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     onClick={() => handleSort(col)}
+                    disabled={loading}
                     aria-label={
                       sortDirection === 'asc'
                         ? `${headerLabel}: ${sortLabels.descending}`
@@ -374,41 +660,23 @@ function DataTable({
                           : `${headerLabel}: ${sortLabels.ascending}`
                     }
                   >
-                    {headerLabel}
-                    {sortDirection === 'asc' ? (
-                      date ? (
-                        <CalendarArrowUp className="size-4" aria-hidden="true" />
-                      ) : numeric ? (
-                        <ArrowUp10 className="size-4" aria-hidden="true" />
-                      ) : (
-                        <ArrowDownAZ className="size-4" aria-hidden="true" />
-                      )
-                    ) : sortDirection === 'desc' ? (
-                      date ? (
-                        <CalendarArrowDown className="size-4" aria-hidden="true" />
-                      ) : numeric ? (
-                        <ArrowDown10 className="size-4" aria-hidden="true" />
-                      ) : (
-                        <ArrowUpAZ className="size-4" aria-hidden="true" />
-                      )
-                    ) : date ? (
-                      <CalendarDays className="size-4" aria-hidden="true" />
-                    ) : (
-                      <ArrowUpDown className="size-4" aria-hidden="true" />
-                    )}
-                    {logicalRule}
+                    {headerContent}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5">
-                    {headerLabel}
-                    {logicalRule}
-                  </span>
+                  headerContent
                 );
 
                 return (
                   <TableHead
                     key={col.key}
-                    className={`${getStickyColumnClass(col.key)} ${
+                    aria-sort={
+                      sortDirection === 'asc'
+                        ? 'ascending'
+                        : sortDirection === 'desc'
+                          ? 'descending'
+                          : undefined
+                    }
+                    className={`${contentSized ? 'max-w-0 overflow-hidden' : ''} ${getStickyColumnClass(col.key)} ${
                       sortDirection ? 'bg-primary/10 text-primary' : ''
                     }`}
                   >
@@ -416,124 +684,13 @@ function DataTable({
                   </TableHead>
                 );
               })}
-          {onRowDetail && <TableHead className="w-10 text-center">Acciones</TableHead>}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {loading ? (
-          Array.from({ length: skeletonRows }).map((_, rowIdx) => (
-            <TableRow key={`skeleton-${rowIdx}`}>
-              {columns.map((col) => (
-                <TableCell
-                  key={col.key}
-                  className={isNumericColumn(col) ? 'text-right' : undefined}
-                >
-                  <Skeleton className="h-5 w-full" />
-                </TableCell>
-              ))}
-              {onRowDetail && <TableCell className="w-10" />}
+              {onRowDetail && <TableHead className="w-12 min-w-12 text-center"><span className="sr-only">{getLocaleTexts().pages.dataViewer.actions}</span></TableHead>}
             </TableRow>
-          ))
-        ) : (
-          <>
-            {(() => {
-              const stickyRows = [...summaryRows, ...(summaryRow ? [summaryRow] : [])];
-              return [...stickyRows, ...sortedData].map((row, rowIdx) => {
-                const summaryIndex = row.rowType === 'summary' ? stickyRows.indexOf(row) : -1;
-                const isSummaryRow = row.rowType === 'summary';
-                const firstNumericIndex = columns.findIndex((column) => isNumericColumn(column));
-                const summarySpan =
-                  firstNumericIndex >= 0 ? firstNumericIndex : Math.max(columns.length, 1);
-                const summaryLabel =
-                  columns.find(
-                    (column) =>
-                      column.key !== 'currency' &&
-                      !isNumericColumn(column) &&
-                      getCellValue(row, column.key) !== '-'
-                  )?.key ?? columns.find((column) => column.key !== 'currency')?.key;
-                return (
-                  <TableRow
-                    key={row.rowType === 'summary' ? `summary-row-${rowIdx}` : `data-row-${rowIdx}`}
-                    className={[
-                      row.rowType === 'summary'
-                        ? 'sticky z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
-                        : '',
-                      row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
-                      onRowDetail
-                        ? 'cursor-pointer hover:bg-primary/10 transition-colors'
-                        : 'transition-colors',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    style={
-                      summaryIndex >= 0 ? { top: `${2.5 + summaryIndex * 2.5}rem` } : undefined
-                    }
-                    onClick={onRowDetail ? () => onRowDetail(row) : undefined}
-                  >
-                    {columns.map((col, columnIndex) => {
-                      if (isSummaryRow && columnIndex < summarySpan) {
-                        if (columnIndex > 0) return null;
-                        return (
-                          <TableCell
-                            key={col.key}
-                            colSpan={summarySpan}
-                            className={`font-semibold ${getStickyColumnClass(col.key)}`}
-                          >
-                            {summaryLabel
-                              ? formatCellValue(
-                                  getCellValue(row, summaryLabel),
-                                  boolLabels,
-                                  columns.find((column) => column.key === summaryLabel)?.type
-                                )
-                              : formatCellValue(
-                                  getCellValue(row, 'currency'),
-                                  boolLabels,
-                                  'string'
-                                )}
-                          </TableCell>
-                        );
-                      }
-                      return (
-                        <TableCell
-                          key={col.key}
-                          className={`${isNumericColumn(col) ? 'text-right' : ''} ${getStickyColumnClass(col.key)}`}
-                        >
-                          {col.render
-                            ? col.render(getCellValue(row, col.key), row)
-                            : formatCellValue(getCellValue(row, col.key), boolLabels, col.type)}
-                        </TableCell>
-                      );
-                    })}
-                    {onRowDetail && (
-                      <TableCell className="w-10 p-2" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={(e) => handleRowDetailClick(e, row)}
-                          className="p-1 rounded hover:bg-primary/20 transition-colors text-primary"
-                          aria-label={rowDetailTooltip}
-                        >
-                          <Eye className="size-5" />
-                        </button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              });
-            })()}
-
-            {fillEmptyRows && columns.length > 0 && sortedData.length < skeletonRows ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length + (onRowDetail ? 1 : 0)}
-                  className="p-0 border-0"
-                >
-                  <div style={{ height: `${(skeletonRows - sortedData.length) * 37}px` }} />
-                </TableCell>
-              </TableRow>
-            ) : null}
-          </>
-        )}
-      </TableBody>
-    </Table>
+          </TableHeader>
+          {tableBody}
+        </Table>
+      )}
+    </div>
   );
 }
 

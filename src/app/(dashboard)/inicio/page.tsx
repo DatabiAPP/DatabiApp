@@ -1,13 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { RefreshCw, Table2, List, Download, Upload, FileSpreadsheet } from 'lucide-react';
+import { RefreshCw, Table2, List, Download, Upload, FileSpreadsheet, ListPlus } from 'lucide-react';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ActionButton } from '@/components/ui/action-button';
 
-import { DataPagination } from '@/components/dataPagination';
 import { SearchInput } from '@/components/searchInput';
 import { TableState } from '@/components/tableState';
 import { getLocaleTexts } from '@/i18n';
@@ -18,7 +17,9 @@ import { updateCachedRow, invalidateCache } from '@/store/tableViewerSlice';
 import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
-import DataTable from '@/components/tableViewer/DataTable';
+import DataViewer from '@/components/tableViewer/DataViewer';
+import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
+import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
 import TableSelector from '@/components/tableViewer/TableSelector';
 import { StatItem } from '@/components/statItem';
 import {
@@ -40,7 +41,7 @@ import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 // Página de visor de tablas: pagina de a 50 filas fijas contra el backend
 const ITEMS_PER_PAGE = 50;
 
-export default function DataViewerPage() {
+function DataViewerPageContent() {
   const dispatch = useAppDispatch();
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
@@ -114,6 +115,7 @@ export default function DataViewerPage() {
     sourceKey: selectedDb?.typeOfOrigin,
     limit: ITEMS_PER_PAGE,
   });
+  const applyTableSearch = viewerResult.search;
 
   // Handlers
   const handleDbChange = useCallback((dbId: string) => {
@@ -241,11 +243,11 @@ export default function DataViewerPage() {
     if (!canLoadData) return;
 
     const timer = setTimeout(() => {
-      viewerResult.search(searchInput);
+      applyTableSearch(searchInput);
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [searchInput, canLoadData]);
+  }, [applyTableSearch, searchInput, canLoadData]);
 
   // Determina si la tabla seleccionada tiene parámetros por defecto
   const tableHasDefaultParams = useMemo(() => {
@@ -338,9 +340,38 @@ export default function DataViewerPage() {
     return curated.length > 0 ? curated : viewerResult.columns;
   }, [viewerResult.columns, selectedDb, selectedTableName]);
 
+  const columnLayoutKey = useMemo(
+    () => JSON.stringify([
+      selectedDbId,
+      resolvedTableName,
+      viewerResult.searchQuery,
+      visibleColumns.map(({ key, label, type }) => [key, label, type]),
+    ]),
+    [selectedDbId, resolvedTableName, viewerResult.searchQuery, visibleColumns]
+  );
+
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
-      <SeccionTitleGroup title={pageTexts.title} description={pageTexts.description} Icon={List} />
+      <SeccionTitleGroup
+        title={pageTexts.title}
+        description={pageTexts.description}
+        Icon={List}
+        action={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <ActionButton responsive variant="primary" icon={<ListPlus />} aria-label={common.moreActions}>
+                {common.moreActions}
+              </ActionButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <ColumnSizingMenu
+                labels={common}
+                disabled={!visibleColumns.length}
+              />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
 
       <Card className="relative flex flex-1 flex-col gap-4 p-4 min-h-0">
         {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
@@ -438,40 +469,34 @@ export default function DataViewerPage() {
         )}
 
         {canLoadData ? (
-          <div className="flex flex-1 flex-col min-h-0">
-            <div className="flex-1 min-h-0 border rounded-lg overflow-auto">
-              <DataTable
-                columns={visibleColumns}
-                data={viewerResult.data}
-                loading={viewerResult.loading}
-                loadingMode="auto"
-                emptyText={pageTexts.noData}
-                loadingText={pageTexts.loadingText}
-                errorText={
-                  viewerResult.error
-                    ? `${pageTexts.errors.loadError}: ${viewerResult.error}`
-                    : undefined
-                }
-                boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
-                skeletonRows={ITEMS_PER_PAGE}
-                onRowDetail={handleRowDetail}
-                rowDetailTooltip={pageTexts.rowDetailTooltip}
-              />
-            </div>
-
-            <div className="mt-4">
-              <DataPagination
-                currentPage={viewerResult.page}
-                totalPages={Math.max(1, viewerResult.totalPages)}
-                onPageChange={viewerResult.goToPage}
-                ariaLabel={pageTexts.pagination.ariaLabel}
-                previousText={common.previous}
-                nextText={common.next}
-                goToPageText={common.ariaLabels.goToPage}
-                disabled={viewerResult.loading || viewerResult.totalPages <= 1}
-              />
-            </div>
-          </div>
+          <DataViewer
+            tableClassName="rounded-lg border"
+            columns={visibleColumns}
+            data={viewerResult.data}
+            pageSize={ITEMS_PER_PAGE}
+            totalItems={viewerResult.totalItems}
+            loading={viewerResult.loading}
+            emptyText={pageTexts.noData}
+            loadingText={pageTexts.loadingText}
+            errorText={
+              viewerResult.error
+                ? `${pageTexts.errors.loadError}: ${viewerResult.error}`
+                : undefined
+            }
+            boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
+            layoutKey={columnLayoutKey}
+            onRowDetail={handleRowDetail}
+            rowDetailTooltip={pageTexts.rowDetailTooltip}
+            pagination={{
+              currentPage: viewerResult.page,
+              totalPages: viewerResult.totalPages,
+              onPageChange: viewerResult.goToPage,
+              ariaLabel: pageTexts.pagination.ariaLabel,
+              previousText: common.previous,
+              nextText: common.next,
+              goToPageText: common.ariaLabels.goToPage,
+            }}
+          />
         ) : (
           <div className="flex flex-1 items-center justify-center border rounded-lg min-h-[400px]">
             <TableState icon={<List />} text={pageTexts.noSelection} />
@@ -496,5 +521,13 @@ export default function DataViewerPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function DataViewerPage() {
+  return (
+    <DataViewerProvider>
+      <DataViewerPageContent />
+    </DataViewerProvider>
   );
 }

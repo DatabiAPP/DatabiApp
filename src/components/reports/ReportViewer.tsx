@@ -31,8 +31,6 @@ import {
   ListPlus,
   ListCollapse,
   Rows3,
-  PanelTopClose,
-  PanelTopOpen,
   Printer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -139,6 +137,9 @@ import {
 import { buildExportSections } from '@/components/reports/reportExportSections';
 import { filterComparisonRows } from '@/components/reports/reportComparisonUtils';
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
+import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
+import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
+import { ReportControls } from '@/components/reports/ReportControls';
 import type { getLocaleTexts } from '@/i18n';
 
 const ITEMS_PER_PAGE = 50;
@@ -146,7 +147,7 @@ const ITEMS_PER_PAGE = 50;
 type ReportViewerLabels = ReturnType<typeof getLocaleTexts>['pages']['clientReports'];
 type ReportViewerCommonLabels = Pick<
   ReturnType<typeof getLocaleTexts>['common'],
-  'search' | 'previous' | 'next' | 'cancel' | 'ariaLabels'
+  'search' | 'previous' | 'next' | 'cancel' | 'ariaLabels' | 'columnSizing' | 'viewerMenu'
 > &
   Pick<ReturnType<typeof getLocaleTexts>['pages']['dataViewer'], 'boolTrue' | 'boolFalse'>;
 
@@ -203,7 +204,7 @@ function getInitialDateRange(): { startDate: string; endDate: string } {
 
 /** Coordina catalogo, consulta cancelable y acciones. Columnas, agrupaciones, pivotes y
  * exportaciones delegan en utilidades puras para no duplicar reglas de presentacion. */
-export default function ReportViewer({
+function ReportViewerContent({
   labels,
   commonLabels,
   icon: Icon,
@@ -230,7 +231,6 @@ export default function ReportViewer({
   const [reportsLoading, setReportsLoading] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
-  const [areControlsHidden, setAreControlsHidden] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -837,9 +837,35 @@ export default function ReportViewer({
   [rowVisibility, filteredSourceRows.length, visibleReportColumns, calculatedSummary, groupedRows]);
   const displayedSummary = rowVisibility === 'all' && !pivotResult ? calculatedSummary : null;
   const totalLocalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
-  const visibleRows = filteredRows.slice(
+  const visibleRows = useMemo(() => filteredRows.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
     currentPage * ITEMS_PER_PAGE
+  ), [filteredRows, currentPage]);
+  const reportColumnLayoutKey = useMemo(
+    () => stableSerialize({
+      reportQueryKey,
+      search: debouncedSearch,
+      filters: filterStates,
+      groupBy: activeGroupBy,
+      pivotBy,
+      pivotAggregation,
+      pivotRowMode,
+      ranking,
+      rowVisibility,
+      columns: visibleReportColumns.map(({ key, label, type }) => [key, label, type]),
+    }),
+    [
+      reportQueryKey,
+      debouncedSearch,
+      filterStates,
+      activeGroupBy,
+      pivotBy,
+      pivotAggregation,
+      pivotRowMode,
+      ranking,
+      rowVisibility,
+      visibleReportColumns,
+    ]
   );
 
   useEffect(() => {
@@ -1574,15 +1600,10 @@ export default function ReportViewer({
                 {labels.printReport}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>{labels.viewerMenu}</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => setAreControlsHidden((hidden) => !hidden)}>
-                {areControlsHidden ? (
-                  <PanelTopOpen className="size-4 stroke-[1.5]" />
-                ) : (
-                  <PanelTopClose className="size-4 stroke-[1.5]" />
-                )}
-                {areControlsHidden ? labels.showControls : labels.hideControls}
-              </DropdownMenuItem>
+              <ColumnSizingMenu
+                labels={commonLabels}
+                disabled={!visibleReportColumns.length}
+              />
               <DropdownMenuItem
                 disabled={rowVisibility !== 'subtotals' && (
                   loading || comparisonYears.length > 0 ||
@@ -1710,7 +1731,7 @@ export default function ReportViewer({
             />
           </div>
           <div className="space-y-1.5">
-            <Label>{labels.reportFileFormat}</Label>
+            <p className="text-sm font-medium leading-none">{labels.reportFileFormat}</p>
             <p className="text-sm">
               {pendingSnapshotFormat === 'xlsx'
                 ? labels.reportFileFormatExcel
@@ -1848,17 +1869,14 @@ export default function ReportViewer({
       />
 
       <Card
-        className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-x-hidden p-4 ${
-          areControlsHidden ? 'gap-0' : 'gap-4'
-        } ${comparisonYears.length > 0 ? 'overflow-y-auto' : 'overflow-hidden'}`}
+        className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-x-hidden p-4 ${comparisonYears.length > 0 ? 'overflow-y-auto' : 'overflow-hidden'}`}
       >
-        <div
-          className="expandable-list-content shrink-0"
-          data-state={areControlsHidden ? 'closed' : 'open'}
-          aria-hidden={areControlsHidden}
-          inert={areControlsHidden}
+        <ReportControls
+          id={`${idPrefix}-controls`}
+          title={selectedReport?.name ?? labels.selectReport}
+          showText={labels.showControls}
+          hideText={labels.hideControls}
         >
-          <div className="min-h-0 overflow-hidden">
             <div className="flex flex-col gap-4">
               <ReportSelector
                 dataSources={dataSources}
@@ -1900,13 +1918,13 @@ export default function ReportViewer({
                     <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
                       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                         <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
-                          <Label>{labels.datePreset}</Label>
+                          <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
                           <Select
                             value={datePreset || '__none__'}
                             onValueChange={handleDatePresetChange}
                             disabled={!selectedSourceId || !selectedReportKey || loading}
                           >
-                            <SelectTrigger>
+                            <SelectTrigger id={`${idPrefix}-date-preset`}>
                               <SelectValue placeholder={labels.datePresetPlaceholder} />
                             </SelectTrigger>
                             <SelectContent>
@@ -1997,8 +2015,7 @@ export default function ReportViewer({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
+        </ReportControls>
 
         {comparisonYears.length > 0 &&
           (comparisonTotalRows.length > 0 || loading) &&
@@ -2047,7 +2064,7 @@ export default function ReportViewer({
                       }
                     }}
                   >
-                    <SelectTrigger className="h-9 w-64 max-w-full sm:w-72">
+                    <SelectTrigger className="h-9 w-64 max-w-full sm:w-72" aria-label={labels.comparisonYear}>
                       <SelectValue placeholder={labels.comparisonYearPlaceholder} />
                     </SelectTrigger>
                     <SelectContent>
@@ -2172,7 +2189,6 @@ export default function ReportViewer({
             </div>
             <div
               className="report-table-scroll relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border"
-              aria-live="polite"
             >
               <div className="report-screen-only flex min-h-0 flex-1 flex-col">
                 <ReportResults
@@ -2182,12 +2198,14 @@ export default function ReportViewer({
                   rowCount={allRows.length}
                   filteredRowCount={filteredRows.length}
                   columns={visibleReportColumns}
+                  layoutKey={reportColumnLayoutKey}
                   rows={visibleRows}
                   summary={displayedSummary}
                   loading={loading}
                   emptyText={labels.noResults}
                   initialStateText={labels.initialState}
                   loadingText={labels.loading}
+                  resultsCountText={labels.resultsCount}
                   boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
                   sortLabels={{
                     ascending: commonLabels.ariaLabels.sortAscending,
@@ -2211,6 +2229,7 @@ export default function ReportViewer({
                   }}
                   currentPage={currentPage}
                   totalPages={totalLocalPages}
+                  pageSize={ITEMS_PER_PAGE}
                   onPageChange={setCurrentPage}
                   pagination={{
                     ariaLabel: labels.pagination.ariaLabel,
@@ -2280,5 +2299,13 @@ export default function ReportViewer({
           )}
       </Card>
     </div>
+  );
+}
+
+export default function ReportViewer(props: ReportViewerProps) {
+  return (
+    <DataViewerProvider>
+      <ReportViewerContent {...props} />
+    </DataViewerProvider>
   );
 }

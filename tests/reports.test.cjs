@@ -7,6 +7,7 @@ const {
   normalizeReportViewConfiguration,
   ReportFilterOperatorEnum,
   ReportPivotAggregationEnum,
+  sumReportHomeCurrencyRows,
 } = require("../dist/reports.js");
 const {
   getTableFieldAlias,
@@ -186,4 +187,211 @@ test("restoring column totals or comparisons removes incompatible layout options
   });
   assert.equal(comparison.pivotBy, "");
   assert.deepEqual(comparison.comparisonYears, [2025]);
+});
+
+test("home currency totals sum normalized decimal strings exactly", () => {
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { currency: "CRC", _homeCurrency: { currency: "CRC", values: { total: "100000" } } },
+      { currency: "USD", _homeCurrency: { currency: "CRC", values: { total: "52000" } } },
+      { currency: "USD", _homeCurrency: { currency: "CRC", values: { total: "25500" } } },
+    ]),
+    { currency: "CRC", values: { total: "177500" } }
+  );
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { amount: "0.10" } } },
+      { _homeCurrency: { currency: "CRC", values: { amount: "0.2" } } },
+      { _homeCurrency: { currency: "CRC", values: { amount: "-0.003" } } },
+    ]),
+    { currency: "CRC", values: { amount: "0.297" } }
+  );
+});
+
+test("home currency totals preserve zero and ignore synthetic summary rows", () => {
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { total: "0.00" } } },
+      { rowType: "subtotal", _homeCurrency: { currency: "CRC", values: { total: "50" } } },
+      { rowType: "summary", _homeCurrency: { currency: "CRC", values: { total: "60" } } },
+      { rowType: "comparison-total", _homeCurrency: { currency: "CRC", values: { total: "70" } } },
+    ]),
+    { currency: "CRC", values: { total: "0" } }
+  );
+});
+
+test("home currency totals propagate missing, invalid and incompatible values", () => {
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { total: "10" } } },
+      {
+        _homeCurrency: {
+          currency: "CRC",
+          values: { total: null },
+          reasons: { total: "missing-data" },
+        },
+      },
+    ]),
+    {
+      currency: "CRC",
+      values: { total: null },
+      reasons: { total: "missing-data" },
+    }
+  );
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { total: "1e3" } } },
+    ]),
+    { currency: "CRC", values: { total: null }, reasons: { total: "invalid-data" } }
+  );
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { total: "10" } } },
+      { _homeCurrency: { currency: "USD", values: { total: "20" } } },
+    ]),
+    { currency: "CRC", values: { total: null }, reasons: { total: "unsupported" } }
+  );
+  assert.equal(sumReportHomeCurrencyRows([]), undefined);
+});
+
+test("home currency totals reject excessive precision and magnitude", () => {
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { total: `1.${"1".repeat(31)}` } } },
+    ]),
+    { currency: "CRC", values: { total: null }, reasons: { total: "invalid-data" } }
+  );
+  assert.deepEqual(
+    sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "CRC", values: { total: "9".repeat(128) } } },
+      { _homeCurrency: { currency: "CRC", values: { total: "1" } } },
+    ]),
+    { currency: "CRC", values: { total: null }, reasons: { total: "invalid-data" } }
+  );
+});
+
+test("home currency totals use neutral currencies and measures without mutating rows", () => {
+  const rows = [
+    { _homeCurrency: { currency: "EUR", values: { net: "1.25", tax: "0.25" } } },
+    { _homeCurrency: { currency: "EUR", values: { net: "-0.2", other: "0" } } },
+    { description: "No applicable home currency measures" },
+  ];
+  const original = structuredClone(rows);
+  const result = sumReportHomeCurrencyRows(rows);
+  assert.deepEqual(result, {
+    currency: "EUR",
+    values: { net: "1.05", tax: "0.25", other: "0" },
+  });
+  assert.deepEqual(rows, original);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), result);
+});
+
+test("home currency totals preserve arbitrary own keys and ignore inherited reasons", () => {
+  const result = sumReportHomeCurrencyRows([
+    { _homeCurrency: {
+      currency: "JPY",
+      values: JSON.parse('{"__proto__":"2","constructor":null,"toString":"3"}'),
+    } },
+    { _homeCurrency: {
+      currency: "JPY",
+      values: JSON.parse('{"__proto__":"4","toString":"-1"}'),
+    } },
+  ]);
+  assert.deepEqual(result, {
+    currency: "JPY",
+    values: JSON.parse('{"__proto__":"6","constructor":null,"toString":"2"}'),
+    reasons: { constructor: "missing-data" },
+  });
+  assert.equal(Object.getPrototypeOf(result.values), Object.prototype);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), result);
+
+  const nullResult = sumReportHomeCurrencyRows([{ _homeCurrency: {
+    currency: "JPY",
+    values: JSON.parse('{"__proto__":null}'),
+    reasons: JSON.parse('{"__proto__":"unsupported"}'),
+  } }]);
+  assert.deepEqual(nullResult.reasons, JSON.parse('{"__proto__":"unsupported"}'));
+  assert.equal(Object.getPrototypeOf(nullResult.reasons), Object.prototype);
+
+  assert.deepEqual(sumReportHomeCurrencyRows([{ _homeCurrency: {
+    currency: "EUR",
+    values: { amount: null },
+    reasons: Object.create({ amount: "unsupported" }),
+  } }]).reasons, { amount: "missing-data" });
+});
+
+test("home currency totals reject incomplete decimal matches and noncanonical syntax", () => {
+  for (const amount of ["1\n", "1\r\n", " 1", "1 ", "+1", "01", ".1", "1.", "1,5", "NaN"]) {
+    assert.deepEqual(sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "EUR", values: { amount } } },
+    ]), {
+      currency: "EUR",
+      values: { amount: null },
+      reasons: { amount: "invalid-data" },
+    }, JSON.stringify(amount));
+  }
+});
+
+test("home currency output respects the same serialized length limit as input", () => {
+  for (const amounts of [
+    ["9".repeat(127), "0.1"],
+    [`-${"9".repeat(127)}`, "-1"],
+  ]) {
+    assert.deepEqual(sumReportHomeCurrencyRows(amounts.map(amount => ({
+      _homeCurrency: { currency: "EUR", values: { amount } },
+    }))), {
+      currency: "EUR",
+      values: { amount: null },
+      reasons: { amount: "invalid-data" },
+    });
+  }
+  for (const amount of ["9".repeat(128), `-${"9".repeat(127)}`, `${"9".repeat(126)}.1`, `0.${"1".repeat(30)}`]) {
+    const result = sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "EUR", values: { amount } } },
+    ]);
+    assert.equal(result.values.amount, amount);
+    assert.deepEqual(sumReportHomeCurrencyRows([{ _homeCurrency: result }]), result);
+  }
+  assert.deepEqual(sumReportHomeCurrencyRows([
+    { _homeCurrency: { currency: "EUR", values: { amount: "9".repeat(128) } } },
+    { _homeCurrency: { currency: "EUR", values: { amount: "0.1" } } },
+    { _homeCurrency: { currency: "EUR", values: { amount: "-0.1" } } },
+  ]), { currency: "EUR", values: { amount: "9".repeat(128) } });
+});
+
+test("home currency failure reasons are valid and independent of row order", () => {
+  const missing = { _homeCurrency: { currency: "EUR", values: { amount: null } } };
+  const unsupported = { _homeCurrency: {
+    currency: "EUR", values: { amount: null }, reasons: { amount: "unsupported" },
+  } };
+  const invalid = { _homeCurrency: { currency: "EUR", values: { amount: "1e3" } } };
+  for (const rows of [[missing, unsupported], [unsupported, missing]]) {
+    assert.deepEqual(sumReportHomeCurrencyRows(rows).reasons, { amount: "unsupported" });
+  }
+  for (const rows of [[missing, unsupported, invalid], [invalid, unsupported, missing]]) {
+    assert.deepEqual(sumReportHomeCurrencyRows(rows).reasons, { amount: "invalid-data" });
+  }
+  for (const reason of ["unknown", null, undefined, "invalid-data"]) {
+    assert.deepEqual(sumReportHomeCurrencyRows([{ _homeCurrency: {
+      currency: "EUR", values: { amount: null }, reasons: { amount: reason },
+    } }]).reasons, { amount: "invalid-data" });
+  }
+});
+
+test("home currency totals invalidate malformed value maps without throwing", () => {
+  for (const values of [null, undefined, "10", ["10"], 10]) {
+    assert.deepEqual(sumReportHomeCurrencyRows([
+      { _homeCurrency: { currency: "EUR", values: { amount: "10" } } },
+      { _homeCurrency: { currency: "EUR", values } },
+    ]), {
+      currency: "EUR",
+      values: { amount: null },
+      reasons: { amount: "invalid-data" },
+    });
+  }
+});
+
+test("the root package exposes the home currency helper to ESM consumers", async () => {
+  const sharedTypes = await import("../dist/index.js");
+  assert.equal(sharedTypes.sumReportHomeCurrencyRows, sumReportHomeCurrencyRows);
 });

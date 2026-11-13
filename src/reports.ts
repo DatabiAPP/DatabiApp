@@ -33,6 +33,7 @@ export interface ReportColumnDefinition {
   key: string;
   label: string;
   type?: string;
+  format?: "currency" | "number" | "percent";
   logicalExpression?: string;
   dependsOn?: string[];
   pivotable?: boolean;
@@ -191,11 +192,12 @@ export interface ReportViewConfiguration {
   rowVisibility: ReportRowVisibility;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
 export const normalizeReportViewConfiguration = (
   filters: Record<string, unknown>
 ): ReportViewConfiguration => {
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === "object" && !Array.isArray(value);
   const pivotBy = typeof filters.pivotBy === "string" ? filters.pivotBy : "";
   const pivotRowMode = filters.pivotRowMode === "columnTotals" ? "columnTotals" : "detail";
   const groupBy: ReportSortState[] = [];
@@ -404,6 +406,123 @@ export interface ReportSummary {
   label: string;
   values: Record<string, number>;
   valuesByCurrency?: Record<string, Record<string, number>>;
+  homeCurrency?: ReportHomeCurrencyValues;
+}
+
+export type ReportHomeCurrencyReason = "missing-data" | "invalid-data" | "unsupported";
+
+/** Importes ya valorados por el proveedor; los decimales se transportan como texto canónico. */
+export interface ReportHomeCurrencyValues {
+  currency: string;
+  values: Record<string, string | null>;
+  reasons?: Record<string, ReportHomeCurrencyReason>;
+}
+
+export interface ReportHomeCurrencyRow {
+  rowType?: string;
+  _homeCurrency?: ReportHomeCurrencyValues;
+}
+
+const canonicalDecimalPattern = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/;
+const maxDecimalLength = 128;
+const maxDecimalScale = 30;
+const syntheticHomeCurrencyRowTypes = new Set(["subtotal", "summary", "comparison-total"]);
+
+function parseCanonicalDecimal(value: string) {
+  if (value.length > maxDecimalLength) return null;
+  const match = canonicalDecimalPattern.exec(value);
+  if (!match || match[0] !== value) return null;
+  const fraction = match[3] ?? "";
+  if (fraction.length > maxDecimalScale) return null;
+  const coefficient = BigInt(`${match[1]}${match[2]}${fraction}`);
+  return { coefficient, scale: fraction.length };
+}
+
+function canonicalizeDecimal(coefficient: bigint, scale: number) {
+  if (coefficient === 0n) return "0";
+  const negative = coefficient < 0n;
+  let digits = (negative ? -coefficient : coefficient).toString();
+  if (scale > 0) {
+    digits = digits.padStart(scale + 1, "0");
+    const point = digits.length - scale;
+    digits = `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/0+$/, "").replace(/\.$/, "");
+  }
+  const value = negative ? `-${digits}` : digits;
+  return value.length > maxDecimalLength ? null : value;
+}
+
+/** Suma valores home ya normalizados; un importe faltante invalida solo esa medida. */
+export function sumReportHomeCurrencyRows(
+  rows: readonly ReportHomeCurrencyRow[]
+): ReportHomeCurrencyValues | undefined {
+  const metadataRows = rows
+    .filter(row => !syntheticHomeCurrencyRowTypes.has(row.rowType ?? ""))
+    .map(row => row._homeCurrency)
+    .filter((metadata): metadata is ReportHomeCurrencyValues => Boolean(metadata));
+  if (metadataRows.length === 0) return undefined;
+
+  const currency = metadataRows[0].currency;
+  const currenciesMatch =
+    typeof currency === "string" &&
+    currency.trim().length > 0 &&
+    metadataRows.every(metadata => metadata.currency === currency);
+  const keys = new Set(metadataRows.flatMap(metadata =>
+    isRecord(metadata.values) ? Object.keys(metadata.values) : []
+  ));
+  const values = new Map<string, string | null>();
+  const reasons = new Map<string, ReportHomeCurrencyReason>();
+
+  for (const key of keys) {
+    if (!currenciesMatch) {
+      values.set(key, null);
+      reasons.set(key, "unsupported");
+      continue;
+    }
+
+    let scale = 0;
+    let total = 0n;
+    let failureReason: ReportHomeCurrencyReason | undefined;
+
+    for (const metadata of metadataRows) {
+      if (!isRecord(metadata.values)) {
+        failureReason = "invalid-data";
+        break;
+      }
+      if (!Object.hasOwn(metadata.values, key)) continue;
+      const value = metadata.values[key];
+      if (value === null) {
+        const reason = metadata.reasons && Object.hasOwn(metadata.reasons, key)
+          ? metadata.reasons[key]
+          : "missing-data";
+        if (reason !== "missing-data" && reason !== "unsupported") {
+          failureReason = "invalid-data";
+          break;
+        }
+        if (!failureReason || reason === "unsupported") failureReason = reason;
+        continue;
+      }
+      const parsed = typeof value === "string" ? parseCanonicalDecimal(value) : null;
+      if (!parsed) {
+        failureReason = "invalid-data";
+        break;
+      }
+      if (parsed.scale > scale) {
+        total *= 10n ** BigInt(parsed.scale - scale);
+        scale = parsed.scale;
+      }
+      total += parsed.coefficient * 10n ** BigInt(scale - parsed.scale);
+    }
+
+    const value = failureReason ? null : canonicalizeDecimal(total, scale);
+    values.set(key, value);
+    if (value === null) reasons.set(key, failureReason ?? "invalid-data");
+  }
+
+  return {
+    currency: typeof currency === "string" ? currency : "",
+    values: Object.fromEntries(values),
+    ...(reasons.size ? { reasons: Object.fromEntries(reasons) } : {}),
+  };
 }
 
 export interface ReportPagination {

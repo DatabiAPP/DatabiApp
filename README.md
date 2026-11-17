@@ -1,5 +1,19 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## SharedTypes local
+
+La dependencia `@ikxvxn/databi-sharedtypes` usa [DATABI-SharedTypes](../../DATABI-SharedTypes) mediante una ruta local. Mantén los repositorios en la estructura actual del proyecto.
+
+Desde esta carpeta, para preparar una instalación nueva:
+
+```powershell
+npm --prefix ../../DATABI-SharedTypes ci
+npm ci
+npm run dev
+```
+
+`predev` y `prebuild` compilan SharedTypes antes de iniciar el cliente o construirlo. Si modificas SharedTypes con el cliente abierto, reinicia `npm run dev` para recompilar y cargar los cambios.
+
 ##  Getting Started
 
 First run the development server:

@@ -177,29 +177,34 @@ export function getReportFieldLabel(
 /** Traduce operandos para presentacion; nunca modifica la formula enviada al servidor. */
 function localizeAggregateExpression(
   expression: string,
-  operands: Record<string, string> | undefined
+  resolveOperand: (fieldName: string) => string
 ): string {
   return expression.replace(
     /\bsum\(\s*[A-Za-z_][A-Za-z0-9_]*\.([A-Za-z_][A-Za-z0-9_]*)\s*\)/g,
-    (_match, fieldName: string) => `Σ(${operands?.[fieldName] ?? fieldName})`
+    (_match, fieldName: string) => `Σ(${resolveOperand(fieldName)})`
   );
 }
 
-/** Aplica el locale sin mutar el catalogo. Las sumas simples usan etiqueta Sigma sin tooltip;
- * los Composites conservan la ecuacion localizada y las dependencias originales. */
+/** Localiza etiquetas y ayuda sin mutar el catálogo ni las dependencias de las fórmulas. */
 export function mapReportAliases(
   report: ClientReportDefinition,
   aliases: ReportAliasDefinition | undefined,
   origin?: TypeOfOriginEnum
 ): ClientReportDefinition {
+  const resolveOperand = (fieldName: string) =>
+    (report.columns?.some(candidate => candidate.key === fieldName)
+      ? getReportFieldLabel(report, aliases, fieldName, origin)
+      : aliases?.formulaOperands?.[fieldName]) ??
+    getReportFieldLabel(report, aliases, fieldName, origin);
   return {
     ...report,
     name: aliases?.name ?? report.name,
     columns: report.columns?.map((column) => {
       const label = getReportFieldLabel(report, aliases, column.key, origin);
       const logicalExpression = column.logicalExpression
-        ? localizeAggregateExpression(column.logicalExpression, aliases?.formulaOperands)
+        ? localizeAggregateExpression(column.logicalExpression, resolveOperand)
         : undefined;
+      const description = column.description ?? aliases?.columnDescriptions?.[column.key];
       const isSum = /^sum\(\s*[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\s*\)$/.test(
         column.logicalExpression ?? ''
       );
@@ -207,6 +212,10 @@ export function mapReportAliases(
       return {
         ...column,
         label: usesOperandLabel ? logicalExpression! : label,
+        description: description?.replace(
+          /\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
+          (_match, fieldName: string) => resolveOperand(fieldName)
+        ),
         logicalExpression: isSum ? undefined : logicalExpression,
       };
     }),

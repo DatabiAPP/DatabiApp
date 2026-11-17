@@ -1,10 +1,12 @@
 'use client';
 
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Info, Minus } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
 import { TableState } from '@/components/tableState';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { TableColumn } from '@/types/tableViewer';
+import { getLocaleTexts } from '@/i18n';
 
 interface ReportComparisonTotalsProps {
   title: string;
@@ -72,7 +74,34 @@ export default function ReportComparisonTotals({
       </div>
       {rows.map((row, rowIndex) => (
         <div key={`${String(row.currency ?? 'all')}-${rowIndex}`} className="space-y-2">
-          {row.currency !== undefined && (
+          {row.homeCurrencySummary === true ? (
+            <div className="flex items-center gap-1.5">
+              <h4 className="text-sm font-semibold">{String(row.comparisonLabel ?? '')}</h4>
+              {typeof row._summaryDescription === 'string' && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex shrink-0 rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
+                      aria-label={getLocaleTexts().pages.dataViewer.calculationHelp(
+                        String(row.comparisonLabel ?? '')
+                      )}
+                    >
+                      <Info className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    sideOffset={6}
+                    collisionPadding={16}
+                    className="w-max max-w-[calc(100vw-2rem)] whitespace-normal text-wrap"
+                  >
+                    <p>{row._summaryDescription}</p>
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </div>
+          ) : row.currency !== undefined && (
             <h4 className="text-sm font-semibold">
               {currencyLabel}: {String(row.currency)}
             </h4>

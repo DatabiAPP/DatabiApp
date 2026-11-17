@@ -1,5 +1,7 @@
 import { billingDocuments, billingReportKeys, reportColumnKeys } from '@ikxvxn/databi-sharedtypes';
 
+const INVOICE_TOTAL_FORMULA = 'Σ({subtotal} + {iva})';
+
 const DATA_SOURCES_COMMMON_TITLE = 'Fuentes de datos';
 const DATA_SOURCES_COMMON_DESCRIPTION =
   'Administra las conexiones a las bases de datos y otras fuentes de datos externas.';
@@ -350,6 +352,12 @@ export const es = {
       resultsCount: (count: number) =>
         `${new Intl.NumberFormat('es-CR').format(count)} ${count === 1 ? 'resultado disponible' : 'resultados disponibles'}`,
       currency: 'Moneda',
+      consolidatedHomeCurrency: 'Total consolidado en CRC',
+      consolidatedHomeCurrencyApproximate: 'Total consolidado en CRC (aproximado)',
+      consolidatedHomeCurrencyApproximateCalculation: (formula: string) =>
+        `${formula} − Σ(Excluidos)`,
+      consolidatedHomeCurrencyCalculation: 'Σ(Importe CRC) + Σ(Importe USD × Tipo de cambio)',
+      unavailableAmount: 'No disponible',
       allCurrencies: 'Todas',
       reportName: 'Prueba',
       searchPlaceholder: 'Buscar en los resultados...',
@@ -514,6 +522,9 @@ export const es = {
       reportsMenu: 'Reportes',
       viewGeneratedReports: 'Ver reportes guardados',
       actionsMenu: 'Más acciones',
+      totalsMenu: 'Totales',
+      showTotals: 'Mostrar',
+      totalOptions: { CRC: 'CRC', USD: 'USD', consolidated: 'Consolidado (CRC)' },
       noTemplates: 'No hay plantillas guardadas',
       templateListError: 'No se pudieron cargar las plantillas. Intente nuevamente.',
       templateRetry: 'Reintentar',
@@ -565,6 +576,19 @@ export const es = {
       generateFileDescription: 'Genere un archivo de reporte según la configuración seleccionada',
       generateFile: 'Generar archivo de reporte',
       confirmGenerateFile: 'Generar',
+      changeCalculation: 'Actual - Anterior',
+      changePercentCalculation: '((Actual - Anterior) ÷ Anterior) × 100',
+      pivotCalculation: (aggregation: string, formula: string) => {
+        const operations: Record<string, string> = {
+          sum: `Σ(${formula})`,
+          count: 'Σ(1)',
+          exists: 'Σ(1) > 0',
+          average: `Σ(${formula}) ÷ Σ(1)`,
+          min: `mín(${formula})`,
+          max: `máx(${formula})`,
+        };
+        return operations[aggregation] ?? operations.sum;
+      },
       reportAliases: {
         [billingReportKeys.invoices]: {
           name: 'Facturas',
@@ -573,6 +597,9 @@ export const es = {
             [reportColumnKeys.subtotal]: 'Subtotal',
             [reportColumnKeys.tax]: 'IVA',
             [reportColumnKeys.total]: 'Total',
+          },
+          columnDescriptions: {
+            [reportColumnKeys.total]: INVOICE_TOTAL_FORMULA,
           },
         },
         [billingReportKeys.billing]: {
@@ -600,11 +627,6 @@ export const es = {
             [billingDocuments.creditMemo.amountField]: 'Notas de crédito',
             [reportColumnKeys.netSales]: 'Ventas netas',
           },
-          formulaOperands: {
-            [billingDocuments.invoice.amountField]: 'Facturas',
-            [billingDocuments.salesReceipt.amountField]: 'Recibos de Venta',
-            [billingDocuments.creditMemo.amountField]: 'Notas de Crédito',
-          },
           aggregateColumns: [
             billingDocuments.invoice.amountField,
             billingDocuments.salesReceipt.amountField,
@@ -619,6 +641,12 @@ export const es = {
             paymentsReceived: 'Pagos recibidos',
             paymentRelationPercentage: 'Relación de pagos (%)',
           },
+          columnDescriptions: {
+            totalBilling: 'Σ({totalBilling})',
+            paymentsReceived: 'Σ({paymentsReceived})',
+            paymentRelationPercentage:
+              '{totalBilling} > 0 ⇒ ({paymentsReceived} ÷ {totalBilling}) × 100; {totalBilling} ≤ 0 ⇒ 0',
+          },
         },
         'customer-list': {
           name: 'Listado de clientes',
@@ -630,8 +658,11 @@ export const es = {
             phone: 'Teléfono',
             email: 'Correo electrónico',
             balance: 'Saldo',
-            creditLimit: 'Límite de crédito',
+            creditLimit: 'Límite de Crédito',
             available: 'Disponible',
+          },
+          columnDescriptions: {
+            available: '{creditLimit} - {balance}',
           },
         },
         'accounts-receivable-aging': {
@@ -642,6 +673,9 @@ export const es = {
             totalAmount: 'Monto total',
             totalPayments: 'Pagos totales',
             totalBalance: 'Saldo total',
+          },
+          columnDescriptions: {
+            totalBalance: 'Σ({totalAmount}) - Σ({totalPayments})',
           },
         },
         'customers-without-sales': {
@@ -723,6 +757,7 @@ export const es = {
       rowDetailTooltip: 'Ver detalle del registro',
       actions: 'Acciones',
       logicalRule: 'Regla lógica',
+      calculationHelp: (column: string) => `Cómo se calcula: ${column}`,
       detailModalTitle: 'Detalle del Registro',
       generalInfo: 'Información General',
       parameters: 'Parámetros',

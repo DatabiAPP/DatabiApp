@@ -1,6 +1,6 @@
 import type { ReportComparisonResponse, ReportSummary } from '@/api/reportServices';
 import type { ReportExportSection } from '@/components/reports/export';
-import { buildSummaryRows } from '@/components/reports/reportViewUtils';
+import { buildSummaryRows, filterReportTotalRows, type ReportTotalKind } from '@/components/reports/reportViewUtils';
 import type { TableColumn } from '@/types/tableViewer';
 
 interface ExportSectionLabels {
@@ -15,21 +15,34 @@ export function buildExportSections(
   reportColumns: TableColumn[],
   comparisonColumns: TableColumn[],
   labels: ExportSectionLabels,
-  comparisonOnly = false
+  comparisonOnly = false,
+  visibleTotals?: readonly ReportTotalKind[]
 ): ReportExportSection[] {
-  const summaryRows = buildSummaryRows(reportColumns, summary);
+  const summaryRows = buildSummaryRows(reportColumns, summary, visibleTotals);
   const exportColumns = reportColumns
     .filter((column) => column.key !== 'rowType')
     .map(({ key, label, exportFormat }) => ({ key, label, format: exportFormat }));
   const formattedColumns = reportColumns.filter((column) => column.exportValue);
-  const exportRows = [...summaryRows, ...rows].map((row) => {
-    if (formattedColumns.length === 0) return row;
+  const exportRows = filterReportTotalRows([...summaryRows, ...rows], visibleTotals).map((row) => {
+    const hasInternalMetadata =
+      '_homeCurrency' in row || 'homeCurrencySummary' in row || '_summaryDescription' in row;
+    if (formattedColumns.length === 0 && !hasInternalMetadata) return row;
     const formattedRow = { ...row };
     formattedColumns.forEach((column) => {
       if (column.exportValue) {
         formattedRow[column.key] = column.exportValue(row[column.key], row);
       }
     });
+    if (row.homeCurrencySummary === true) {
+      reportColumns.forEach((column) => {
+        if (column.exportFormat !== 'currency' || typeof row[column.key] !== 'string') return;
+        const value = Number(row[column.key]);
+        if (Number.isFinite(value)) formattedRow[column.key] = value;
+      });
+    }
+    delete formattedRow._homeCurrency;
+    delete formattedRow.homeCurrencySummary;
+    delete formattedRow._summaryDescription;
     return formattedRow;
   });
 
@@ -43,8 +56,16 @@ export function buildExportSections(
               label,
               format: exportFormat,
             })),
-            rows: comparison.data.map((row) =>
-              Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'filterValues'))
+            rows: filterReportTotalRows(comparison.data, visibleTotals).map((row) =>
+              Object.fromEntries(
+                Object.entries(row).filter(
+                  ([key]) =>
+                    key !== 'filterValues' &&
+                    key !== '_homeCurrency' &&
+                    key !== 'homeCurrencySummary' &&
+                    key !== '_summaryDescription'
+                )
+              )
             ),
             kind: 'comparison' as const,
           },

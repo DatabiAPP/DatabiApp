@@ -32,6 +32,7 @@ export interface TableColumn {
   key: string;
   label: string;
   logicalExpression?: string;
+  description?: string;
   type?: string;
   populationMethod?: VirtualPopulationMethod;
   /** Cómo se escribe el valor al exportar (Excel, PDF): con símbolo de moneda, número o porcentaje. */

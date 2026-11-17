@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReportPrintTable from '../src/components/reports/ReportPrintTable';
-import type { ReportComparisonResponse } from '../src/api/reportServices';
+import type { ReportComparisonResponse, ReportSummary } from '../src/api/reportServices';
 import { filterComparisonRows } from '../src/components/reports/reportComparisonUtils';
 import {
   buildComparisonColumns,
@@ -31,12 +31,14 @@ import { buildExportSections } from '../src/components/reports/reportExportSecti
 import {
   applyLocalFilters,
   buildLocalReportRows,
+  calculateLocalSummary,
   getGroupColumnKey,
   getRowValue,
   getReportFilterValues,
   buildSummaryRows,
   rankReportRows,
   getReportVisibleRows,
+  filterReportTotalRows,
 } from '../src/components/reports/reportViewUtils';
 import {
   validateReportFilter,
@@ -46,6 +48,61 @@ import type { TableColumn } from '../src/types/tableViewer';
 import { hasLogicalOperation, toSentenceCase } from '../src/lib/utils';
 import { getLocaleTexts } from '../src/i18n';
 import { getFieldAliasForSource, getParamAliasForSource } from '../src/i18n/sourceAliases';
+
+test('total visibility independently selects currency and consolidated rows without hiding details', () => {
+  const rows = [
+    { rowType: 'summary', currency: 'CRC', total: 10 },
+    { rowType: 'summary', currency: 'USD', total: 20 },
+    { rowType: 'summary', currency: 'CRC', homeCurrencySummary: true, total: '10010' },
+    { rowType: 'subtotal', currency: 'CRC', total: 5 },
+    { currency: 'USD', total: 3 },
+  ];
+  assert.deepEqual(filterReportTotalRows(rows, []), rows.slice(3));
+  assert.deepEqual(filterReportTotalRows(rows, ['CRC']), [rows[0], ...rows.slice(3)]);
+  assert.deepEqual(filterReportTotalRows(rows, ['USD']), [rows[1], ...rows.slice(3)]);
+  assert.deepEqual(filterReportTotalRows(rows, ['consolidated']), rows.slice(2));
+  assert.deepEqual(filterReportTotalRows(rows, ['CRC', 'USD', 'consolidated']), rows);
+  assert.equal(rows.length, 5);
+  const comparisonRows = rows.slice(0, 3).map(({ rowType, ...row }) => ({ ...row, comparisonType: 'total' }));
+  assert.deepEqual(filterReportTotalRows(comparisonRows, []), []);
+  assert.deepEqual(filterReportTotalRows(comparisonRows, ['USD', 'consolidated']), comparisonRows.slice(1));
+});
+
+test('selected totals stay consistent in table rows, print and export', () => {
+  const columns: TableColumn[] = [
+    { key: 'customer', label: 'Cliente', type: 'string' },
+    { key: 'total', label: 'Total', type: 'number' },
+  ];
+  const summary: ReportSummary = {
+    label: 'Total', values: {},
+    valuesByCurrency: { CRC: { total: 10 }, USD: { total: 20 } },
+    homeCurrency: { currency: 'CRC', values: { total: '10010' } },
+  };
+  assert.deepEqual(buildSummaryRows(columns, summary, []), []);
+  const selected = buildSummaryRows(columns, summary, ['consolidated']);
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].homeCurrencySummary, true);
+  assert.equal(selected[0].total, '10010');
+  const hidden = buildExportSections([], summary, null, columns, [], { title: '', comparison: '' }, false, []);
+  assert.deepEqual(hidden[0].rows, []);
+  const exported = buildExportSections([], summary, null, columns, [], { title: '', comparison: '' }, false, ['USD']);
+  assert.equal(exported[0].rows.length, 1);
+  assert.equal(exported[0].rows[0].total, 20);
+  const comparisonExport = buildExportSections([], null, {
+    ...comparison,
+    data: [
+      { comparisonType: 'row', currency: 'USD', current_total: 20 },
+      { comparisonType: 'total', currency: 'USD', current_total: 20 },
+      { comparisonType: 'total', currency: 'CRC', homeCurrencySummary: true, current_total: 10010 },
+    ],
+  }, columns, columns, { title: '', comparison: '' }, true, []);
+  assert.equal(comparisonExport[0].rows.length, 1);
+  assert.equal(comparisonExport[0].rows[0].comparisonType, 'row');
+  const html = renderToStaticMarkup(createElement(ReportPrintTable, {
+    columns, rows: [], summary, visibleTotals: [], boolLabels: { true: 'Sí', false: 'No' },
+  }));
+  assert.equal(html.includes('report-print-summary'), false);
+});
 
 test('report dialogs have localized labels and actions', () => {
   const labels = getLocaleTexts().pages.clientReports;
@@ -59,6 +116,8 @@ test('report dialogs have localized labels and actions', () => {
     'createTemplateFromCurrent',
     'viewGeneratedReports',
     'actionsMenu',
+    'totalsMenu',
+    'showTotals',
     'reportsMenu',
     'saveAs',
     'reportFileFailureDetails',
@@ -549,11 +608,11 @@ test('composite operands stay visible when also listed as grouping parameters', 
   );
   assert.equal(result[1].label, 'Σ(Facturas)');
   assert.equal(result[1].logicalExpression, undefined);
-  assert.equal(result[2].label, 'Σ(Recibos de Venta)');
-  assert.equal(result[3].label, 'Σ(Notas de Crédito)');
+  assert.equal(result[2].label, 'Σ(Recibos de venta)');
+  assert.equal(result[3].label, 'Σ(Notas de crédito)');
   assert.equal(
     result[4].logicalExpression,
-    'Σ(Facturas) + Σ(Recibos de Venta) - Σ(Notas de Crédito)'
+    'Σ(Facturas) + Σ(Recibos de venta) - Σ(Notas de crédito)'
   );
 });
 
@@ -836,6 +895,73 @@ test('hiding descriptive columns does not overwrite monetary totals with their l
   );
 });
 
+test('home currency total follows filtered rows and stays after currency totals when currency is hidden', () => {
+  const rows = [
+    {
+      customer: 'A',
+      amount: 10,
+      currency: 'USD',
+      _homeCurrency: { currency: 'CRC', values: { amount: '5200' } },
+    },
+    {
+      customer: 'B',
+      amount: 20,
+      currency: 'USD',
+      _homeCurrency: { currency: 'CRC', values: { amount: '10400' } },
+    },
+  ];
+  const sourceSummary = {
+    label: 'Total general',
+    values: {},
+    valuesByCurrency: { USD: { amount: 30 } },
+    homeCurrency: { currency: 'CRC', values: { amount: '15600' } },
+  };
+  const filteredSummary = calculateLocalSummary(
+    sourceSummary,
+    [rows[1]],
+    [{ key: 'amount', label: 'Monto', type: 'number' }]
+  );
+  const columns: TableColumn[] = [
+    { key: 'customer', label: 'Cliente', type: 'string' },
+    {
+      key: 'amount',
+      label: 'Monto',
+      type: 'number',
+      render: (value, row) => `${row.currency}:${value ?? '-'}`,
+    },
+  ];
+  const summaryRows = buildSummaryRows(columns, filteredSummary);
+
+  assert.deepEqual(summaryRows, [
+    { rowType: 'summary', currency: 'USD', customer: 'Total general (USD)', amount: 20 },
+    {
+      rowType: 'summary',
+      homeCurrencySummary: true,
+      _summaryDescription: getLocaleTexts().pages.clientReports.consolidatedHomeCurrencyCalculation,
+      currency: 'CRC',
+      customer: 'Total consolidado en CRC',
+      amount: '10400',
+    },
+  ]);
+  assert.equal(columns[1].render?.(summaryRows[1].amount, summaryRows[1]), 'CRC:10400');
+});
+
+test('home currency summary shows unavailable instead of treating a missing value as zero', () => {
+  const rows = buildSummaryRows([{ key: 'amount', label: 'Monto', type: 'number' }], {
+    label: 'Total general',
+    values: {},
+    valuesByCurrency: { USD: { amount: 10 } },
+    homeCurrency: {
+      currency: 'CRC',
+      values: { amount: null },
+      reasons: { amount: 'missing-data' },
+    },
+  });
+
+  assert.equal(rows.at(-1)?.amount, 'No disponible');
+  assert.equal(rows.at(-1)?.homeCurrencySummary, true);
+});
+
 test('comparison ranks detail rows and recalculates totals from the selected records', () => {
   const result = filterComparisonRows(comparison, [], '', columns, {
     mode: 'top',
@@ -974,14 +1100,14 @@ test('advanced template settings preserve empty filters, ranking and hidden colu
       formulaOperands: { amount: 'Saldo' },
     }
   );
-  assert.equal(getReportSummaryFieldLabel('amount', report), '\u03a3(Saldo)');
+  assert.equal(getReportSummaryFieldLabel('amount', report), '\u03a3(Importe)');
   assert.equal(
     getReportSummaryFieldLabel('pivot_Ruta%20principal_amount', report),
-    '\u03a3(Saldo) \u00b7 Ruta principal'
+    '\u03a3(Importe) \u00b7 Ruta principal'
   );
   assert.equal(
     getReportSummaryFieldLabel('previous_amount_2025', report),
-    `\u03a3(Saldo) \u00b7 2025`
+    `\u03a3(Importe) \u00b7 2025`
   );
   const clean = sanitizeReportTemplateFilters(template, report);
   for (const key of [
@@ -1005,7 +1131,7 @@ test('advanced template settings preserve empty filters, ranking and hidden colu
   );
   assert.equal(
     summary.find((item) => item.label === labels.columnVisibility)?.value,
-    `${labels.currency}, Ruta, \u03a3(Saldo)`
+    `${labels.currency}, Ruta, \u03a3(Importe)`
   );
   assert.equal(
     summary.some(
@@ -1076,6 +1202,104 @@ test('comparison filters historical values, negative changes and null percentage
   );
 });
 
+test('comparison consolidates normalized values per period after local filters', () => {
+  const withHomeCurrency: ReportComparisonResponse = {
+    ...comparison,
+    data: [
+      {
+        comparisonType: 'total',
+        comparisonLabel: 'Total',
+        currency: 'CRC',
+        current_total: 100,
+        previous_total_2025: 80,
+      },
+      {
+        comparisonType: 'total',
+        comparisonLabel: 'Total',
+        currency: 'USD',
+        current_total: 10,
+        previous_total_2025: 5,
+      },
+      {
+        ...detail('Ana', 'CRC', 100, 80),
+        _homeCurrency: {
+          currency: 'CRC',
+          values: { current_total: '100', previous_total_2025: '80' },
+        },
+      },
+      {
+        ...detail('Beto', 'USD', 10, 5),
+        _homeCurrency: {
+          currency: 'CRC',
+          values: { current_total: '5200', previous_total_2025: '2550' },
+        },
+      },
+    ],
+  };
+  const allRows = filterComparisonRows(withHomeCurrency, [], '', columns);
+  const consolidated = allRows?.data[2];
+  assert.equal(consolidated?.homeCurrencySummary, true);
+  assert.equal(consolidated?.currency, 'CRC');
+  assert.equal(consolidated?.current_total, 5300);
+  assert.equal(consolidated?.previous_total_2025, 2630);
+  assert.equal(consolidated?.change_total_2025, 2670);
+
+  assert.deepEqual(filterComparisonRows(allRows, [], '', columns), allRows);
+
+  const filtered = filterComparisonRows(
+    withHomeCurrency,
+    [{ key: 'customer', operator: 'equals', value: 'Ana' }],
+    '',
+    columns
+  );
+  assert.equal(filtered?.data[1]?.homeCurrencySummary, true);
+  assert.equal(filtered?.data[1]?.current_total, 100);
+  assert.equal(filtered?.data[1]?.previous_total_2025, 80);
+  assert.equal(filtered?.data[1]?.change_total_2025, 20);
+  assert.deepEqual(
+    filterComparisonRows(allRows, [{ key: 'customer', operator: 'equals', value: 'Ana' }], '', columns),
+    filtered
+  );
+});
+
+test('comparison conserva como no disponible un periodo sin conversion fiable', () => {
+  const result = filterComparisonRows(
+    {
+      ...comparison,
+      data: [
+        {
+          comparisonType: 'total',
+          comparisonLabel: 'Total',
+          currency: 'USD',
+          current_total: 10,
+          previous_total_2025: 5,
+        },
+        {
+          ...detail('Ana', 'USD', 10, 5),
+          _homeCurrency: {
+            currency: 'CRC',
+            values: { current_total: null, previous_total_2025: '2500' },
+            reasons: { current_total: 'missing-data' },
+          },
+        },
+      ],
+    },
+    [],
+    '',
+    columns
+  );
+  const consolidated = result?.data[1];
+  assert.equal(consolidated?.current_total, null);
+  assert.equal(consolidated?.previous_total_2025, 2500);
+  assert.equal(consolidated?.change_total_2025, null);
+  assert.equal(
+    consolidated?._homeCurrency &&
+      (consolidated._homeCurrency as { reasons?: Record<string, string> }).reasons
+        ?.change_total_2025,
+    'missing-data'
+  );
+});
+
 test('search uses visible comparison columns, not hidden source metadata', () => {
   assert.equal(filterComparisonRows(comparison, [], 'San Jose', columns)?.data.length, 0);
   assert.equal(filterComparisonRows(comparison, [], 'USD', columns)?.data.length, 2);
@@ -1101,10 +1325,18 @@ test('no filters preserve the response and an empty search result stays empty', 
 });
 
 test('combining years preserves fields required by advanced filters', () => {
-  const row = { ...detail('Ana', 'CRC', 100, 50), previous_total: 50 };
+  const row = {
+    ...detail('Ana', 'CRC', 100, 50),
+    previous_total: 50,
+    _homeCurrency: { currency: 'CRC', values: { current_total: '100', previous_total: '50' } },
+  };
   const merged = buildMultiComparisonResponse([{ year: 2025, result: { periods, data: [row] } }]);
   assert.deepEqual(merged?.data[0].filterValues, row.filterValues);
   assert.equal(merged?.data[0].previous_total_2025, 50);
+  assert.deepEqual(merged?.data[0]._homeCurrency, {
+    currency: 'CRC',
+    values: { current_total: '100', previous_total_2025: '50' },
+  });
 });
 
 test('comparison filter columns are available before applying the comparison', () => {
@@ -1146,7 +1378,12 @@ const agingReport = {
 
 test('aging invoices show only their numbers on screen, print and export without mutating rows', () => {
   const invoices = [
-    { number: '0000015756', balance: 124509.05, date: '2026-06-11', agingCategory: 'fuera-de-rango' },
+    {
+      number: '0000015756',
+      balance: 124509.05,
+      date: '2026-06-11',
+      agingCategory: 'fuera-de-rango',
+    },
     { number: '0000015757', balance: 13695.6, date: '2026-06-11', agingCategory: 'fuera-de-rango' },
   ];
   const row = { invoices, totalBalance: 138204.65, currency: 'CRC' };
@@ -1156,17 +1393,20 @@ test('aging invoices show only their numbers on screen, print and export without
   const expected = '0000015756, 0000015757';
   assert.equal(invoiceColumn.render?.(invoices, row), expected);
 
-  const markup = renderToStaticMarkup(createElement(ReportPrintTable, {
-    columns: reportColumns,
-    rows: [row],
-    summary: null,
-    boolLabels: { true: 'Sí', false: 'No' },
-  }));
+  const markup = renderToStaticMarkup(
+    createElement(ReportPrintTable, {
+      columns: reportColumns,
+      rows: [row],
+      summary: null,
+      boolLabels: { true: 'Sí', false: 'No' },
+    })
+  );
   assert.ok(markup.includes(expected));
   assert.ok(!markup.includes('agingCategory'));
 
   const sections = buildExportSections([row], null, null, reportColumns, [], {
-    title: agingReport.name, comparison: 'Comparación',
+    title: agingReport.name,
+    comparison: 'Comparación',
   });
   assert.equal(sections[0].rows[0].invoices, expected);
   assert.equal(sections[0].rows[0].totalBalance, row.totalBalance);
@@ -1177,7 +1417,14 @@ test('aging invoices show only their numbers on screen, print and export without
 
 test('aging invoice numbers handle empty or malformed details without exposing objects', () => {
   const invoiceColumn = buildReportColumns(agingReport, [], new Intl.NumberFormat('es-CR'))[0];
-  for (const value of [null, undefined, [], {}, 'invalid', [null, {}, { number: ' ' }, { number: {} }]]) {
+  for (const value of [
+    null,
+    undefined,
+    [],
+    {},
+    'invalid',
+    [null, {}, { number: ' ' }, { number: {} }],
+  ]) {
     assert.equal(invoiceColumn.render?.(value, {}), '—');
     assert.equal(invoiceColumn.exportValue?.(value, {}), '—');
   }
@@ -1185,18 +1432,51 @@ test('aging invoice numbers handle empty or malformed details without exposing o
 });
 
 test('invoice formatting does not affect other reports or numeric amounts', () => {
-  const reportColumns = buildReportColumns({ ...agingReport, key: 'other-report' }, [], new Intl.NumberFormat('es-CR'));
+  const reportColumns = buildReportColumns(
+    { ...agingReport, key: 'other-report' },
+    [],
+    new Intl.NumberFormat('es-CR')
+  );
   const invoiceColumn = reportColumns[0];
   assert.equal(invoiceColumn.render, undefined);
   assert.equal(invoiceColumn.exportValue, undefined);
   const row = { invoices: [{ number: '00001', balance: 100 }], totalBalance: 100, currency: 'CRC' };
   const sections = buildExportSections([row], null, null, reportColumns, [], {
-    title: 'Otro reporte', comparison: 'Comparación',
+    title: 'Otro reporte',
+    comparison: 'Comparación',
   });
   assert.equal(sections[0].rows[0], row);
   assert.equal(reportColumns[1].exportFormat, 'currency');
   assert.equal(reportColumns[1].exportValue, undefined);
   assert.match(String(reportColumns[1].render?.(100, row)), /100/);
+});
+
+test('percentage report columns keep percentage formatting and stay out of currency summaries', () => {
+  const report = {
+    key: 'billing-payments-by-customer',
+    name: 'Billing and payments',
+    endpoint: '',
+    filters: [],
+    columns: [
+      {
+        key: 'paymentRelationPercentage',
+        label: 'Payment relation',
+        type: 'number',
+        format: 'percent' as const,
+      },
+    ],
+  };
+  const [column] = buildReportColumns(report, [], new Intl.NumberFormat('es-CR'));
+  assert.equal(column.exportFormat, 'percent');
+  assert.equal(column.render?.(12.345, {}), '12.35%');
+  assert.equal(
+    calculateLocalSummary(
+      { label: 'Total', values: { paymentRelationPercentage: 12.345 } },
+      [{ paymentRelationPercentage: 12.345 }],
+      report.columns
+    )?.values.paymentRelationPercentage,
+    undefined
+  );
 });
 
 test('empty comparisons never export the hidden normal report', () => {
@@ -1215,10 +1495,18 @@ test('empty comparisons never export the hidden normal report', () => {
 });
 
 test('exported comparison rows omit metadata used only for local filtering', () => {
+  const comparisonWithMetadata: ReportComparisonResponse = {
+    ...comparison,
+    data: comparison.data.map((row) => ({
+      ...row,
+      _homeCurrency: { currency: 'CRC', values: { current_total: '1' } },
+      homeCurrencySummary: row.comparisonType === 'total',
+    })),
+  };
   const sections = buildExportSections(
     [],
     null,
-    comparison,
+    comparisonWithMetadata,
     [],
     columns,
     { title: 'Original', comparison: 'Comparison' },
@@ -1227,4 +1515,306 @@ test('exported comparison rows omit metadata used only for local filtering', () 
   assert.equal(sections[0].rows[2].comparisonLabel, 'Ana');
   assert.equal(sections[0].rows[2].currency, 'CRC');
   assert.ok(!('filterValues' in sections[0].rows[2]));
+  assert.ok(!('_homeCurrency' in sections[0].rows[2]));
+  assert.ok(!('homeCurrencySummary' in sections[0].rows[2]));
+});
+
+test('partial consolidation sums recovered amounts and labels them as approximate', () => {
+  const report = {
+    key: 'test',
+    name: 'Test',
+    endpoint: '/test',
+    filters: [],
+    columns: [
+      { key: 'customer', label: 'Cliente', type: 'string' },
+      { key: 'total', label: 'Total', type: 'number', format: 'currency' as const },
+    ],
+  };
+  const summary = { label: 'Total', values: {}, valuesByCurrency: { USD: { total: 10 } } };
+  const source = [
+    {
+      customer: 'Ana',
+      currency: 'USD',
+      total: 10,
+      _homeCurrency: { currency: 'CRC', values: { total: '5000' } },
+    },
+    {
+      customer: 'Beto',
+      currency: 'USD',
+      total: 2,
+      _homeCurrency: {
+        currency: 'CRC',
+        values: { total: null },
+        reasons: { total: 'missing-data' as const },
+      },
+    },
+  ];
+  const tableColumns = buildReportColumns(report, [], new Intl.NumberFormat('es-CR'));
+  const partial = calculateLocalSummary(summary, source, report.columns);
+  const [last] = buildSummaryRows(tableColumns, partial).slice(-1);
+  assert.equal(last.total, '5000');
+  assert.equal(last.customer, 'Total consolidado en CRC (aproximado)');
+  const labels = getLocaleTexts().pages.clientReports;
+  assert.equal(
+    last._summaryDescription,
+    `${labels.consolidatedHomeCurrencyCalculation} − Σ(Excluidos)`
+  );
+  assert.equal(
+    labels.consolidatedHomeCurrencyApproximateCalculation('Σ(Prueba)'),
+    'Σ(Prueba) − Σ(Excluidos)'
+  );
+  const sections = buildExportSections(
+    source,
+    partial,
+    null,
+    tableColumns,
+    [],
+    { title: 'Reporte', comparison: 'Comparativa' },
+    false
+  );
+  assert.ok(JSON.stringify(sections).includes('Total consolidado en CRC (aproximado)'));
+  assert.equal(sections[0].rows[1].total, 5000);
+  const filtered = calculateLocalSummary(summary, source.slice(0, 1), report.columns);
+  assert.equal(
+    buildSummaryRows(tableColumns, filtered).at(-1)?.customer,
+    getLocaleTexts().pages.clientReports.consolidatedHomeCurrency
+  );
+  const missing = buildSummaryRows(
+    tableColumns,
+    calculateLocalSummary(summary, source.slice(1), report.columns)
+  ).at(-1)!;
+  assert.equal(tableColumns[1].render?.(missing.total, missing), 'No disponible');
+});
+
+test('partial comparison shows approximate amounts and differences without percentages', () => {
+  const input: ReportComparisonResponse = {
+    ...comparison,
+    data: [
+      {
+        ...detail('Ana', 'USD', 10, 5),
+        _homeCurrency: {
+          currency: 'CRC',
+          values: { current_total: '5000', previous_total_2025: '2500' },
+          reasons: { current_total: 'missing-data' },
+        },
+      },
+    ],
+  };
+  const result = filterComparisonRows(input, [], '', columns);
+  const consolidated = result?.data.find((row) => row.homeCurrencySummary);
+  assert.equal(consolidated?.current_total, 5000);
+  assert.equal(consolidated?.previous_total_2025, 2500);
+  assert.equal(consolidated?.change_total_2025, 2500);
+  assert.equal(consolidated?.changePercent_total_2025, null);
+  assert.equal(
+    consolidated?._summaryDescription,
+    getLocaleTexts().pages.clientReports.consolidatedHomeCurrencyApproximateCalculation(
+      getLocaleTexts().pages.clientReports.consolidatedHomeCurrencyCalculation
+    )
+  );
+  assert.equal(consolidated?.comparisonLabel, 'Total consolidado en CRC (aproximado)');
+});
+
+test('unconverted credit memos mark the recoverable consolidated total as approximate', () => {
+  const reportColumns: TableColumn[] = [
+    { key: 'customer', label: 'Cliente', type: 'string' },
+    { key: 'subtotal', label: 'Facturas', type: 'number' },
+    { key: 'iva', label: 'Notas de credito', type: 'number' },
+    { key: 'total', label: 'Total', type: 'number' },
+  ];
+  const source = [
+    {
+      currency: 'USD',
+      subtotal: 265468,
+      iva: 97586.8,
+      total: 167881.2,
+      _homeCurrency: {
+        currency: 'CRC',
+        values: { subtotal: '120949875.48', iva: null, total: '120949875.48' },
+        reasons: { iva: 'missing-data' as const, total: 'missing-data' as const },
+      },
+    },
+    {
+      currency: 'CRC',
+      subtotal: 122020488.75,
+      iva: 0,
+      total: 122020488.75,
+      _homeCurrency: {
+        currency: 'CRC',
+        values: { subtotal: '122020488.75', iva: '0', total: '122020488.75' },
+      },
+    },
+  ];
+  const summary = calculateLocalSummary(
+    { label: 'Total', values: {}, valuesByCurrency: {} },
+    source,
+    reportColumns
+  );
+  const consolidated = buildSummaryRows(reportColumns, summary).at(-1)!;
+  assert.equal(consolidated.subtotal, '242970364.23');
+  assert.equal(consolidated.customer, 'Total consolidado en CRC (aproximado)');
+  assert.equal(consolidated.iva, '0');
+  assert.equal(consolidated.total, '242970364.23');
+  const sections = buildExportSections(source, summary, null, reportColumns, [], {
+    title: 'Reporte',
+    comparison: 'Comparativa',
+  });
+  assert.equal(sections[0].rows[2].customer, 'Total consolidado en CRC (aproximado)');
+  assert.equal(sections[0].rows[2].iva, '0');
+  assert.equal(sections[0].rows[2].total, '242970364.23');
+});
+
+test('la ayuda de cálculo se localiza y se conserva en detalle, comparación y pivote', () => {
+  const labels = getLocaleTexts().pages.clientReports;
+  const original = {
+    key: 'sales',
+    name: 'Sales',
+    endpoint: '',
+    filters: [],
+    columns: [
+      {
+        key: 'netSales',
+        label: 'Net sales',
+        type: 'number',
+        logicalExpression:
+          'sum(Invoice.invoiceBilling) + sum(SalesReceipt.salesReceiptBilling) - sum(CreditMemo.creditMemoBilling)',
+      },
+    ],
+  };
+  const localized = mapReportAliases(original, labels.reportAliases.sales);
+  const formula = localized.columns?.[0].logicalExpression;
+  assert.equal(formula, 'Σ(Facturas) + Σ(Recibos de venta) - Σ(Notas de crédito)');
+  assert.equal('description' in original.columns[0], false);
+  assert.equal(
+    buildReportColumns(localized, [], new Intl.NumberFormat('es-CR'), true)[1].logicalExpression,
+    formula
+  );
+  const comparison = buildComparisonColumns(
+    localized,
+    null,
+    {
+      comparison: 'Comparación',
+      currentPeriod: 'Actual',
+      previousPeriod: 'Anterior',
+      change: 'Cambio',
+      changePercent: '%',
+    },
+    new Intl.NumberFormat('es-CR'),
+    undefined,
+    [2025]
+  );
+  assert.equal(
+    comparison.find((column) => column.key === 'current_netSales')?.logicalExpression,
+    formula
+  );
+  assert.equal(
+    comparison.find((column) => column.key === 'previous_netSales_2025')?.logicalExpression,
+    formula
+  );
+  assert.equal(
+    comparison.find((column) => column.key === 'change_netSales_2025')?.description,
+    labels.changeCalculation
+  );
+  const pivot = buildPivotReport(
+    [{ region: 'Norte', currency: 'CRC', netSales: 10 }],
+    { key: 'region', label: 'Región' },
+    [{ key: 'currency', label: 'Moneda' }],
+    localized.columns!,
+    'Sin valor',
+    'Subtotal',
+    'sum',
+    false,
+    new Intl.NumberFormat('es-CR')
+  );
+  assert.equal(
+    pivot.columns.find((column) => column.key.startsWith('pivot_'))?.description,
+    labels.pivotCalculation('sum', formula!)
+  );
+  assert.equal(labels.reportAliases['total-billing'].columns.subtotal, 'Subtotal');
+  assert.equal(
+    'totalPayments' in labels.reportAliases['accounts-receivable-aging'].columnDescriptions,
+    false
+  );
+});
+
+test('las ayudas resuelven los nombres actuales y las monedas no tienen ayuda', () => {
+  const labels = getLocaleTexts().pages.clientReports;
+  const rawReport = {
+    key: 'customer-list',
+    name: '',
+    endpoint: '',
+    filters: [],
+    columns: [
+      { key: 'currency', label: 'Moneda', type: 'string' },
+      { key: 'balance', label: 'Balance', type: 'number' },
+      { key: 'creditLimit', label: 'Limit', type: 'number' },
+      { key: 'available', label: 'Available', type: 'number' },
+    ],
+  };
+  const report = mapReportAliases(rawReport, labels.reportAliases['customer-list']);
+  assert.equal(report.columns?.find((column) => column.key === 'balance')?.description, undefined);
+  assert.equal(
+    report.columns?.find((column) => column.key === 'available')?.description,
+    'Límite de Crédito - Saldo'
+  );
+  const renamed = mapReportAliases(rawReport, {
+    ...labels.reportAliases['customer-list'],
+    columns: { balance: 'Deuda', creditLimit: 'Cupo', available: 'Disponible' },
+  });
+  assert.equal(
+    renamed.columns?.find((column) => column.key === 'available')?.description,
+    'Cupo - Deuda'
+  );
+  const columns = buildReportColumns(report, [], new Intl.NumberFormat('es-CR'), true);
+  assert.equal(columns[0].description, undefined);
+  assert.equal(columns[0].logicalExpression, undefined);
+  const comparison = buildComparisonColumns(
+    report,
+    null,
+    {
+      comparison: 'Comparación',
+      currentPeriod: 'Actual',
+      previousPeriod: 'Anterior',
+      change: 'Cambio',
+      changePercent: '%',
+    },
+    new Intl.NumberFormat('es-CR'),
+    undefined,
+    [2025]
+  );
+  assert.equal(comparison.find((column) => column.key === 'currency')?.description, undefined);
+  assert.ok(comparison.some((column) => column.key === 'currency'));
+  const pivot = buildPivotReport(
+    [{ region: 'Norte', currency: 'CRC', balance: 10 }],
+    { key: 'region', label: 'Región' },
+    [{ key: 'currency', label: 'Moneda' }],
+    report.columns!,
+    'Sin valor',
+    'Subtotal',
+    'sum',
+    false,
+    new Intl.NumberFormat('es-CR')
+  );
+  assert.equal(pivot.columns.find((column) => column.key === 'currency')?.description, undefined);
+  assert.equal(
+    pivot.columns.find((column) => column.key === 'currency')?.logicalExpression,
+    undefined
+  );
+});
+
+test('la fórmula documental del servidor tiene prioridad y resuelve sus operandos', () => {
+  const report = mapReportAliases(
+    {
+      key: 'invoices',
+      name: '',
+      endpoint: '',
+      filters: [],
+      columns: [{ key: 'total', label: 'Total', type: 'number', description: 'Σ({Subtotal} * 2)' }],
+    },
+    {
+      ...getLocaleTexts().pages.clientReports.reportAliases.invoices,
+      parameters: { Subtotal: 'Base configurable' },
+    }
+  );
+  assert.equal(report.columns?.[0].description, 'Σ(Base configurable * 2)');
 });

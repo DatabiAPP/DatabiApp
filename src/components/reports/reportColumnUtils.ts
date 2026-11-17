@@ -3,15 +3,25 @@ import type {
   ReportColumnDefinition,
   ReportParameterDefinition,
   ReportComparisonResponse,
+  ReportSummary,
 } from '@/api/reportServices';
 import {
   getGroupColumnKey,
   getRowValue,
 } from '@/components/reports/reportViewUtils';
-import type { ReportSortState, ReportPivotAggregation } from '@ikxvxn/databi-sharedtypes';
+import type {
+  ReportSortState,
+  ReportPivotAggregation,
+  ReportHomeCurrencyRow,
+  ReportHomeCurrencyValues,
+} from '@ikxvxn/databi-sharedtypes';
 import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import type { TableColumn } from '@/types/tableViewer';
-import { isNumericParameterType, reportColumnKeys } from '@ikxvxn/databi-sharedtypes';
+import {
+  isNumericParameterType,
+  reportColumnKeys,
+  sumReportHomeCurrencyRows,
+} from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 
 export interface ReportPivotState {
@@ -98,7 +108,9 @@ export function buildPivotReport(
       (dimension, index, allDimensions) =>
         allDimensions.findIndex((candidate) => candidate.key === dimension.key) === index
     );
-  const numericColumns = reportColumns.filter((column) => isNumericParameterType(column.type ?? ''));
+  const numericColumns = reportColumns.filter(
+    (column) => column.format !== 'percent' && isNumericParameterType(column.type ?? '')
+  );
   const rowKeys = dimensions.map((dimension) => dimension.key);
   const groups = new Map<string, Record<string, unknown>[]>();
 
@@ -129,6 +141,8 @@ export function buildPivotReport(
       pivotValues.map((value) => ({
         key: pivotColumnKey(value, column.key),
         label: `${column.label} · ${value}`,
+        description: getLocaleTexts().pages.clientReports.pivotCalculation(
+          aggregation, column.description ?? column.logicalExpression ?? column.label),
         type: aggregation === 'exists' ? 'string' : 'number',
         exportFormat:
           aggregation === 'exists' ? undefined : aggregation === 'count' ? 'number' : 'currency',
@@ -164,6 +178,34 @@ export function buildPivotReport(
         );
       });
     });
+    const homeCurrency = sumReportHomeCurrencyRows(
+      groupRows as ReportHomeCurrencyRow[]
+    );
+    if (homeCurrency) {
+      const values: Record<string, string | null> = {};
+      const reasons: NonNullable<ReportSummary['homeCurrency']>['reasons'] = {};
+      numericColumns.forEach((column) => {
+        for (const value of pivotValues) {
+          const valueRows = groupRows.filter(
+            (row) => normalizePivotValue(getRowValue(row, pivot.key), emptyLabel) === value
+          );
+          const cellHomeCurrency = sumReportHomeCurrencyRows(
+            valueRows as ReportHomeCurrencyRow[]
+          );
+          const key = pivotColumnKey(value, column.key);
+          if (cellHomeCurrency && Object.hasOwn(cellHomeCurrency.values, column.key)) {
+            values[key] = cellHomeCurrency.values[column.key];
+            const reason = cellHomeCurrency.reasons?.[column.key];
+            if (reason) reasons[key] = reason;
+          }
+        }
+      });
+      result._homeCurrency = {
+        currency: homeCurrency.currency,
+        values,
+        ...(Object.keys(reasons).length ? { reasons } : {}),
+      };
+    }
     return result;
   });
 
@@ -226,9 +268,14 @@ function formatMonetaryValue(
   currencyFormatter: Intl.NumberFormat,
   row: Record<string, unknown>
 ): string {
-  if (value == null) return '-';
+  if (value == null) {
+    return row.homeCurrencySummary === true
+      ? getLocaleTexts().pages.clientReports.unavailableAmount
+      : '-';
+  }
   const numericValue = Number(value);
-  if (!Number.isFinite(numericValue)) return '-';
+  if (!Number.isFinite(numericValue)) return row.homeCurrencySummary === true
+    ? getLocaleTexts().pages.clientReports.unavailableAmount : '-';
   return `${getCurrencySymbol(row.currency)}${currencyFormatter.format(numericValue)}`;
 }
 
@@ -287,24 +334,27 @@ export function buildReportColumns(
             Boolean(column.logicalExpression) ||
             requiredColumnKeys.has(column.key))
       )
-      .map((column) => ({
-        key: column.key,
-        label: column.label,
-        logicalExpression: column.logicalExpression,
-        type: column.type,
-        exportFormat: column.type === 'number' ? 'currency' : undefined,
-        exportValue:
-          selectedReport?.key === 'accounts-receivable-aging' && column.key === 'invoices'
-            ? formatAgingInvoiceNumbers
-            : undefined,
-        render:
-          selectedReport?.key === 'accounts-receivable-aging' && column.key === 'invoices'
-            ? formatAgingInvoiceNumbers
-            : column.type === 'number'
-              ? (value: unknown, row: Record<string, unknown>) =>
-                  formatMonetaryValue(value, currencyFormatter, row)
-              : undefined,
-      })),
+      .map((column) => {
+        const format = column.format ?? (column.type === 'number' ? 'currency' : undefined);
+        const agingInvoiceColumn =
+          selectedReport?.key === 'accounts-receivable-aging' && column.key === 'invoices';
+        const render = format === 'percent'
+          ? (value: unknown) => value == null ? '-' : `${Number(value).toFixed(2)}%`
+          : format === 'currency'
+            ? (value: unknown, row: Record<string, unknown>) =>
+                formatMonetaryValue(value, currencyFormatter, row)
+            : undefined;
+        return {
+          key: column.key,
+          label: column.label,
+          logicalExpression: column.logicalExpression,
+          description: column.description,
+          type: column.type,
+          exportFormat: format,
+          exportValue: agingInvoiceColumn ? formatAgingInvoiceNumbers : undefined,
+          render: agingInvoiceColumn ? formatAgingInvoiceNumbers : render,
+        };
+      }),
   ];
 }
 
@@ -355,44 +405,56 @@ export function buildComparisonColumns(
           },
         ]
       : []),
-    ...baseColumns.flatMap((column) => [
-      {
-        key: `current_${column.key}`,
-        label: `${column.label} · ${labels.currentPeriod}`,
-        type: 'number',
-        exportFormat: 'currency' as const,
-        render: (value: unknown, row: Record<string, unknown>) =>
-          formatMonetaryValue(value, currencyFormatter, row),
-      },
-      ...years.flatMap((year) => {
-        const suffix = comparisonYears.length > 0 ? `_${year}` : '';
-        return [
-          {
-            key: `previous_${column.key}${suffix}`,
-            label: `${column.label} · ${year}`,
-            type: 'number',
-            exportFormat: 'currency' as const,
-            render: (value: unknown, row: Record<string, unknown>) =>
-              formatMonetaryValue(value, currencyFormatter, row),
-          },
-          {
-            key: `change_${column.key}${suffix}`,
-            label: `${column.label} · ${labels.change} ${year}`,
-            type: 'number',
-            exportFormat: 'currency' as const,
-            render: (value: unknown, row: Record<string, unknown>) =>
-              formatMonetaryValue(value, currencyFormatter, row),
-          },
-          {
-            key: `changePercent_${column.key}${suffix}`,
-            label: `${column.label} · % ${year}`,
-            type: 'number',
-            exportFormat: 'percent' as const,
-            render: (value: unknown) => (value == null ? '-' : `${Number(value).toFixed(2)}%`),
-          },
-        ];
-      }),
-    ]),
+    ...baseColumns.flatMap((column) => {
+      const valueFormat = column.format ?? 'currency';
+      const renderValue = valueFormat === 'percent'
+        ? (value: unknown) => value == null ? '-' : `${Number(value).toFixed(2)}%`
+        : valueFormat === 'currency'
+          ? (value: unknown, row: Record<string, unknown>) =>
+              formatMonetaryValue(value, currencyFormatter, row)
+          : undefined;
+      return [
+        {
+          key: `current_${column.key}`,
+          label: `${column.label} · ${labels.currentPeriod}`,
+          logicalExpression: column.logicalExpression,
+          description: column.description,
+          type: 'number',
+          exportFormat: valueFormat,
+          render: renderValue,
+        },
+        ...years.flatMap((year) => {
+          const suffix = comparisonYears.length > 0 ? `_${year}` : '';
+          return [
+            {
+              key: `previous_${column.key}${suffix}`,
+              label: `${column.label} · ${year}`,
+              logicalExpression: column.logicalExpression,
+              description: column.description,
+              type: 'number',
+              exportFormat: valueFormat,
+              render: renderValue,
+            },
+            {
+              key: `change_${column.key}${suffix}`,
+              label: `${column.label} · ${labels.change} ${year}`,
+              description: getLocaleTexts().pages.clientReports.changeCalculation,
+              type: 'number',
+              exportFormat: valueFormat,
+              render: renderValue,
+            },
+            {
+              key: `changePercent_${column.key}${suffix}`,
+              label: `${column.label} · % ${year}`,
+              description: getLocaleTexts().pages.clientReports.changePercentCalculation,
+              type: 'number',
+              exportFormat: 'percent' as const,
+              render: (value: unknown) => (value == null ? '-' : `${Number(value).toFixed(2)}%`),
+            },
+          ];
+        }),
+      ];
+    }),
   ];
 }
 
@@ -413,6 +475,21 @@ export function buildMultiComparisonResponse(
         filterValues: row.filterValues,
         ...(row.currency !== undefined ? { currency: row.currency } : {}),
       };
+      const homeCurrency = row._homeCurrency;
+      if (homeCurrency && typeof homeCurrency === 'object' && !Array.isArray(homeCurrency)) {
+        const source = homeCurrency as ReportHomeCurrencyValues;
+        const targetHome = (target._homeCurrency as ReportHomeCurrencyValues | undefined) ?? {
+          currency: source.currency,
+          values: {},
+        };
+        Object.entries(source.values ?? {}).forEach(([field, value]) => {
+          const targetField = field.startsWith('previous_') ? `${field}_${year}` : field;
+          targetHome.values[targetField] = value;
+          const reason = source.reasons?.[field];
+          if (reason) targetHome.reasons = { ...targetHome.reasons, [targetField]: reason };
+        });
+        target._homeCurrency = targetHome;
+      }
       Object.keys(row).forEach((field) => {
         if (field.startsWith('current_')) {
           target[field] = row[field];

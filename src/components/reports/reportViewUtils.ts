@@ -1,12 +1,27 @@
 import type { ReportColumnDefinition, ReportSummary } from '@/api/reportServices';
-import type { ReportSortState } from '@ikxvxn/databi-sharedtypes';
-import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
+import type { ReportHomeCurrencyRow, ReportSortState } from '@ikxvxn/databi-sharedtypes';
+import { isNumericParameterType, sumReportHomeCurrencyRows } from '@ikxvxn/databi-sharedtypes';
 import type { ReportFilterState, ReportRanking, ReportRowVisibility } from '@/app/validators/clientReportValidation';
 import type { TableColumn } from '@/types/tableViewer';
 import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
 import { getCurrencyLabel } from '@/components/reports/reportCurrencyUtils';
+import { getLocaleTexts } from '@/i18n';
 
 export const REPORT_GROUP_COLUMN_PREFIX = '__reportGroupColumn';
+
+export type ReportTotalKind = 'CRC' | 'USD' | 'consolidated';
+
+export function filterReportTotalRows(
+  rows: Record<string, unknown>[],
+  visibleTotals?: readonly ReportTotalKind[]
+): Record<string, unknown>[] {
+  if (!visibleTotals) return rows;
+  return rows.filter((row) => {
+    if (row.rowType !== 'summary' && row.comparisonType !== 'total') return true;
+    if (row.homeCurrencySummary === true) return visibleTotals.includes('consolidated');
+    return visibleTotals.some((kind) => kind !== 'consolidated' && kind === getCurrencyLabel(row.currency));
+  });
+}
 
 export function getGroupColumnKey(index: number): string {
   return `${REPORT_GROUP_COLUMN_PREFIX}${index}`;
@@ -361,7 +376,7 @@ export function calculateLocalSummary(
       ? Object.fromEntries(Object.keys(summary.valuesByCurrency).map((currency) => [currency, {}]))
       : undefined;
   columns.forEach((column) => {
-    if (column.type !== 'number') return;
+    if (column.type !== 'number' || column.format === 'percent') return;
 
     if (valuesByCurrency) {
       sourceRows.forEach((row) => {
@@ -380,7 +395,16 @@ export function calculateLocalSummary(
     }
   });
 
-  return { ...summary, values, valuesByCurrency };
+  const homeCurrency = sumReportHomeCurrencyRows(
+    sourceRows as ReportHomeCurrencyRow[]
+  );
+  const { homeCurrency: _previousHomeCurrency, ...summaryWithoutHomeCurrency } = summary;
+  return {
+    ...summaryWithoutHomeCurrency,
+    values,
+    valuesByCurrency,
+    ...(homeCurrency ? { homeCurrency } : {}),
+  };
 }
 
 export function buildSummaryRow(
@@ -407,25 +431,63 @@ export function buildSummaryRow(
 
 export function buildSummaryRows(
   columns: TableColumn[],
-  summary: ReportSummary | null
+  summary: ReportSummary | null,
+  visibleTotals?: readonly ReportTotalKind[]
 ): Record<string, unknown>[] {
-  if (!summary?.valuesByCurrency) {
-    const row = buildSummaryRow(columns, summary);
-    return row ? [row] : [];
-  }
+  if (!summary) return [];
+  const rows = summary.valuesByCurrency
+    ? Object.entries(summary.valuesByCurrency).map(([currency, values]) => {
+        const labelColumn = columns.find(
+          (column) => column.key !== 'currency' && !isNumericParameterType(column.type ?? '')
+        );
+        const summaryLabel = `${summary.label} (${getCurrencyLabel(currency)})`;
+        return columns.reduce<Record<string, unknown>>(
+          (row, column) => {
+            if (column.key === labelColumn?.key) row[column.key] = summaryLabel;
+            else if (column.key === 'currency') row[column.key] = getCurrencyLabel(currency);
+            else if (column.key in values) row[column.key] = values[column.key];
+            else row[column.key] = '-';
+            return row;
+          },
+          { rowType: 'summary', currency: getCurrencyLabel(currency) }
+        );
+      })
+    : [buildSummaryRow(columns, summary)].filter(
+        (row): row is Record<string, unknown> => row !== null
+      );
 
-  return Object.entries(summary.valuesByCurrency).map(([currency, values]) => {
-    const labelColumn = columns.find((column) => column.key !== 'currency' && !isNumericParameterType(column.type ?? ''));
-    const summaryLabel = `${summary.label} (${getCurrencyLabel(currency)})`;
-    return columns.reduce<Record<string, unknown>>(
-      (row, column) => {
-        if (column.key === labelColumn?.key) row[column.key] = summaryLabel;
-        else if (column.key === 'currency') row[column.key] = getCurrencyLabel(currency);
-        else if (column.key in values) row[column.key] = values[column.key];
-        else row[column.key] = '-';
-        return row;
-      },
-      { rowType: 'summary' }
-    );
-  });
+  const homeCurrency = summary.homeCurrency;
+  if (!homeCurrency) return filterReportTotalRows(rows, visibleTotals);
+
+  const labelColumn = columns.find(
+    (column) => column.key !== 'currency' && !isNumericParameterType(column.type ?? '')
+  );
+  const labels = getLocaleTexts().pages.clientReports;
+  const approximate = Object.keys(homeCurrency.reasons ?? {}).length > 0;
+  const homeCurrencyRow = columns.reduce<Record<string, unknown>>(
+    (row, column) => {
+      if (column.key === labelColumn?.key) {
+        row[column.key] = approximate
+          ? labels.consolidatedHomeCurrencyApproximate
+          : labels.consolidatedHomeCurrency;
+      } else if (column.key === 'currency') {
+        row[column.key] = getCurrencyLabel(homeCurrency.currency);
+      } else if (column.exportFormat !== 'percent' && Object.hasOwn(homeCurrency.values, column.key)) {
+        row[column.key] = homeCurrency.values[column.key] ?? labels.unavailableAmount;
+      } else {
+        row[column.key] = '-';
+      }
+      return row;
+    },
+    {
+      rowType: 'summary',
+      homeCurrencySummary: true,
+      _summaryDescription: approximate
+        ? labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)
+        : labels.consolidatedHomeCurrencyCalculation,
+      currency: getCurrencyLabel(homeCurrency.currency),
+    }
+  );
+
+  return filterReportTotalRows([...rows, homeCurrencyRow], visibleTotals);
 }

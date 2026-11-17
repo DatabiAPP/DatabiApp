@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { PanelTopClose, PanelTopOpen } from 'lucide-react';
+import { NotepadText, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface ReportControlsProps {
@@ -18,7 +18,10 @@ export function ReportControls({ id, title, showText, hideText, children }: Repo
   return (
     <>
       <div className="report-screen-only flex min-w-0 shrink-0 items-center justify-between gap-3">
-        <p className="truncate text-sm font-medium" title={title}>{title}</p>
+        <p className="flex min-w-0 items-center gap-2 text-sm font-medium" title={title}>
+          <NotepadText className="size-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{title}</span>
+        </p>
         <Button
           variant="ghost"
           size="sm"

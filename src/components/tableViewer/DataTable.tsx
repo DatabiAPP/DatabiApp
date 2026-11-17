@@ -262,7 +262,7 @@ function calculateColumnWidths(
     const baseWidth = getBaseColumnWidth(column);
     const headerWidth = Math.min(320, Math.max(
       MIN_COLUMN_WIDTH,
-      (column.label.length + 3) * 7.2 + 48 + (column.logicalExpression ? 20 : 0)
+      (column.label.length + 3) * 7.2 + 48 + (column.logicalExpression || column.description ? 20 : 0)
     ));
     let totalLength = 0;
     let sampledValues = 0;
@@ -514,7 +514,36 @@ function DataTable({
                           colSpan={summarySpan}
                           className={`max-w-0 font-semibold ${getStickyColumnClass(col.key)}`}
                         >
-                          <TruncatedCellContent>{summaryText}</TruncatedCellContent>
+                          {typeof row._summaryDescription === 'string' ? (
+                            <div className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                              <div className="min-w-0">
+                                <TruncatedCellContent>{summaryText}</TruncatedCellContent>
+                              </div>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className="inline-flex shrink-0 rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
+                                    aria-label={getLocaleTexts().pages.dataViewer.calculationHelp(
+                                      summaryText
+                                    )}
+                                  >
+                                    <Info className="size-3.5" aria-hidden="true" />
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent
+                                  side="top"
+                                  sideOffset={6}
+                                  collisionPadding={16}
+                                  className="w-max max-w-[calc(100vw-2rem)] whitespace-normal text-wrap"
+                                >
+                                  <p>{row._summaryDescription}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </div>
+                          ) : (
+                            <TruncatedCellContent>{summaryText}</TruncatedCellContent>
+                          )}
                         </TableCell>
                       );
                     }
@@ -604,14 +633,22 @@ function DataTable({
                   (sortState?.key === col.key ? sortState.direction : null);
                 const numeric = isNumericColumn(col);
                 const date = isDateColumn(col);
-                const logicalRule = col.logicalExpression ? (
+                const logicalRule = col.logicalExpression || col.description ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span className="inline-flex shrink-0 text-muted-foreground" aria-label={getLocaleTexts().pages.dataViewer.logicalRule} tabIndex={0}>
+                      <button
+                        type="button"
+                        className="inline-flex shrink-0 rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={col.description
+                          ? getLocaleTexts().pages.dataViewer.calculationHelp(headerLabel)
+                          : getLocaleTexts().pages.dataViewer.logicalRule}
+                      >
                         <Info className="size-3.5" aria-hidden="true" />
-                      </span>
+                      </button>
                     </TooltipTrigger>
-                    <TooltipContent side="top">{col.logicalExpression}</TooltipContent>
+                    <TooltipContent side="top" className="max-w-sm whitespace-normal">
+                      <p>{col.description ?? col.logicalExpression}</p>
+                    </TooltipContent>
                   </Tooltip>
                 ) : null;
                 const sortIcon = sortDirection
@@ -639,7 +676,6 @@ function DataTable({
                       </TruncatedCellContent>
                     </span>
                     {sortable && <span className="shrink-0">{sortIcon}</span>}
-                    {logicalRule}
                   </span>
                 );
                 const header = sortable ? (
@@ -680,7 +716,10 @@ function DataTable({
                       sortDirection ? 'bg-primary/10 text-primary' : ''
                     }`}
                   >
-                    {header}
+                    <span className="inline-flex max-w-full items-center gap-1.5">
+                      {header}
+                      {logicalRule}
+                    </span>
                   </TableHead>
                 );
               })}

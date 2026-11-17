@@ -1,5 +1,5 @@
 import type { ReportSummary } from '@/api/reportServices';
-import { buildSummaryRows, getRowValue } from '@/components/reports/reportViewUtils';
+import { buildSummaryRows, getRowValue, type ReportTotalKind } from '@/components/reports/reportViewUtils';
 import type { TableColumn } from '@/types/tableViewer';
 import { toSentenceCase } from '@/lib/utils';
 
@@ -7,6 +7,7 @@ interface ReportPrintTableProps {
   columns: TableColumn[];
   rows: Record<string, unknown>[];
   summary: ReportSummary | null;
+  visibleTotals?: readonly ReportTotalKind[];
   boolLabels: { true: string; false: string };
 }
 
@@ -23,9 +24,10 @@ export default function ReportPrintTable({
   columns,
   rows,
   summary,
+  visibleTotals,
   boolLabels,
 }: ReportPrintTableProps) {
-  const summaryRows = buildSummaryRows(columns, summary);
+  const summaryRows = buildSummaryRows(columns, summary, visibleTotals);
   const firstNumericIndex = columns.findIndex((column) => column.type === 'number');
   const summarySpan = firstNumericIndex >= 0 ? firstNumericIndex : columns.length;
 
@@ -59,7 +61,9 @@ export default function ReportPrintTable({
               }
               return (
                 <td key={column.key} className={column.type === 'number' ? 'numeric' : ''}>
-                  {formatValue(getRowValue(row, column.key), boolLabels)}
+                  {column.render
+                    ? column.render(getRowValue(row, column.key), row)
+                    : formatValue(getRowValue(row, column.key), boolLabels)}
                 </td>
               );
             })}

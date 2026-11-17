@@ -41,6 +41,7 @@ const DataTable = require('../src/components/tableViewer/DataTable').default;
 const DataViewer = require('../src/components/tableViewer/DataViewer').default;
 const { DataViewerProvider, useColumnSizing } = require('../src/components/tableViewer/DataViewerContext');
 const { ReportControls } = require('../src/components/reports/ReportControls');
+const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } = require('../src/components/ui/dropdown-menu');
 const { buildReportColumns } = require('../src/components/reports/reportColumnUtils');
 const { getLocaleTexts } = require('../src/i18n');
 const texts = getLocaleTexts().pages.dataViewer;
@@ -103,6 +104,22 @@ test('column sizing updates only its consumers without rerendering the screen or
   assert.equal(screenRenders, 1);
   assert.equal(formattedValues, initialCalls);
 });
+
+for (const indicatorPosition of [undefined, 'right']) {
+  test(`menu checkboxes position the indicator (${indicatorPosition ?? 'left by default'})`, () => {
+    const label = getLocaleTexts().pages.clientReports.totalOptions.CRC;
+    const view = render(React.createElement(DropdownMenu, { defaultOpen: true, modal: false },
+      React.createElement(DropdownMenuTrigger, null, label),
+      React.createElement(DropdownMenuContent, null,
+        React.createElement(DropdownMenuCheckboxItem, { checked: true, indicatorPosition }, label))));
+    const item = view.getByRole('menuitemcheckbox', { name: label });
+    const side = indicatorPosition ?? 'left';
+    assert.equal(item.getAttribute('aria-checked'), 'true');
+    assert.ok(item.firstElementChild.classList.contains(`${side}-2`));
+    assert.ok(item.classList.contains(side === 'right' ? 'pr-8' : 'pl-8'));
+    assert.equal(item.hasAttribute('indicatorPosition'), false);
+  });
+}
 
 test('controls animate locally without rendering their screen or children again', () => {
   const labels = getLocaleTexts().pages.clientReports;
@@ -217,6 +234,36 @@ test('overflow tooltips reuse formatted aging invoice numbers, never their raw J
   assert.equal(view.container.querySelector('[title]'), null);
   assert.equal(document.body.textContent.includes('balance'), false);
 });
+
+for (const approximate of [false, true]) {
+  test(`consolidated total keeps calculation help next to its label (approximate: ${approximate})`, async () => {
+    const reportTexts = getLocaleTexts().pages.clientReports;
+    const label = approximate
+      ? reportTexts.consolidatedHomeCurrencyApproximate
+      : reportTexts.consolidatedHomeCurrency;
+    const description = approximate
+      ? reportTexts.consolidatedHomeCurrencyApproximateCalculation(reportTexts.consolidatedHomeCurrencyCalculation)
+      : reportTexts.consolidatedHomeCurrencyCalculation;
+    const view = render(React.createElement(DataTable, props({
+      summaryRows: [{ rowType: 'summary', customer: label, amount: 100,
+        _summaryDescription: description }],
+    })));
+    const info = view.getByRole('button', { name: texts.calculationHelp(label) });
+    const labelWrapper = info.previousElementSibling;
+    assert.equal(labelWrapper.textContent, label);
+    assert.equal(labelWrapper.classList.contains('flex-1'), false);
+    assert.equal(info.parentElement.classList.contains('inline-flex'), true);
+    assert.equal(info.parentElement.classList.contains('max-w-full'), true);
+    fireEvent.focus(info);
+    await waitFor(() => assert.equal(view.getByRole('tooltip').textContent, description));
+    const tooltip = view.container.ownerDocument.querySelector('[data-slot="tooltip-content"]');
+    assert.equal(tooltip.classList.contains('whitespace-normal'), true);
+    assert.equal(tooltip.classList.contains('w-max'), true);
+    assert.equal(tooltip.classList.contains('max-w-[calc(100vw-2rem)]'), true);
+    assert.equal(tooltip.classList.contains('text-wrap'), true);
+    assert.equal(tooltip.classList.contains('max-w-sm'), false);
+  });
+}
 
 test('text without overflow does not open a tooltip', () => {
   const view = render(React.createElement(DataTable, props()));
@@ -439,4 +486,29 @@ test('updating an unrelated cached table does not render the active viewer again
   })));
   assert.equal(renders, settledRenders);
   assert.equal(view.result.current.data[0].name, 'Invoice-1');
+});
+
+
+test('la información de cálculo aparece con foco sin activar el ordenamiento', async () => {
+  let sorts = 0;
+  const description = 'Σ(Facturas) + Σ(Recibos de Venta) - Σ(Notas de Crédito)';
+  const view = render(React.createElement(DataTable, props({
+    columns: [{ key: 'amount', label: 'Monto', type: 'number', description,
+      logicalExpression: 'Σ(Facturas) + Σ(Recibos) − Σ(Créditos)' }],
+    enableSorting: true, onSortChange() { sorts += 1; },
+  })));
+  const info = view.getByRole('button', { name: texts.calculationHelp('Monto') });
+  assert.equal(info.closest('button'), info);
+  assert.equal(info.parentElement.closest('button'), null);
+  fireEvent.focus(info);
+  await waitFor(() => {
+    assert.ok(
+      view
+        .getByRole('tooltip')
+        .textContent.includes('Σ(Facturas) + Σ(Recibos de Venta) - Σ(Notas de Crédito)')
+    );
+  });
+  assert.equal(view.getByRole('tooltip').querySelectorAll('p').length, 1);
+  fireEvent.click(info);
+  assert.equal(sorts, 0);
 });

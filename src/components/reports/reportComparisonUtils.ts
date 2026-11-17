@@ -7,6 +7,8 @@ import {
 } from '@/app/validators/clientReportValidation';
 import { createReportRowMatcher, rankReportRows } from '@/components/reports/reportViewUtils';
 import type { TableColumn } from '@/types/tableViewer';
+import { getLocaleTexts } from '@/i18n';
+import { sumReportHomeCurrencyRows, type ReportHomeCurrencyRow, type ReportHomeCurrencyValues } from '@ikxvxn/databi-sharedtypes';
 
 function toFiniteNumber(value: unknown): number {
   const number = Number(value);
@@ -19,21 +21,28 @@ export const filterComparisonRows = (
   search: string,
   columns: TableColumn[],
   ranking: ReportRanking = DEFAULT_REPORT_RANKING,
-  searchColumns: TableColumn[] = columns
+  searchColumns: TableColumn[] = columns,
+  includeHomeCurrencySummary = true
 ): ReportComparisonResponse | null => {
+  const comparisonForDisplay = comparison && !includeHomeCurrencySummary
+    ? { ...comparison, data: comparison.data.filter((row) => row.homeCurrencySummary !== true) }
+    : comparison;
+  const hasHomeCurrencyRows = includeHomeCurrencySummary && comparisonForDisplay?.data.some(
+    (row) => row.comparisonType === 'row' && row._homeCurrency !== undefined
+  );
   if (
-    !comparison ||
-    (ranking.mode === 'none' &&
+    !comparisonForDisplay ||
+    (!hasHomeCurrencyRows && ranking.mode === 'none' &&
       !filters.some((filter) => isEmptyFilterOperator(filter.operator) || filter.value.trim()) &&
       !search.trim())
   ) {
-    return comparison;
+    return comparisonForDisplay;
   }
 
   const matchesFilters = createReportRowMatcher({ filters, search: '', columns });
   const matchesSearch = createReportRowMatcher({ filters: [], search });
   const details = rankReportRows(
-    comparison.data.filter((row) => {
+    comparisonForDisplay.data.filter((row) => {
       if (row.comparisonType !== 'row') return false;
       const source = row.filterValues;
       const values = {
@@ -49,8 +58,8 @@ export const filterComparisonRows = (
     ranking
   );
 
-  const totals = comparison.data
-    .filter((row) => row.comparisonType === 'total')
+  const totals = comparisonForDisplay.data
+    .filter((row) => row.comparisonType === 'total' && row.homeCurrencySummary !== true)
     .flatMap((total) => {
       const scope = details.filter(
         (row) => total.currency === undefined || row.currency === total.currency
@@ -77,5 +86,83 @@ export const filterComparisonRows = (
       return [result];
     });
 
-  return { ...comparison, data: [...totals, ...details] };
+  const homeCurrency = hasHomeCurrencyRows
+    ? sumReportHomeCurrencyRows(
+        details as ReportHomeCurrencyRow[]
+      )
+    : undefined;
+  if (homeCurrency) {
+    const values: Record<string, string | null> = { ...homeCurrency.values };
+    const reasons = { ...homeCurrency.reasons };
+    const labels = getLocaleTexts().pages.clientReports;
+    const approximate = Object.keys(reasons).length > 0;
+    const homeTotal: Record<string, unknown> = {
+      comparisonType: 'total',
+      comparisonLabel: approximate
+        ? labels.consolidatedHomeCurrencyApproximate
+        : labels.consolidatedHomeCurrency,
+      currency: homeCurrency.currency,
+      homeCurrencySummary: true,
+      _summaryDescription: approximate
+        ? labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)
+        : labels.consolidatedHomeCurrencyCalculation,
+    };
+    Object.entries(homeCurrency.values).forEach(([key, value]) => {
+      if (!key.startsWith('current_') && !key.startsWith('previous_')) return;
+      homeTotal[key] = value === null ? null : Number(value);
+    });
+    Object.keys(homeCurrency.values)
+      .filter((key) => key.startsWith('previous_'))
+      .forEach((previousKey) => {
+        const rest = previousKey.slice('previous_'.length);
+        const currentKey = `current_${rest.replace(/_\d{4}$/, '')}`;
+        const changeKey = `change_${rest}`;
+        const percentageKey = `changePercent_${rest}`;
+        const current = homeCurrency.values[currentKey];
+        const previous = homeCurrency.values[previousKey];
+        if (
+          current === null || previous === null || current === undefined || previous === undefined
+        ) {
+          values[changeKey] = null;
+          reasons[changeKey] = reasons[currentKey] ?? reasons[previousKey] ?? 'missing-data';
+          homeTotal[changeKey] = null;
+          homeTotal[percentageKey] = null;
+          return;
+        }
+        const difference = sumReportHomeCurrencyRows([
+          { _homeCurrency: { currency: homeCurrency.currency, values: { amount: current } } },
+          {
+            _homeCurrency: {
+              currency: homeCurrency.currency,
+              values: { amount: previous === '0' ? '0' : previous.startsWith('-') ? previous.slice(1) : `-${previous}` },
+            },
+          },
+        ])?.values.amount;
+        values[changeKey] = difference ?? null;
+        if (reasons[currentKey] || reasons[previousKey]) {
+          reasons[changeKey] = reasons[currentKey] ?? reasons[previousKey];
+        }
+        if (difference === null || difference === undefined) {
+          reasons[changeKey] = 'invalid-data';
+          homeTotal[changeKey] = null;
+          homeTotal[percentageKey] = null;
+          return;
+        }
+        const currentNumber = Number(current);
+        const previousNumber = Number(previous);
+        homeTotal[changeKey] = Number(difference);
+        // Una variacion porcentual sobre cobertura parcial aparentaria una precision inexistente.
+        homeTotal[percentageKey] = reasons[changeKey] ? null : previousNumber === 0
+          ? currentNumber === 0 ? 0 : null
+          : (Number(difference) / previousNumber) * 100;
+      });
+    homeTotal._homeCurrency = {
+      currency: homeCurrency.currency,
+      values,
+      ...(Object.keys(reasons).length ? { reasons } : {}),
+    } satisfies ReportHomeCurrencyValues;
+    totals.push(homeTotal);
+  }
+
+  return { ...comparisonForDisplay, data: [...totals, ...details] };
 };

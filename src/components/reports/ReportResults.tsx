@@ -6,7 +6,7 @@ import DataViewer from '@/components/tableViewer/DataViewer';
 import { TableState } from '@/components/tableState';
 import type { TableColumn } from '@/types/tableViewer';
 import type { ReportSummary } from '@/api/reportServices';
-import { buildSummaryRows } from '@/components/reports/reportViewUtils';
+import { buildSummaryRows, type ReportTotalKind } from '@/components/reports/reportViewUtils';
 
 interface ReportResultsProps {
   error: string | null;
@@ -18,6 +18,7 @@ interface ReportResultsProps {
   layoutKey: string;
   rows: Record<string, unknown>[];
   summary: ReportSummary | null;
+  visibleTotals?: readonly ReportTotalKind[];
   loading: boolean;
   emptyText: string;
   initialStateText: string;
@@ -85,6 +86,7 @@ export default function ReportResults({
   layoutKey,
   rows,
   summary,
+  visibleTotals,
   loading,
   emptyText,
   initialStateText,
@@ -112,8 +114,8 @@ export default function ReportResults({
     initialStateText,
   });
   const summaryRows = useMemo(
-    () => loading ? [] : buildSummaryRows(columns, summary),
-    [loading, columns, summary]
+    () => loading ? [] : buildSummaryRows(columns, summary, visibleTotals),
+    [loading, columns, summary, visibleTotals]
   );
   const statusText = loading
     ? loadingText

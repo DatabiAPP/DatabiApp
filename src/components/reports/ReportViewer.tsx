@@ -26,12 +26,14 @@ import {
   FileInput,
   FilePlus2,
   FileSpreadsheet,
+  FileText,
   Files,
   FilterX,
   ListPlus,
   ListCollapse,
   Rows3,
   Printer,
+  Sigma,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -53,6 +55,7 @@ import { ActionButton } from '@/components/ui/action-button';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuLabel,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -122,6 +125,8 @@ import {
   rankReportRows,
   getReportVisibleRows,
   buildSummaryRows,
+  filterReportTotalRows,
+  type ReportTotalKind,
   REPORT_GROUP_COLUMN_PREFIX,
 } from '@/components/reports/reportViewUtils';
 import { buildReportConfigurationSummary, getReportSummaryFieldLabel, mapReportAliases, restoreReportTemplateConfiguration, sanitizeReportTemplateFilters } from '@/components/reports/reportCatalogUtils';
@@ -136,6 +141,7 @@ import {
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
 import { filterComparisonRows } from '@/components/reports/reportComparisonUtils';
+import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
@@ -232,6 +238,7 @@ function ReportViewerContent({
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>([]);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
   const [datePreset, setDatePreset] = useState<DatePresetKey | ''>('');
@@ -813,17 +820,22 @@ function ReportViewerContent({
       sortState,
     ]
   );
-  const calculatedSummary = useMemo(
-    () =>
-      pivotResult
-        ? calculateLocalSummary({
-            label: labels.groupTotal,
-            values: {},
-            ...(pivotResult.rows.some((row) => row.currency != null) ? { valuesByCurrency: {} } : {}),
-          }, pivotResult.rows.filter((row) => row.rowType !== 'subtotal'), reportColumns)
-        : calculateLocalSummary(summary, filteredSourceRows.filter((row) => row.rowType !== 'subtotal'), selectedReport?.columns ?? []),
-    [filteredSourceRows, pivotResult, selectedReport, summary, reportColumns, labels.groupTotal]
-  );
+  const calculatedSummary = useMemo(() => {
+    const result = pivotResult
+      ? calculateLocalSummary({
+          label: labels.groupTotal,
+          values: {},
+          ...(pivotResult.rows.some((row) => row.currency != null) ? { valuesByCurrency: {} } : {}),
+        }, pivotResult.rows.filter((row) => row.rowType !== 'subtotal'), reportColumns)
+      : calculateLocalSummary(
+          summary,
+          filteredSourceRows.filter((row) => row.rowType !== 'subtotal'),
+          selectedReport?.columns ?? []
+        );
+    return selectedReport?.key === 'customer-list' && result
+      ? { ...result, homeCurrency: undefined }
+      : result;
+  }, [filteredSourceRows, pivotResult, selectedReport, summary, reportColumns, labels.groupTotal]);
   const { visibleReportColumns, visibleComparisonColumns } = useMemo(() => {
     const hiddenKeys = new Set(hiddenColumnKeys);
     return {
@@ -832,9 +844,9 @@ function ReportViewerContent({
     };
   }, [reportColumns, comparisonColumns, hiddenColumnKeys]);
   const filteredRows = useMemo(() => rowVisibility === 'totals'
-    ? (filteredSourceRows.length ? buildSummaryRows(visibleReportColumns, calculatedSummary) : [])
+    ? (filteredSourceRows.length ? buildSummaryRows(visibleReportColumns, calculatedSummary, visibleTotals) : [])
     : getReportVisibleRows(groupedRows, rowVisibility),
-  [rowVisibility, filteredSourceRows.length, visibleReportColumns, calculatedSummary, groupedRows]);
+  [rowVisibility, filteredSourceRows.length, visibleReportColumns, calculatedSummary, groupedRows, visibleTotals]);
   const displayedSummary = rowVisibility === 'all' && !pivotResult ? calculatedSummary : null;
   const totalLocalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
   const visibleRows = useMemo(() => filteredRows.slice(
@@ -881,8 +893,19 @@ function ReportViewerContent({
     const filters = filterStates.filter((filter) =>
       available.some((parameter) => parameter.key === filter.key)
     );
-    const filtered = filterComparisonRows(comparison, filters, debouncedSearch, comparisonColumns, ranking, visibleComparisonColumns);
-    return filtered ? { ...filtered, data: getReportVisibleRows(filtered.data, rowVisibility) } : null;
+    const filtered = filterComparisonRows(
+      comparison,
+      filters,
+      debouncedSearch,
+      comparisonColumns,
+      ranking,
+      visibleComparisonColumns,
+      selectedReport?.key !== 'customer-list'
+    );
+    return filtered ? {
+      ...filtered,
+      data: filterReportTotalRows(getReportVisibleRows(filtered.data, rowVisibility), visibleTotals),
+    } : null;
   }, [
     comparison,
     comparisonColumns,
@@ -893,6 +916,8 @@ function ReportViewerContent({
     getFilterParameters,
     ranking,
     rowVisibility,
+    selectedReport,
+    visibleTotals,
   ]);
   const exportSections = useMemo(() => buildExportSections(
     filteredRows,
@@ -901,9 +926,10 @@ function ReportViewerContent({
     visibleReportColumns,
     visibleComparisonColumns,
     { title: labels.title, comparison: labels.comparison },
-    comparisonYears.length > 0
+    comparisonYears.length > 0,
+    visibleTotals
   ), [filteredRows, displayedSummary, visibleComparison, visibleReportColumns,
-    visibleComparisonColumns, labels.title, labels.comparison, comparisonYears.length]);
+    visibleComparisonColumns, labels.title, labels.comparison, comparisonYears.length, visibleTotals]);
   const renderedComparisonRows = visibleComparison?.data ?? [];
   const comparisonTotalRows = renderedComparisonRows.filter(
     (row) => row.comparisonType === 'total'
@@ -1582,8 +1608,9 @@ function ReportViewerContent({
                   {labels.saveAs}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-40 text-[13px]">
+                  <DropdownMenuLabel>{labels.reportFileFormat}</DropdownMenuLabel>
                   <DropdownMenuItem onSelect={() => handleGenerateSnapshot('pdf')}>
-                    <FileDown className="size-4 stroke-[1.5]" />
+                    <FileText className="size-4 stroke-[1.5]" />
                     {labels.reportFileFormatPdf}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => handleGenerateSnapshot('xlsx')}>
@@ -1604,6 +1631,35 @@ function ReportViewerContent({
                 labels={commonLabels}
                 disabled={!visibleReportColumns.length}
               />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger className="gap-2 text-[13px]">
+                  <Sigma className="size-4 stroke-[1.5]" />
+                  {labels.totalsMenu}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-48 text-[13px]">
+                  <DropdownMenuLabel>{labels.showTotals}</DropdownMenuLabel>
+                  {Object.entries(labels.totalOptions).map(([key, label]) => (
+                    <DropdownMenuCheckboxItem
+                      key={key}
+                      className="text-[13px]"
+                      indicatorPosition="right"
+                      checked={visibleTotals.includes(key as ReportTotalKind)}
+                      onSelect={(event) => event.preventDefault()}
+                      onCheckedChange={(checked) => {
+                        setVisibleTotals((current) => checked
+                          ? [...current, key as ReportTotalKind]
+                          : current.filter((kind) => kind !== key));
+                        setComparisonTab('table');
+                      }}
+                    >
+                      <span className="w-4 shrink-0 text-center" aria-hidden="true">
+                        {getCurrencySymbol(key === 'consolidated' ? 'CRC' : key)}
+                      </span>
+                      {label}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuItem
                 disabled={rowVisibility !== 'subtotals' && (
                   loading || comparisonYears.length > 0 ||
@@ -2201,6 +2257,7 @@ function ReportViewerContent({
                   layoutKey={reportColumnLayoutKey}
                   rows={visibleRows}
                   summary={displayedSummary}
+                  visibleTotals={visibleTotals}
                   loading={loading}
                   emptyText={labels.noResults}
                   initialStateText={labels.initialState}
@@ -2245,6 +2302,7 @@ function ReportViewerContent({
                 columns={visibleReportColumns}
                 rows={filteredRows}
                 summary={displayedSummary}
+                visibleTotals={visibleTotals}
                 boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
               />
             </div>

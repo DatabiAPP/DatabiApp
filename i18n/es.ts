@@ -1,4 +1,6 @@
-import { billingDocuments, reportColumnKeys } from '@ikxvxn/databi-sharedtypes';
+import { getReportTexts } from '@ikxvxn/databi-sharedtypes';
+
+const reportTexts = getReportTexts('es');
 
 export const es = {
   // Errores de validación genéricos
@@ -191,6 +193,7 @@ export const es = {
   REPORT_END_DATE_REQUIRED: 'endDate es requerido',
   REPORT_KEY_REQUIRED: 'La clave del reporte es requerida',
   REPORT_NOT_FOUND: 'Reporte no encontrado',
+  REPORT_SOURCE_UNSUPPORTED: 'La fuente de datos no ofrece reportes',
   REPORT_MISSING_OPERAND_COLUMN: (expression: string) => `Falta la columna de cálculo ${expression}`,
   REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato DD-MM-YYYY`,
   REPORT_DATE_INVALID: (field: string) => `${field} no es válida`,
@@ -204,25 +207,17 @@ export const es = {
   REPORT_GROUP_EMPTY_VALUE: 'Sin valor',
   REPORT_GROUP_TOTAL: 'Total',
   REPORT_TOTAL_GENERAL: 'Total general',
+  REPORT_HOME_CURRENCY_SUMMARY: reportTexts.consolidatedHomeCurrency,
+  REPORT_HOME_CURRENCY_APPROXIMATE: reportTexts.consolidatedHomeCurrencyApproximate,
+  REPORT_HOME_CURRENCY_UNAVAILABLE: reportTexts.unavailableAmount,
   REPORT_UNKNOWN_CURRENCY: 'Moneda no encontrada',
   REPORT_ALL_CUSTOMERS: 'Todos',
   REPORT_OPERAND_NOT_CONFIGURED: (field: string) => `Campo o regla no configurado: ${field}`,
   REPORT_INVALID_AMOUNTS: (field: string, count: number, currency: string) =>
     `${field}: ${count} documento(s) con monto ausente o no numérico (${currency}). Verifica los campos configurados y sincroniza la fuente.`,
   REPORT_NO_CUSTOMER: 'Sin cliente',
-  REPORT_COLUMN_LABELS: {
-    [reportColumnKeys.date]: 'Fecha',
-    [reportColumnKeys.number]: 'Número',
-    [reportColumnKeys.customer]: 'Cliente',
-    [reportColumnKeys.customerName]: 'Cliente',
-    [reportColumnKeys.subtotal]: 'Subtotal',
-    [reportColumnKeys.tax]: 'IVA',
-    [reportColumnKeys.total]: 'Total',
-    [reportColumnKeys.netSales]: 'Ventas netas',
-    [billingDocuments.invoice.amountField]: 'Facturas',
-    [billingDocuments.creditMemo.amountField]: 'Notas de Crédito',
-    [billingDocuments.salesReceipt.amountField]: 'Recibos de Venta',
-  },
+  REPORT_COLUMN_LABELS: reportTexts.columnLabels,
+  REPORT_ALIASES: reportTexts.reportAliases,
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',
   REPORT_PAYMENT_TABLE_NOT_FOUND:
     'No se encontró una tabla de pagos configurada para ejecutar este reporte',

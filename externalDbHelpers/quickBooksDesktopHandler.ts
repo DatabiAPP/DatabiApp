@@ -2,6 +2,7 @@ import axios from 'axios';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { generateSQL, isQueryResult } from '../utils/dbUtils.js';
 import { decrypt } from '../utils/encryptationUtils.js';
+import { quickBooksDesktopReportProvider } from '../reports/origins/quickbooksDesktop/reportProvider.js';
 
 // Sin timeout a propósito: QuickBooks Desktop/Skyvia puede tardar más de 30s
 // en tablas grandes; un timeout aquí hace fallar syncs legítimos (regresión
@@ -130,4 +131,4 @@ async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
   }
 }
 
-export default { syncTable, pingDbByUrl };
+export default { syncTable, pingDbByUrl, reports: quickBooksDesktopReportProvider };

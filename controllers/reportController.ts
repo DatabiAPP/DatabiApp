@@ -98,8 +98,14 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
     res.locals.lang,
     { paginate: false }
   );
-  const file = await generateReportFile(
+  const definition = await reportService.getAuthorizedReportDefinition(
     params.reportKey,
+    body.externalDbId,
+    session.user.id,
+    res.locals.lang
+  );
+  const file = await generateReportFile(
+    definition,
     result,
     body.format,
     body.visibleColumns,

@@ -7,6 +7,7 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 import {
   getReportCatalog,
   getReportCatalogForTables,
+  getReportProvider,
   getReportStrategy,
 } from '../reports/reportRegistry.js';
 import { applyReportQuery } from '../reports/reportQuery.js';
@@ -26,115 +27,30 @@ import type {
   ServerReportParameterDefinition,
 } from '../reports/reportTypes.js';
 import type { ClientReportsResponse, IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import {
-  defaultTablesByExternalDb,
-  getGeneralInfoSchema,
-  getReportableParamNames,
-  getTableAliasEntry,
-  isPivotableParameterType,
-} from '@ikxvxn/databi-sharedtypes';
-import { resolveOriginKey } from '../utils/modelUtils.js';
 import { User } from '../models/userModel.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
 
-const customerReportColumnSourceFields: Record<string, string> = {
-  name: 'FullName',
-  contact: 'contact',
-  phone: 'Phone',
-  email: 'Email',
-  balance: 'Balance',
-  creditLimit: 'CreditLimit',
-};
-
-/** Resuelve etiquetas y expresiones de columnas desde los parametros y alias de sus fuentes. */
-function applyReportColumnAliases(
-  report: ServerReportDefinition,
-  origin: ReturnType<typeof resolveOriginKey>
-): ServerReportDefinition {
-  if (report.key !== 'customer-list' || !report.columns) return report;
-
-  const aliases = getTableAliasEntry(origin, 'Customer', 'es');
-  return {
-    ...report,
-    columns: report.columns.map(column => ({
-      ...column,
-      label: aliases?.fields?.[customerReportColumnSourceFields[column.key] ?? ''] ?? column.label,
-    })),
-  };
-}
-
 async function enrichReportCatalog(
   reports: ServerReportDefinition[],
-  externalDb: IExternalDb
-): Promise<ServerReportDefinition[]> {
+  externalDb: IExternalDb,
+  lang?: string
+) {
   const allTableNames = [...new Set(reports.flatMap(report => report.parameterTables ?? []))];
-  const virtualParameters = allTableNames.length
-    ? await VirtualParamModel.find({
+  if (!allTableNames.length) return reports;
+  const virtualParameters = (await VirtualParamModel.find({
         externalDbId: String(externalDb._id),
         tableName: { $in: allTableNames },
         status: { $ne: 'deleting' },
       })
-        .select('name parameterType tableName')
+        .select('name parameterType tableName populationMethod expression')
         .lean()
         .exec()
-    : [];
-  const enriched = await Promise.all(
-    reports.map(async report => {
-      const tableNames = report.parameterTables ?? [];
-      if (tableNames.length === 0) return { ...report, parameters: [] };
-
-      const origin = resolveOriginKey(externalDb.typeOfOrigin);
-      const reportWithAliases = applyReportColumnAliases(report, origin);
-      const persistedByTableAndName = new Map(
-        virtualParameters.map(param => [`${param.tableName}:${param.name}`, param])
-      );
-      const parameters: ServerReportParameterDefinition[] = tableNames.flatMap(tableName => {
-        const table = defaultTablesByExternalDb[origin ?? 0]?.find(
-          item => item.table === tableName
-        );
-        const aliases = getTableAliasEntry(origin, tableName, 'es')?.paramAliases ?? {};
-        const reportableNames = getReportableParamNames(origin, tableName);
-        const geoPartNames = (getGeneralInfoSchema(origin, tableName) ?? [])
-          .filter(item => item.kind === 'geoPart')
-          .map(item => `${item.paramName}.${item.part}`);
-        const candidateNames = [
-          ...(table?.defaultParams ?? [])
-            .map(param => param.name)
-            .filter((name): name is string => Boolean(name)),
-          ...geoPartNames,
-        ];
-
-        return [...new Set(candidateNames)]
-          .filter(name => reportableNames.has(name))
-          .filter(name => name !== 'location' || geoPartNames.length === 0)
-          .map(name => {
-            const persisted = persistedByTableAndName.get(`${tableName}:${name}`);
-            const type =
-              persisted?.parameterType ??
-              table?.defaultParams?.find(param => param.name === name)?.parameterType ??
-              'text';
-            return {
-              key: name,
-              name:
-                aliases[name] ??
-                (name.startsWith('location.')
-                  ? name.replace('location.', '').replace(/^./, value => value.toUpperCase())
-                  : name),
-              type,
-              tableName,
-              pivotable: isPivotableParameterType(type),
-            };
-          });
-      });
-
-      return {
-        ...reportWithAliases,
-        parameters,
-      };
-    })
-  );
-
-  return enriched;
+      ) as Array<{ name: string; tableName: string; parameterType?: string;
+        populationMethod?: string; expression?: string }>;
+  const provider = getReportProvider(externalDb.typeOfOrigin, lang);
+  return provider.enrichReportCatalog
+    ? provider.enrichReportCatalog(reports, externalDb, virtualParameters, lang)
+    : reports;
 }
 
 async function resolveAuthorizedExternalDb(externalDbId: string, userId: string, lang?: string) {
@@ -168,14 +84,17 @@ export async function getAvailableReports(
   assertOrThrow(userId, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
   const companyExternalDbs = (await ExternalDb.find({ companyId: externalDb.companyId })
-    .select('tables')
+    .select('typeOfOrigin tables')
     .lean()
-    .exec()) as unknown as Array<{ tables?: IExternalDb['tables'] }>;
+    .exec()) as unknown as Array<Pick<IExternalDb, 'typeOfOrigin' | 'tables'>>;
   const tableNames = new Set(
-    companyExternalDbs.flatMap(source => (source.tables ?? []).map(table => table.name))
+    companyExternalDbs
+      .filter(source => source.typeOfOrigin === externalDb.typeOfOrigin)
+      .flatMap(source => (source.tables ?? []).map(table => table.name))
   );
+  const reports = getReportCatalogForTables(externalDb.typeOfOrigin, tableNames, lang);
   return {
-    reports: await enrichReportCatalog(getReportCatalogForTables(tableNames), externalDb),
+    reports: await enrichReportCatalog(reports, externalDb, lang),
   };
 }
 
@@ -190,13 +109,24 @@ async function resolveReportContext(externalDbId: string, userId: string, lang?:
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
   assertOrThrow(company.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
 
+  const externalDbs = (await ExternalDb.find({ companyId }).lean().exec()) as IExternalDb[];
   return {
     companyId,
     externalDb,
-    externalDbs: (await ExternalDb.find({ companyId }).lean().exec()) as IExternalDb[],
+    externalDbs: externalDbs.filter(source => source.typeOfOrigin === externalDb.typeOfOrigin),
     tenantConnection: getTenantConnection(company.dataDbName),
     lang,
   };
+}
+
+export async function getAuthorizedReportDefinition(
+  reportKey: string,
+  externalDbId: string,
+  userId: string,
+  lang?: string
+) {
+  const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
+  return getReportStrategy(reportKey, externalDb.typeOfOrigin, lang).definition;
 }
 
 /** Autoriza la fuente antes de consultar solo la disponibilidad historica del reporte. */
@@ -207,8 +137,8 @@ export async function getReportComparisonOptions(
   filters: Record<string, unknown>,
   lang?: string
 ): Promise<NonNullable<ReportExecutionResult['comparisonOptions']>> {
-  const strategy = getReportStrategy(reportKey, lang);
   const context = await resolveReportContext(externalDbId, userId, lang);
+  const strategy = getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
   strategy.validateFilters(filters, lang);
   return {
     currentYear: new Date().getUTCFullYear(),
@@ -225,8 +155,8 @@ export async function executeReport(
   lang?: string,
   options: { paginate?: boolean } = {}
 ): Promise<ReportExecutionResult> {
-  const strategy = getReportStrategy(reportKey, lang);
   const context = await resolveReportContext(externalDbId, userId, lang);
+  const strategy = getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
   const validatedFilters = strategy.validateFilters(filters, lang);
 
   const result = await strategy.execute(validatedFilters, context);

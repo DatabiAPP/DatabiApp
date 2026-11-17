@@ -1,7 +1,7 @@
-import type { ITable } from '@ikxvxn/databi-sharedtypes';
+import type { ITable, ReportHomeCurrencyValues } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
-import { getTableOrThrow } from '../../services/externalDbService.js';
+import { getTableOrThrow } from '../reportTableUtils.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
@@ -11,6 +11,16 @@ import {
 } from '../reportModelUtils.js';
 import { buildCurrencyNormalizationExpression } from '../currency.js';
 import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
+import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
+import {
+  buildQuickBooksHomeCurrencyFields,
+  quickBooksAmountCompilation,
+} from '../origins/quickbooksDesktop/homeCurrency.js';
+import {
+  buildHomeCurrencyGroupFields,
+  buildHomeCurrencyProjection,
+  normalizeReportHomeCurrencyValues,
+} from '../homeCurrency.js';
 
 export interface BillingPaymentsByCustomerFilters extends Record<string, unknown> {
   startDate: string;
@@ -23,9 +33,11 @@ export interface BillingPaymentsByCustomerRow {
   totalBilling: number;
   paymentsReceived: number;
   paymentRelationPercentage: number;
+  _homeCurrency?: ReportHomeCurrencyValues;
 }
 
 interface CustomerAmountRow {
+  _homeCurrency: ReportHomeCurrencyValues;
   customer: string;
   currency: string;
   amount: number;
@@ -59,12 +71,13 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     parameterTables: ['Invoice'],
     columns: [
       { key: 'customer', label: 'Customer' },
-      { key: 'totalBilling', label: 'Total billing', type: 'number' },
-      { key: 'paymentsReceived', label: 'Payments received', type: 'number' },
+      { key: 'totalBilling', label: 'Total billing', type: 'number', format: 'currency' },
+      { key: 'paymentsReceived', label: 'Payments received', type: 'number', format: 'currency' },
       {
         key: 'paymentRelationPercentage',
         label: 'Payment relation',
         type: 'number',
+        format: 'percent',
       },
     ],
     filters: [
@@ -83,6 +96,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       context.tenantConnection,
       ['Invoice'],
       filters,
+      quickBooksDesktopBillingSourceFields,
       context.lang
     );
   },
@@ -125,10 +139,27 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 
+    const invoiceAmount = compileCalculatedField('invoiceBilling', rules, {
+      databaseId: String(context.externalDb._id),
+      tableName: 'Invoice',
+      ...quickBooksAmountCompilation,
+    });
+    const paymentAmount = compileCalculatedField(paymentAmountField, new Map(), {
+      databaseId: String(context.externalDb._id),
+      tableName: paymentTable.name,
+      ...quickBooksAmountCompilation,
+    });
     const [billingRows, paymentRows] = await Promise.all([
       invoiceModel
         .aggregate<CustomerAmountRow>([
           { $match: { TxnDate: { $gte: startDate, $lt: endExclusive } } },
+          ...buildQuickBooksHomeCurrencyFields(
+            'Invoice',
+            {
+              totalBilling: invoiceAmount,
+            },
+            context.lang
+          ).map(fields => ({ $addFields: fields })),
           {
             $group: {
               _id: {
@@ -138,11 +169,9 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
                   context.lang
                 ),
               },
+              ...buildHomeCurrencyGroupFields(['totalBilling']),
               amount: {
-                $sum: compileCalculatedField('invoiceBilling', rules, {
-                  databaseId: String(context.externalDb._id),
-                  tableName: 'Invoice',
-                }),
+                $sum: invoiceAmount,
               },
             },
           },
@@ -151,7 +180,8 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               _id: 0,
               customer: '$_id.customer',
               currency: '$_id.currency',
-              amount: 1,
+              _homeCurrency: buildHomeCurrencyProjection(['totalBilling']),
+              amount: { $convert: { input: '$amount', to: 'double', onError: null, onNull: null } },
             },
           },
         ])
@@ -159,6 +189,16 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       paymentModel
         .aggregate<CustomerAmountRow>([
           { $match: { [paymentDateField]: { $gte: startDate, $lt: endExclusive } } },
+          ...buildQuickBooksHomeCurrencyFields(
+            paymentTable.name,
+            {
+              paymentsReceived: paymentAmount,
+            },
+            context.lang,
+            paymentCurrencyField
+              ? { $ifNull: [`$${paymentCurrencyField}`, '$CurrencyId'] }
+              : { $literal: null }
+          ).map(fields => ({ $addFields: fields })),
           {
             $group: {
               _id: {
@@ -170,11 +210,9 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
                   context.lang
                 ),
               },
+              ...buildHomeCurrencyGroupFields(['paymentsReceived']),
               amount: {
-                $sum: compileCalculatedField(paymentAmountField, new Map(), {
-                  databaseId: String(context.externalDb._id),
-                  tableName: paymentTable.name,
-                }),
+                $sum: paymentAmount,
               },
             },
           },
@@ -183,7 +221,8 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               _id: 0,
               customer: '$_id.customer',
               currency: '$_id.currency',
-              amount: 1,
+              _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived']),
+              amount: { $convert: { input: '$amount', to: 'double', onError: null, onNull: null } },
             },
           },
         ])
@@ -191,18 +230,31 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     ]);
 
     const paymentsByCustomer = new Map(
-      paymentRows.map(row => [JSON.stringify([row.customer, row.currency]), row.amount])
+      paymentRows.map(row => [JSON.stringify([row.customer, row.currency]), row])
     );
     const data = billingRows.map(row => {
       const currency = row.currency;
-      const paymentsReceived =
-        paymentsByCustomer.get(JSON.stringify([row.customer, currency])) ?? 0;
+      const payment = paymentsByCustomer.get(JSON.stringify([row.customer, currency]));
+      const paymentsReceived = payment?.amount ?? 0;
+      const billingHome = normalizeReportHomeCurrencyValues(row._homeCurrency);
+      const paymentHome = payment
+        ? normalizeReportHomeCurrencyValues(payment._homeCurrency)
+        : undefined;
+      const homeCurrency: ReportHomeCurrencyValues = {
+        currency: 'CRC',
+        values: {
+          ...billingHome.values,
+          paymentsReceived: paymentHome ? paymentHome.values.paymentsReceived : '0',
+        },
+        reasons: { ...billingHome.reasons, ...paymentHome?.reasons },
+      };
       return {
         customer: row.customer,
         currency,
         totalBilling: row.amount,
         paymentsReceived,
         paymentRelationPercentage: row.amount > 0 ? (paymentsReceived / row.amount) * 100 : 0,
+        _homeCurrency: homeCurrency,
       };
     });
 

@@ -5,13 +5,24 @@ import type { ReportContext } from '../reports/reportTypes.js';
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
-const { getReportCatalog, getReportCatalogForTables, getReportStrategy } = await import(
+const {
+  getReportCatalog,
+  getReportCatalogForTables: getReportCatalogForOrigin,
+  getReportStrategy: getReportStrategyForOrigin,
+  getReportProvider,
+} = await import(
   '../reports/reportRegistry.js'
 );
 const { parseReportDate } = await import('../reports/dateUtils.js');
 const { getServerTexts } = await import('../i18n/index.js');
 const { reportColumnKeys } = await import('@ikxvxn/databi-sharedtypes');
 const { TypeOfOriginEnum } = await import('@ikxvxn/databi-sharedtypes');
+const { getReportProviderFromHandler } = await import('../externalDbHelpers/originStrategyHandlers.js');
+const quickBooksDesktopOrigin = 'quickbooks_desktop';
+const getReportCatalogForTables = (tableNames: Iterable<string>, lang?: string) =>
+  getReportCatalogForOrigin(quickBooksDesktopOrigin, tableNames, lang);
+const getReportStrategy = (reportKey: string, lang?: string) =>
+  getReportStrategyForOrigin(reportKey, quickBooksDesktopOrigin, lang);
 const { GeoDataCache } = await import('../utils/geoDataCache.js');
 const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry.js');
 
@@ -77,6 +88,24 @@ test('expone el catálogo de reportes registrados', () => {
   assert.ok(catalog.every(report => (report.columns?.length ?? 0) > 0));
 });
 
+test('requiere proveedor de reportes explícito y no usa QBD como fallback', () => {
+  const fakeProvider = {
+    getReportStrategy: () => ({}),
+    getReportCatalog: () => [],
+    getReportCatalogForTables: () => [],
+  };
+  assert.equal(getReportProviderFromHandler({ reports: fakeProvider as never }), fakeProvider);
+  assert.throws(
+    () => getReportStrategyForOrigin('invoices', 'unknown-origin'),
+    (error: { status?: number; message?: string }) =>
+      error.status === 404 && error.message === getServerTexts().REPORT_SOURCE_UNSUPPORTED
+  );
+  assert.equal(
+    getReportProvider(quickBooksDesktopOrigin).getReportCatalog().length,
+    10
+  );
+});
+
 test('valida fechas compartidas en formato DD-MM-YYYY', () => {
   assert.equal(
     parseReportDate('12-03-2026', 'startDate').toISOString(),
@@ -100,6 +129,24 @@ test('el catálogo deriva los operandos necesarios desde la regla compuesta', ()
     'iva',
   ]);
   assert.deepEqual(sales?.columns?.find(column => column.key === 'invoiceBilling')?.dependsOn, []);
+});
+
+test('la ayuda de facturas refleja la fórmula configurada sin mutar el catálogo', async () => {
+  const provider = getReportProvider(quickBooksDesktopOrigin)!;
+  const catalog = getReportCatalog();
+  const externalDb = { typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop } as ReportContext['externalDb'];
+  for (const [parameters, expected] of [
+    [[], 'Σ({Subtotal} + {SalesTaxTotal})'],
+    [[{ name: 'invoiceBilling', tableName: 'Invoice', populationMethod: 'logical_rule',
+      expression: 'Subtotal * 2' }], 'Σ({Subtotal} * 2)'],
+  ] as const) {
+    const enriched = await provider.enrichReportCatalog!(catalog, externalDb, [...parameters]);
+    for (const [reportKey, columnKey] of [['invoices', 'total'], ['billing-payments-by-customer', 'totalBilling']]) {
+      assert.equal(enriched.find(report => report.key === reportKey)?.columns
+        ?.find(column => column.key === columnKey)?.description, expected);
+    }
+  }
+  assert.equal(catalog[0].columns?.find(column => column.key === 'total')?.description, undefined);
 });
 
 test('filtra el catálogo según las tablas de la fuente', () => {
@@ -265,6 +312,8 @@ test('el listado resuelve las dimensiones geograficas guardadas como identificad
   } as unknown as ReportContext;
   const result = await getReportStrategy('customer-list').execute({}, reportContext);
   const rows = result.data as Array<Record<string, unknown>>;
+  assert.equal(rows[0]._homeCurrency, undefined);
+  assert.equal(result.summary?.homeCurrency, undefined);
   assert.deepEqual(rows[0].location, {
     provinceId: 2,
     cantonId: 201,
@@ -324,6 +373,57 @@ test('valida los filtros de antigüedad de cuentas por cobrar', () => {
       endDate: '31-01-2026',
     }
   );
+});
+
+test('antigüedad conserva los motivos USD ausentes y abonos sin equivalente', async context => {
+  const registry = DynamicModelRegistry.getInstance();
+  context.mock.method(
+    registry,
+    'getDynamicModel',
+    () =>
+      ({
+        aggregate: () => ({
+          exec: async () => [
+            {
+              date: new Date('2026-01-15T00:00:00Z'),
+              number: 'INV-1',
+              customer: 'Ana',
+              currency: 'USD',
+              amount: 100,
+              payments: 25,
+              balance: 75,
+              dueDate: new Date('2026-01-10T00:00:00Z'),
+              _homeCurrency: {
+                currency: 'CRC', values: { totalAmount: null, totalPayments: null, totalBalance: null },
+                reasons: { totalAmount: 'missing-data', totalPayments: 'unsupported', totalBalance: 'missing-data' },
+              },
+            },
+          ],
+        }),
+      } as unknown as ReturnType<typeof registry.getDynamicModel>)
+  );
+  const reportContext = {
+    externalDb: {
+      _id: 'source',
+      typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop,
+      tables: [{ name: 'Invoice', params: [] }],
+    },
+    tenantConnection: {},
+  } as unknown as ReportContext;
+  const result = await getReportStrategy('accounts-receivable-aging').execute(
+    { startDate: '01-01-2026', endDate: '31-01-2026' },
+    reportContext
+  );
+  const row = (result.data as Array<Record<string, unknown>>)[0];
+  assert.deepEqual(row._homeCurrency, {
+    currency: 'CRC',
+    values: { totalAmount: null, totalPayments: null, totalBalance: null },
+    reasons: {
+      totalAmount: 'missing-data',
+      totalPayments: 'unsupported',
+      totalBalance: 'missing-data',
+    },
+  });
 });
 
 test('valida los filtros de clientes sin ventas', () => {

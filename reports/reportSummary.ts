@@ -1,14 +1,14 @@
+import {
+  sumReportHomeCurrencyRows,
+  type ReportHomeCurrencyRow,
+  type ReportSummary,
+} from '@ikxvxn/databi-sharedtypes';
 import { hasCurrencyRows, sumNumericValuesByCurrency } from './currency.js';
+export type { ReportSummary } from '@ikxvxn/databi-sharedtypes';
 
 export interface ReportSummaryOptions {
   label: string;
   numericKeys: readonly string[];
-}
-
-export interface ReportSummary {
-  label: string;
-  values: Record<string, number>;
-  valuesByCurrency?: Record<string, Record<string, number>>;
 }
 
 export function buildReportSummary<TRow extends object>(
@@ -16,11 +16,15 @@ export function buildReportSummary<TRow extends object>(
   options: ReportSummaryOptions
 ): ReportSummary {
   const rowsAsRecords = rows as readonly Record<string, unknown>[];
+  const homeCurrency = sumReportHomeCurrencyRows(
+    rowsAsRecords as readonly ReportHomeCurrencyRow[]
+  );
   if (hasCurrencyRows(rowsAsRecords)) {
     return {
       label: options.label,
       values: {},
       valuesByCurrency: sumNumericValuesByCurrency(rowsAsRecords, options.numericKeys, 'currency'),
+      ...(homeCurrency ? { homeCurrency } : {}),
     };
   }
 
@@ -33,5 +37,5 @@ export function buildReportSummary<TRow extends object>(
     }, 0);
   }
 
-  return { label: options.label, values };
+  return { label: options.label, values, ...(homeCurrency ? { homeCurrency } : {}) };
 }

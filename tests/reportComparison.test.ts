@@ -21,6 +21,96 @@ const definition: ServerReportDefinition = {
   filters: [],
 };
 
+test('la exportación conserva las etiquetas de notas de crédito sin confundirlas con IVA', async () => {
+  const { generateReportFile } = await import('../reports/exportPipeline.js');
+  const file = await generateReportFile(
+    {
+      ...definition,
+      key: 'total-billing',
+      columns: [{ key: 'iva', label: 'Notas de crédito', type: 'number' }],
+    },
+    { report: 'total-billing', filters: {}, data: [{ currency: 'USD', iva: 10 }] },
+    'print'
+  );
+  const html = file.body.toString('utf8');
+  assert.ok(html.includes('<th>Notas de crédito</th>'));
+  assert.ok(!html.includes('<th>IVA</th>'));
+  assert.ok(html.includes('Facturación total'));
+});
+
+test('la exportación localiza por reporte y respeta los encabezados explícitos', async () => {
+  const { getReportTexts } = await import('@ikxvxn/databi-sharedtypes');
+  const { generateReportFile } = await import('../reports/exportPipeline.js');
+  for (const [key, aliases] of Object.entries(getReportTexts().reportAliases)) {
+    const file = await generateReportFile(
+      {
+        ...definition,
+        key,
+        columns: Object.keys(aliases.columns).map(columnKey => ({
+          key: columnKey,
+          label: columnKey,
+        })),
+      },
+      { report: key, filters: {}, data: [] },
+      'print'
+    );
+    const html = file.body.toString('utf8');
+    for (const label of Object.values(aliases.columns))
+      assert.ok(html.includes(`<th>${label}</th>`), `${key}: ${label}`);
+  }
+  const file = await generateReportFile(
+    { ...definition, key: 'invoices' },
+    { report: 'invoices', filters: {}, data: [] },
+    'print',
+    undefined,
+    'Mi reporte',
+    undefined,
+    [{ key: 'total', label: 'Mi importe', format: 'number' }]
+  );
+  const html = file.body.toString('utf8');
+  assert.ok(html.includes('<th>Mi importe</th>'));
+  assert.ok(html.includes('Mi reporte'));
+});
+
+test('el servidor reutiliza el catálogo y reconoce tipos numéricos al exportar y consultar', async () => {
+  const { getReportTexts } = await import('@ikxvxn/databi-sharedtypes');
+  const { getServerTexts } = await import('../i18n/index.js');
+  const { generateReportFile } = await import('../reports/exportPipeline.js');
+  const { applyReportQuery } = await import('../reports/reportQuery.js');
+  assert.equal(getServerTexts().REPORT_ALIASES, getReportTexts().reportAliases);
+  assert.equal(getServerTexts().REPORT_COLUMN_LABELS, getReportTexts().columnLabels);
+  const numericDefinition = {
+    ...definition,
+    columns: [
+      { key: 'total', label: 'Monto personalizado', type: 'numeric_continuous' },
+      { key: 'customer', label: 'Cliente personalizado' },
+    ],
+  };
+  const result = applyReportQuery(
+    {
+      report: 'test',
+      filters: {},
+      data: [
+        { customer: 'Ana', currency: 'CRC', total: 10 },
+        { customer: 'Luis', currency: 'CRC', total: 2 },
+      ],
+    },
+    { sortBy: 'total', sortDirection: 'asc' },
+    numericDefinition
+  );
+  assert.deepEqual(
+    result.data.map(row => row.total),
+    [2, 10]
+  );
+  const file = await generateReportFile(numericDefinition, result, 'print');
+  const html = file.body.toString('utf8');
+  assert.ok(html.includes('<th>Monto personalizado</th>'));
+  assert.ok(html.includes('<th>Cliente personalizado</th>'));
+  assert.ok(html.includes('₡10,00'));
+  assert.ok(html.includes('₡12,00'));
+  assert.ok(html.includes('>Total general (CRC)<'));
+});
+
 test('la carga inicial no pide historicos y los reportes sin filtro temporal nunca los ejecutan', () => {
   const dated = { ...definition, filters: [{ key: 'startDate', type: 'date' as const }] };
   const filters = { startDate: '01-01-2026', endDate: '31-01-2026' };
@@ -143,6 +233,24 @@ test('ajusta el 29 de febrero al último día del año no bisiesto', () => {
     startDate: '28-02-2023',
     endDate: '28-02-2023',
   });
+});
+
+test('las comparaciones reconocen los tipos numéricos compartidos', () => {
+  for (const type of ['numeric_discrete', 'numeric_continuous', 'NUMBER']) {
+    const result = buildComparisonResult(
+      [{ customer: 'A', total: 120 }],
+      [{ customer: 'A', total: 100 }],
+      { ...definition, columns: [{ key: 'customer', label: 'Cliente' }, { key: 'total', label: 'Total', type }] },
+      'Total general',
+      {
+        current: { key: '2026', startDate: '01-01-2026', endDate: '31-01-2026' },
+        previous: { key: '2025', startDate: '01-01-2025', endDate: '31-01-2025' },
+      }
+    );
+    const row = result.data.find(row => row.comparisonType === 'row')!;
+    assert.equal(row.current_total, 120);
+    assert.equal(row.change_total, 20);
+  }
 });
 
 test('calcula totales y variación absoluta y porcentual', () => {
@@ -287,4 +395,55 @@ test('compara cada moneda en una fila independiente', () => {
       comparisonType: 'row',
     },
   ]);
+});
+
+test('preserva importes normalizados por periodo para recalcular comparativas', () => {
+  const currencyDefinition: ServerReportDefinition = {
+    ...definition,
+    columns: [
+      { key: 'customer', label: 'Customer' },
+      { key: 'currency', label: 'Currency' },
+      { key: 'total', label: 'Total', type: 'number' },
+      { key: 'paymentRelationPercentage', label: 'Payment relation', type: 'number', format: 'percent' },
+    ],
+  };
+  const result = buildComparisonResult(
+    [
+      {
+        customer: 'A', currency: 'CRC', total: 100,
+        paymentRelationPercentage: 25,
+        _homeCurrency: { currency: 'CRC', values: { total: '100' } },
+      },
+      {
+        customer: 'B', currency: 'USD', total: 10,
+        paymentRelationPercentage: 50,
+        _homeCurrency: { currency: 'CRC', values: { total: '5200' } },
+      },
+    ],
+    [
+      {
+        customer: 'A', currency: 'CRC', total: 80,
+        paymentRelationPercentage: 20,
+        _homeCurrency: { currency: 'CRC', values: { total: '80' } },
+      },
+      {
+        customer: 'B', currency: 'USD', total: 5,
+        paymentRelationPercentage: 10,
+        _homeCurrency: { currency: 'CRC', values: { total: '2550' } },
+      },
+    ],
+    currencyDefinition,
+    'Total general',
+    {
+      current: { key: '2026', startDate: '01-01-2026', endDate: '31-01-2026' },
+      previous: { key: '2025', startDate: '01-01-2025', endDate: '31-01-2025' },
+    }
+  );
+
+  assert.deepEqual(result?.data.filter(row => row.comparisonType === 'row').map(row => row._homeCurrency), [
+    { currency: 'CRC', values: { current_total: '100', previous_total: '80' } },
+    { currency: 'CRC', values: { current_total: '5200', previous_total: '2550' } },
+  ]);
+  assert.equal(result?.data[0]?.current_paymentRelationPercentage, undefined);
+  assert.equal(result?.data[2]?.current_paymentRelationPercentage, 25);
 });

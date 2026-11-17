@@ -1,4 +1,5 @@
 import type { IExternalDb, ITable, IQueryResult, TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
+import type { ReportProvider } from '../reports/reportTypes.js';
 import quickBooksDesktopHandler from './quickBooksDesktopHandler.js';
 
 // Todos los handlers deben exponer esta interfaz. La implementación puede
@@ -7,6 +8,7 @@ import quickBooksDesktopHandler from './quickBooksDesktopHandler.js';
 export interface OriginHandler {
   syncTable(db: IExternalDb, table: ITable, pageToken?: string | undefined): Promise<IQueryResult>;
   pingDbByUrl(url: string, token?: string): Promise<boolean>;
+  reports?: ReportProvider;
 }
 
 //este map sigue el patrón Strategy, lo que permite agregar nuevos orígenes fácilmente a futuro
@@ -22,4 +24,16 @@ export function getOriginHandler(typeOfOrigin: TypeOfOrigin) {
     throw new Error(`no existe método para manejo de origen: ${typeOfOrigin}`);
   }
   return handler;
+}
+
+export function getOriginHandlerEntries() {
+  return Object.entries(originHandlers) as Array<[TypeOfOrigin, OriginHandler]>;
+}
+
+export function getOriginReportProvider(typeOfOrigin: string) {
+  return getReportProviderFromHandler(originHandlers[typeOfOrigin as TypeOfOrigin]);
+}
+
+export function getReportProviderFromHandler(handler: Pick<OriginHandler, 'reports'> | undefined) {
+  return handler?.reports;
 }

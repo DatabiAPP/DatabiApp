@@ -53,12 +53,7 @@ export async function getExternalDbOrThrow(
  * Obtiene una tabla específica dentro de una BD externa, o lanza 404.
  * Reutilizable por cualquier servicio que necesite acceder a una tabla.
  */
-export function getTableOrThrow(db: IExternalDb, tableName: string, lang?: string): ITable {
-  const t = getServerTexts(lang);
-  const table = db.tables.find((t: ITable) => t.name === tableName);
-  assertOrThrow(table, 404, t.ERR_TABLE_NOT_FOUND(tableName));
-  return table;
-}
+export { getTableOrThrow } from '../reports/reportTableUtils.js';
 
 // Verificar existencia de DB (helper privado interno)
 async function ensureDbExists(externalDbId: string, lang?: string) {

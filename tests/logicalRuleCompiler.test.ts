@@ -166,3 +166,63 @@ test('expande dependencias calculadas y detecta ciclos sin contaminar el cache d
     /Dependencia circular/
   );
 });
+
+
+test('el resolver calculado se aplica después de validar y respeta los ciclos', () => {
+  const fields = new Map([['amount', 'TotalAmount * 2']]);
+  const expected = compileCalculatedField('amount', fields, context);
+  let calls = 0;
+  const recovering = {
+    ...context,
+    resolveCalculatedInput(name: string, expression: unknown, rules: ReadonlyMap<string, string>) {
+      calls++;
+      assert.equal(name, 'amount');
+      assert.equal(rules, fields);
+      assert.deepEqual(expression, expected);
+      return { $ifNull: [expression, '$fallback'] };
+    },
+  };
+  assert.deepEqual(compileCalculatedField('amount', fields, recovering), {
+    $ifNull: [expected, '$fallback'],
+  });
+  assert.equal(calls, 1);
+  assert.throws(() => compileCalculatedField('amount', new Map([['amount', 'amount + 1']]), recovering),
+    /Dependencia circular/);
+  assert.equal(calls, 1);
+  assert.deepEqual(compileCalculatedField('amount', fields, context), expected);
+});
+
+test('el modo decimal preserva null y el resolver sin contaminar el cache legacy', () => {
+  const legacy = compileLogicalRule('amount + 0.1', context);
+  const decimal = compileLogicalRule('amount + 0.1', {
+    ...context,
+    numericType: 'decimal',
+    resolveInput: () => '$recovered',
+  });
+  assert.deepEqual(decimal, {
+    $add: [
+      {
+        $convert: {
+          input: { $convert: { input: '$recovered', to: 'string', onError: null, onNull: null } },
+          to: 'decimal',
+          onError: null,
+          onNull: null,
+        },
+      },
+      { $convert: { input: '0.1', to: 'decimal' } },
+    ],
+  });
+  assert.deepEqual(compileLogicalRule('amount + 0.1', context), legacy);
+  assert.throws(
+    () =>
+      compileCalculatedField(
+        'a',
+        new Map([
+          ['a', 'b'],
+          ['b', 'a'],
+        ]),
+        { ...context, numericType: 'decimal' }
+      ),
+    /Dependencia circular/
+  );
+});

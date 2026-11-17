@@ -1268,3 +1268,22 @@ validaciones por reporte está en [CLIENT_QUESTIONS.md](CLIENT_QUESTIONS.md).
 Cada decisión confirmada con el cliente debe actualizarse en ese archivo y en la
 sección correspondiente de este documento cuando cambie el contrato o una regla
 de negocio.
+
+
+### Semántica monetaria, ventas netas y ayuda de cálculo
+
+El algoritmo vigente y su contraste con QuickBooks Desktop se documentan en [CLIENT_QUESTIONS.md](./CLIENT_QUESTIONS.md#algoritmo-y-contraste-con-quickbooks-desktop-16-de-noviembre-de-2026). Por defecto, ventas netas suma facturas y recibos de venta y resta notas de crédito con IVA; no representa automáticamente ventas sin impuestos. El subtotal global sin IVA corresponde a una medida del reporte de ventas, usando el subtotal de los tres tipos. No se cambiaron fórmulas persistidas. La valoración CRC se realiza por documento antes de agrupar y conserva motivos de parcialidad.
+
+La ayuda de encabezado muestra fórmulas con nombres de operandos resueltos desde el catálogo actual; usa description como metadato opcional neutral y textos del catálogo español. Moneda no lleva ayuda y el listado de clientes no ofrece consolidado CRC. AppliedAmount en antigüedad puede incluir pagos y créditos aplicados; no implica efectivo recibido en el período ni saldo histórico reconstruido.
+
+#### Contrato del consolidado aproximado
+
+`ReportHomeCurrencyValues.values` transporta importes CRC como cadenas decimales; `reasons` indica por medida si se excluyeron importes no recuperables. Un valor numérico acompañado de motivo es una suma parcial, no una estimación de los documentos excluidos. `null` significa que no hubo ningún importe recuperable para esa medida; un cero válido puede participar en una suma parcial y no elimina su motivo.
+
+En Facturación total, `subtotal` representa la suma configurada de facturas (con IVA por defecto), `iva` representa las notas de crédito emitidas y `total` representa facturas menos notas. La clave `iva` de este reporte no es una columna de impuesto. Cada tipo de documento se convierte con sus propios datos antes de agregar; el consolidado no convierte el neto USD con una tasa global ni usa el saldo disponible de la nota.
+
+El parcial aditivo resta todas las notas recuperables, aunque otras notas no puedan convertirse. Si ninguna nota extranjera es recuperable y las notas locales suman cero, el total aproximado coincide con el subtotal: es correcto para el subconjunto recuperado, pero no es el neto completo. El cero en notas significa «cero recuperado», no «no existen notas»; los motivos de notas y total deben conservarse y la fila se identifica como «Total consolidado en CRC (aproximado)».
+
+Ejemplo comprobado: facturas CRC 100 y USD 20 a 500 producen CRC 10.100. Una nota USD 5 sin tasa deja el total aproximado en CRC 10.100. Al agregar otra nota USD 2 a 510, las notas recuperables suman CRC 1.020 y el total aproximado baja a CRC 9.080. Al recuperar la tasa 530 de la primera nota, las notas suman CRC 3.670 y el total completo es CRC 6.430. Los originales USD no cambian al recuperar la conversión.
+
+El catálogo propuesto de CreditMemo incluye ExchangeRate y deja de proponer TotalAmountInHomeCurrency, que el conector ya omite. Las conexiones existentes requieren configurar y sincronizar la tasa por el flujo habitual; este cambio no modifica datos persistidos ni demuestra el esquema real de Skyvia.

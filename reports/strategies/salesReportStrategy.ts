@@ -17,6 +17,8 @@ import {
   compileAggregateLogicalRule,
   getAggregateRuleOperands,
 } from '../../utils/logicalRuleCompiler.js';
+import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
+import { buildQuickBooksHomeCurrencyValuation } from '../origins/quickbooksDesktop/homeCurrency.js';
 export type SalesReportFilters = DatedReportFilters;
 export type { SalesReportRow } from '@ikxvxn/databi-sharedtypes';
 
@@ -93,6 +95,7 @@ const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = 
       context.tenantConnection,
       tables,
       filters,
+      quickBooksDesktopBillingSourceFields,
       context.lang
     );
   },
@@ -109,6 +112,8 @@ const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = 
       context.tenantConnection,
       startDate,
       endExclusive,
+      quickBooksDesktopBillingSourceFields,
+      buildQuickBooksHomeCurrencyValuation,
       context.lang
     );
     const data = Object.entries(totals).map(([currency, total]) => ({

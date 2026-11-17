@@ -5,6 +5,7 @@ import type {
 } from './reportTypes.js';
 import { hasCurrencyRows, sumNumericValuesByCurrency } from './currency.js';
 import { evaluateComparisonMetrics, type ComparisonMetricDefinition } from './comparisonMetrics.js';
+import { isNumericParameterType, type ReportHomeCurrencyValues } from '@ikxvxn/databi-sharedtypes';
 
 type ReportRow = Record<string, unknown>;
 
@@ -25,7 +26,7 @@ function sumNumericValues(rows: ReportRow[], numericKeys: string[]): ReportRow {
 }
 
 function isNumericColumn(column: { type?: string }): boolean {
-  return ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '');
+  return isNumericParameterType(column.type ?? '');
 }
 
 function getRowKey(row: ReportRow, definition: ServerReportDefinition): string {
@@ -76,11 +77,49 @@ function buildMetricComparison(
   return result;
 }
 
+function buildHomeCurrencyComparison(
+  row: ReportRow | undefined,
+  previousRow: ReportRow | undefined,
+  numericColumns: Array<{ key: string }>
+): ReportHomeCurrencyValues | undefined {
+  const currentHome = row?._homeCurrency as ReportHomeCurrencyValues | undefined;
+  const previousHome = previousRow?._homeCurrency as ReportHomeCurrencyValues | undefined;
+  if (!currentHome && !previousHome) return undefined;
+
+  const currency = currentHome?.currency ?? previousHome?.currency ?? '';
+  const values: Record<string, string | null> = {};
+  const reasons: NonNullable<ReportHomeCurrencyValues['reasons']> = {};
+  numericColumns.forEach(({ key }) => {
+    for (const [prefix, sourceRow, metadata] of [
+      ['current', row, currentHome],
+      ['previous', previousRow, previousHome],
+    ] as const) {
+      const targetKey = `${prefix}_${key}`;
+      if (!sourceRow) {
+        // Ausencia de documentos en un periodo no equivale a documentos sin conversion.
+        values[targetKey] = '0';
+        continue;
+      }
+      const value = metadata?.values[key];
+      values[targetKey] = metadata?.currency === currency && typeof value === 'string' ? value : null;
+      const reason = metadata?.reasons?.[key];
+      if (metadata?.currency !== currency) reasons[targetKey] = 'unsupported';
+      else if (value === null || value === undefined) reasons[targetKey] = reason ?? 'missing-data';
+      else if (reason) reasons[targetKey] = reason;
+    }
+  });
+  return {
+    currency,
+    values,
+    ...(Object.keys(reasons).length ? { reasons } : {}),
+  };
+}
+
 function buildRowComparisons(
   currentRows: ReportRow[],
   previousRows: ReportRow[],
   definition: ServerReportDefinition,
-  numericColumns: Array<{ key: string }>
+  numericColumns: Array<{ key: string; format?: string }>
 ): ReportRow[] {
   const currentByKey = new Map<string, ReportRow[]>();
   const previousByKey = new Map<string, ReportRow[]>();
@@ -106,11 +145,17 @@ function buildRowComparisons(
       const currentRow = current[index] ?? {};
       const previousRow = previous[index] ?? {};
       const sourceRow = current[index] ?? previous[index] ?? {};
+      const homeCurrency = buildHomeCurrencyComparison(
+        current[index],
+        previous[index],
+        numericColumns.filter(column => column.format !== 'percent')
+      );
       return {
         comparisonType: 'row',
         comparisonLabel: getRowLabel(sourceRow, definition),
         filterValues: sourceRow,
         ...(sourceRow.currency !== undefined ? { currency: sourceRow.currency } : {}),
+        ...(homeCurrency ? { _homeCurrency: homeCurrency } : {}),
         ...buildMetricComparison(currentRow, previousRow, numericColumns),
       };
     });
@@ -125,7 +170,8 @@ export function buildComparisonResult(
   periods: { current: ReportComparisonPeriod; previous: ReportComparisonPeriod }
 ): ReportComparisonResult | null {
   const numericColumns = (definition.columns ?? []).filter(isNumericColumn);
-  const numericKeys = numericColumns.map(column => column.key);
+  const totalColumns = numericColumns.filter(column => column.format !== 'percent');
+  const numericKeys = totalColumns.map(column => column.key);
   if (numericColumns.length === 0) return null;
 
   if (hasCurrencyRows([...currentRows, ...previousRows])) {
@@ -150,7 +196,7 @@ export function buildComparisonResult(
         comparisonType: 'total',
         comparisonLabel: totalLabel,
         currency,
-        ...buildMetricComparison(current, previous, numericColumns),
+        ...buildMetricComparison(current, previous, totalColumns),
       };
     });
     return {
@@ -166,7 +212,7 @@ export function buildComparisonResult(
   const previous = sumNumericValues(previousRows, numericKeys);
   const row: ReportRow = { comparisonLabel: totalLabel };
 
-  Object.assign(row, buildMetricComparison(current, previous, numericColumns));
+  Object.assign(row, buildMetricComparison(current, previous, totalColumns));
 
   return {
     periods,

@@ -1,5 +1,4 @@
 import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import { billingSourceFields } from '@ikxvxn/databi-sharedtypes';
 import type mongoose from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
@@ -7,6 +6,7 @@ import { getCalculatedLogicalRules } from '../utils/logicalRuleMetadata.js';
 import { getComparisonPeriod } from './reportComparison.js';
 import { parseReportDate } from './dateUtils.js';
 import { buildCurrencyNormalizationExpression } from './currency.js';
+import type { BillingSourceFields } from './reportTypes.js';
 /** Consulta fechas y moneda para devolver anos con datos, sin ejecutar reportes completos.
  * Omite tablas no configuradas y propaga errores de fecha o de acceso a MongoDB. */
 export async function queryReportAvailableYears(
@@ -14,6 +14,7 @@ export async function queryReportAvailableYears(
   tenantConnection: mongoose.Connection,
   tableNames: readonly string[],
   filters: Record<string, unknown>,
+  sourceFields: BillingSourceFields,
   lang?: string
 ): Promise<number[]> {
   const ranges = Array.from({ length: 10 }, (_unused, index) => {
@@ -21,7 +22,7 @@ export async function queryReportAvailableYears(
     const endExclusive = parseReportDate(period.endDate, 'endDate', lang);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
     return {
-      [billingSourceFields.date]: {
+      [sourceFields.date]: {
         $gte: parseReportDate(period.startDate, 'startDate', lang),
         $lt: endExclusive,
       },
@@ -45,8 +46,8 @@ export async function queryReportAvailableYears(
                     $toLower: buildCurrencyNormalizationExpression(
                       {
                         $ifNull: [
-                          `$${billingSourceFields.currencyName}`,
-                          `$${billingSourceFields.currencyId}`,
+                          `$${sourceFields.currencyName}`,
+                          `$${sourceFields.currencyId}`,
                         ],
                       },
                       lang
@@ -58,7 +59,7 @@ export async function queryReportAvailableYears(
             },
           });
         }
-        pipeline.push({ $group: { _id: { $year: `$${billingSourceFields.date}` } } });
+        pipeline.push({ $group: { _id: { $year: `$${sourceFields.date}` } } });
         return [
           getReportDynamicModel(source, tenantConnection, table)
             .aggregate<{ _id: number }>(pipeline)

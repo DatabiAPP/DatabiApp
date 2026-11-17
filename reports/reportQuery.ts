@@ -1,7 +1,12 @@
 import type { ServerReportDefinition, ReportExecutionResult } from './reportTypes.js';
 import { buildReportSummary } from './reportSummary.js';
-import { sumNumericValuesByCurrency } from './currency.js';
-import { hasCurrencyRows } from './currency.js';
+import { hasCurrencyRows, sumNumericValuesByCurrency } from './currency.js';
+import {
+  isNumericParameterType,
+  sumReportHomeCurrencyRows,
+  type ReportHomeCurrencyRow,
+  type ReportHomeCurrencyValues,
+} from '@ikxvxn/databi-sharedtypes';
 
 const PAGE_SIZE = 50;
 
@@ -59,7 +64,7 @@ function sortRows(rows: ReportRow[], filters: QueryFilters, definition: ServerRe
     return { row, index, groupKey, subtotal: isSubtotal(row) };
   });
   const column = definition.columns.find(item => item.key === sortBy);
-  const numeric = ['number', 'numeric', 'decimal', 'integer'].includes(column?.type ?? '');
+  const numeric = isNumericParameterType(column?.type ?? '');
 
   entries.sort((left, right) => {
     if (groupBy && left.groupKey !== right.groupKey) {
@@ -100,12 +105,17 @@ function updateSummary(summary: unknown, rows: ReportRow[]): unknown {
     label?: unknown;
     values?: Record<string, unknown>;
     valuesByCurrency?: Record<string, Record<string, number>>;
+    homeCurrency?: ReportHomeCurrencyValues;
   };
   if (!current.values || typeof current.values !== 'object') return summary;
   const detailRows = rows.filter(row => !isSubtotal(row));
+  const homeCurrency = sumReportHomeCurrencyRows(
+    detailRows as ReportHomeCurrencyRow[]
+  );
+  const { homeCurrency: _oldHomeCurrency, ...summaryWithoutHomeCurrency } = current;
   if (current.valuesByCurrency || hasCurrencyRows(detailRows)) {
     return {
-      ...current,
+      ...summaryWithoutHomeCurrency,
       values: {},
       valuesByCurrency: sumNumericValuesByCurrency(
         detailRows,
@@ -117,6 +127,7 @@ function updateSummary(summary: unknown, rows: ReportRow[]): unknown {
         ],
         'currency'
       ),
+      ...(homeCurrency ? { homeCurrency } : {}),
     };
   }
 
@@ -129,7 +140,7 @@ function updateSummary(summary: unknown, rows: ReportRow[]): unknown {
       }, 0),
     ])
   );
-  return { ...current, values };
+  return { ...summaryWithoutHomeCurrency, values, ...(homeCurrency ? { homeCurrency } : {}) };
 }
 
 function ensureSummary(
@@ -142,10 +153,16 @@ function ensureSummary(
 
   const numericKeys = (definition.columns ?? [])
     .filter(column =>
-      ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '')
+      column.format !== 'percent' &&
+      isNumericParameterType(column.type ?? '')
     )
     .map(column => column.key);
-  if (numericKeys.length === 0) return result;
+  if (
+    numericKeys.length === 0 &&
+    !sumReportHomeCurrencyRows(
+      rows as ReportHomeCurrencyRow[]
+    )
+  ) return result;
 
   return {
     ...result,

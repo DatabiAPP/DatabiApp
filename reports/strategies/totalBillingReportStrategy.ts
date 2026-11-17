@@ -17,6 +17,8 @@ import {
   compileAggregateLogicalRule,
   getAggregateRuleOperands,
 } from '../../utils/logicalRuleCompiler.js';
+import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
+import { buildQuickBooksHomeCurrencyValuation } from '../origins/quickbooksDesktop/homeCurrency.js';
 export type TotalBillingReportFilters = DatedReportFilters;
 export type { TotalBillingReportRow } from '@ikxvxn/databi-sharedtypes';
 const labels = getServerTexts().REPORT_COLUMN_LABELS;
@@ -87,6 +89,7 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
         context.tenantConnection,
         tables,
         filters,
+        quickBooksDesktopBillingSourceFields,
         context.lang
       );
     },
@@ -103,17 +106,46 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
         context.tenantConnection,
         startDate,
         endExclusive,
+        quickBooksDesktopBillingSourceFields,
+        buildQuickBooksHomeCurrencyValuation,
         context.lang
       );
-      const data = Object.entries(totals).map(([currency, total]) => ({
-        date: startDate,
-        number: getServerTexts(context.lang).REPORT_GROUP_TOTAL,
-        customer: getServerTexts(context.lang).REPORT_ALL_CUSTOMERS,
-        subtotal: total.invoiceBilling,
-        iva: total.creditMemoBilling,
-        total: total.totalBilling,
-        currency: normalizeCurrency(currency, context.lang),
-      }));
+      const data = Object.entries(totals).map(([currency, total]) => {
+        const { _homeCurrency, ...values } = total;
+        const homeCurrency = {
+          ..._homeCurrency,
+          values: {
+            subtotal: _homeCurrency.values.invoiceBilling ?? null,
+            iva: _homeCurrency.values.creditMemoBilling ?? null,
+            total: _homeCurrency.values.totalBilling ?? null,
+          },
+          ...(_homeCurrency.reasons
+            ? {
+                reasons: {
+                  ...(_homeCurrency.reasons.invoiceBilling
+                    ? { subtotal: _homeCurrency.reasons.invoiceBilling }
+                    : {}),
+                  ...(_homeCurrency.reasons.creditMemoBilling
+                    ? { iva: _homeCurrency.reasons.creditMemoBilling }
+                    : {}),
+                  ...(_homeCurrency.reasons.totalBilling
+                    ? { total: _homeCurrency.reasons.totalBilling }
+                    : {}),
+                },
+              }
+            : {}),
+        };
+        return {
+          date: startDate,
+          number: getServerTexts(context.lang).REPORT_GROUP_TOTAL,
+          customer: getServerTexts(context.lang).REPORT_ALL_CUSTOMERS,
+          subtotal: values.invoiceBilling,
+          iva: values.creditMemoBilling,
+          total: values.totalBilling,
+          currency: normalizeCurrency(currency, context.lang),
+          _homeCurrency: homeCurrency,
+        };
+      });
 
       return { report: this.definition.key, filters, data };
     },

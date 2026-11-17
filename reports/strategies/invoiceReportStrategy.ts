@@ -1,4 +1,8 @@
-import type { InvoiceReportRow, ReportFilters } from '@ikxvxn/databi-sharedtypes';
+import type {
+  InvoiceReportRow,
+  ReportFilters,
+  ReportHomeCurrencyValues,
+} from '@ikxvxn/databi-sharedtypes';
 import {
   billingDocuments,
   billingSourceFields,
@@ -6,7 +10,7 @@ import {
   reportColumnKeys,
 } from '@ikxvxn/databi-sharedtypes';
 import { getServerTexts } from '../../i18n/index.js';
-import { getTableOrThrow } from '../../services/externalDbService.js';
+import { getTableOrThrow } from '../reportTableUtils.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
@@ -14,12 +18,24 @@ import {
   loadReportLogicalRules,
   queryReportAvailableYears,
 } from '../reportModelUtils.js';
-import { buildCurrencyNormalizationExpression } from '../currency.js';
 import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
+import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
+import {
+  buildQuickBooksHomeCurrencyFields,
+  quickBooksAmountCompilation,
+} from '../origins/quickbooksDesktop/homeCurrency.js';
+import {
+  buildHomeCurrencyGroupFields,
+  buildHomeCurrencyProjection,
+  normalizeReportHomeCurrencyValues,
+} from '../homeCurrency.js';
 /** Agrupa facturas de la fuente seleccionada por cliente y moneda. Expande reglas configuradas
  * y suma SalesTaxTotal real en vez de recalcular un porcentaje; MongoDB hace el calculo. */
 type InvoiceReportFilters = ReportFilters & Record<string, unknown>;
-type CurrencyInvoiceReportRow = InvoiceReportRow & { currency: string };
+type CurrencyInvoiceReportRow = InvoiceReportRow & {
+  currency: string;
+  _homeCurrency: ReportHomeCurrencyValues;
+};
 const labels = getServerTexts().REPORT_COLUMN_LABELS;
 const invoice = billingDocuments.invoice;
 
@@ -53,6 +69,7 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       context.tenantConnection,
       [invoice.tableName],
       filters,
+      quickBooksDesktopBillingSourceFields,
       context.lang
     );
   },
@@ -68,6 +85,7 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       compileCalculatedField(field, rules, {
         databaseId: String(context.externalDb._id),
         tableName: invoice.tableName,
+        ...quickBooksAmountCompilation,
       });
 
     const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
@@ -78,31 +96,32 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
     const match = {
       [billingSourceFields.date]: { $gte: startDate, $lt: endExclusive },
     };
+    const subtotalExpression = compileField(billingSourceFields.subtotal);
+    const taxExpression = compileField(billingSourceFields.tax);
+    const totalExpression = compileField(invoice.amountField);
 
     const data = await invoiceModel
       .aggregate<CurrencyInvoiceReportRow>([
         { $match: match },
+        ...buildQuickBooksHomeCurrencyFields(
+          'Invoice',
+          { subtotal: subtotalExpression, iva: taxExpression, total: totalExpression },
+          context.lang
+        ).map(fields => ({ $addFields: fields })),
         {
           $group: {
             _id: {
               customerName: `$${billingSourceFields.customer}`,
-              currency: buildCurrencyNormalizationExpression(
-                {
-                  $ifNull: [
-                    `$${billingSourceFields.currencyName}`,
-                    `$${billingSourceFields.currencyId}`,
-                  ],
-                },
-                context.lang
-              ),
+              currency: '$_reportCurrency',
             },
             subtotal: {
-              $sum: compileField(billingSourceFields.subtotal),
+              $sum: subtotalExpression,
             },
             iva: {
-              $sum: compileField(billingSourceFields.tax),
+              $sum: taxExpression,
             },
-            total: { $sum: compileField(invoice.amountField) },
+            total: { $sum: totalExpression },
+            ...buildHomeCurrencyGroupFields(['subtotal', 'iva', 'total']),
           },
         },
         {
@@ -112,16 +131,26 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
               $ifNull: ['$_id.customerName', getServerTexts(context.lang).REPORT_NO_CUSTOMER],
             },
             currency: '$_id.currency',
-            subtotal: 1,
-            iva: 1,
-            total: 1,
+            subtotal: {
+              $convert: { input: '$subtotal', to: 'double', onError: null, onNull: null },
+            },
+            iva: { $convert: { input: '$iva', to: 'double', onError: null, onNull: null } },
+            total: { $convert: { input: '$total', to: 'double', onError: null, onNull: null } },
+            _homeCurrency: buildHomeCurrencyProjection(['subtotal', 'iva', 'total']),
           },
         },
         { $sort: { customerName: 1 } },
       ])
       .exec();
 
-    return { report: this.definition.key, filters, data };
+    return {
+      report: this.definition.key,
+      filters,
+      data: data.map(row => ({
+        ...row,
+        _homeCurrency: normalizeReportHomeCurrencyValues(row._homeCurrency),
+      })),
+    };
   },
 };
 

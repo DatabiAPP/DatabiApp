@@ -5,6 +5,13 @@ import { getServerTexts } from '../i18n/index.js';
 export interface LogicalRuleCompileContext {
   databaseId: string;
   tableName: string;
+  numericType?: 'double' | 'decimal';
+  resolveInput?: (fieldName: string) => unknown;
+  resolveCalculatedInput?: (
+    fieldName: string,
+    expression: unknown,
+    fields: ReadonlyMap<string, LogicalRuleExpression>
+  ) => unknown;
 }
 
 export class LogicalRuleError extends Error {
@@ -70,7 +77,8 @@ function parseFormula(formula: unknown): jsep.Expression {
 function compileNode(
   node: jsep.Expression,
   depth = 0,
-  resolveField?: (fieldName: string) => MongoExpression
+  resolveField?: (fieldName: string) => unknown,
+  numericType: 'double' | 'decimal' = 'double'
 ): MongoExpression {
   if (depth > MAX_EXPRESSION_DEPTH) {
     assertOrThrow(
@@ -92,7 +100,9 @@ function compileNode(
           message => new LogicalRuleError(message)
         );
       }
-      return value;
+      return numericType === 'decimal'
+        ? { $convert: { input: String(value), to: 'decimal' } }
+        : value;
     }
     case 'Identifier': {
       const fieldName = (node as jsep.Identifier).name;
@@ -106,10 +116,22 @@ function compileNode(
       }
       return {
         $convert: {
-          input: resolveField ? resolveField(fieldName) : `$${fieldName}`,
-          to: 'double',
-          onError: 0,
-          onNull: 0,
+          input:
+            numericType === 'decimal'
+              ? {
+                  $convert: {
+                    input: resolveField ? resolveField(fieldName) : `$${fieldName}`,
+                    to: 'string',
+                    onError: null,
+                    onNull: null,
+                  },
+                }
+              : resolveField
+              ? resolveField(fieldName)
+              : `$${fieldName}`,
+          to: numericType,
+          onError: numericType === 'decimal' ? null : 0,
+          onNull: numericType === 'decimal' ? null : 0,
         },
       };
     }
@@ -123,7 +145,7 @@ function compileNode(
           message => new LogicalRuleError(message)
         );
       }
-      const argument = compileNode(unary.argument, depth + 1, resolveField);
+      const argument = compileNode(unary.argument, depth + 1, resolveField, numericType);
       return unary.operator === '-' ? { $multiply: [-1, argument] } : argument;
     }
     case 'BinaryExpression': {
@@ -136,8 +158,8 @@ function compileNode(
           message => new LogicalRuleError(message)
         );
       }
-      const left = compileNode(binary.left, depth + 1, resolveField);
-      const right = compileNode(binary.right, depth + 1, resolveField);
+      const left = compileNode(binary.left, depth + 1, resolveField, numericType);
+      const right = compileNode(binary.right, depth + 1, resolveField, numericType);
 
       if (binary.operator === '/') {
         return {
@@ -282,8 +304,11 @@ export function validateLogicalRuleExpression(
 /** Convierte una fórmula legible a la expresión expandida que evalúa MongoDB. */
 export function expandLogicalRuleExpression(
   formula: LogicalRuleExpression,
-  _context: LogicalRuleCompileContext
+  context: LogicalRuleCompileContext
 ): MongoExpression {
+  if (context.numericType === 'decimal' || context.resolveInput) {
+    return compileNode(parseFormula(formula), 0, context.resolveInput, context.numericType);
+  }
   const cached = compiledExpressionCache.get(formula);
   if (cached !== undefined) {
     compiledExpressionCache.delete(formula);
@@ -322,7 +347,8 @@ export function compileCalculatedField(
   const visiting = new Set<string>();
   function resolveField(name: string): MongoExpression {
     const formula = fields.get(name);
-    if (formula === undefined) return `$${name}`;
+    if (formula === undefined)
+      return context.resolveInput ? (context.resolveInput(name) as MongoExpression) : `$${name}`;
     const cached = resolved.get(name);
     if (cached !== undefined) return cached;
     if (visiting.has(name)) {
@@ -342,7 +368,10 @@ export function compileCalculatedField(
       );
     }
     visiting.add(name);
-    const expression = compileNode(parseFormula(formula), 0, resolveField);
+    const compiled = compileNode(parseFormula(formula), 0, resolveField, context.numericType);
+    const expression = context.resolveCalculatedInput
+      ? context.resolveCalculatedInput(name, compiled, fields) as MongoExpression
+      : compiled;
     visiting.delete(name);
     resolved.set(name, expression);
     return expression;
@@ -393,7 +422,8 @@ export function getAggregateOperandKey(operand: { tableName: string; fieldName: 
 
 /** Convierte el Composite en una expresion sobre los totales ya agrupados. */
 export function compileAggregateMongoExpression(
-  expression: AggregateRuleExpression
+  expression: AggregateRuleExpression,
+  numericType: 'double' | 'decimal' = 'double'
 ): MongoExpression {
   function scalarFormula(node: AggregateRuleExpression): string {
     if (typeof node === 'number') return String(node);
@@ -404,6 +434,7 @@ export function compileAggregateMongoExpression(
   return compileLogicalRule(scalarFormula(expression), {
     databaseId: 'report',
     tableName: 'aggregates',
+    numericType,
   });
 }
 

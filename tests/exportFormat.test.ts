@@ -16,9 +16,14 @@ const { default: xlsxStrategy } = await import('../reports/strategies/xlsxSnapsh
 const { default: pdfStrategy } = await import('../reports/strategies/pdfSnapshotStrategy.js');
 const { default: printStrategy } = await import('../reports/strategies/printSnapshotStrategy.js');
 const { generateReportFile } = await import('../reports/exportPipeline.js');
+const { getReportProvider } = await import('../reports/reportRegistry.js');
+const { TypeOfOriginEnum } = await import('@ikxvxn/databi-sharedtypes');
+const invoiceDefinition = getReportProvider('quickbooks_desktop').getReportStrategy('invoices').definition;
 const { reportSchemas, reportTemplateSchemas } = await import('../schemas/report.js');
 const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
 const { ReportTemplate } = await import('../models/reportTemplateModel.js');
+const ExternalDb = (await import('../models/externalDbModel.js')).default;
+const { User } = await import('../models/userModel.js');
 const { createSnapshot, processSnapshot, getSnapshotFile, snapshotResponse } = await import(
   '../services/reportTemplateService.js'
 );
@@ -107,11 +112,39 @@ test('generateReportFile (Imprimir reporte): las columnas numéricas del reporte
     filters: {},
     data: [{ customerName: 'Ana', currency: 'CRC', subtotal: 9000, iva: 1170, total: 10170 }],
   };
-  const file = await generateReportFile('invoices', result, 'print');
+  const file = await generateReportFile(invoiceDefinition, result, 'print');
   const html = file.body.toString('utf8');
   assert.ok(html.includes(`₡9${NBSP}000,00`));
   assert.ok(html.includes(`₡10${NBSP}170,00`));
   assert.ok(html.includes('>Ana<'), 'el texto no se formatea');
+});
+
+test('generateReportFile incluye resúmenes por moneda y la fila consolidada cuando no recibe secciones', async () => {
+  const file = await generateReportFile(
+    invoiceDefinition,
+    {
+      report: 'invoices',
+      filters: {},
+      data: [{ customerName: 'Ana', currency: 'USD', subtotal: 10, iva: 1.3, total: 11.3 }],
+      summary: {
+        label: 'Total general',
+        values: {},
+        valuesByCurrency: { CRC: { subtotal: 100, iva: 13, total: 113 }, USD: { subtotal: 10, iva: 1.3, total: 11.3 } },
+        homeCurrency: {
+          currency: 'CRC',
+          values: { subtotal: '5300', iva: null, total: '5300' },
+          reasons: { iva: 'missing-data', total: 'missing-data' },
+        },
+      },
+    },
+    'print'
+  );
+  const html = file.body.toString('utf8');
+  assert.ok(html.includes('Total general (USD)'));
+  assert.ok(html.includes('Total consolidado en CRC (aproximado)'));
+  assert.equal(html.match(/No disponible/g)?.length, 1);
+  assert.equal(html.split(`₡5${NBSP}300,00`).length - 1, 2);
+  assert.ok(html.includes(`₡5${NBSP}300,00`));
 });
 
 test('Imprimir respeta las secciones visibles, incluidos los años de comparación', async () => {
@@ -140,7 +173,7 @@ test('Imprimir respeta las secciones visibles, incluidos los años de comparaci�
     },
   ];
   const file = await generateReportFile(
-    'invoices',
+    invoiceDefinition,
     { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN', total: 999 }] },
     'print',
     undefined,
@@ -162,7 +195,7 @@ test('Imprimir respeta las secciones visibles, incluidos los años de comparaci�
 
 test('una comparación vacía se imprime sin volver al reporte original', async () => {
   const file = await generateReportFile(
-    'invoices',
+    invoiceDefinition,
     { report: 'invoices', filters: {}, data: [{ customerName: 'ORIGINAL HIDDEN' }] },
     'print',
     undefined,
@@ -448,6 +481,17 @@ test('el worker conserva el diagnóstico de configuración al procesar un trabaj
 test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso privado', async context => {
   useBlobToken(context);
   const { snapshot, session } = snapshotFixture();
+  const externalDb = {
+    _id: snapshot.externalDbId,
+    companyId: snapshot.companyId,
+    typeOfOrigin: 'quickbooks_desktop',
+  };
+  context.mock.method(ExternalDb, 'findById', () => ({
+    lean: () => ({ exec: async () => externalDb }),
+  } as never));
+  context.mock.method(User, 'findById', () => ({
+    select: () => ({ lean: () => ({ exec: async () => ({ companyIds: [snapshot.companyId] }) }) }),
+  } as never));
   const artifacts = new Map<string, { body: Uint8Array; contentType: string }>();
   const requests: { method: string; authorization: string | null }[] = [];
   const agent = mockBlobRequests(context);

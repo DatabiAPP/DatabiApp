@@ -8,19 +8,94 @@ import { applyReportQuery } from '../reports/reportQuery.js';
 import { normalizeCurrency, buildCurrencyNormalizationExpression } from '../reports/currency.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
 import { buildLogicalRuleSetStage } from '../utils/logicalRuleCompiler.js';
+import { buildReportSummary } from '../reports/reportSummary.js';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
-const { queryBillingTotals, queryIndicatorTotals, queryNetSalesTotals } = await import(
+const {
+  queryBillingTotals: queryBillingTotalsForOrigin,
+  queryIndicatorTotals: queryIndicatorTotalsForOrigin,
+  queryNetSalesTotals: queryNetSalesTotalsForOrigin,
+} = await import(
   '../services/indicatorQueryService.js'
 );
 const { default: invoiceReportStrategy } = await import(
   '../reports/strategies/invoiceReportStrategy.js'
 );
+const { default: totalBillingReportStrategy } = await import(
+  '../reports/strategies/totalBillingReportStrategy.js'
+);
 const { default: billingPaymentsStrategy } = await import(
   '../reports/strategies/billingPaymentsByCustomerReportStrategy.js'
 );
-const { queryReportAvailableYears } = await import('../reports/reportModelUtils.js');
+const { queryReportAvailableYears: queryReportAvailableYearsForOrigin } = await import(
+  '../reports/reportModelUtils.js'
+);
+const { quickBooksDesktopBillingSourceFields } = await import(
+  '../reports/origins/quickbooksDesktop/sourceFields.js'
+);
+const { buildQuickBooksHomeCurrencyValuation } = await import(
+  '../reports/origins/quickbooksDesktop/homeCurrency.js'
+);
+const queryBillingTotals = (
+  externalDbs: IExternalDb[],
+  connection: mongoose.Connection,
+  start: Date,
+  end: Date
+) =>
+  queryBillingTotalsForOrigin(
+    externalDbs,
+    connection,
+    start,
+    end,
+    quickBooksDesktopBillingSourceFields,
+    buildQuickBooksHomeCurrencyValuation
+  );
+const queryIndicatorTotals = (
+  externalDbs: IExternalDb[],
+  connection: mongoose.Connection,
+  start: Date,
+  end: Date,
+  expression: string,
+  resultKey: string
+) =>
+  queryIndicatorTotalsForOrigin(
+    externalDbs,
+    connection,
+    start,
+    end,
+    expression,
+    resultKey,
+    quickBooksDesktopBillingSourceFields,
+    buildQuickBooksHomeCurrencyValuation
+  );
+const queryNetSalesTotals = (
+  externalDbs: IExternalDb[],
+  connection: mongoose.Connection,
+  start: Date,
+  end: Date
+) =>
+  queryNetSalesTotalsForOrigin(
+    externalDbs,
+    connection,
+    start,
+    end,
+    quickBooksDesktopBillingSourceFields,
+    buildQuickBooksHomeCurrencyValuation
+  );
+const queryReportAvailableYears = (
+  externalDbs: IExternalDb[],
+  connection: mongoose.Connection,
+  tableNames: string[],
+  filters: Record<string, unknown>
+) =>
+  queryReportAvailableYearsForOrigin(
+    externalDbs,
+    connection,
+    tableNames,
+    filters,
+    quickBooksDesktopBillingSourceFields
+  );
 const { default: itemsWithoutSalesStrategy } = await import(
   '../reports/strategies/itemsWithoutSalesReportStrategy.js'
 );
@@ -63,7 +138,7 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
   await seed(secondary, 'Invoice', [{ CurrencyId: 'CRC', Subtotal: 50, SalesTaxTotal: 6.5 }]);
   await seed(primary, 'CreditMemo', [
     { CurrencyName: 'CRC', Subtotal: 20, SalesTaxTotal: 2.6 },
-    { CurrencyName: 'US Dollar', Subtotal: 10 },
+    { CurrencyName: 'US Dollar', Subtotal: 10, SalesTaxTotal: 0 },
   ]);
   await seed(primary, 'SalesReceipt', [
     { CurrencyName: 'Colones', TotalAmount: 30 },
@@ -72,20 +147,56 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
 
   const sales = await queryNetSalesTotals([primary, secondary], connection, start, end);
   assert.deepEqual(Object.keys(sales).sort(), ['CRC', 'USD']);
-  assert.deepEqual(sales.USD, {
+  const { _homeCurrency: usdSalesHome, ...usdSales } = sales.USD;
+  assert.deepEqual(usdSales, {
     invoiceBilling: 100,
     salesReceiptBilling: 5,
     creditMemoBilling: 10,
     netSales: 95,
   });
+  assert.deepEqual(usdSalesHome.values, {
+    invoiceBilling: null,
+    salesReceiptBilling: null,
+    creditMemoBilling: null,
+    netSales: null,
+  });
+  assert.equal(usdSalesHome.reasons?.netSales, 'missing-data');
   assert.equal(sales.CRC.invoiceBilling, 169.5);
   assert.equal(sales.CRC.salesReceiptBilling, 30);
   assert.equal(sales.CRC.creditMemoBilling, 22.6);
   assert.ok(Math.abs(sales.CRC.netSales - 176.9) < 1e-9);
+  assert.deepEqual(sales.CRC._homeCurrency.values, {
+    invoiceBilling: '169.5',
+    salesReceiptBilling: '30',
+    creditMemoBilling: '22.6',
+    netSales: '176.9',
+  });
+  assert.equal(sales.CRC._homeCurrency.reasons, undefined);
+
+  const missingRateSource = source('missing_rate_composite', ['Invoice', 'SalesReceipt']);
+  await seed(missingRateSource, 'Invoice', [
+    { CurrencyName: 'CRC', Subtotal: 100, SalesTaxTotal: 13 },
+  ]);
+  await seed(missingRateSource, 'SalesReceipt', [
+    { CurrencyName: 'USD', TotalAmount: 10 },
+  ]);
+  const incompleteComposite = await queryIndicatorTotals(
+    [missingRateSource],
+    connection,
+    start,
+    end,
+    'sum(Invoice.invoiceBilling) + sum(SalesReceipt.salesReceiptBilling)',
+    'combined'
+  );
+  assert.equal(incompleteComposite.CRC._homeCurrency.values.combined, '113');
+  assert.equal(incompleteComposite.USD._homeCurrency.values.combined, null);
+  assert.equal(incompleteComposite.USD._homeCurrency.reasons?.combined, 'missing-data');
 
   const billing = await queryBillingTotals([primary, secondary], connection, start, end);
   assert.equal(billing.USD.totalBilling, 90);
+  assert.equal(billing.USD._homeCurrency.values.totalBilling, null);
   assert.ok(Math.abs(billing.CRC.totalBilling - 146.9) < 1e-9);
+  assert.equal(billing.CRC._homeCurrency.values.totalBilling, '146.9');
   const repeated = await queryIndicatorTotals(
     [primary],
     connection,
@@ -211,13 +322,59 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
   const filters = { startDate: '01-01-2026', endDate: '31-01-2026' };
   const reportContext = { externalDb: customerSource, tenantConnection: connection };
   const invoiceRows = await invoiceReportStrategy.execute(filters, reportContext);
-  assert.deepEqual(invoiceRows.data, [
-    { customerName: 'A', currency: 'CRC', subtotal: 150, iva: 19.5, total: 169.5 },
+  assert.deepEqual(
+    invoiceRows.data.map(({ _homeCurrency: _home, ...row }) => row),
+    [{ customerName: 'A', currency: 'CRC', subtotal: 150, iva: 19.5, total: 169.5 }]
+  );
+  assert.deepEqual(invoiceRows.data[0]._homeCurrency.values, {
+    subtotal: '150',
+    iva: '19.5',
+    total: '169.5',
+  });
+
+  const foreignInvoices = source('foreign_invoices', ['Invoice']);
+  await seed(foreignInvoices, 'Invoice', [
+    { CustomerName: 'B', CurrencyName: 'USD', Subtotal: 100, SalesTaxTotal: 13, ExchangeRate: 520 },
+    { CustomerName: 'B', CurrencyName: 'USD', Subtotal: 50, SalesTaxTotal: 6.5, ExchangeRate: 510 },
+    { CustomerName: 'C', CurrencyName: 'USD', Subtotal: 40, SalesTaxTotal: 5.2 },
+    { CustomerName: 'D', CurrencyName: 'USD', Subtotal: 0, SalesTaxTotal: 0, ExchangeRate: 0 },
+    { CustomerName: 'E', CurrencyName: 'CRC', Subtotal: 0, SalesTaxTotal: 0 },
   ]);
+  const foreignRows = await invoiceReportStrategy.execute(filters, {
+    externalDb: foreignInvoices,
+    tenantConnection: connection,
+  });
+  const foreignRow = foreignRows.data.find(row => row.customerName === 'B')!;
+  assert.deepEqual(foreignRow._homeCurrency.values, {
+    subtotal: '77500',
+    iva: '10075',
+    total: '87575',
+  });
+  const missingRate = foreignRows.data.find(row => row.customerName === 'C')!;
+  assert.deepEqual(missingRate._homeCurrency.values, {
+    subtotal: null,
+    iva: null,
+    total: null,
+  });
+  assert.deepEqual(missingRate._homeCurrency.reasons, {
+    subtotal: 'missing-data',
+    iva: 'missing-data',
+    total: 'missing-data',
+  });
+  const zeroRate = foreignRows.data.find(row => row.customerName === 'D')!;
+  assert.deepEqual(zeroRate._homeCurrency.values, { subtotal: '0', iva: '0', total: '0' });
+  assert.equal(zeroRate._homeCurrency.reasons, undefined);
+  const zeroCrc = foreignRows.data.find(row => row.customerName === 'E')!;
+  assert.deepEqual(zeroCrc._homeCurrency.values, { subtotal: '0', iva: '0', total: '0' });
   const paymentRows = await billingPaymentsStrategy.execute(filters, reportContext);
   assert.equal(paymentRows.data.length, 1);
   assert.equal(paymentRows.data[0].totalBilling, 169.5);
   assert.equal(paymentRows.data[0].paymentsReceived, 30);
+  assert.deepEqual(paymentRows.data[0]._homeCurrency, {
+    currency: 'CRC',
+    values: { totalBilling: '169.5', paymentsReceived: '30' },
+    reasons: {},
+  });
   await seed(customerSource, 'Invoice', [
     { CurrencyName: 'CRC', TxnDate: new Date('2025-01-15T00:00:00Z'), Subtotal: 1 },
     { CurrencyName: 'USD', TxnDate: new Date('2024-01-15T00:00:00Z'), Subtotal: 1 },
@@ -245,6 +402,110 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
       error.status === 422 &&
       /SalesReceipt.salesReceiptBilling.*monto ausente o no numérico/.test(error.message)
   );
+  const recoveredSource = source('recovered_credits', ['Invoice', 'CreditMemo']);
+  await seed(recoveredSource, 'Invoice', [{ CurrencyName: 'USD', Subtotal: 10, SalesTaxTotal: 0, ExchangeRate: 500 }]);
+  await seed(recoveredSource, 'CreditMemo', [{ CurrencyName: 'USD', Subtotal: 5, SalesTaxTotal: 0, TotalAmountInHomeCurrency: 2500 }]);
+  const recoveredTotals = await queryNetSalesTotals([recoveredSource], connection, start, end);
+  assert.equal(recoveredTotals.USD._homeCurrency.values.netSales, '2500');
+  assert.equal(recoveredTotals.USD._homeCurrency.reasons, undefined);
+  await seed(recoveredSource, 'Invoice', [{ CurrencyName: 'USD', Subtotal: 2, SalesTaxTotal: 0 }]);
+  const partialTotals = await queryNetSalesTotals([recoveredSource], connection, start, end);
+  assert.equal(partialTotals.USD.netSales, 7);
+  assert.equal(partialTotals.USD._homeCurrency.values.netSales, '2500');
+  assert.equal(partialTotals.USD._homeCurrency.reasons?.netSales, 'missing-data');
+  const partialRatio = await queryIndicatorTotals([recoveredSource], connection, start, end,
+    'sum(Invoice.invoiceBilling) / sum(CreditMemo.creditMemoBilling)', 'ratio');
+  assert.equal(partialRatio.USD._homeCurrency.values.ratio, null);
+  const issuedDocuments = source('issued_documents', ['Invoice', 'SalesReceipt', 'CreditMemo']);
+  await seed(issuedDocuments, 'Invoice', [{ CurrencyName: 'USD', Subtotal: 100, SalesTaxTotal: 13, ExchangeRate: 520, AppliedAmount: 113, BalanceRemaining: 0 }]);
+  await seed(issuedDocuments, 'SalesReceipt', [{ CurrencyName: 'USD', Subtotal: 50, SalesTaxTotal: 6.5, TotalAmount: 56.5, TotalAmountInHomeCurrency: 28815 }]);
+  await seed(issuedDocuments, 'CreditMemo', [{ CurrencyName: 'USD', Subtotal: 20, SalesTaxTotal: 2.6, ExchangeRate: 515, CreditRemaining: 0 }]);
+  const issuedTotals = (await queryNetSalesTotals([issuedDocuments], connection, start, end)).USD;
+  assert.equal(issuedTotals.invoiceBilling, 113);
+  assert.equal(issuedTotals.salesReceiptBilling, 56.5);
+  assert.equal(issuedTotals.creditMemoBilling, 22.6);
+  assert.equal(issuedTotals.netSales, 146.9);
+  assert.equal(issuedTotals._homeCurrency.values.netSales, '75936');
+  assert.equal(issuedTotals._homeCurrency.reasons, undefined);
+  const totalOnly = source('total_only', ['Invoice', 'CreditMemo']);
+  await seed(totalOnly, 'Invoice', [{ CurrencyName: 'USD', TotalAmount: 20, ExchangeRate: 500 }]);
+  await seed(totalOnly, 'CreditMemo', [{ CurrencyName: 'USD', TotalAmount: 5, ExchangeRate: 510,
+    CreditRemaining: 0, CreditRemainingInHomeCurrency: 0 }]);
+  const recoveredBilling = (await queryBillingTotals([totalOnly], connection, start, end)).USD;
+  assert.equal(recoveredBilling.invoiceBilling, 20);
+  assert.equal(recoveredBilling.creditMemoBilling, 5);
+  assert.equal(recoveredBilling.totalBilling, 15);
+  assert.deepEqual(recoveredBilling._homeCurrency.values, {
+    invoiceBilling: '10000', creditMemoBilling: '2550', totalBilling: '7450',
+  });
+  const missingCreditRate = source('credit_without_rate', ['Invoice', 'CreditMemo']);
+  await seed(missingCreditRate, 'Invoice', [{ CurrencyName: 'USD', TotalAmount: 20, ExchangeRate: 500 }]);
+  await seed(missingCreditRate, 'CreditMemo', [{ CurrencyName: 'USD', TotalAmount: 5,
+    CreditRemaining: 0, CreditRemainingInHomeCurrency: 0 }]);
+  const partialBilling = (await queryBillingTotals([missingCreditRate], connection, start, end)).USD;
+  assert.equal(partialBilling.creditMemoBilling, 5);
+  assert.equal(partialBilling._homeCurrency.values.creditMemoBilling, null);
+  assert.equal(partialBilling._homeCurrency.reasons?.creditMemoBilling, 'missing-data');
+  assert.equal(partialBilling._homeCurrency.values.totalBilling, '10000');
+  assert.equal(partialBilling._homeCurrency.reasons?.totalBilling, 'missing-data');
+  const partialSales = (await queryNetSalesTotals([missingCreditRate], connection, start, end)).USD;
+  assert.equal(partialSales.netSales, 15);
+  assert.equal(partialSales._homeCurrency.reasons?.netSales, 'missing-data');
+  await connection.collection(registry.getCollectionName('CreditMemo', 'credit_without_rate'))
+    .updateMany({}, { $set: { ExchangeRate: 510 } });
+  const completeSales = (await queryNetSalesTotals([missingCreditRate], connection, start, end)).USD;
+  assert.equal(completeSales.netSales, 15);
+  assert.equal(completeSales._homeCurrency.values.creditMemoBilling, '2550');
+  assert.equal(completeSales._homeCurrency.values.netSales, '7450');
+  assert.equal(completeSales._homeCurrency.reasons, undefined);
+  await context.test('el consolidado resta las notas recuperables y conserva la cobertura parcial', async () => {
+    const partialSource = source('partial_billing_contract', ['Invoice', 'CreditMemo']);
+    await seed(partialSource, 'Invoice', [
+      { CurrencyName: 'CRC', TotalAmount: 100 },
+      { CurrencyName: 'USD', TotalAmount: 20, ExchangeRate: 500 },
+    ]);
+    await seed(partialSource, 'CreditMemo', [
+      { CurrencyName: 'CRC', TotalAmount: 0 },
+      { CurrencyName: 'USD', TotalAmount: 5 },
+    ]);
+    const consolidate = async () => {
+      const result = await totalBillingReportStrategy.execute(filters, {
+        companyId: 'contract-test', externalDb: partialSource,
+        externalDbs: [partialSource], tenantConnection: connection,
+      });
+      return buildReportSummary(result.data, {
+        label: 'Total', numericKeys: ['subtotal', 'iva', 'total'],
+      });
+    };
+    const withoutConvertedCredits = await consolidate();
+    assert.deepEqual(withoutConvertedCredits.homeCurrency, {
+      currency: 'CRC',
+      values: { subtotal: '10100', iva: '0', total: '10100' },
+      reasons: { iva: 'missing-data', total: 'missing-data' },
+    });
+    assert.equal(withoutConvertedCredits.valuesByCurrency?.USD.total, 15);
+
+    await seed(partialSource, 'CreditMemo', [
+      { CurrencyName: 'USD', TotalAmount: 2, ExchangeRate: 510 },
+    ]);
+    const withSomeConvertedCredits = await consolidate();
+    assert.deepEqual(withSomeConvertedCredits.homeCurrency, {
+      currency: 'CRC',
+      values: { subtotal: '10100', iva: '1020', total: '9080' },
+      reasons: { iva: 'missing-data', total: 'missing-data' },
+    });
+    assert.equal(withSomeConvertedCredits.valuesByCurrency?.USD.total, 13);
+
+    await connection.collection(registry.getCollectionName('CreditMemo', 'partial_billing_contract'))
+      .updateMany({ CurrencyName: 'USD', ExchangeRate: { $exists: false } }, {
+        $set: { ExchangeRate: 530 },
+      });
+    const complete = await consolidate();
+    assert.deepEqual(complete.homeCurrency, {
+      currency: 'CRC', values: { subtotal: '10100', iva: '3670', total: '6430' },
+    });
+    assert.equal(complete.valuesByCurrency?.USD.total, 13);
+  });
   const zeroReceipts = source('zero_receipts', ['SalesReceipt']);
   await seed(zeroReceipts, 'SalesReceipt', [{ CurrencyName: 'CRC', TotalAmount: 0 }]);
   assert.equal((await queryNetSalesTotals([zeroReceipts], connection, start, end)).CRC.netSales, 0);

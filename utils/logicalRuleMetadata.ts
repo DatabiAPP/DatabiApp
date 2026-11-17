@@ -28,7 +28,11 @@ export function getSharedLogicalRuleParams(
 export function getCalculatedLogicalRules(
   typeOfOrigin: string | undefined,
   tableName: string,
-  virtualParams: VirtualParam[]
+  virtualParams: ReadonlyArray<{
+    name: string;
+    populationMethod?: string;
+    expression?: LogicalRuleExpression;
+  }>
 ): Map<string, LogicalRuleExpression> {
   const rules = new Map<string, LogicalRuleExpression>(
     getSharedLogicalRuleParams(typeOfOrigin, tableName).map(rule => [rule.name, rule.expression])

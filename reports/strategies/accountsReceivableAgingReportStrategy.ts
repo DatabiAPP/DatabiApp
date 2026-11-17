@@ -4,6 +4,18 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
 import { normalizeCurrency } from '../currency.js';
+import {
+  sumReportHomeCurrencyRows,
+  type ReportHomeCurrencyValues,
+} from '@ikxvxn/databi-sharedtypes';
+import {
+  buildQuickBooksHomeCurrencyFields,
+  recoverQuickBooksAmountInput,
+} from '../origins/quickbooksDesktop/homeCurrency.js';
+import {
+  buildHomeCurrencyRowProjection,
+  normalizeReportHomeCurrencyValues,
+} from '../homeCurrency.js';
 
 export interface AccountsReceivableAgingFilters extends Record<string, unknown> {
   startDate: string;
@@ -28,11 +40,13 @@ export interface AccountsReceivableAgingRow {
   totalAmount: number;
   totalPayments: number;
   totalBalance: number;
+  _homeCurrency?: ReportHomeCurrencyValues;
 }
 
 interface RawInvoice extends Omit<AccountsReceivableAgingInvoice, 'daysOverdue' | 'agingCategory'> {
   customer: string;
   dueDate: Date | null;
+  _homeCurrency: ReportHomeCurrencyValues;
 }
 
 function classifyAging(
@@ -59,7 +73,7 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       { key: 'customer', label: 'Customer' },
       { key: 'invoices', label: 'Invoices' },
       { key: 'totalAmount', label: 'Total amount', type: 'number' },
-      { key: 'totalPayments', label: 'Total payments', type: 'number' },
+      { key: 'totalPayments', label: getServerTexts().REPORT_COLUMN_LABELS.totalPayments, type: 'number' },
       { key: 'totalBalance', label: 'Total balance', type: 'number' },
     ],
     filters: [
@@ -94,9 +108,37 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
             BalanceRemaining: { $gt: 0 },
           },
         },
+        ...buildQuickBooksHomeCurrencyFields(
+          'Invoice',
+          {
+            totalAmount: recoverQuickBooksAmountInput('TotalAmount'),
+            totalBalance: recoverQuickBooksAmountInput('BalanceRemaining'),
+          },
+          context.lang,
+          undefined,
+          { totalBalance: 'BalanceRemainingInHomeCurrency' }
+        ).map(fields => ({ $addFields: fields })),
+        {
+          $addFields: {
+            _home_totalPayments: {
+              // AppliedAmount mezcla pagos y creditos: su equivalente exige las aplicaciones y sus tasas.
+              $cond: [
+                { $eq: ['$_reportCurrency', 'CRC'] },
+                recoverQuickBooksAmountInput('AppliedAmount'),
+                null,
+              ],
+            },
+            _homeFailure_totalPayments: { $cond: [{ $eq: ['$_reportCurrency', 'CRC'] }, 1, 2] },
+          },
+        },
         {
           $project: {
             _id: 0,
+            _homeCurrency: buildHomeCurrencyRowProjection([
+              'totalAmount',
+              'totalPayments',
+              'totalBalance',
+            ]),
             date: '$TxnDate',
             number: { $ifNull: ['$RefNumber', 'Sin número'] },
             customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
@@ -139,6 +181,10 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
         totalPayments: 0,
         totalBalance: 0,
       };
+      row._homeCurrency = sumReportHomeCurrencyRows([
+        { _homeCurrency: row._homeCurrency },
+        { _homeCurrency: normalizeReportHomeCurrencyValues(invoice._homeCurrency) },
+      ]);
       row.invoices.push(agingInvoice);
       row.totalAmount += invoice.amount;
       row.totalPayments += invoice.payments;

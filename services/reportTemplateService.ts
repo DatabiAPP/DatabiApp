@@ -6,7 +6,7 @@ import ExternalDb from '../models/externalDbModel.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { assertUserOwnsCompany, assertUserOwnsExternalDb } from '../utils/authorizationUtils.js';
-import { executeReport } from './reportService.js';
+import { executeReport, getAuthorizedReportDefinition } from './reportService.js';
 import { escapeRegex } from '../utils/regexUtils.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
 import type {
@@ -224,10 +224,16 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
             String(snapshot.requestedBy),
             filters,
             lang,
-            { paginate: false }
+          { paginate: false }
           );
-    const file = await generateReportFile(
+    const definition = await getAuthorizedReportDefinition(
       reportKey,
+      String(externalDbId),
+      String(snapshot.requestedBy),
+      lang
+    );
+    const file = await generateReportFile(
+      definition,
       result,
       snapshot.format,
       visibleColumns,

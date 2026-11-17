@@ -1,3 +1,4 @@
+import type { LogicalRuleCompileContext } from '../utils/logicalRuleCompiler.js';
 import type mongoose from 'mongoose';
 import type {
   IExternalDb,
@@ -44,3 +45,43 @@ export interface ReportStrategy<
     context: ReportContext
   ): Promise<ReportExecutionResult<TRow, TSummary>>;
 }
+
+export interface ReportProvider {
+  getReportStrategy(
+    reportKey: string,
+    lang?: string
+  ): ReportStrategy<Record<string, unknown>, unknown>;
+  getReportCatalog(lang?: string): ServerReportDefinition[];
+  getReportCatalogForTables(tableNames: Iterable<string>, lang?: string): ServerReportDefinition[];
+  enrichReportCatalog?(
+    reports: ServerReportDefinition[],
+    externalDb: IExternalDb,
+    virtualParameters: Array<{
+      name: string;
+      tableName: string;
+      parameterType?: string;
+      populationMethod?: string;
+      expression?: string;
+    }>,
+    lang?: string
+  ): Promise<ServerReportDefinition[]>;
+}
+
+export interface BillingSourceFields {
+  date: string;
+  currencyName: string;
+  currencyId: string;
+  amountCompilation?: Pick<LogicalRuleCompileContext,
+    'numericType' | 'resolveInput' | 'resolveCalculatedInput'>;
+}
+
+export interface HomeCurrencyAmountValuation {
+  value: unknown;
+  failureReason: unknown;
+}
+
+export type HomeCurrencyAmountValuator = (
+  tableName: string,
+  amountExpression: unknown,
+  currencyExpression: unknown
+) => HomeCurrencyAmountValuation;

@@ -218,9 +218,14 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         .exec();
       const geoCache = GeoDataCache.getInstance();
       if (detailRows.some(row => row.location)) await geoCache.ensureLoaded();
-      const geoGroupPart = groupBy === 'location.provincia' ? 'provincia'
-        : groupBy === 'location.canton' ? 'canton'
-        : groupBy === 'location.distrito' ? 'distrito' : null;
+      const geoGroupPart =
+        groupBy === 'location.provincia'
+          ? 'provincia'
+          : groupBy === 'location.canton'
+          ? 'canton'
+          : groupBy === 'location.distrito'
+          ? 'distrito'
+          : null;
       detailRows.forEach(row => {
         row.currency = normalizeCurrency(row.currency, context.lang);
         if (row.location) {
@@ -235,13 +240,15 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
           }
         }
         if (geoGroupPart) {
-          row.groupValue = row.location?.[geoGroupPart] ?? row.groupValue ?? t.REPORT_GROUP_EMPTY_VALUE;
+          row.groupValue =
+            row.location?.[geoGroupPart] ?? row.groupValue ?? t.REPORT_GROUP_EMPTY_VALUE;
         }
       });
       if (geoGroupPart) {
-        detailRows.sort((left, right) =>
-          String(left.groupValue).localeCompare(String(right.groupValue)) ||
-          left.currency.localeCompare(right.currency)
+        detailRows.sort(
+          (left, right) =>
+            String(left.groupValue).localeCompare(String(right.groupValue)) ||
+            left.currency.localeCompare(right.currency)
         );
       }
       const data = groupBy

@@ -461,7 +461,20 @@ function canonicalizeDecimal(coefficient: bigint, scale: number) {
   return value.length > maxDecimalLength ? null : value;
 }
 
-/** Suma importes normalizados; conserva motivos al excluir valores no disponibles. */
+/**
+ * Suma cada medida de `_homeCurrency` con importes ya expresados en la misma moneda;
+ * no convierte monedas ni estima los datos ausentes. Usa BigInt y una escala decimal
+ * compartida para evitar errores de precisión al sumar.
+ *
+ * Conserva los importes válidos aunque otras filas tengan datos faltantes o inválidos.
+ * Por ejemplo, "10" y null producen "10" con el motivo "missing-data": es una suma
+ * parcial, no un total completo. Los motivos se conservan al reagrupar estos resultados.
+ * Un cero conocido se devuelve como "0"; sin importes válidos, el valor es null.
+ * También devuelve null si el total supera el límite de representación admitido.
+ *
+ * Omite subtotales y otras filas sintéticas para no contar los importes dos veces.
+ * Devuelve undefined si no quedan metadatos monetarios que procesar.
+ */
 export function sumReportHomeCurrencyRows(
   rows: readonly ReportHomeCurrencyRow[]
 ): ReportHomeCurrencyValues | undefined {
@@ -483,6 +496,7 @@ export function sumReportHomeCurrencyRows(
   const reasons = new Map<string, ReportHomeCurrencyReason>();
 
   for (const key of keys) {
+    // Sin una moneda común válida no se pueden sumar los importes de esta medida.
     if (!currenciesMatch) {
       values.set(key, null);
       reasons.set(key, "unsupported");
@@ -492,7 +506,13 @@ export function sumReportHomeCurrencyRows(
     let scale = 0;
     let total = 0n;
     let failureReason: ReportHomeCurrencyReason | undefined;
+    // Distingue una suma conocida de cero de la ausencia de importes recuperables.
     let hasValue = false;
+    /**
+     * Registra una incidencia sin lanzar errores ni detener la suma de esta medida.
+     * Conserva el motivo de mayor prioridad: invalid-data > unsupported > missing-data.
+     * Los motivos desconocidos se consideran invalid-data para no ocultar datos inválidos.
+     */
     const fail = (reason: unknown) => {
       const validReason = reason === "missing-data" || reason === "unsupported" || reason === "invalid-data"
         ? reason : "invalid-data";
@@ -503,13 +523,16 @@ export function sumReportHomeCurrencyRows(
 
     for (const metadata of metadataRows) {
       if (!isRecord(metadata.values)) {
+        // Descarta este mapa mal formado, pero permite recuperar las demás filas.
         fail("invalid-data");
         continue;
       }
+      // Una clave ausente no aporta datos; una clave con null declara un importe no disponible.
       if (!Object.hasOwn(metadata.values, key)) continue;
       const value = metadata.values[key];
       const hasReason = metadata.reasons && Object.hasOwn(metadata.reasons, key);
       const reason = hasReason ? metadata.reasons?.[key] : undefined;
+      // Un importe válido puede venir de una suma parcial previa: conserva su advertencia.
       if (hasReason) fail(reason);
       if (value === null) {
         if (reason === undefined) fail("missing-data");
@@ -521,6 +544,7 @@ export function sumReportHomeCurrencyRows(
         continue;
       }
       hasValue = true;
+      // Iguala los decimales antes de sumar: "1.2" y "0.03" se suman como 120 y 3, a escala 2.
       if (parsed.scale > scale) {
         total *= 10n ** BigInt(parsed.scale - scale);
         scale = parsed.scale;
@@ -528,9 +552,10 @@ export function sumReportHomeCurrencyRows(
       total += parsed.coefficient * 10n ** BigInt(scale - parsed.scale);
     }
 
-    // Conservar ausencia y motivos al reagrupar; excluir datos no equivale a estimarlos.
+    // Conserva la suma recuperable aunque haya incidencias; no sustituye los datos ausentes por cero.
     const value = hasValue ? canonicalizeDecimal(total, scale) : null;
     values.set(key, value);
+    // Un total fuera del límite es inválido; una suma parcial válida mantiene su motivo original.
     if (hasValue && value === null) reasons.set(key, "invalid-data");
     else if (failureReason || value === null) reasons.set(key, failureReason ?? "missing-data");
   }

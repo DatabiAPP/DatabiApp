@@ -121,6 +121,20 @@ for (const indicatorPosition of [undefined, 'right']) {
   });
 }
 
+test('controls show the report heading only when a report is selected', () => {
+  const labels = getLocaleTexts().pages.clientReports;
+  const controlProps = { id: 'controls', showText: labels.showControls, hideText: labels.hideControls };
+  const view = render(React.createElement(ReportControls, controlProps));
+  assert.equal(view.container.querySelector('p'), null);
+  assert.equal(view.container.querySelector('.lucide-notepad-text'), null);
+  assert.ok(view.getByRole('button', { name: labels.hideControls }));
+  view.rerender(React.createElement(ReportControls, { ...controlProps, title: labels.title }));
+  assert.ok(view.getByText(labels.title));
+  assert.ok(view.container.querySelector('.lucide-notepad-text'));
+  view.rerender(React.createElement(ReportControls, controlProps));
+  assert.equal(view.container.querySelector('p'), null);
+});
+
 test('controls animate locally without rendering their screen or children again', () => {
   const labels = getLocaleTexts().pages.clientReports;
   let screenRenders = 0;

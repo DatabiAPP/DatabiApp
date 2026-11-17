@@ -1929,7 +1929,7 @@ function ReportViewerContent({
       >
         <ReportControls
           id={`${idPrefix}-controls`}
-          title={selectedReport?.name ?? labels.selectReport}
+          title={selectedReport?.name}
           showText={labels.showControls}
           hideText={labels.hideControls}
         >

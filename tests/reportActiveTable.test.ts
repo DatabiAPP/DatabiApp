@@ -24,6 +24,7 @@ import {
   defaultTablesByExternalDb,
   getTableAliasesForOrigin,
   getModelAliasEntry,
+  getReportTexts,
   normalizeReportViewConfiguration,
   TypeOfOriginEnum,
 } from '@ikxvxn/databi-sharedtypes';
@@ -48,6 +49,17 @@ import type { TableColumn } from '../src/types/tableViewer';
 import { hasLogicalOperation, toSentenceCase } from '../src/lib/utils';
 import { getLocaleTexts } from '../src/i18n';
 import { getFieldAliasForSource, getParamAliasForSource } from '../src/i18n/sourceAliases';
+
+test('el cliente reutiliza el vocabulario compartido de reportes', () => {
+  const labels = getLocaleTexts().pages.clientReports;
+  const texts = getReportTexts('es');
+  assert.equal(labels.reportAliases, texts.reportAliases);
+  assert.equal(
+    labels.consolidatedHomeCurrencyApproximateCalculation,
+    texts.consolidatedHomeCurrencyApproximateCalculation
+  );
+  assert.equal(labels.consolidatedHomeCurrency, texts.consolidatedHomeCurrency);
+});
 
 test('total visibility independently selects currency and consolidated rows without hiding details', () => {
   const rows = [

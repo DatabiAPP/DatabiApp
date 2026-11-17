@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 
 interface ReportControlsProps {
   id: string;
-  title: string;
+  title?: string;
   showText: string;
   hideText: string;
   children: ReactNode;
@@ -18,11 +18,14 @@ export function ReportControls({ id, title, showText, hideText, children }: Repo
   return (
     <>
       <div className="report-screen-only flex min-w-0 shrink-0 items-center justify-between gap-3">
-        <p className="flex min-w-0 items-center gap-2 text-sm font-medium" title={title}>
-          <NotepadText className="size-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">{title}</span>
-        </p>
+        {title && (
+          <p className="flex min-w-0 items-center gap-2 text-sm font-medium" title={title}>
+            <NotepadText className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{title}</span>
+          </p>
+        )}
         <Button
+          className="ml-auto"
           variant="ghost"
           size="sm"
           aria-controls={id}

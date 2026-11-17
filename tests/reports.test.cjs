@@ -16,6 +16,59 @@ const {
 } = require("../dist/tableAliases.js");
 const { defaultTablesByExternalDb } = require("../dist/defaultTablesByExternalDb.js");
 const { TypeOfOriginEnum } = require("../dist/externalDb.js");
+const { getReportTexts } = require("../dist/reportTexts.js");
+const { excelNumberFormat, splitComparisonColumns } = require("../dist/reportExport.js");
+const { getCurrencySymbol } = require("../dist/currencies.js");
+
+test("report vocabulary is shared and keeps labels specific to each report", () => {
+  const texts = getReportTexts("es");
+  assert.equal(getReportTexts(), texts);
+  assert.equal(getReportTexts("unknown"), texts);
+  assert.equal(texts.reportAliases.invoices.columns.iva, "IVA");
+  assert.equal(texts.reportAliases["total-billing"].columns.iva, "Notas de crédito");
+  assert.equal(texts.columnLabels.invoiceBilling, texts.reportAliases.invoices.name);
+  assert.equal(
+    texts.consolidatedHomeCurrencyApproximateCalculation("Σ(Total)"),
+    "Σ(Total) − Σ(Excluidos)"
+  );
+});
+
+test("export currency symbols and Excel formats use the same currency definitions", () => {
+  for (const [currency, symbol] of [
+    ["CRC", "₡"],
+    [" usd ", "$"],
+    ["Colón", "₡"],
+    ["otra", ""],
+  ]) {
+    assert.equal(getCurrencySymbol(currency), symbol);
+    assert.equal(
+      excelNumberFormat("currency", { currency }),
+      symbol ? `"${symbol}"#,##0.00` : "#,##0.00"
+    );
+  }
+  assert.equal(getCurrencySymbol(null), "");
+  assert.equal(excelNumberFormat("number", {}), "#,##0.00");
+  assert.equal(excelNumberFormat("percent", {}), '0.00"%"');
+});
+
+test("comparison export groups measures without mutating columns", () => {
+  const columns = [
+    { key: "customer", label: "Cliente" },
+    { key: "current_total", label: "Total · 2026" },
+    { key: "previous_total_2025", label: "Total · 2025" },
+    { key: "change_iva_2025", label: "IVA · Diferencia" },
+  ];
+  const original = structuredClone(columns);
+  assert.deepEqual(splitComparisonColumns(columns), [
+    {
+      title: "Total",
+      columns: [columns[0], { ...columns[1], label: "2026" }, { ...columns[2], label: "2025" }],
+    },
+    { title: "IVA", columns: [columns[0], { ...columns[3], label: "Diferencia" }] },
+  ]);
+  assert.deepEqual(columns, original);
+  assert.deepEqual(splitComparisonColumns([columns[0]]), [{ columns: [columns[0]] }]);
+});
 
 test("geographic field labels omit the location prefix", () => {
   const origin = TypeOfOriginEnum.quickbooks_desktop;

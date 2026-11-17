@@ -6,6 +6,11 @@ export const currencyDefinitions = [
 
 export type CurrencyCode = (typeof currencyDefinitions)[number]["code"];
 
+export function getCurrencySymbol(value: unknown): string {
+  const code = normalizeCurrencyCode(value);
+  return currencyDefinitions.find((currency) => currency.code === code)?.symbol ?? "";
+}
+
 /** Reconoce un codigo o nombre de moneda; devuelve undefined para valores desconocidos. */
 export function normalizeCurrencyCode(value: unknown): CurrencyCode | undefined {
   const normalized = String(value ?? "")

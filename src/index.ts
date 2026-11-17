@@ -12,3 +12,5 @@ export * from "./logicalRule";
 export * from "./indicators";
 export * from "./reports";
 export * from "./currencies";
+export * from "./reportTexts";
+export * from "./reportExport";

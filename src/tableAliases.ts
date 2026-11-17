@@ -487,6 +487,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           TotalAmount: "Monto Total",
           CurrencyId: "Id Moneda",
           CurrencyName: "Moneda",
+          ExchangeRate: "Tipo de Cambio",
           TotalAmountInHomeCurrency: "Monto Total en Moneda Local",
           Memo: "Nota",
         },

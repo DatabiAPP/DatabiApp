@@ -234,7 +234,7 @@ test("home currency totals propagate missing, invalid and incompatible values", 
     ]),
     {
       currency: "CRC",
-      values: { total: null },
+      values: { total: "10" },
       reasons: { total: "missing-data" },
     }
   );
@@ -385,7 +385,7 @@ test("home currency totals invalidate malformed value maps without throwing", ()
       { _homeCurrency: { currency: "EUR", values } },
     ]), {
       currency: "EUR",
-      values: { amount: null },
+      values: { amount: "10" },
       reasons: { amount: "invalid-data" },
     });
   }
@@ -394,4 +394,24 @@ test("home currency totals invalidate malformed value maps without throwing", ()
 test("the root package exposes the home currency helper to ESM consumers", async () => {
   const sharedTypes = await import("../dist/index.js");
   assert.equal(sharedTypes.sumReportHomeCurrencyRows, sumReportHomeCurrencyRows);
+});
+
+
+test('partial home currency totals survive regrouping and distinguish zero from no values', () => {
+  const row = (value, reason) => ({ _homeCurrency: { currency: 'CRC', values: { total: value }, ...(reason ? { reasons: { total: reason } } : {}) } });
+  const partial = sumReportHomeCurrencyRows([row('0'), row(null, 'missing-data')]);
+  assert.deepEqual(partial, { currency: 'CRC', values: { total: '0' }, reasons: { total: 'missing-data' } });
+  assert.deepEqual(sumReportHomeCurrencyRows([{ _homeCurrency: partial }, row('2.5')]), {
+    currency: 'CRC', values: { total: '2.5' }, reasons: { total: 'missing-data' },
+  });
+  assert.deepEqual(sumReportHomeCurrencyRows([row(null, 'missing-data'), row('bad')]), {
+    currency: 'CRC', values: { total: null }, reasons: { total: 'invalid-data' },
+  });
+});
+
+
+test("CreditMemo propone la tasa del documento y no un total local que el conector no admite", () => {
+  const creditMemo = defaultTablesByExternalDb[TypeOfOriginEnum.quickbooks_desktop].find(table => table.table === "CreditMemo");
+  assert.ok(creditMemo.fields.some(field => field.name === "ExchangeRate" && field.type === "number"));
+  assert.ok(!creditMemo.fields.some(field => field.name === "TotalAmountInHomeCurrency"));
 });

@@ -490,7 +490,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "TotalAmount", type: "number" },
         { name: "CurrencyId", type: "string" },
         { name: "CurrencyName", type: "string" },
-        { name: "TotalAmountInHomeCurrency", type: "number" },
+        { name: "ExchangeRate", type: "number" },
         { name: "Memo", type: "string" },
       ],
       defaultParams: [

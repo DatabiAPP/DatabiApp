@@ -24,6 +24,7 @@ export const isNumericParameterType = (type: string): boolean => {
 export interface ReportAliasDefinition {
   name?: string;
   columns?: Record<string, string>;
+  columnDescriptions?: Record<string, string>;
   formulaOperands?: Record<string, string>;
   aggregateColumns?: string[];
   parameters?: Record<string, string>;
@@ -35,6 +36,8 @@ export interface ReportColumnDefinition {
   type?: string;
   format?: "currency" | "number" | "percent";
   logicalExpression?: string;
+  /** Explicación localizada de la medida; no participa en el cálculo. */
+  description?: string;
   dependsOn?: string[];
   pivotable?: boolean;
 }
@@ -414,7 +417,9 @@ export type ReportHomeCurrencyReason = "missing-data" | "invalid-data" | "unsupp
 /** Importes ya valorados por el proveedor; los decimales se transportan como texto canónico. */
 export interface ReportHomeCurrencyValues {
   currency: string;
+  /** null: ningun importe recuperable; "0": suma conocida, aunque pueda ser parcial. */
   values: Record<string, string | null>;
+  /** Con valor no nulo, indica una suma parcial que excluye importes no recuperables. */
   reasons?: Record<string, ReportHomeCurrencyReason>;
 }
 
@@ -427,6 +432,11 @@ const canonicalDecimalPattern = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/;
 const maxDecimalLength = 128;
 const maxDecimalScale = 30;
 const syntheticHomeCurrencyRowTypes = new Set(["subtotal", "summary", "comparison-total"]);
+const homeCurrencyReasonPriority: Record<ReportHomeCurrencyReason, number> = {
+  "missing-data": 1,
+  unsupported: 2,
+  "invalid-data": 3,
+};
 
 function parseCanonicalDecimal(value: string) {
   if (value.length > maxDecimalLength) return null;
@@ -451,7 +461,7 @@ function canonicalizeDecimal(coefficient: bigint, scale: number) {
   return value.length > maxDecimalLength ? null : value;
 }
 
-/** Suma valores home ya normalizados; un importe faltante invalida solo esa medida. */
+/** Suma importes normalizados; conserva motivos al excluir valores no disponibles. */
 export function sumReportHomeCurrencyRows(
   rows: readonly ReportHomeCurrencyRow[]
 ): ReportHomeCurrencyValues | undefined {
@@ -482,30 +492,35 @@ export function sumReportHomeCurrencyRows(
     let scale = 0;
     let total = 0n;
     let failureReason: ReportHomeCurrencyReason | undefined;
+    let hasValue = false;
+    const fail = (reason: unknown) => {
+      const validReason = reason === "missing-data" || reason === "unsupported" || reason === "invalid-data"
+        ? reason : "invalid-data";
+      if (!failureReason || homeCurrencyReasonPriority[validReason] > homeCurrencyReasonPriority[failureReason]) {
+        failureReason = validReason;
+      }
+    };
 
     for (const metadata of metadataRows) {
       if (!isRecord(metadata.values)) {
-        failureReason = "invalid-data";
-        break;
+        fail("invalid-data");
+        continue;
       }
       if (!Object.hasOwn(metadata.values, key)) continue;
       const value = metadata.values[key];
+      const hasReason = metadata.reasons && Object.hasOwn(metadata.reasons, key);
+      const reason = hasReason ? metadata.reasons?.[key] : undefined;
+      if (hasReason) fail(reason);
       if (value === null) {
-        const reason = metadata.reasons && Object.hasOwn(metadata.reasons, key)
-          ? metadata.reasons[key]
-          : "missing-data";
-        if (reason !== "missing-data" && reason !== "unsupported") {
-          failureReason = "invalid-data";
-          break;
-        }
-        if (!failureReason || reason === "unsupported") failureReason = reason;
+        if (reason === undefined) fail("missing-data");
         continue;
       }
       const parsed = typeof value === "string" ? parseCanonicalDecimal(value) : null;
       if (!parsed) {
-        failureReason = "invalid-data";
-        break;
+        fail("invalid-data");
+        continue;
       }
+      hasValue = true;
       if (parsed.scale > scale) {
         total *= 10n ** BigInt(parsed.scale - scale);
         scale = parsed.scale;
@@ -513,9 +528,11 @@ export function sumReportHomeCurrencyRows(
       total += parsed.coefficient * 10n ** BigInt(scale - parsed.scale);
     }
 
-    const value = failureReason ? null : canonicalizeDecimal(total, scale);
+    // Conservar ausencia y motivos al reagrupar; excluir datos no equivale a estimarlos.
+    const value = hasValue ? canonicalizeDecimal(total, scale) : null;
     values.set(key, value);
-    if (value === null) reasons.set(key, failureReason ?? "invalid-data");
+    if (hasValue && value === null) reasons.set(key, "invalid-data");
+    else if (failureReason || value === null) reasons.set(key, failureReason ?? "missing-data");
   }
 
   return {

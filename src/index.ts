@@ -1,12 +1,19 @@
-export * from "./company";
-export * from "./externalDb";
-export * from "./queryResult";
-export * from "./pagination";
-export * from "./defaultTablesByExternalDb";
-export * from "./tableAliases";
-export * from "./generalInfoSchema";
-export * from "./auth";
-export * from "./geographic";
-export * from "./virtualparam";
-export * from "./logicalRule";
-export * from "./reports";
+export * from "@ikxvxn/databi-sharedtypes-base";
+export * from "./reportApiExtensions";
+export {
+  defaultTablesByExternalDb,
+  quickBooksDesktopNonSelectableFields,
+} from "./defaultTablesByExternalDb";
+export type { ITablexParamsSuggestions } from "./defaultTablesByExternalDb";
+export {
+  generalInfoSchemaByOrigin,
+  getGeneralInfoSchema,
+  getReportableParamNames,
+} from "./generalInfoSchema";
+export type {
+  GeneralInfoByOrigin,
+  IGeneralInfoFieldItem,
+  IGeneralInfoGeoPartItem,
+  IGeneralInfoItem,
+  IGeneralInfoParamItem,
+} from "./generalInfoSchema";

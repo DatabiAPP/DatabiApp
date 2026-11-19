@@ -1,11 +1,14 @@
 {
-  "name": "@ikxvxn/databi-sharedtypes",
-  "version": "0.0.96",
+  "name": "@dyland.blue/databi-sharedtypes",
+  "version": "0.0.108",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
     "dist"
   ],
+  "dependencies": {
+    "@ikxvxn/databi-sharedtypes-base": "npm:@ikxvxn/databi-sharedtypes@0.0.106"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "release": "npm install && npm run build && npm version patch && npm publish --access public"

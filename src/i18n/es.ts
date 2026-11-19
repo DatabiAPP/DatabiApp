@@ -23,6 +23,20 @@ export const es = {
       fit: 'Ajustar espacio de columnas',
       release: 'Liberar espacio de columnas',
     },
+    columnVisibility: {
+      title: 'Columnas visibles',
+      description: 'Selecciona las columnas que quieres mostrar en este visor.',
+      searchLabel: 'Buscar columnas',
+      searchPlaceholder: 'Buscar columnas...',
+      noSearchResults: 'No se encontraron columnas.',
+      clearSearch: 'Limpiar búsqueda',
+      selectAll: 'Mostrar todas las columnas',
+      clear: 'Ocultar todas las columnas',
+      close: 'Cancelar',
+      apply: 'Aplicar',
+      reset: 'Restaurar predeterminadas',
+      loading: 'Cargando columnas',
+    },
     navigation: {
       title: 'Menú de navegación',
       description: 'Accede a las secciones de DATABI.',
@@ -61,6 +75,9 @@ export const es = {
       unauthorized: 'No autorizado. Por favor, inicia sesión nuevamente.',
       validationFailed: 'Validación fallida. Por favor, verifica los datos ingresados.',
       serverUnavailable: 'El servidor no está disponible. Por favor, intenta más tarde.',
+      columnPreferenceLoad: 'No se pudo cargar la configuración de columnas.',
+      columnPreferenceSave: 'No se pudo guardar la configuración de columnas.',
+      columnPreferenceReset: 'No se pudo restaurar la configuración de columnas.',
       rateLimit: 'Demasiadas solicitudes. Por favor, intenta de nuevo en unos minutos.',
       payloadTooLarge:
         'La fuente de datos tiene demasiadas tablas o campos para guardarse en una sola solicitud. Reduce la cantidad de tablas seleccionadas o contacta al equipo técnico.',
@@ -350,7 +367,9 @@ export const es = {
       hideControls: 'Ocultar controles',
       showControls: 'Mostrar controles',
       resultsCount: (count: number) =>
-        `${new Intl.NumberFormat('es-CR').format(count)} ${count === 1 ? 'resultado disponible' : 'resultados disponibles'}`,
+        `${new Intl.NumberFormat('es-CR').format(count)} ${
+          count === 1 ? 'resultado disponible' : 'resultados disponibles'
+        }`,
       currency: 'Moneda',
       consolidatedHomeCurrency: reportTexts.consolidatedHomeCurrency,
       consolidatedHomeCurrencyApproximate: reportTexts.consolidatedHomeCurrencyApproximate,
@@ -637,6 +656,13 @@ export const es = {
       calculationHelp: (column: string) => `Cómo se calcula: ${column}`,
       detailModalTitle: 'Detalle del Registro',
       generalInfo: 'Información General',
+      editButton: 'Editar',
+      customerInfoSections: {
+        identification: 'Identificación',
+        contact: 'Ubicación y contacto',
+        financial: 'Información financiera',
+        commercial: 'Información comercial y clasificación',
+      },
       parameters: 'Parámetros',
       noAdditionalFields: 'No hay campos adicionales para este registro',
       noConfiguredParams: 'No hay parámetros configurados para esta tabla',
@@ -652,6 +678,9 @@ export const es = {
         numContinuousPlaceholder: 'Ingresar número...',
         numDiscretePlaceholder: 'Ingresar valor entre 0 y {max}',
         categoryPlaceholder: 'Seleccionar categoría...',
+        countriesLoading: 'Cargando países...',
+        countriesLoadError: 'No se pudo cargar el catálogo de países.',
+        countriesEmpty: 'El catálogo de países no tiene opciones disponibles.',
         categoriesLocked: 'No se pueden agregar categorías a un parámetro ya activo',
         geoCurrentValueResolved: 'Valor actual: {provincia} > {canton} > {distrito}',
         geoResolvingValue: 'Resolviendo ubicación actual...',
@@ -660,6 +689,8 @@ export const es = {
         provincePlaceholder: 'Seleccionar provincia...',
         cantonPlaceholder: 'Seleccionar cantón...',
         districtPlaceholder: 'Seleccionar distrito...',
+        locationDisabledByCountry:
+          'Provincia, cantón y distrito solo están disponibles para Costa Rica.',
       },
       pagination: {
         ariaLabel: 'Paginación de datos de tabla',

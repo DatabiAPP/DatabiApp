@@ -4,6 +4,8 @@ export const API_BASE_URL = '/backend';
 export const COMPANY_PATH = process.env.NEXT_PUBLIC_COMPANY_PATH || '/companies';
 export const EXTERNAL_DBS_PATH = process.env.NEXT_PUBLIC_EXTERNAL_DBS_PATH || '/external-dbs';
 export const TABLE_DATA_PATH = process.env.NEXT_PUBLIC_TABLE_DATA_PATH || '/table-data';
+export const VIEW_PREFERENCES_PATH =
+  process.env.NEXT_PUBLIC_VIEW_PREFERENCES_PATH || '/view-preferences';
 
 // File upload constraints
 export const MAX_FILE_SIZE_MB = Number(process.env.NEXT_PUBLIC_MAX_FILE_SIZE_MB) || 50;
@@ -54,6 +56,7 @@ export const GEO_DISTRITO_ANCESTRY_PATH = (idDistrito: number) =>
   `${GEO_PATH}/distritos/${idDistrito}/ancestry`;
 export const GEO_CODIGO_POSTAL_ANCESTRY_PATH = (codigoPostal: number) =>
   `${GEO_PATH}/codigos-postales/${codigoPostal}`;
+export const COUNTRIES_PATH = '/countries';
 
 // Virtual Parameters
 export const VIRTUAL_PARAMS_PATH = process.env.NEXT_PUBLIC_VIRTUAL_PARAMS_PATH || '/virtual-params';

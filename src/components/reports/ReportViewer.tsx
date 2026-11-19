@@ -84,6 +84,7 @@ import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { selectSession } from '@/store/authSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
+import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
 import { ApiError } from '@/api/apiClient';
 import {
   fetchReports,
@@ -252,6 +253,11 @@ function ReportViewerContent({
   const [ranking, setRanking] = useState<ReportRanking>(DEFAULT_REPORT_RANKING);
   const [configuredHiddenColumnKeys, setHiddenColumnKeys] = useState<string[]>([]);
   const [legacyVisibleColumnKeys, setLegacyVisibleColumnKeys] = useState<string[] | null>(null);
+  const columnPreference = useColumnVisibilityPreference({
+    viewType: 'report',
+    externalDbId: selectedSourceId,
+    viewKey: selectedReportKey,
+  });
   const [rowVisibility, setRowVisibility] = useState<ReportRowVisibility>('all');
   const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
   const [isTemplatesListOpen, setIsTemplatesListOpen] = useState(false);
@@ -633,6 +639,25 @@ function ReportViewerContent({
     return (comparisonYears.length ? comparisonColumns : reportColumns)
       .filter((column) => !visibleKeys.has(column.key)).map((column) => column.key);
   }, [legacyVisibleColumnKeys, configuredHiddenColumnKeys, comparisonYears.length, comparisonColumns, reportColumns]);
+
+  useEffect(() => {
+    if (
+      !selectedSourceId ||
+      !selectedReportKey ||
+      loadedTemplateId ||
+      columnPreference.loading ||
+      columnPreference.hiddenColumnKeys === null
+    ) {
+      return;
+    }
+    setHiddenColumnKeys(columnPreference.hiddenColumnKeys);
+  }, [
+    columnPreference.hiddenColumnKeys,
+    columnPreference.loading,
+    loadedTemplateId,
+    selectedReportKey,
+    selectedSourceId,
+  ]);
 
   useEffect(() => {
     if (!selectedSourceId) {
@@ -1379,6 +1404,7 @@ function ReportViewerContent({
     setFilterStates([]);
     setRanking(DEFAULT_REPORT_RANKING);
     setHiddenColumnKeys([]);
+    columnPreference.save([]);
     setLegacyVisibleColumnKeys(null);
     setRowVisibility('all');
     setSearchQuery('');
@@ -1407,6 +1433,7 @@ function ReportViewerContent({
     setFilterStates(value.filters);
     setRanking(value.ranking ?? DEFAULT_REPORT_RANKING);
     setHiddenColumnKeys(value.hiddenColumnKeys ?? []);
+    columnPreference.save(value.hiddenColumnKeys ?? []);
     setLegacyVisibleColumnKeys(null);
     setPivotBy(value.pivot.key);
     setPivotAggregation(value.pivot.aggregation);

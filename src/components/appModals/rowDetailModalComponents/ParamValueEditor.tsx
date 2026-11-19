@@ -11,7 +11,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { getLocaleTexts } from '@/i18n';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import {
+  CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_TYPE_CATEGORIES,
+  type VirtualParam,
+} from '@ikxvxn/databi-sharedtypes';
+import { useCountries } from '@/hooks/useCountries';
 
 interface Props {
   vp: VirtualParam;
@@ -21,16 +26,20 @@ interface Props {
   error?: string;
 }
 
+function isCountryParam(name: string): boolean {
+  return name.trim().toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase();
+}
+
+function isClientTypeParam(name: string): boolean {
+  const normalizedName = name.trim().toLowerCase();
+  return normalizedName === 'clienttype' || normalizedName === 'customertype';
+}
+
 /** Control de edición para params de tipo text/numeric_continuous/numeric_discrete/category. */
-export function ParamValueEditor({
-  vp,
-  value,
-  onChange,
-  disabled,
-  error,
-}: Props) {
+export function ParamValueEditor({ vp, value, onChange, disabled, error }: Props) {
   const locale = getLocaleTexts();
   const ui = locale.pages.dataViewer.editParams;
+  const { countries, error: countriesError, loading: countriesLoading } = useCountries();
 
   let control: React.ReactNode;
 
@@ -86,30 +95,49 @@ export function ParamValueEditor({
       );
       break;
 
-    case 'category':
+    case 'category': {
+      const isCountry = isCountryParam(vp.name);
+      const isClientType = isClientTypeParam(vp.name);
+      const countryLabels = new Map(countries.map((country) => [country.code, country.name]));
+      const options = isClientType ? [...CUSTOMER_TYPE_CATEGORIES] : (vp.categories ?? []);
+      const displayedOptions =
+        isCountry && countries.length > 0 ? countries.map((country) => country.code) : options;
+      const countryCatalogUnavailable =
+        isCountry && (countriesLoading || Boolean(countriesError) || countries.length === 0);
+
       control = (
         <div className="flex flex-col gap-2">
           <div className="flex gap-2">
             <Select
               value={(value as string | undefined) ?? ''}
               onValueChange={(v) => onChange(v === '' ? undefined : v)}
-              disabled={disabled}
+              disabled={disabled || countryCatalogUnavailable}
             >
               <SelectTrigger className="flex-1">
                 <SelectValue placeholder={ui.categoryPlaceholder} />
               </SelectTrigger>
               <SelectContent>
-                {(vp.categories ?? []).map((cat) => (
+                {displayedOptions.map((cat) => (
                   <SelectItem key={cat} value={cat}>
-                    {cat}
+                    {isCountry ? (countryLabels.get(cat) ?? cat) : cat}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
+          {isCountry && countriesLoading && (
+            <p className="text-xs text-muted-foreground">{ui.countriesLoading}</p>
+          )}
+          {isCountry && countriesError && (
+            <p className="text-xs text-destructive">{ui.countriesLoadError}</p>
+          )}
+          {isCountry && !countriesLoading && !countriesError && countries.length === 0 && (
+            <p className="text-xs text-destructive">{ui.countriesEmpty}</p>
+          )}
         </div>
       );
       break;
+    }
 
     default:
       return null;

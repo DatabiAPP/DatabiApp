@@ -3,16 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "npm --prefix ../../DATABI-SharedTypes run build",
     "dev": "next dev",
-    "prebuild": "npm --prefix ../../DATABI-SharedTypes run build",
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
     "test:report-filters": "node --test tests/reportAdvancedFiltersModal.test.cjs"
   },
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "file:../../DATABI-SharedTypes",
+    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.109",
     "@radix-ui/react-avatar": "^1.1.10",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",

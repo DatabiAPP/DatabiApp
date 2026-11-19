@@ -1,7 +1,7 @@
 ﻿'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Info, Sliders } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Info, Pencil, Sliders } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -13,9 +13,18 @@ import { updateRowParams } from '@/api/tableDataService';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
-import { getGeneralInfoSchema, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
+import {
+  COSTA_RICA_COUNTRY_CODE,
+  CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_LOCATION_PARAM,
+  CUSTOMER_TYPE_PARAM,
+  getGeneralInfoSchema,
+  getSuggestedClientType,
+  getTableAliasEntry,
+  type VirtualParam,
+} from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
+import { useCountries } from '@/hooks/useCountries';
 import {
   getLogicalExpressionsByName,
   hasLogicalOperation,
@@ -24,6 +33,7 @@ import {
 import { resolveOriginKey } from '@/config/visibleSchema';
 import type { IGeoAncestry } from '@/api/geoService';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import ModalFooter from './ModalFooter';
 import DetailField from './DetailField';
 
 type Tab = 'general' | 'params';
@@ -61,11 +71,70 @@ function hasValue(value: unknown): boolean {
   return str !== '' && str !== '-';
 }
 
+function hasClientTypeValue(value: unknown): value is string {
+  return typeof value === 'string' && hasValue(value);
+}
+
+function matchesParamName(actualName: string, expectedName: string): boolean {
+  return actualName.trim().toLowerCase() === expectedName.toLowerCase();
+}
+
+function isClientTypeParamName(name: string): boolean {
+  return matchesParamName(name, CUSTOMER_TYPE_PARAM) || matchesParamName(name, 'customerType');
+}
+
+function normalizeCountryCode(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  return value.trim().toUpperCase();
+}
+
 const GEO_PART_LABELS: Record<'provincia' | 'canton' | 'distrito', string> = {
   provincia: 'Provincia',
   canton: 'Cantón',
   distrito: 'Distrito',
 };
+
+type GeneralInfoItem =
+  | { kind: 'field'; key: string }
+  | { kind: 'param'; name: string }
+  | { kind: 'geoPart'; paramName: string; part: 'provincia' | 'canton' | 'distrito' };
+
+type CustomerInfoSectionKey = 'identification' | 'contact' | 'financial' | 'commercial';
+
+function getCustomerInfoSection(item: GeneralInfoItem): CustomerInfoSectionKey {
+  if (item.kind === 'geoPart') return 'contact';
+
+  const key = item.kind === 'field' ? item.key : item.name;
+  if (['Id', 'TimeCreated', 'Name', 'FullName', 'alias', 'economicGroup'].includes(key)) {
+    return 'identification';
+  }
+  if (
+    ['country', 'location', 'postalCode', 'Phone', 'Email', 'contact', 'observations'].includes(key)
+  ) {
+    return 'contact';
+  }
+  if (
+    [
+      'personalIdType',
+      'personalId',
+      'personalEmail',
+      'clientType',
+      'customerType',
+      'geoZone',
+      'segment',
+      'zone',
+      'route',
+      'category',
+      'executive',
+      'activeAnalysis',
+      'IsActive',
+      'Sublevel',
+    ].includes(key)
+  ) {
+    return 'commercial';
+  }
+  return 'financial';
+}
 
 /** Valor de un VirtualParam regular: prueba `row.virtualParams` (anidado) y cae al plano `row[name]`. */
 function getParamValue(row: Record<string, unknown> | null, name: string): unknown {
@@ -79,6 +148,14 @@ function needsFullWidth(parameter: VirtualParam): boolean {
   return parameter.parameterType === 'geolocation' || name === 'observations' || name === 'contact';
 }
 
+function shouldKeepHalfWidth(parameter: VirtualParam): boolean {
+  return parameter.name === 'VATRate' || parameter.name === 'clientMargin';
+}
+
+function isInventoryTrailingParameter(parameter: VirtualParam): boolean {
+  return parameter.name === 'VATRate' || parameter.name === 'clientMargin';
+}
+
 /**
  * Conserva la relación visual entre parámetros que forman una pareja.
  * Si uno de los dos necesita espacio adicional, ambos ocupan la fila completa.
@@ -86,7 +163,8 @@ function needsFullWidth(parameter: VirtualParam): boolean {
 function getParameterGridClass(parameters: VirtualParam[], index: number): string {
   const pairStart = index - (index % 2);
   const pair = parameters.slice(pairStart, pairStart + 2);
-  const isLastUnpaired = pair.length === 1;
+  const current = parameters[index];
+  const isLastUnpaired = pair.length === 1 && !shouldKeepHalfWidth(current);
   return isLastUnpaired || pair.some(needsFullWidth) ? 'sm:col-span-2' : '';
 }
 
@@ -98,8 +176,7 @@ function getGeoPartValue(
   part: 'provincia' | 'canton' | 'distrito'
 ): string | undefined {
   const params = row?.virtualParams as
-    | Record<string, Record<string, { nombre?: string }>>
-    | undefined;
+    Record<string, Record<string, { nombre?: string }>> | undefined;
   return params?.[paramName]?.[part]?.nombre;
 }
 
@@ -120,27 +197,47 @@ export function RowDetailModal({
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
   const editUi = pageTexts.editParams;
+  const { countries } = useCountries();
+  const isCustomerTable = tableName.trim().toLowerCase() === 'customer';
+  const isInventoryTable = tableName.trim().toLowerCase() === 'iteminventory';
+  const schemaTableName = isCustomerTable
+    ? 'Customer'
+    : isInventoryTable
+      ? 'ItemInventory'
+      : tableName;
 
   // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
   const [touchedParams, setTouchedParams] = useState<Set<string>>(new Set());
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   // Ancestry completo (provincia/cantón/distrito) de los params geolocation recién elegidos
   // en la cascada, para reflejarlos de inmediato en "Información General" tras guardar sin
   // esperar a que el backend los vuelva a resolver.
   const [resolvedGeoByParam, setResolvedGeoByParam] = useState<Record<string, IGeoAncestry>>({});
   const savedParamValuesRef = useRef<Record<string, unknown>>({});
+  const autoSuggestedClientTypeRef = useRef<string | undefined>(undefined);
+  const detailContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) setActiveTab('general');
+    if (!open) {
+      setActiveTab('general');
+      setIsEditing(false);
+    }
   }, [open]);
 
   // Curación de "Información General" para esta tabla (si existe); si no, se usa el
   // fallback genérico con todas las columnas visibles del schema.
   const origin = useMemo(() => resolveOriginKey(sourceKey), [sourceKey]);
-  const generalSpec = useMemo(() => getGeneralInfoSchema(origin, tableName), [origin, tableName]);
-  const aliasEntry = useMemo(() => getTableAliasEntry(origin, tableName), [origin, tableName]);
+  const generalSpec = useMemo(
+    () => getGeneralInfoSchema(origin, schemaTableName),
+    [origin, schemaTableName]
+  );
+  const aliasEntry = useMemo(
+    () => getTableAliasEntry(origin, schemaTableName),
+    [origin, schemaTableName]
+  );
 
   // Reinicia el estado de edición al abrir una fila distinta, o cuando llega la lista
   // de virtualParams (puede resolver después de que el modal ya esté abierto).
@@ -157,6 +254,8 @@ export function RowDetailModal({
     setTouchedParams(new Set());
     setFieldErrors({});
     setResolvedGeoByParam({});
+    setIsEditing(false);
+    autoSuggestedClientTypeRef.current = undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowKey, open, virtualParams]);
 
@@ -191,6 +290,14 @@ export function RowDetailModal({
     return resolved === name ? capitalize(name) : resolved;
   }
 
+  function formatParamValue(name: string, value: unknown): string {
+    if (matchesParamName(name, CUSTOMER_COUNTRY_PARAM) && typeof value === 'string') {
+      const countryCode = normalizeCountryCode(value);
+      return countries.find((country) => country.code === countryCode)?.name ?? formatValue(value);
+    }
+    return formatValue(value);
+  }
+
   const visibleColumns = columns.filter((col) => hasValue(row?.[col.key]));
   const logicalExpressionsByName = useMemo(
     () => getLogicalExpressionsByName(origin, tableName, virtualParams),
@@ -199,7 +306,17 @@ export function RowDetailModal({
   const generalItems = useMemo(() => {
     if (!generalSpec) return undefined;
 
-    const items = [...generalSpec];
+    const hasCanonicalClientType = generalSpec.some(
+      (item) => item.kind === 'param' && matchesParamName(item.name, CUSTOMER_TYPE_PARAM)
+    );
+    const items = generalSpec.filter(
+      (item) =>
+        !(
+          hasCanonicalClientType &&
+          item.kind === 'param' &&
+          matchesParamName(item.name, 'customerType')
+        )
+    );
     const includedParams = new Set(
       items.filter((item) => item.kind === 'param').map((item) => item.name)
     );
@@ -208,13 +325,111 @@ export function RowDetailModal({
     }
     return items;
   }, [generalSpec, logicalExpressionsByName]);
-  const editableVirtualParams = virtualParams.filter(
-    (param) => param.populationMethod !== 'logical_rule'
+  const editableVirtualParams = useMemo(
+    () => virtualParams.filter((param) => param.populationMethod !== 'logical_rule'),
+    [virtualParams]
   );
+  const countryParamName = useMemo(
+    () => virtualParams.find((param) => matchesParamName(param.name, CUSTOMER_COUNTRY_PARAM))?.name,
+    [virtualParams]
+  );
+  const clientTypeParamName = useMemo(
+    () =>
+      virtualParams.find((param) => matchesParamName(param.name, CUSTOMER_TYPE_PARAM))?.name ??
+      virtualParams.find((param) => matchesParamName(param.name, 'customerType'))?.name,
+    [virtualParams]
+  );
+  const locationParamName = useMemo(
+    () =>
+      virtualParams.find((param) => matchesParamName(param.name, CUSTOMER_LOCATION_PARAM))?.name,
+    [virtualParams]
+  );
+  const resolveCountryCode = useCallback(
+    (value: unknown): string | undefined => {
+      const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+      const nestedCountry =
+        record?.country && typeof record.country === 'object'
+          ? (record.country as Record<string, unknown>)
+          : null;
+      const rawValue =
+        typeof value === 'string'
+          ? value
+          : [
+              record?.code,
+              record?.countryCode,
+              record?.name,
+              nestedCountry?.code,
+              nestedCountry?.name,
+            ].find((candidate): candidate is string => typeof candidate === 'string');
+      if (!rawValue || rawValue.trim() === '') return undefined;
+      const normalizedValue = rawValue.trim().toUpperCase();
+      const countryByCode = countries.find(
+        (country) => country.code.trim().toUpperCase() === normalizedValue
+      );
+      if (countryByCode) return countryByCode.code;
+
+      const countryByName = countries.find(
+        (country) => country.name.trim().toLowerCase() === rawValue.trim().toLowerCase()
+      );
+      if (countryByName) return countryByName.code;
+
+      if (normalizedValue === 'COSTA RICA') return COSTA_RICA_COUNTRY_CODE;
+      return /^[A-Z]{2}$/.test(normalizedValue) ? normalizedValue : undefined;
+    },
+    [countries]
+  );
+  const orderedEditableVirtualParams = useMemo(() => {
+    if (!isInventoryTable) return editableVirtualParams;
+
+    const trailingNames = new Set(['VATRate', 'clientMargin']);
+    const trailingParams = editableVirtualParams.filter((param) => trailingNames.has(param.name));
+    const regularParams = editableVirtualParams.filter((param) => !trailingNames.has(param.name));
+    const orderedTrailingParams = ['VATRate', 'clientMargin']
+      .map((name) => trailingParams.find((param) => param.name === name))
+      .filter((param): param is VirtualParam => param !== undefined);
+
+    return [...regularParams, ...orderedTrailingParams];
+  }, [editableVirtualParams, isInventoryTable]);
+  const firstTrailingIndex = useMemo(
+    () =>
+      isInventoryTable ? orderedEditableVirtualParams.findIndex(isInventoryTrailingParameter) : -1,
+    [orderedEditableVirtualParams, isInventoryTable]
+  );
+  const inlineEditEnabled = isCustomerTable || isInventoryTable;
+  const generalInfoSections = useMemo(() => {
+    if (!generalItems) return undefined;
+    const itemsForDisplay = isEditing
+      ? generalItems.filter((item) => item.kind !== 'geoPart')
+      : generalItems;
+    if (!isCustomerTable) {
+      return [{ key: 'general', title: '', items: itemsForDisplay }];
+    }
+
+    const sectionTitles = pageTexts.customerInfoSections;
+    const sections: Array<{
+      key: CustomerInfoSectionKey;
+      title: string;
+      items: GeneralInfoItem[];
+    }> = [
+      { key: 'identification', title: sectionTitles.identification, items: [] },
+      { key: 'contact', title: sectionTitles.contact, items: [] },
+      { key: 'financial', title: sectionTitles.financial, items: [] },
+      { key: 'commercial', title: sectionTitles.commercial, items: [] },
+    ];
+
+    for (const item of itemsForDisplay) {
+      sections.find((section) => section.key === getCustomerInfoSection(item))?.items.push(item);
+    }
+
+    return sections.filter((section) => section.items.length > 0);
+  }, [generalItems, isCustomerTable, isEditing, pageTexts.customerInfoSections]);
 
   const hasPendingChanges = touchedParams.size > 0;
 
   const handleParamChange = (name: string, value: unknown) => {
+    if (isClientTypeParamName(name)) {
+      autoSuggestedClientTypeRef.current = undefined;
+    }
     setParamValues((prev) => ({ ...prev, [name]: value }));
     setTouchedParams((prev) => new Set(prev).add(name));
     setFieldErrors((prev) => {
@@ -225,10 +440,224 @@ export function RowDetailModal({
     });
   };
 
+  const handleCountryChange = (value: unknown) => {
+    if (!countryParamName) return;
+    const countryCode = resolveCountryCode(value);
+    if (!countryCode) return;
+    handleParamChange(countryParamName, countryCode);
+
+    if (!clientTypeParamName) return;
+
+    const currentClientType = paramValues[clientTypeParamName];
+    const autoSuggested = autoSuggestedClientTypeRef.current;
+    const canSuggest =
+      !hasClientTypeValue(currentClientType) ||
+      (typeof currentClientType === 'string' && currentClientType === autoSuggested);
+    const suggestion = getSuggestedClientType(countryCode);
+
+    if (canSuggest && suggestion) {
+      autoSuggestedClientTypeRef.current = suggestion;
+      setParamValues((prev) => ({ ...prev, [clientTypeParamName]: suggestion }));
+      setTouchedParams((prev) => new Set(prev).add(clientTypeParamName));
+    }
+  };
+
   const canSave = useMemo(
     () => hasPendingChanges && !saving && !!externalDbId && !!tableName && !!rowKey,
     [hasPendingChanges, saving, externalDbId, tableName, rowKey]
   );
+  const editableParamsByName = useMemo(() => {
+    const paramsByName = new Map<string, VirtualParam>();
+    for (const param of orderedEditableVirtualParams) {
+      if (!isClientTypeParamName(param.name)) {
+        paramsByName.set(param.name.trim().toLowerCase(), param);
+      }
+    }
+
+    const clientTypeParam = orderedEditableVirtualParams.find(
+      (param) => param.name === clientTypeParamName
+    );
+    if (clientTypeParam) {
+      paramsByName.set(CUSTOMER_TYPE_PARAM, clientTypeParam);
+    }
+
+    return paramsByName;
+  }, [clientTypeParamName, orderedEditableVirtualParams]);
+
+  const getEditingParamValue = (name: string): unknown => {
+    const actualParam = isClientTypeParamName(name)
+      ? virtualParams.find((param) => param.name === clientTypeParamName)
+      : virtualParams.find((param) => matchesParamName(param.name, name));
+    return paramValues[actualParam?.name ?? name];
+  };
+
+  useEffect(() => {
+    if (!countryParamName || !clientTypeParamName) return;
+
+    const currentCountry = paramValues[countryParamName];
+    const countryCode = resolveCountryCode(currentCountry);
+    const currentClientType = paramValues[clientTypeParamName];
+    const suggestion = getSuggestedClientType(countryCode);
+    if (!countryCode || !suggestion || hasClientTypeValue(currentClientType)) {
+      return;
+    }
+
+    const countryNeedsNormalization = currentCountry !== countryCode;
+    autoSuggestedClientTypeRef.current = suggestion;
+    setParamValues((prev) => ({
+      ...prev,
+      ...(countryNeedsNormalization ? { [countryParamName]: countryCode } : {}),
+      [clientTypeParamName]: suggestion,
+    }));
+    setTouchedParams((prev) => {
+      const next = new Set(prev);
+      if (countryNeedsNormalization) next.add(countryParamName);
+      next.add(clientTypeParamName);
+      return next;
+    });
+  }, [clientTypeParamName, countryParamName, paramValues, resolveCountryCode]);
+
+  const handleStartEditing = () => {
+    setIsEditing(true);
+    requestAnimationFrame(() => {
+      const firstControl = detailContentRef.current?.querySelector<HTMLElement>(
+        'input, textarea, button[role="combobox"]'
+      );
+      firstControl?.focus();
+    });
+  };
+
+  const handleCancelEditing = () => {
+    setParamValues({ ...savedParamValuesRef.current });
+    setTouchedParams(new Set());
+    setFieldErrors({});
+    setResolvedGeoByParam({});
+    setIsEditing(false);
+  };
+
+  const renderEditableParam = (param: VirtualParam) => (
+    <div className="flex flex-col gap-1.5">
+      {param.parameterType === 'geolocation' ? (
+        <GeoParamEditor
+          value={paramValues[param.name]}
+          onChange={(value) => handleParamChange(param.name, value)}
+          onResolvedChange={(ancestry) =>
+            setResolvedGeoByParam((prev) => {
+              if (!ancestry) {
+                const next = { ...prev };
+                delete next[param.name];
+                return next;
+              }
+              return { ...prev, [param.name]: ancestry };
+            })
+          }
+          disabled={
+            saving ||
+            !rowKey ||
+            (locationParamName === param.name &&
+              resolveCountryCode(paramValues[countryParamName ?? CUSTOMER_COUNTRY_PARAM]) !==
+                COSTA_RICA_COUNTRY_CODE)
+          }
+          error={fieldErrors[param.name]}
+        />
+      ) : (
+        <ParamValueEditor
+          vp={param}
+          value={
+            isClientTypeParamName(param.name) && !hasClientTypeValue(paramValues[param.name])
+              ? (getSuggestedClientType(
+                  resolveCountryCode(paramValues[countryParamName ?? CUSTOMER_COUNTRY_PARAM])
+                ) ?? paramValues[param.name])
+              : paramValues[param.name]
+          }
+          onChange={(value) =>
+            matchesParamName(param.name, CUSTOMER_COUNTRY_PARAM)
+              ? handleCountryChange(value)
+              : handleParamChange(param.name, value)
+          }
+          disabled={saving || !rowKey}
+          error={fieldErrors[param.name]}
+        />
+      )}
+      {countryParamName &&
+        param.parameterType === 'geolocation' &&
+        locationParamName === param.name &&
+        resolveCountryCode(paramValues[countryParamName ?? CUSTOMER_COUNTRY_PARAM]) !==
+          COSTA_RICA_COUNTRY_CODE && (
+          <p className="text-xs text-muted-foreground">{editUi.locationDisabledByCountry}</p>
+        )}
+    </div>
+  );
+
+  const renderGeneralItem = (item: GeneralInfoItem) => {
+    const value =
+      item.kind === 'field'
+        ? formatValue(row?.[item.key])
+        : item.kind === 'param'
+          ? formatParamValue(item.name, getEditingParamValue(item.name))
+          : formatValue(getGeoPartValue(row, item.paramName, item.part));
+    const label =
+      item.kind === 'field'
+        ? (aliasEntry?.fields?.[item.key] ?? capitalize(item.key))
+        : item.kind === 'param'
+          ? (aliasEntry?.paramAliases?.[item.name] ?? capitalize(item.name))
+          : GEO_PART_LABELS[item.part];
+    const itemKey =
+      item.kind === 'geoPart'
+        ? `${item.paramName}-${item.part}`
+        : item.kind === 'field'
+          ? item.key
+          : item.name;
+
+    const editableParam =
+      item.kind === 'param' && inlineEditEnabled
+        ? editableParamsByName.get(
+            isClientTypeParamName(item.name) ? CUSTOMER_TYPE_PARAM : item.name.trim().toLowerCase()
+          )
+        : undefined;
+
+    return (
+      <DetailField
+        key={itemKey}
+        value={isEditing && editableParam ? renderEditableParam(editableParam) : value}
+        label={
+          <>
+            {label}
+            {item.kind === 'param' && matchesParamName(item.name, CUSTOMER_LOCATION_PARAM) && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="inline-flex cursor-help text-muted-foreground"
+                    aria-label={editUi.locationDisabledByCountry}
+                  >
+                    <Info className="size-3.5" aria-hidden="true" />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{editUi.locationDisabledByCountry}</TooltipContent>
+              </Tooltip>
+            )}
+            {item.kind === 'param' &&
+              hasLogicalOperation(logicalExpressionsByName.get(item.name)) && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex text-muted-foreground" aria-label="Regla lógica">
+                      <Info className="size-3.5" aria-hidden="true" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {getLocalizedLogicalExpression(
+                      logicalExpressionsByName.get(item.name)!,
+                      sourceKey,
+                      tableName
+                    )}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+          </>
+        }
+      />
+    );
+  };
 
   const handleSave = async () => {
     if (!rowKey) return;
@@ -257,7 +686,7 @@ export function RowDetailModal({
           return next;
         });
         result.updated.forEach((name) => {
-          savedParamValuesRef.current[name] = paramValues[name];
+          savedParamValuesRef.current[name] = allSavedValues[name];
         });
         onSaved?.(allSavedValues);
       }
@@ -290,6 +719,7 @@ export function RowDetailModal({
         );
       } else if (result.updated.length > 0) {
         toast.success(editUi.saveSuccess);
+        if (inlineEditEnabled) setIsEditing(false);
       }
     } catch {
       setParamValues((prev) => ({ ...prev, ...savedParamValuesRef.current }));
@@ -303,107 +733,109 @@ export function RowDetailModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl h-[90vh] overflow-hidden w-[95vw] sm:w-full general-modal-container flex flex-col">
-        <div className="w-full overflow-x-hidden flex flex-col h-full">
+        <div
+          ref={detailContentRef}
+          className="w-full overflow-x-hidden flex flex-col flex-1 min-h-0"
+        >
           <DialogHeader>
             <DialogTitle className="sr-only">{pageTexts.detailModalTitle}</DialogTitle>
-            <SeccionTitleGroup title={pageTexts.detailModalTitle} Icon={FileText} />
+            <SeccionTitleGroup
+              title={pageTexts.detailModalTitle}
+              Icon={FileText}
+              action={
+                inlineEditEnabled && !isEditing ? (
+                  <ActionButton
+                    variant="outline"
+                    color="primary"
+                    icon={<Pencil className="size-4" />}
+                    onClick={handleStartEditing}
+                    disabled={!rowKey}
+                    type="button"
+                  >
+                    {pageTexts.editButton}
+                  </ActionButton>
+                ) : undefined
+              }
+            />
           </DialogHeader>
 
           <div className="flex flex-col gap-4 min-h-0 flex-1">
             {/* Tabs */}
-            <div className="flex gap-4 border-b">
-              <button
-                onClick={() => setActiveTab('general')}
-                className={`pb-2 text-sm font-medium transition-colors ${
-                  activeTab === 'general'
-                    ? 'border-b-2 border-primary text-primary'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {pageTexts.generalInfo}
-              </button>
-              <button
-                onClick={() => setActiveTab('params')}
-                className={`pb-2 text-sm font-medium transition-colors ${
-                  activeTab === 'params'
-                    ? 'border-b-2 border-primary text-primary'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {pageTexts.parameters}
-              </button>
-            </div>
+            {!inlineEditEnabled && (
+              <div className="flex gap-4 border-b">
+                <button
+                  onClick={() => setActiveTab('general')}
+                  className={`pb-2 text-sm font-medium transition-colors ${
+                    activeTab === 'general'
+                      ? 'border-b-2 border-primary text-primary'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {pageTexts.generalInfo}
+                </button>
+                <button
+                  onClick={() => setActiveTab('params')}
+                  className={`pb-2 text-sm font-medium transition-colors ${
+                    activeTab === 'params'
+                      ? 'border-b-2 border-primary text-primary'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {pageTexts.parameters}
+                </button>
+              </div>
+            )}
 
             {/* Tab: Información General */}
             {activeTab === 'general' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
-                {generalItems
-                  ? generalItems.map((item) => {
-                      const value =
-                        item.kind === 'field'
-                          ? formatValue(row?.[item.key])
-                          : item.kind === 'param'
-                            ? formatValue(paramValues[item.name])
-                            : formatValue(getGeoPartValue(row, item.paramName, item.part));
-                      const label =
-                        item.kind === 'field'
-                          ? (aliasEntry?.fields?.[item.key] ?? capitalize(item.key))
-                          : item.kind === 'param'
-                            ? (aliasEntry?.paramAliases?.[item.name] ?? capitalize(item.name))
-                            : GEO_PART_LABELS[item.part];
-                      const itemKey =
-                        item.kind === 'geoPart'
-                          ? `${item.paramName}-${item.part}`
-                          : item.kind === 'field'
-                            ? item.key
-                            : item.name;
-                      return (
-                        <DetailField key={itemKey} value={value} label={
-                          <>
-                            {label}
-                            {item.kind === 'param' &&
-                              hasLogicalOperation(logicalExpressionsByName.get(item.name)) && (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <span
-                                      className="inline-flex text-muted-foreground"
-                                      aria-label="Regla lógica"
-                                    >
-                                      <Info className="size-3.5" aria-hidden="true" />
-                                    </span>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">
-                                    {getLocalizedLogicalExpression(
-                                      logicalExpressionsByName.get(item.name)!,
-                                      sourceKey,
-                                      tableName
-                                    )}
-                                  </TooltipContent>
-                                </Tooltip>
-                              )}
-                          </>
-                        } />
-                      );
-                    })
-                  : visibleColumns.map((col) => (
+              <div className="min-h-0 overflow-y-auto">
+                {inlineEditEnabled && !rowKey && (
+                  <p
+                    className={`mb-3 text-xs ${
+                      rowKeyLoading ? 'text-muted-foreground' : 'text-destructive'
+                    }`}
+                  >
+                    {rowKeyLoading ? editUi.loadingRowKey : editUi.noRowKey}
+                  </p>
+                )}
+                {generalInfoSections ? (
+                  <div className="flex flex-col gap-6">
+                    {generalInfoSections.map((section) => (
+                      <section key={section.key} className="space-y-3">
+                        {section.title && (
+                          <h3 className="border-b pb-2 text-sm font-semibold text-foreground">
+                            {section.title}
+                          </h3>
+                        )}
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {section.items.map(renderGeneralItem)}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {visibleColumns.map((col) => (
                       <DetailField
                         key={col.key}
                         label={fieldLabel(col.key, capitalize(col.label))}
                         value={formatValue(row?.[col.key])}
                       />
                     ))}
-                {!generalItems && visibleColumns.length === 0 && (
-                  <p className="col-span-2 text-sm text-muted-foreground">
-                    {pageTexts.noAdditionalFields}
-                  </p>
+                    {visibleColumns.length === 0 && (
+                      <p className="col-span-2 text-sm text-muted-foreground">
+                        {pageTexts.noAdditionalFields}
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             )}
 
             {/* Tab: Parámetros (editable) */}
-            {activeTab === 'params' && (
+            {!inlineEditEnabled && activeTab === 'params' && (
               <div className="flex flex-col flex-1 min-h-0">
-                {editableVirtualParams.length === 0 ? (
+                {orderedEditableVirtualParams.length === 0 ? (
                   <div className="flex flex-col flex-1 items-center justify-center">
                     <EmptyState text={pageTexts.noConfiguredParams} icon={<Sliders />} />
                   </div>
@@ -411,19 +843,26 @@ export function RowDetailModal({
                   <>
                     {!rowKey && (
                       <p
-                        className={`text-xs mb-2 ${rowKeyLoading ? 'text-muted-foreground' : 'text-destructive'}`}
+                        className={`text-xs mb-2 ${
+                          rowKeyLoading ? 'text-muted-foreground' : 'text-destructive'
+                        }`}
                       >
                         {rowKeyLoading ? editUi.loadingRowKey : editUi.noRowKey}
                       </p>
                     )}
                     <div className="grid grid-cols-1 content-start sm:grid-cols-2 gap-4 overflow-y-auto p-1 min-h-0 flex-1">
-                      {editableVirtualParams.map((vp, index) => {
+                      {orderedEditableVirtualParams.map((vp, index) => {
+                        const startsFinalRow =
+                          firstTrailingIndex >= 0 && index === firstTrailingIndex;
                         return (
                           // key incluye rowKey para remontar los editores y resetear su estado
                           // interno de cascada geo al cambiar de fila.
                           <div
                             key={`${rowKey ?? 'pending'}-${vp.id}`}
-                            className={`flex flex-col gap-1.5 ${getParameterGridClass(editableVirtualParams, index)}`}
+                            className={`flex flex-col gap-1.5 ${getParameterGridClass(
+                              orderedEditableVirtualParams,
+                              index
+                            )} ${startsFinalRow ? 'sm:col-start-1' : ''}`}
                           >
                             <Label className="flex items-center gap-1.5">
                               {paramLabel(vp.name)}
@@ -459,7 +898,7 @@ export function RowDetailModal({
                       })}
                     </div>
 
-                    {editableVirtualParams.length > 0 && (
+                    {orderedEditableVirtualParams.length > 0 && (
                       <div className="flex justify-end pt-4 mt-auto">
                         <ActionButton
                           variant="primary"
@@ -479,6 +918,17 @@ export function RowDetailModal({
             )}
           </div>
         </div>
+        {inlineEditEnabled && isEditing && (
+          <ModalFooter
+            primaryText={saving ? editUi.savingButton : editUi.saveButton}
+            secondaryText={locale.common.cancel}
+            onPrimary={handleSave}
+            onSecondary={handleCancelEditing}
+            secondaryDisabled={saving}
+            primaryDisabled={!canSave}
+            primaryLoading={saving}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

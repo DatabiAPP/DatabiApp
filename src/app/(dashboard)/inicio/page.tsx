@@ -1,7 +1,16 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { RefreshCw, Table2, List, Download, Upload, FileSpreadsheet, ListPlus } from 'lucide-react';
+import {
+  RefreshCw,
+  Table2,
+  List,
+  Download,
+  Upload,
+  FileSpreadsheet,
+  ListPlus,
+  Columns3,
+} from 'lucide-react';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -17,6 +26,7 @@ import { updateCachedRow, invalidateCache } from '@/store/tableViewerSlice';
 import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
+import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
@@ -29,6 +39,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
+import { ColumnVisibilityModal } from '@/components/columnVisibility/ColumnVisibilityModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
 import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
@@ -58,6 +69,7 @@ function DataViewerPageContent() {
   const [selectedDbId, setSelectedDbId] = useState<string>('');
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
+  const [columnVisibilityModalOpen, setColumnVisibilityModalOpen] = useState(false);
 
   // Estado del modal de detalle de fila
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -116,6 +128,11 @@ function DataViewerPageContent() {
     limit: ITEMS_PER_PAGE,
   });
   const applyTableSearch = viewerResult.search;
+  const columnPreference = useColumnVisibilityPreference({
+    viewType: 'table',
+    externalDbId: selectedDbId,
+    viewKey: resolvedTableName,
+  });
 
   // Handlers
   const handleDbChange = useCallback((dbId: string) => {
@@ -318,7 +335,7 @@ function DataViewerPageContent() {
   // La mayoría de las tablas de @ikxvxn/databi-sharedtypes todavía no tienen curados sus campos
   // visibles (solo Customer/Vendor/ItemInventory los tienen); si ninguna quedó marcada,
   // mostramos todas las columnas para no dejar la tabla vacía (solo con el ícono de detalle).
-  const visibleColumns = useMemo(() => {
+  const defaultVisibleColumns = useMemo(() => {
     if (!selectedDb || !selectedTableName) return viewerResult.columns;
     const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
     const tableInfo = getTableInfo(origin, selectedTableName);
@@ -339,6 +356,41 @@ function DataViewerPageContent() {
     );
     return curated.length > 0 ? curated : viewerResult.columns;
   }, [viewerResult.columns, selectedDb, selectedTableName]);
+
+  const visibleColumns = useMemo(() => {
+    const hiddenKeys = new Set(columnPreference.hiddenColumnKeys ?? []);
+    const configuredColumns = defaultVisibleColumns.filter(column => !hiddenKeys.has(column.key));
+    return configuredColumns.length > 0 ? configuredColumns : defaultVisibleColumns.slice(0, 1);
+  }, [columnPreference.hiddenColumnKeys, defaultVisibleColumns]);
+
+  const columnOptions = useMemo(
+    () => defaultVisibleColumns.map(column => ({ value: column.key, label: column.label })),
+    [defaultVisibleColumns]
+  );
+
+  const selectedColumnKeys = useMemo(() => {
+    const hiddenKeys = new Set(columnPreference.hiddenColumnKeys ?? []);
+    const selected = columnOptions
+      .filter(option => !hiddenKeys.has(option.value))
+      .map(option => option.value);
+    return selected.length > 0 ? selected : columnOptions.slice(0, 1).map(option => option.value);
+  }, [columnOptions, columnPreference.hiddenColumnKeys]);
+
+  const handleColumnVisibilityApply = useCallback(
+    (selectedKeys: string[]) => {
+      const selectedKeySet = new Set(selectedKeys);
+      columnPreference.save(
+        defaultVisibleColumns
+          .map(column => column.key)
+          .filter(columnKey => !selectedKeySet.has(columnKey))
+      );
+    },
+    [columnPreference, defaultVisibleColumns]
+  );
+
+  const handleColumnVisibilityReset = useCallback(() => {
+    void columnPreference.reset().catch(() => undefined);
+  }, [columnPreference]);
 
   const columnLayoutKey = useMemo(
     () => JSON.stringify([
@@ -364,6 +416,13 @@ function DataViewerPageContent() {
               </ActionButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                disabled={!columnOptions.length || columnPreference.loading}
+                onSelect={() => setColumnVisibilityModalOpen(true)}
+              >
+                <Columns3 className="size-4 stroke-[1.5]" />
+                {common.columnVisibility.title}
+              </DropdownMenuItem>
               <ColumnSizingMenu
                 labels={common}
                 disabled={!visibleColumns.length}
@@ -503,6 +562,17 @@ function DataViewerPageContent() {
           </div>
         )}
       </Card>
+
+      <ColumnVisibilityModal
+        open={columnVisibilityModalOpen}
+        onOpenChange={setColumnVisibilityModalOpen}
+        options={columnOptions}
+        selectedValues={selectedColumnKeys}
+        onApply={handleColumnVisibilityApply}
+        onReset={handleColumnVisibilityReset}
+        labels={common.columnVisibility}
+        loading={columnPreference.loading}
+      />
 
       {/* Modal de detalle de fila */}
       {detailRow && (

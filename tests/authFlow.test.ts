@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { OAuth2Client } from 'google-auth-library';
+
+process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
+process.env.ENCRYPTION_IV ??= '00'.repeat(16);
+process.env.GOOGLE_CLIENT_ID = 'test-google-client';
+process.env.GOOGLE_ALLOWED_DOMAIN = 'example.com';
+
+const { User } = await import('../models/userModel.js');
+const { issueVerificationEmail, verifyEmailToken } = await import(
+  '../services/emailVerificationService.js'
+);
+const { requestPasswordReset } = await import('../services/passwordResetService.js');
+const { handleGoogleCallback } = await import('../services/authService.js');
+const { hashVerificationToken, RESEND_COOLDOWN_MS } = await import('../utils/emailVerification.js');
+const { setMailTransport } = await import('../utils/mailer.js');
+const { getServerTexts } = await import('../i18n/index.js');
+
+async function withDatabase<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const server = await MongoMemoryServer.create();
+  await mongoose.connect(server.getUri(), { dbName: name });
+  try {
+    return await fn();
+  } finally {
+    await mongoose.disconnect();
+    await server.stop();
+  }
+}
+
+function extractToken(text: string): string {
+  const token = /#token=([A-Za-z0-9_-]{43})/.exec(text)?.[1];
+  assert.ok(token, 'el correo debe contener el token en el fragmento de la URL');
+  return token;
+}
+
+test('verificación: envía, respeta cooldown, permite reintento tras fallo y consume una sola vez', async () => {
+  await withDatabase('email_verification_flow', async () => {
+    const sent: Array<{ text: string }> = [];
+    setMailTransport(async message => {
+      sent.push({ text: message.text });
+    });
+    try {
+      const user = await User.create({
+        name: 'Usuario de prueba',
+        email: 'verification@example.com',
+        passwordHash: 'hash',
+        provider: 'local',
+        companyIds: [],
+        emailVerified: false,
+      });
+
+      assert.equal(await issueVerificationEmail(String(user._id)), true);
+      assert.equal(await issueVerificationEmail(String(user._id)), false);
+      assert.equal(sent.length, 1);
+
+      const firstState = await User.findById(user._id).lean();
+      assert.ok(firstState?.emailVerification?.tokenHash);
+      assert.ok(firstState?.emailVerification?.expiresAt);
+      assert.notEqual(firstState.emailVerification.tokenHash, extractToken(sent[0].text));
+
+      setMailTransport(async () => {
+        throw new Error('transport unavailable');
+      });
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { 'emailVerification.sentAt': new Date(Date.now() - RESEND_COOLDOWN_MS - 1) } }
+      );
+      await assert.rejects(issueVerificationEmail(String(user._id)), /transport unavailable/);
+      const failedState = await User.findById(user._id).lean();
+      assert.equal(failedState?.emailVerification?.sentAt, undefined);
+
+      setMailTransport(async message => {
+        sent.push({ text: message.text });
+      });
+      assert.equal(await issueVerificationEmail(String(user._id)), true);
+      const token = extractToken(sent[1].text);
+      assert.equal(hashVerificationToken(token).length, 64);
+
+      await verifyEmailToken(token);
+      const verified = await User.findById(user._id).lean();
+      assert.equal(verified?.emailVerified, true);
+      await assert.rejects(verifyEmailToken(token), error => {
+        assert.equal((error as { code?: string }).code, 'AUTH_VERIFICATION_TOKEN_INVALID');
+        return true;
+      });
+    } finally {
+      setMailTransport(null);
+    }
+  });
+});
+
+test('recuperación: no envía a cuentas inexistentes ni OAuth-only y conserva un envío genérico', async () => {
+  await withDatabase('password_reset_flow', async () => {
+    const sent: string[] = [];
+    setMailTransport(async message => {
+      sent.push(message.to);
+    });
+    try {
+      await User.create([
+        {
+          name: 'Usuario local',
+          email: 'reset@example.com',
+          passwordHash: 'hash',
+          provider: 'local',
+          companyIds: [],
+          emailVerified: true,
+        },
+        {
+          name: 'Usuario Google',
+          email: 'google@example.com',
+          passwordHash: null,
+          provider: 'google',
+          companyIds: [],
+          emailVerified: true,
+        },
+      ]);
+
+      await requestPasswordReset('missing@example.com');
+      await requestPasswordReset('google@example.com');
+      assert.deepEqual(sent, []);
+
+      await requestPasswordReset('reset@example.com');
+      await requestPasswordReset('reset@example.com');
+      assert.deepEqual(sent, ['reset@example.com']);
+    } finally {
+      setMailTransport(null);
+    }
+  });
+});
+
+test('Google: rechaza correo no verificado, dominio no permitido y usuario no provisionado; vincula uno existente', async () => {
+  const originalGetToken = OAuth2Client.prototype.getToken;
+  const originalVerifyIdToken = OAuth2Client.prototype.verifyIdToken;
+  let payload = {
+    sub: 'google-user-1',
+    email: 'person@example.com',
+    email_verified: true,
+    name: 'Persona Google',
+  };
+  OAuth2Client.prototype.getToken = async function () {
+    return { tokens: { id_token: 'test-id-token' } };
+  } as typeof OAuth2Client.prototype.getToken;
+  OAuth2Client.prototype.verifyIdToken = async function () {
+    return { getPayload: () => payload };
+  } as typeof OAuth2Client.prototype.verifyIdToken;
+
+  try {
+    await withDatabase('google_auth_flow', async () => {
+      const texts = getServerTexts();
+
+      payload = { ...payload, email_verified: false };
+      await assert.rejects(handleGoogleCallback('code'), error => {
+        assert.equal((error as { status?: number }).status, 403);
+        assert.equal((error as { message?: string }).message, texts.AUTH_GOOGLE_EMAIL_UNVERIFIED);
+        return true;
+      });
+
+      payload = { ...payload, email: 'person@other.example', email_verified: true };
+      await assert.rejects(handleGoogleCallback('code'), error => {
+        assert.equal((error as { status?: number }).status, 403);
+        assert.equal((error as { message?: string }).message, texts.AUTH_DOMAIN_NOT_ALLOWED);
+        return true;
+      });
+
+      payload = { ...payload, email: 'person@example.com' };
+      await assert.rejects(handleGoogleCallback('code'), error => {
+        assert.equal((error as { status?: number }).status, 403);
+        assert.equal((error as { message?: string }).message, texts.AUTH_USER_NOT_PROVISIONED);
+        return true;
+      });
+
+      const user = await User.create({
+        name: 'Persona provisionada',
+        email: 'person@example.com',
+        passwordHash: 'hash',
+        provider: 'local',
+        companyIds: [],
+        emailVerified: true,
+      });
+      const response = await handleGoogleCallback('code');
+      assert.equal(response.ok, true);
+      const linked = await User.findById(user._id).lean();
+      assert.equal(linked?.googleId, 'google-user-1');
+      assert.equal(linked?.provider, 'google');
+    });
+  } finally {
+    OAuth2Client.prototype.getToken = originalGetToken;
+    OAuth2Client.prototype.verifyIdToken = originalVerifyIdToken;
+  }
+});

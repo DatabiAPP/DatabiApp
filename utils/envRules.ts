@@ -7,14 +7,14 @@ export const RECOMMENDED_IN_PRODUCTION = [
   'TENANT_CLUSTER_URI',
   'GEO_MONGO_URI',
   'FRONTEND_BASE_URL',
-  'RESEND_API_KEY',
-  'EMAIL_FROM',
   'CRON_SECRET',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
   'GOOGLE_REDIRECT_URI',
   'BLOB_READ_WRITE_TOKEN',
 ] as const;
+
+const REQUIRED_IN_PRODUCTION = ['RESEND_API_KEY', 'EMAIL_FROM'] as const;
 
 const HEX = /^[0-9a-fA-F]+$/;
 
@@ -23,6 +23,12 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): string[] {
 
   for (const name of REQUIRED) {
     if (!env[name]?.trim()) errors.push(`${name} no está definida`);
+  }
+
+  if (env.NODE_ENV === 'production') {
+    for (const name of REQUIRED_IN_PRODUCTION) {
+      if (!env[name]?.trim()) errors.push(`${name} es obligatoria en producción`);
+    }
   }
 
   // AES-256-CBC: clave de 32 bytes (64 hex) e IV de 16 bytes (32 hex).

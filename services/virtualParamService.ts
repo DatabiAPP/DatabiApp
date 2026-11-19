@@ -8,7 +8,16 @@ import type {
   ITablexParamsSuggestions,
   LogicalRuleExpression,
 } from '@ikxvxn/databi-sharedtypes';
-import { getTableAliasEntry, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
+import {
+  COSTA_RICA_COUNTRY_CODE,
+  CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_LOCATION_PARAM,
+  CUSTOMER_TABLE_NAME,
+  CUSTOMER_TYPE_PARAM,
+  getSuggestedClientType,
+  getTableAliasEntry,
+  VirtualPopulationMethodEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import VirtualParamModel from '../models/virtualParamModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
@@ -29,6 +38,7 @@ import {
 } from '../utils/fileUtils.js';
 import { validateDefaultValue, isValidExcelCellValue } from '../utils/paramValidationUtils.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
+import { isActiveCountryCode, listActiveCountryCodes } from './countryService.js';
 import {
   getParamColumnStrategy,
   createBuildContext,
@@ -42,6 +52,10 @@ import {
 } from '../utils/logicalRuleMetadata.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
+
+function matchesParamName(actualName: string, expectedName: string): boolean {
+  return actualName.trim().toLowerCase() === expectedName.toLowerCase();
+}
 
 type DefaultParamConfig = {
   name: string;
@@ -753,6 +767,11 @@ export const generateAllParamsTemplate = async (
     String(externalDb.typeOfOrigin)
   );
   const effectiveDefaultParams = getEffectiveDefaultParams(defaultParams, persistedParams);
+  const activeCountryCodes =
+    tableName === CUSTOMER_TABLE_NAME ? await listActiveCountryCodes() : [];
+  const templateParams = effectiveDefaultParams.map(param =>
+    param.name === CUSTOMER_COUNTRY_PARAM ? { ...param, categories: activeCountryCodes } : param
+  );
 
   const refColumns = buildAliasedTableColumns(
     table,
@@ -777,7 +796,7 @@ export const generateAllParamsTemplate = async (
   const ctx = createBuildContext(workbook);
 
   const { allColumns, applyAllValidations } = buildParamColumns(
-    effectiveDefaultParams,
+    templateParams,
     refColumns.length,
     ctx,
     geoCache,
@@ -804,7 +823,7 @@ export const generateAllParamsTemplate = async (
     const rowData: Record<string, unknown> = {};
     for (const col of refColumns) rowData[col.key] = row[col.key] ?? '';
     for (const col of allColumns) {
-      const dp = effectiveDefaultParams.find(p => p.name === col.key);
+      const dp = templateParams.find(p => p.name === col.key);
       if (dp?.parameterType === 'geolocation') {
         const geoVal = row[col.key] as { districtId?: number } | undefined;
         rowData[col.key] = geoVal?.districtId ?? '';
@@ -859,6 +878,13 @@ export const processAllParamsUpload = async (
     String(externalDb.typeOfOrigin)
   );
   const effectiveDefaultParams = getEffectiveDefaultParams(defaultParams, persistedParams);
+  const activeCountryCodes =
+    tableName === CUSTOMER_TABLE_NAME ? new Set(await listActiveCountryCodes()) : undefined;
+  const uploadParams = effectiveDefaultParams.map(param =>
+    param.name === CUSTOMER_COUNTRY_PARAM
+      ? { ...param, categories: Array.from(activeCountryCodes ?? []) }
+      : param
+  );
 
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
@@ -883,7 +909,7 @@ export const processAllParamsUpload = async (
 
   const result: AllParamsUploadResult = { processed: [], errors: [] };
 
-  for (const dp of effectiveDefaultParams) {
+  for (const dp of uploadParams) {
     try {
       // Asegurar que el VirtualParam existe (crea o reutiliza en estado configuring/error).
       const virtualParam = await createVirtualParam(
@@ -948,9 +974,21 @@ export const processAllParamsUpload = async (
           const paramValue = row.getCell(colIdx!).value;
           if (getExcelCellText(paramValue) === '') return; // omitir silenciosamente
 
-          if (
-            !isValidExcelCellValue(paramValue, dp.parameterType!, dp.categories, dp.discreteCount)
-          ) {
+          const normalizedCountryValue = getExcelCellText(paramValue).trim().toUpperCase();
+          const isValidCountry =
+            dp.name === CUSTOMER_COUNTRY_PARAM &&
+            activeCountryCodes !== undefined &&
+            activeCountryCodes.has(normalizedCountryValue);
+          const isValidValue =
+            dp.name === CUSTOMER_COUNTRY_PARAM
+              ? isValidCountry
+              : isValidExcelCellValue(
+                  paramValue,
+                  dp.parameterType!,
+                  dp.categories,
+                  dp.discreteCount
+                );
+          if (!isValidValue) {
             invalidRows.push(rowNumber);
             return;
           }
@@ -958,7 +996,12 @@ export const processAllParamsUpload = async (
           operations.push({
             updateOne: {
               filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
-              update: { $set: { [dp.name!]: paramValue } },
+              update: {
+                $set: {
+                  [dp.name!]:
+                    dp.name === CUSTOMER_COUNTRY_PARAM ? normalizedCountryValue : paramValue,
+                },
+              },
               upsert: false,
             },
           });
@@ -1063,6 +1106,15 @@ export const updateRowParamValues = async (
     String(externalDb.typeOfOrigin)
   );
   const paramsByName = new Map(virtualParams.map(vp => [vp.name, vp]));
+  const countryParamName = virtualParams.find(param =>
+    matchesParamName(param.name, CUSTOMER_COUNTRY_PARAM)
+  )?.name;
+  const clientTypeParamName =
+    virtualParams.find(param => matchesParamName(param.name, CUSTOMER_TYPE_PARAM))?.name ??
+    virtualParams.find(param => matchesParamName(param.name, 'customerType'))?.name;
+  const locationParamName = virtualParams.find(param =>
+    matchesParamName(param.name, CUSTOMER_LOCATION_PARAM)
+  )?.name;
   const aliasEntry = getTableAliasEntry(
     resolveOriginKey(String(externalDb.typeOfOrigin)),
     tableName,
@@ -1072,6 +1124,29 @@ export const updateRowParamValues = async (
     Object.entries(aliasEntry?.paramAliases ?? {}).map(([name, alias]) => [alias, name])
   );
 
+  const existingRow = await dataModel
+    .findOne({ [uniqueKeyParam.name]: rowKey })
+    .select(
+      `${countryParamName ?? CUSTOMER_COUNTRY_PARAM} ${clientTypeParamName ?? CUSTOMER_TYPE_PARAM}`
+    )
+    .lean()
+    .exec();
+  const canonicalValues = new Map<string, unknown>();
+  for (const [inputParamName, rawValue] of Object.entries(values)) {
+    const canonicalName = paramsByName.has(inputParamName)
+      ? inputParamName
+      : paramNameByAlias.get(inputParamName);
+    if (canonicalName) canonicalValues.set(canonicalName, rawValue);
+  }
+
+  const normalizeCountryCode = (value: unknown): unknown =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value;
+  const existingCountry = normalizeCountryCode(
+    existingRow?.[countryParamName ?? CUSTOMER_COUNTRY_PARAM]
+  );
+  const effectiveCountry = normalizeCountryCode(
+    canonicalValues.get(countryParamName ?? CUSTOMER_COUNTRY_PARAM) ?? existingCountry
+  );
   const setOps: Record<string, unknown> = {};
   const result: RowParamUpdateResult = { updated: [], errors: [], values: {} };
 
@@ -1100,7 +1175,32 @@ export const updateRowParamValues = async (
     }
 
     try {
-      if (vp.parameterType === 'geolocation') {
+      if (
+        countryParamName !== undefined &&
+        matchesParamName(canonicalParamName, CUSTOMER_COUNTRY_PARAM)
+      ) {
+        const countryCode = typeof rawValue === 'string' ? rawValue.trim().toUpperCase() : rawValue;
+        assertOrThrow(await isActiveCountryCode(countryCode), 400, t.ERR_COUNTRY_INVALID);
+        setOps[canonicalParamName] = countryCode;
+      } else if (
+        locationParamName !== undefined &&
+        matchesParamName(canonicalParamName, CUSTOMER_LOCATION_PARAM)
+      ) {
+        assertOrThrow(
+          effectiveCountry === COSTA_RICA_COUNTRY_CODE,
+          400,
+          t.ERR_LOCATION_COUNTRY_RESTRICTED
+        );
+        if (!geoCacheLoaded) {
+          await geoCache.ensureLoaded();
+          geoCacheLoaded = true;
+        }
+        const districtId = Number(rawValue);
+        assertOrThrow(!isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
+        const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
+        assertOrThrow(geoRef, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
+        setOps[canonicalParamName] = geoRef;
+      } else if (vp.parameterType === 'geolocation') {
         if (!geoCacheLoaded) {
           await geoCache.ensureLoaded();
           geoCacheLoaded = true;
@@ -1120,6 +1220,25 @@ export const updateRowParamValues = async (
         paramName: canonicalParamName,
         message: (err as { message?: string })?.message ?? 'Valor inválido',
       });
+    }
+  }
+
+  if (
+    countryParamName !== undefined &&
+    setOps[countryParamName] !== undefined &&
+    clientTypeParamName !== undefined &&
+    !canonicalValues.has(clientTypeParamName)
+  ) {
+    const currentClientType = existingRow?.[clientTypeParamName];
+    const hasCurrentClientType =
+      currentClientType !== null &&
+      currentClientType !== undefined &&
+      String(currentClientType).trim() !== '' &&
+      String(currentClientType).trim() !== '-';
+    const suggestedClientType = getSuggestedClientType(setOps[countryParamName]);
+    if (!hasCurrentClientType && suggestedClientType) {
+      setOps[clientTypeParamName] = suggestedClientType;
+      result.updated.push(clientTypeParamName);
     }
   }
 

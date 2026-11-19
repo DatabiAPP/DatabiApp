@@ -39,7 +39,8 @@ export const es = {
   LOGICAL_RULE_SUM: 'Solo se admite sum(Tabla.campo)',
   LOGICAL_RULE_SUM_REFERENCE: 'sum debe recibir una referencia Tabla.campo',
   LOGICAL_RULE_SUM_FIELD: 'La referencia de sum contiene un nombre inválido',
-  LOGICAL_RULE_AGGREGATE: 'Las expresiones agregadas solo admiten números, operaciones y sum(Tabla.campo)',
+  LOGICAL_RULE_AGGREGATE:
+    'Las expresiones agregadas solo admiten números, operaciones y sum(Tabla.campo)',
   LOGICAL_RULE_CYCLE: (field: string) => `Dependencia circular en ${field}`,
 
   // VirtualParams
@@ -69,6 +70,9 @@ export const es = {
   VIRTUALPARAM_VALUES_REQUIRED: 'Se requiere al menos un valor de parámetro para actualizar',
   VIRTUALPARAM_ROW_NOT_FOUND: (rowKey: string) => `No se encontró la fila con clave "${rowKey}"`,
   VIRTUALPARAM_NO_VALID_VALUES_ROW: 'Ninguno de los valores enviados es válido para esta fila',
+  ERR_COUNTRY_INVALID: 'El país seleccionado no es válido o está inactivo',
+  ERR_LOCATION_COUNTRY_RESTRICTED:
+    'Provincia, cantón y distrito solo están disponibles para Costa Rica',
 
   // Validación de defaultValue de parámetros enriquecidos
   ERR_INVALID_DEFAULT_VALUE_NUMERIC_CONTINUOUS: 'El valor por defecto debe ser un número válido',
@@ -164,23 +168,32 @@ export const es = {
   AUTH_CODE_REQUIRED: 'Código de autorización requerido',
   AUTH_DOMAIN_NOT_ALLOWED: 'El dominio de tu cuenta no está autorizado para acceder a Databi',
   AUTH_USER_NOT_PROVISIONED: 'Tu cuenta no ha sido habilitada. Contacta al administrador.',
-  AUTH_OAUTH_STATE_INVALID: 'La solicitud de inicio de sesión no es válida o expiró. Intenta de nuevo.',
+  AUTH_OAUTH_STATE_INVALID:
+    'La solicitud de inicio de sesión no es válida o expiró. Intenta de nuevo.',
   AUTH_INPUT_INVALID: 'Los datos enviados no son válidos',
-  AUTH_EMAIL_NOT_VERIFIED: 'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.',
-  AUTH_VERIFICATION_TOKEN_INVALID: 'El enlace de verificación no es válido, ya fue usado o venció. Si tu cuenta ya está verificada, inicia sesión; si no, solicita uno nuevo.',
-  AUTH_VERIFICATION_RESENT: 'Si existe una cuenta pendiente de verificar con ese correo, enviamos un nuevo enlace.',
-  AUTH_RESET_TOKEN_INVALID: 'El enlace para restablecer la contraseña no es válido, ya fue usado o venció. Solicita uno nuevo.',
-  AUTH_RESET_REQUESTED: 'Si existe una cuenta con ese correo, enviamos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada.',
+  AUTH_EMAIL_NOT_VERIFIED:
+    'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.',
+  AUTH_VERIFICATION_TOKEN_INVALID:
+    'El enlace de verificación no es válido, ya fue usado o venció. Si tu cuenta ya está verificada, inicia sesión; si no, solicita uno nuevo.',
+  AUTH_VERIFICATION_RESENT:
+    'Si existe una cuenta pendiente de verificar con ese correo, enviamos un nuevo enlace.',
+  AUTH_RESET_TOKEN_INVALID:
+    'El enlace para restablecer la contraseña no es válido, ya fue usado o venció. Solicita uno nuevo.',
+  AUTH_RESET_REQUESTED:
+    'Si existe una cuenta con ese correo, enviamos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada.',
   AUTH_PASSWORD_REUSED: 'La contraseña nueva no puede ser igual a la actual.',
-  AUTH_MAIL_UNAVAILABLE: 'El envío de correos no está disponible en este momento. Intenta más tarde.',
+  AUTH_MAIL_UNAVAILABLE:
+    'El envío de correos no está disponible en este momento. Intenta más tarde.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
   AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',
-  AUTH_PASSWORD_WEAK: (reasons: string[]) => `La contraseña no cumple la política de seguridad: ${reasons.join('; ')}.`,
+  AUTH_PASSWORD_WEAK: (reasons: string[]) =>
+    `La contraseña no cumple la política de seguridad: ${reasons.join('; ')}.`,
   PASSWORD_RULES: {
     min_length: 'debe tener al menos 12 caracteres',
     max_bytes: 'es demasiado larga (máximo 72 bytes)',
     control_chars: 'no puede contener caracteres de control',
-    char_classes: 'combina mayúsculas, minúsculas, números y símbolos (al menos 3 tipos) o usa una frase de 16 o más caracteres',
+    char_classes:
+      'combina mayúsculas, minúsculas, números y símbolos (al menos 3 tipos) o usa una frase de 16 o más caracteres',
     distinct_chars: 'usa más caracteres distintos',
     repeated_run: 'no repitas el mismo carácter más de 3 veces seguidas',
     sequence: 'evita secuencias como 12345, abcde o qwerty',
@@ -194,7 +207,8 @@ export const es = {
   REPORT_KEY_REQUIRED: 'La clave del reporte es requerida',
   REPORT_NOT_FOUND: 'Reporte no encontrado',
   REPORT_SOURCE_UNSUPPORTED: 'La fuente de datos no ofrece reportes',
-  REPORT_MISSING_OPERAND_COLUMN: (expression: string) => `Falta la columna de cálculo ${expression}`,
+  REPORT_MISSING_OPERAND_COLUMN: (expression: string) =>
+    `Falta la columna de cálculo ${expression}`,
   REPORT_DATE_FORMAT: (field: string) => `${field} debe tener formato DD-MM-YYYY`,
   REPORT_DATE_INVALID: (field: string) => `${field} no es válida`,
   REPORT_DATE_RANGE_INVALID: 'startDate debe ser menor o igual que endDate',

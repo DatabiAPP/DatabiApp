@@ -85,7 +85,7 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
   const cantonMap = useMemo(
     () =>
       new Map(
-        (province ? cantonsByProvincia[Number(province)] ?? [] : []).map((c) => [
+        (province ? (cantonsByProvincia[Number(province)] ?? []) : []).map((c) => [
           c.idCanton,
           c.nombre,
         ])
@@ -95,7 +95,7 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
   const districtMap = useMemo(
     () =>
       new Map(
-        (canton ? distritosByCanton[Number(canton)] ?? [] : []).map((d) => [
+        (canton ? (distritosByCanton[Number(canton)] ?? []) : []).map((d) => [
           d.idDistrito,
           d.nombre,
         ])

@@ -1,6 +1,6 @@
 'use client';
 
-import type React from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -11,14 +11,33 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { getLocaleTexts } from '@/i18n';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import {
+  CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_TYPE_CATEGORIES,
+  type VirtualParam,
+} from '@ikxvxn/databi-sharedtypes';
+import { useCountries } from '@/hooks/useCountries';
+import { useParamSuggestions } from '@/hooks/useParamSuggestions';
 
 interface Props {
   vp: VirtualParam;
   value: unknown;
   onChange: (value: unknown) => void;
+  externalDbId?: string;
+  tableName?: string;
   disabled?: boolean;
   error?: string;
+}
+
+const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
+
+function isCountryParam(name: string): boolean {
+  return name.trim().toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase();
+}
+
+function isClientTypeParam(name: string): boolean {
+  const normalizedName = name.trim().toLowerCase();
+  return normalizedName === 'clienttype' || normalizedName === 'customertype';
 }
 
 /** Control de edición para params de tipo text/numeric_continuous/numeric_discrete/category. */
@@ -26,13 +45,27 @@ export function ParamValueEditor({
   vp,
   value,
   onChange,
+  externalDbId,
+  tableName,
   disabled,
   error,
 }: Props) {
   const locale = getLocaleTexts();
   const ui = locale.pages.dataViewer.editParams;
+  const { countries, error: countriesError, loading: countriesLoading } = useCountries();
+  const [suggestionsFocused, setSuggestionsFocused] = useState(false);
+  const suggestionsListId = useId();
+  const isConsolidatedCustomer =
+    vp.name.trim().toLowerCase() === CONSOLIDATED_CUSTOMER_PARAM.toLowerCase();
+  const { suggestions, error: suggestionsError } = useParamSuggestions({
+    externalDbId,
+    tableName,
+    paramName: vp.name,
+    search: typeof value === 'string' ? value : '',
+    enabled: isConsolidatedCustomer && suggestionsFocused && !disabled,
+  });
 
-  let control: React.ReactNode;
+  let control: ReactNode;
 
   switch (vp.parameterType) {
     case 'text':
@@ -47,13 +80,25 @@ export function ParamValueEditor({
             disabled={disabled}
           />
         ) : (
-          <Input
-            type="text"
-            value={(value as string | undefined) ?? ''}
-            placeholder={ui.textPlaceholder}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-          />
+          <>
+            <Input
+              type="text"
+              value={(value as string | undefined) ?? ''}
+              placeholder={ui.textPlaceholder}
+              onFocus={() => setSuggestionsFocused(true)}
+              onChange={(e) => onChange(e.target.value)}
+              disabled={disabled}
+              list={isConsolidatedCustomer ? suggestionsListId : undefined}
+              aria-autocomplete={isConsolidatedCustomer ? 'list' : undefined}
+            />
+            {isConsolidatedCustomer && (
+              <datalist id={suggestionsListId}>
+                {suggestions.map((suggestion) => (
+                  <option key={suggestion} value={suggestion} />
+                ))}
+              </datalist>
+            )}
+          </>
         );
       break;
 
@@ -86,30 +131,49 @@ export function ParamValueEditor({
       );
       break;
 
-    case 'category':
+    case 'category': {
+      const isCountry = isCountryParam(vp.name);
+      const isClientType = isClientTypeParam(vp.name);
+      const countryLabels = new Map(countries.map((country) => [country.code, country.name]));
+      const options = isClientType ? [...CUSTOMER_TYPE_CATEGORIES] : (vp.categories ?? []);
+      const displayedOptions =
+        isCountry && countries.length > 0 ? countries.map((country) => country.code) : options;
+      const countryCatalogUnavailable =
+        isCountry && (countriesLoading || Boolean(countriesError) || countries.length === 0);
+
       control = (
         <div className="flex flex-col gap-2">
           <div className="flex gap-2">
             <Select
               value={(value as string | undefined) ?? ''}
               onValueChange={(v) => onChange(v === '' ? undefined : v)}
-              disabled={disabled}
+              disabled={disabled || countryCatalogUnavailable}
             >
               <SelectTrigger className="flex-1">
                 <SelectValue placeholder={ui.categoryPlaceholder} />
               </SelectTrigger>
               <SelectContent>
-                {(vp.categories ?? []).map((cat) => (
+                {displayedOptions.map((cat) => (
                   <SelectItem key={cat} value={cat}>
-                    {cat}
+                    {isCountry ? (countryLabels.get(cat) ?? cat) : cat}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
+          {isCountry && countriesLoading && (
+            <p className="text-xs text-muted-foreground">{ui.countriesLoading}</p>
+          )}
+          {isCountry && countriesError && (
+            <p className="text-xs text-destructive">{ui.countriesLoadError}</p>
+          )}
+          {isCountry && !countriesLoading && !countriesError && countries.length === 0 && (
+            <p className="text-xs text-destructive">{ui.countriesEmpty}</p>
+          )}
         </div>
       );
       break;
+    }
 
     default:
       return null;
@@ -118,6 +182,9 @@ export function ParamValueEditor({
   return (
     <div className="flex flex-col gap-1">
       {control}
+      {isConsolidatedCustomer && suggestionsError && (
+        <p className="text-xs text-destructive">{ui.consolidatedSuggestionsError}</p>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );

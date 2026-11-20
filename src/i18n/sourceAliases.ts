@@ -1,6 +1,10 @@
-import { getTableAliasesForOrigin, type ITableAliasEntry } from '@ikxvxn/databi-sharedtypes';
+import {
+  CONSOLIDATED_CUSTOMER_PARAM,
+  getTableAliasesForOrigin,
+  type ITableAliasEntry,
+} from '@ikxvxn/databi-sharedtypes';
 import { resolveOriginKey } from '@/config/visibleSchema';
-import { currentLang } from '@/i18n';
+import { currentLang, getLocaleTexts } from '@/i18n';
 import { findByNormalizedKey } from '@/lib/utils';
 
 export type SourceAliasTarget = string | number | undefined | null;
@@ -76,5 +80,8 @@ export function getParamAliasForSource(
   paramName: string,
   fallback: string = paramName
 ): string {
+  if (paramName.trim().toLowerCase() === CONSOLIDATED_CUSTOMER_PARAM.toLowerCase()) {
+    return getLocaleTexts().pages.dataViewer.editParams.consolidatedCustomerLabel;
+  }
   return findAliasEntry(resolveTableEntry(sourceKey, tableName)?.paramAliases, paramName, fallback);
 }

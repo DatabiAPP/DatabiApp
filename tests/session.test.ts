@@ -98,6 +98,10 @@ test('validateEnv exige SESSION_SECRET de al menos 32 caracteres', () => {
   assert.ok(validateEnv({ ...GOOD_ENV, SESSION_SECRET: 'corta' }).some(e => e.includes('32')));
 });
 
+test('validateEnv no bloquea login/session por correo no configurado', () => {
+  assert.deepEqual(validateEnv({ ...GOOD_ENV, NODE_ENV: 'production' }), []);
+});
+
 test('requireAuth: sin cookie, con cookie falsificada o con usuario inexistente → 401', async () => {
   const requireAuth = createRequireAuth(async id => (id === 'u1' ? { companyIds: ['c1'], roles: ['admin'] } : null));
   const cases: Array<[string, any]> = [

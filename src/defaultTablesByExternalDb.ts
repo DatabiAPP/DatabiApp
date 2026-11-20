@@ -1,5 +1,6 @@
 import { TypeOfOriginEnum, IParam } from "./externalDb";
 import { VirtualParam, VirtualParameterTypeEnum } from "./virtualparam";
+import { CUSTOMER_TYPE_CATEGORIES } from "./countries";
 
 export interface ITablexParamsSuggestions {
   table: string;
@@ -322,6 +323,11 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
           populationMethod: "excel",
         },
         {
+          name: "consolidatedCustomer",
+          parameterType: "text",
+          populationMethod: "excel",
+        },
+        {
           name: "economicGroup",
           parameterType: "category",
           populationMethod: "excel",
@@ -329,6 +335,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         {
           name: "clientType",
           parameterType: "category",
+          categories: [...CUSTOMER_TYPE_CATEGORIES],
           populationMethod: "excel",
         },
         {

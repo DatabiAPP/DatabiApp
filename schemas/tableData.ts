@@ -50,6 +50,17 @@ export const tableDataSchemas = {
       paramName: fieldPathSchema,
     }),
   },
+  paramSuggestions: {
+    params: z.object({
+      externalDbId: objectIdSchema,
+      tableName: tableNameSchema,
+      paramName: fieldNameSchema,
+    }),
+    query: z.object({
+      search: z.string().max(200).optional(),
+      limit: queryIntSchema(1, 100).optional(),
+    }),
+  },
   updateRow: {
     params: z.object({
       externalDbId: objectIdSchema,
@@ -59,8 +70,10 @@ export const tableDataSchemas = {
     body: z.object({
       values: z
         .record(z.string().min(1).max(200), safeJsonSchema({ maxDepth: 4, maxNodes: 200 }))
-        .refine(values => Object.keys(values).length > 0 && Object.keys(values).length <= 200, 'sin valores'),
+        .refine(
+          values => Object.keys(values).length > 0 && Object.keys(values).length <= 200,
+          'sin valores'
+        ),
     }),
   },
 };
-

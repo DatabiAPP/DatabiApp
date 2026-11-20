@@ -2,7 +2,11 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
-import { getReportDynamicModel } from '../reportModelUtils.js';
+import {
+  getReportDynamicModel,
+  loadCustomerConsolidationMap,
+  resolveCustomerConsolidation,
+} from '../reportModelUtils.js';
 import { normalizeCurrency } from '../currency.js';
 import {
   sumReportHomeCurrencyRows,
@@ -35,6 +39,7 @@ export interface AccountsReceivableAgingInvoice {
 
 export interface AccountsReceivableAgingRow {
   customer: string;
+  consolidatedCustomer: string | null;
   currency: string;
   invoices: AccountsReceivableAgingInvoice[];
   totalAmount: number;
@@ -44,6 +49,7 @@ export interface AccountsReceivableAgingRow {
 }
 
 interface RawInvoice extends Omit<AccountsReceivableAgingInvoice, 'daysOverdue' | 'agingCategory'> {
+  customerId: string | null;
   customer: string;
   dueDate: Date | null;
   _homeCurrency: ReportHomeCurrencyValues;
@@ -73,7 +79,11 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       { key: 'customer', label: 'Customer' },
       { key: 'invoices', label: 'Invoices' },
       { key: 'totalAmount', label: 'Total amount', type: 'number' },
-      { key: 'totalPayments', label: getServerTexts().REPORT_COLUMN_LABELS.totalPayments, type: 'number' },
+      {
+        key: 'totalPayments',
+        label: getServerTexts().REPORT_COLUMN_LABELS.totalPayments,
+        type: 'number',
+      },
       { key: 'totalBalance', label: 'Total balance', type: 'number' },
     ],
     filters: [
@@ -91,6 +101,10 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
     assertOrThrow(table, 404, getServerTexts(context.lang).ERR_TABLE_NOT_FOUND('Invoice'));
 
     const model = getReportDynamicModel(context.externalDb, context.tenantConnection, table);
+    const customerConsolidation = await loadCustomerConsolidationMap(
+      context.externalDb,
+      context.tenantConnection
+    );
     const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);
@@ -141,6 +155,7 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
             ]),
             date: '$TxnDate',
             number: { $ifNull: ['$RefNumber', 'Sin número'] },
+            customerId: { $ifNull: ['$CustomerId', null] },
             customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
             currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
             dueDate: { $ifNull: ['$DueDate', null] },
@@ -175,6 +190,11 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       const rowKey = `${invoice.customer}|${currency}`;
       const row: AccountsReceivableAgingRow = customers.get(rowKey) ?? {
         customer: invoice.customer,
+        consolidatedCustomer: resolveCustomerConsolidation(
+          customerConsolidation,
+          invoice.customerId,
+          invoice.customer
+        ),
         currency,
         invoices: [],
         totalAmount: 0,

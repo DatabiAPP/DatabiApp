@@ -33,7 +33,7 @@ function getBlobToken(lang?: string): string {
 
 async function getTemplateForSession(id: string, session: AuthSession, lang?: string) {
   const t = getServerTexts(lang);
-  const template = await ReportTemplate.findById(id);
+  const template = await ReportTemplate.findById(id).select('-visibleColumns');
   assertOrThrow(template, 404, t.REPORT_TEMPLATE_NOT_FOUND);
   assertUserOwnsCompany(session, String(template.companyId), lang);
   return template;
@@ -62,13 +62,13 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
     module: input.module?.trim() || 'reports',
     reportKey: input.reportKey,
     filters: input.filters ?? {},
-    visibleColumns: input.visibleColumns ?? [],
     createdBy: new Types.ObjectId(session.user.id),
   });
 }
 
 export async function listTemplates(session: AuthSession) {
   return ReportTemplate.find({ companyId: { $in: session.user.companyIds } })
+    .select('-visibleColumns')
     .sort({ updatedAt: -1 })
     .lean()
     .exec();
@@ -105,7 +105,6 @@ export async function updateTemplate(
   if (input.module !== undefined) template.module = input.module.trim();
   if (input.reportKey !== undefined) template.reportKey = input.reportKey;
   if (input.filters !== undefined) template.filters = input.filters;
-  if (input.visibleColumns !== undefined) template.visibleColumns = input.visibleColumns;
   return template.save();
 }
 
@@ -144,7 +143,7 @@ export async function createSnapshot(
     externalDbId = template.externalDbId;
     reportName = input.reportName?.trim() || template.name;
     filters = template.filters;
-    visibleColumns = template.visibleColumns;
+    visibleColumns = [];
   } else {
     const requestedReportKey = input.reportKey?.trim();
     assertOrThrow(requestedReportKey, 400, texts.ERR_REQUIRED_FIELD('reportKey'));
@@ -207,7 +206,7 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
       reportKey = template.reportKey;
       externalDbId = template.externalDbId;
       filters = template.filters;
-      visibleColumns = template.visibleColumns;
+      visibleColumns = [];
     }
     assertOrThrow(reportKey && externalDbId, 500, texts.REPORT_TEMPLATE_NOT_FOUND);
 
@@ -224,7 +223,7 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
             String(snapshot.requestedBy),
             filters,
             lang,
-          { paginate: false }
+            { paginate: false }
           );
     const definition = await getAuthorizedReportDefinition(
       reportKey,

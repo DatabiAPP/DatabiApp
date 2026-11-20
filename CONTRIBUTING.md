@@ -780,4 +780,4 @@ Antes de hacer merge, verificar:
 - [Express.js](https://expressjs.com/)
 - [Mongoose](https://mongoosejs.com/)
 - [TypeScript](https://www.typescriptlang.org/)
-- [@ikxvxn/databi-sharedtypes](https://www.npmjs.com/package/@ikxvxn/databi-sharedtypes)
+- [@dyland.blue/databi-sharedtypes](https://www.npmjs.com/package/@dyland.blue/databi-sharedtypes)

@@ -7,7 +7,6 @@ export interface IReportTemplate extends Document {
   reportKey: string;
   externalDbId: mongoose.Types.ObjectId;
   filters: Record<string, unknown>;
-  visibleColumns: string[];
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -21,7 +20,6 @@ const ReportTemplateSchema = new Schema<IReportTemplate>(
     reportKey: { type: String, required: true, trim: true },
     externalDbId: { type: Schema.Types.ObjectId, ref: 'ExternalDb', required: true, index: true },
     filters: { type: Schema.Types.Mixed, required: true, default: {} },
-    visibleColumns: { type: [String], required: true, default: [] },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }

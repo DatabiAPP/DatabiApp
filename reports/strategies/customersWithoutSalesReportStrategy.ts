@@ -12,6 +12,7 @@ export interface CustomersWithoutSalesFilters extends Record<string, unknown> {
 export interface CustomersWithoutSalesRow {
   alias: string | null;
   customerName: string | null;
+  consolidatedCustomer: string | null;
   executive: string | null;
   lastPurchaseDate: Date | null;
 }
@@ -85,6 +86,7 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
               customerId: '$Id',
               alias: { $ifNull: ['$alias', null] },
               customerName: { $ifNull: ['$FullName', null] },
+              consolidatedCustomer: { $ifNull: ['$consolidatedCustomer', null] },
               executive: { $ifNull: ['$SalesRepName', null] },
             },
           },

@@ -1,5 +1,6 @@
 import type { ReportDefinition } from '@ikxvxn/databi-sharedtypes';
 import {
+  billingReportKeys,
   billingDocuments,
   defaultTablesByExternalDb,
   getGeneralInfoSchema,
@@ -74,12 +75,23 @@ const customerReportColumnSourceFields: Record<string, string> = {
   balance: 'Balance',
   creditLimit: 'CreditLimit',
 };
+const reportsWithCustomerRows = new Set([
+  billingReportKeys.invoices,
+  'billing-payments-by-customer',
+  'accounts-receivable-aging',
+]);
+const defaultInvoiceExpression = 'Subtotal + SalesTaxTotal';
 
 async function enrichReportCatalog(
   reports: ReportDefinition[],
   externalDb: import('@ikxvxn/databi-sharedtypes').IExternalDb,
-  virtualParameters: Array<{ name: string; tableName: string; parameterType?: string;
-    populationMethod?: string; expression?: string }>,
+  virtualParameters: Array<{
+    name: string;
+    tableName: string;
+    parameterType?: string;
+    populationMethod?: string;
+    expression?: string;
+  }>,
   lang?: string
 ): Promise<ReportDefinition[]> {
   const origin = resolveOriginKey(externalDb.typeOfOrigin);
@@ -87,32 +99,46 @@ async function enrichReportCatalog(
   const persistedByTableAndName = new Map(
     virtualParameters.map(param => [`${param.tableName}:${param.name}`, param])
   );
-  const invoiceExpression = getCalculatedLogicalRules(externalDb.typeOfOrigin, 'Invoice',
-    virtualParameters.filter(parameter => parameter.tableName === 'Invoice'))
-    .get(billingDocuments.invoice.amountField)!;
-  const invoiceFormula = `Σ(${invoiceExpression.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g,
-    fieldName => `{${fieldName}}`)})`;
+  const invoiceExpression =
+    getCalculatedLogicalRules(
+      externalDb.typeOfOrigin,
+      'Invoice',
+      virtualParameters.filter(parameter => parameter.tableName === 'Invoice')
+    ).get(billingDocuments.invoice.amountField) ?? defaultInvoiceExpression;
+  const invoiceFormula = `Σ(${invoiceExpression.replace(
+    /\b[A-Za-z_][A-Za-z0-9_]*\b/g,
+    fieldName => `{${fieldName}}`
+  )})`;
 
   return reports.map(report => {
-    const invoiceTotalKey = report.key === 'invoices' ? 'total' :
-      report.key === 'billing-payments-by-customer' ? 'totalBilling' : undefined;
+    const invoiceTotalKey =
+      report.key === 'invoices'
+        ? 'total'
+        : report.key === 'billing-payments-by-customer'
+        ? 'totalBilling'
+        : undefined;
     if (invoiceTotalKey) {
-      report = { ...report, columns: report.columns?.map(column =>
-        column.key === invoiceTotalKey ? { ...column, description: invoiceFormula } : column) };
+      report = {
+        ...report,
+        columns: report.columns?.map(column =>
+          column.key === invoiceTotalKey ? { ...column, description: invoiceFormula } : column
+        ),
+      };
     }
     const tableNames = report.parameterTables ?? [];
-    const reportWithAliases: ReportDefinition = report.key === 'customer-list' && report.columns
-      ? {
-          ...report,
-          columns: report.columns.map(column => ({
-            ...column,
-            label:
-              getTableAliasEntry(origin, 'Customer', lang)?.fields?.[
-                customerReportColumnSourceFields[column.key] ?? ''
-              ] ?? column.label,
-          })),
-        }
-      : report;
+    const reportWithAliases: ReportDefinition =
+      report.key === 'customer-list' && report.columns
+        ? {
+            ...report,
+            columns: report.columns.map(column => ({
+              ...column,
+              label:
+                getTableAliasEntry(origin, 'Customer', lang)?.fields?.[
+                  customerReportColumnSourceFields[column.key] ?? ''
+                ] ?? column.label,
+            })),
+          }
+        : report;
     if (tableNames.length === 0) return { ...reportWithAliases, parameters: [] };
 
     const parameters = tableNames.flatMap(tableName => {
@@ -138,19 +164,48 @@ async function enrichReportCatalog(
             persisted?.parameterType ??
             table?.defaultParams?.find(param => param.name === name)?.parameterType ??
             'text';
+          const parameterName =
+            name === 'consolidatedCustomer'
+              ? 'Cliente Consolidado'
+              : aliases[name] ??
+                (name.startsWith('location.')
+                  ? name.replace('location.', '').replace(/^./, value => value.toUpperCase())
+                  : name);
           return {
             key: name,
-            name:
-              aliases[name] ??
-              (name.startsWith('location.')
-                ? name.replace('location.', '').replace(/^./, value => value.toUpperCase())
-                : name),
+            name: parameterName,
             type,
             tableName,
             pivotable: isPivotableParameterType(type),
           };
         });
     });
+
+    if (
+      reportsWithCustomerRows.has(report.key) &&
+      (externalDb.tables ?? []).some(table => table.name === 'Customer')
+    ) {
+      const customerTable = defaultTablesByExternalDb[origin].find(
+        item => item.table === 'Customer'
+      );
+      const consolidatedParam = customerTable?.defaultParams?.find(
+        param => param.name === 'consolidatedCustomer'
+      );
+      const persisted = persistedByTableAndName.get('Customer:consolidatedCustomer');
+      if (
+        consolidatedParam &&
+        !parameters.some(parameter => parameter.key === 'consolidatedCustomer')
+      ) {
+        const type = persisted?.parameterType ?? consolidatedParam.parameterType ?? 'text';
+        parameters.push({
+          key: 'consolidatedCustomer',
+          name: 'Cliente Consolidado',
+          type,
+          tableName: 'Customer',
+          pivotable: isPivotableParameterType(type),
+        });
+      }
+    }
 
     return { ...reportWithAliases, parameters };
   });

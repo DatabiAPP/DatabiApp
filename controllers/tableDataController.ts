@@ -47,7 +47,9 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
  */
 export const getTableSchema = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof tableDataSchemas.table>(req);
-  res.json(await tableDataService.getTableSchema(params.externalDbId, params.tableName, res.locals.lang));
+  res.json(
+    await tableDataService.getTableSchema(params.externalDbId, params.tableName, res.locals.lang)
+  );
 });
 
 /**
@@ -56,7 +58,9 @@ export const getTableSchema = asyncHandler(async (req: Request, res: Response) =
  */
 export const getTableColumns = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof tableDataSchemas.table>(req);
-  res.json(await tableDataService.getTableColumns(params.externalDbId, params.tableName, res.locals.lang));
+  res.json(
+    await tableDataService.getTableColumns(params.externalDbId, params.tableName, res.locals.lang)
+  );
 });
 
 /**
@@ -87,7 +91,11 @@ export const getParameterTableTemplate = asyncHandler(async (req: Request, res: 
 export const getTableFullSchema = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof tableDataSchemas.table>(req);
   res.json(
-    await tableDataService.getTableFullSchema(params.externalDbId, params.tableName, res.locals.lang)
+    await tableDataService.getTableFullSchema(
+      params.externalDbId,
+      params.tableName,
+      res.locals.lang
+    )
   );
 });
 
@@ -98,7 +106,11 @@ export const getTableFullSchema = asyncHandler(async (req: Request, res: Respons
 export const getAllParamsTemplate = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof tableDataSchemas.table>(req);
 
-  const buffer = await generateAllParamsTemplate(params.externalDbId, params.tableName, res.locals.lang);
+  const buffer = await generateAllParamsTemplate(
+    params.externalDbId,
+    params.tableName,
+    res.locals.lang
+  );
   setExcelDownloadHeaders(res, `${params.tableName}_params_template`);
   res.send(Buffer.from(buffer));
 });
@@ -117,6 +129,23 @@ export const getMissingCount = asyncHandler(async (req: Request, res: Response) 
     res.locals.lang
   );
   res.json({ count });
+});
+
+/**
+ * GET /table-data/:externalDbId/:tableName/:paramName/suggestions
+ * Obtiene valores distintos para sugerir valores de un parámetro textual.
+ */
+export const getParamSuggestions = asyncHandler(async (req: Request, res: Response) => {
+  const { params, query } = getValidated<typeof tableDataSchemas.paramSuggestions>(req);
+  const values = await tableDataService.getParamSuggestions(
+    params.externalDbId,
+    params.tableName,
+    params.paramName,
+    query.search,
+    query.limit,
+    res.locals.lang
+  );
+  res.json({ values });
 });
 
 /**

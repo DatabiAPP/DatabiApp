@@ -28,15 +28,19 @@ export function setMailTransport(transport: MailTransport | null): void {
 const isProduction = () => process.env.NODE_ENV === 'production';
 
 export function isMailConfigured(): boolean {
-  return Boolean(transportOverride || process.env.RESEND_API_KEY?.trim() || !isProduction());
+  if (transportOverride || !isProduction()) return true;
+  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
 }
 
 async function sendWithResend(message: MailMessage, apiKey: string): Promise<void> {
+  const from = process.env.EMAIL_FROM?.trim();
+  if (isProduction() && !from) throw new Error('EMAIL_FROM no está configurada');
+
   const response = await fetch(RESEND_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: process.env.EMAIL_FROM?.trim() || DEFAULT_FROM,
+      from: from || DEFAULT_FROM,
       to: [message.to],
       subject: message.subject,
       html: message.html,
@@ -55,8 +59,9 @@ export async function sendMail(message: MailMessage): Promise<void> {
   if (transportOverride) return transportOverride(message);
 
   const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (isProduction() && !apiKey) throw new Error('RESEND_API_KEY no está configurada');
+  if (isProduction() && !process.env.EMAIL_FROM?.trim())
+    throw new Error('EMAIL_FROM no está configurada');
   if (apiKey) return sendWithResend(message, apiKey);
-
-  if (isProduction()) throw new Error('RESEND_API_KEY no está configurada');
   console.info(`[mail:dev] Para: ${message.to}\nAsunto: ${message.subject}\n${message.text}`);
 }

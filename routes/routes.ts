@@ -8,6 +8,8 @@ import geoRoutes from './geoRoutes.js';
 import virtualParamRoutes from './virtualParamRoutes.js';
 import reportRoutes from './reportRoutes.js';
 import reportTemplateRoutes from './reportTemplateRoutes.js';
+import userViewPreferenceRoutes from './userViewPreferenceRoutes.js';
+import countryRoutes from './countryRoutes.js';
 import { requireAuth } from '../middlewares/requireAuth.js';
 
 const router = express.Router();
@@ -34,6 +36,8 @@ router.use('/virtual-params', requireAuth, virtualParamRoutes);
 router.use('/reports', requireAuth, reportRoutes);
 router.use('/report-templates', requireAuth, reportTemplateRoutes);
 router.use('/reports/templates', requireAuth, reportTemplateRoutes);
+router.use('/view-preferences', requireAuth, userViewPreferenceRoutes);
+router.use('/countries', requireAuth, countryRoutes);
 
 // GET para devolver toda la lista
 router.get('/items', requireAuth, (req, res) => {

@@ -4,7 +4,7 @@ import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
-import { getVirtualParamsByTable } from './virtualParamService.js';
+import { getVirtualParamsByTable, resolveTenantModel } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
 import {
@@ -29,9 +29,45 @@ import {
 } from '../utils/logicalRuleMetadata.js';
 import { getUtcDayRangeFromDisplayDate } from '../utils/dateUtils.js';
 import { escapeRegex } from '../utils/regexUtils.js';
+import { getServerTexts } from '../i18n/index.js';
 
 export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
+}
+
+export async function getParamSuggestions(
+  externalDbId: string,
+  tableName: string,
+  paramName: string,
+  search = '',
+  limit = 20,
+  lang?: string
+): Promise<string[]> {
+  const t = getServerTexts(lang);
+  const { dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+  const virtualParams = await getVirtualParamsByTable(externalDbId, tableName, undefined, lang);
+  const virtualParam = virtualParams.find(param => param.name === paramName);
+  assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  assertOrThrow(virtualParam.parameterType === 'text', 400, t.VIRTUALPARAM_SUGGESTIONS_TEXT_ONLY);
+
+  const normalizedSearch = search.trim();
+  const query = normalizedSearch
+    ? { [paramName]: { $regex: escapeRegex(normalizedSearch), $options: 'i' } }
+    : {};
+  const distinctValues = await dataModel.collection.distinct(paramName, query);
+  const uniqueValues = new Map<string, string>();
+
+  for (const value of distinctValues) {
+    if (typeof value !== 'string') continue;
+    const trimmedValue = value.trim();
+    if (!trimmedValue) continue;
+    const normalizedValue = trimmedValue.toLocaleLowerCase();
+    if (!uniqueValues.has(normalizedValue)) uniqueValues.set(normalizedValue, trimmedValue);
+  }
+
+  return [...uniqueValues.values()]
+    .sort((left, right) => left.localeCompare(right, 'es', { sensitivity: 'base' }))
+    .slice(0, limit);
 }
 
 /**
@@ -62,9 +98,14 @@ function buildSearchFilter(
       if (dayRange) {
         conditions.push({ [param.name]: { $gte: dayRange.start, $lt: dayRange.end } });
       }
-    } else if (type === 'string') {
-      // El término es texto literal, nunca un patrón.
-      conditions.push({ [param.name]: { $regex: escapeRegex(searchTrimmed), $options: 'i' } });
+    } else if (type === 'string' || type === 'text') {
+      // Cada palabra debe aparecer en el mismo campo; así se toleran espacios
+      // repetidos o diferencias de separación en nombres compuestos.
+      const textTokens = searchTrimmed.split(/\s+/).filter(Boolean);
+      const textConditions = textTokens.map(token => ({
+        [param.name]: { $regex: escapeRegex(token), $options: 'i' },
+      }));
+      conditions.push(textConditions.length > 1 ? { $and: textConditions } : textConditions[0]);
     } else if ((type === 'number' || type === 'int' || type === 'float') && isNumericSearch) {
       conditions.push({ [param.name]: searchAsNumber });
     }

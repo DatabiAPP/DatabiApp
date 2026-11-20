@@ -46,7 +46,19 @@ test('los tokens son aleatorios, de 256 bits y solo se guarda su hash', () => {
 
 test('isWellFormedToken rechaza todo lo que no sea un token exacto (objetos, operadores Mongo, texto)', () => {
   const good = generateVerificationToken().token;
-  for (const bad of [undefined, null, 123, {}, { $ne: null }, ['x'], '', 'abc', `${good}x`, good.slice(1), `${good.slice(1)}!`]) {
+  for (const bad of [
+    undefined,
+    null,
+    123,
+    {},
+    { $ne: null },
+    ['x'],
+    '',
+    'abc',
+    `${good}x`,
+    good.slice(1),
+    `${good.slice(1)}!`,
+  ]) {
     assert.equal(isWellFormedToken(bad), false, JSON.stringify(bad));
   }
   assert.equal(isWellFormedToken(good), true);
@@ -71,7 +83,11 @@ test('en producción exige https y base configurada; en desarrollo cae a localho
 
 test('el correo escapa el nombre del negocio (que escribe el propio usuario)', () => {
   const evil = '<img src=x onerror=alert(1)>"\'&';
-  const mail = verificationEmail({ name: evil, url: 'https://a.b/auth/verify-email#token=x', ttlHours: 24 });
+  const mail = verificationEmail({
+    name: evil,
+    url: 'https://a.b/auth/verify-email#token=x',
+    ttlHours: 24,
+  });
   assert.ok(!mail.html.includes('<img'), 'el HTML no debe contener la etiqueta inyectada');
   assert.ok(mail.html.includes('&lt;img'));
   assert.equal(escapeHtml('<&>"\''), '&lt;&amp;&gt;&quot;&#39;');
@@ -81,7 +97,9 @@ test('el correo escapa el nombre del negocio (que escribe el propio usuario)', (
 
 test('mailer: usa el transporte inyectado', async () => {
   const sent: unknown[] = [];
-  setMailTransport(async message => { sent.push(message); });
+  setMailTransport(async message => {
+    sent.push(message);
+  });
   try {
     assert.equal(isMailConfigured(), true);
     await sendMail({ to: 'a@b.com', subject: 's', html: 'h', text: 't' });
@@ -92,10 +110,29 @@ test('mailer: usa el transporte inyectado', async () => {
 });
 
 test('mailer: en producción sin RESEND_API_KEY no está configurado y no envía', async () => {
-  await withEnv({ NODE_ENV: 'production', RESEND_API_KEY: undefined }, async () => {
-    assert.equal(isMailConfigured(), false);
-    await assert.rejects(sendMail({ to: 'a@b.com', subject: 's', html: 'h', text: 't' }), /RESEND_API_KEY/);
-  });
+  await withEnv(
+    { NODE_ENV: 'production', RESEND_API_KEY: undefined, EMAIL_FROM: undefined },
+    async () => {
+      assert.equal(isMailConfigured(), false);
+      await assert.rejects(
+        sendMail({ to: 'a@b.com', subject: 's', html: 'h', text: 't' }),
+        /RESEND_API_KEY/
+      );
+    }
+  );
+});
+
+test('mailer: en producción sin EMAIL_FROM no está configurado aunque exista la clave', async () => {
+  await withEnv(
+    { NODE_ENV: 'production', RESEND_API_KEY: 're_test', EMAIL_FROM: undefined },
+    async () => {
+      assert.equal(isMailConfigured(), false);
+      await assert.rejects(
+        sendMail({ to: 'a@b.com', subject: 's', html: 'h', text: 't' }),
+        /EMAIL_FROM/
+      );
+    }
+  );
 });
 
 test('mailer: en desarrollo sin clave no falla (imprime en consola)', async () => {
@@ -119,9 +156,12 @@ test('mailer: con clave llama a Resend con Bearer y remitente configurado', asyn
     return new Response('{}', { status: 200 });
   }) as typeof fetch;
   try {
-    await withEnv({ NODE_ENV: 'production', RESEND_API_KEY: 're_test', EMAIL_FROM: 'Databi <no-reply@x.cr>' }, async () => {
-      await sendMail({ to: 'a@b.com', subject: 'Asunto', html: '<p>h</p>', text: 't' });
-    });
+    await withEnv(
+      { NODE_ENV: 'production', RESEND_API_KEY: 're_test', EMAIL_FROM: 'Databi <no-reply@x.cr>' },
+      async () => {
+        await sendMail({ to: 'a@b.com', subject: 'Asunto', html: '<p>h</p>', text: 't' });
+      }
+    );
     assert.equal(captured?.url, 'https://api.resend.com/emails');
     const headers = captured?.init.headers as Record<string, string>;
     assert.equal(headers.Authorization, 'Bearer re_test');
@@ -135,11 +175,18 @@ test('mailer: con clave llama a Resend con Bearer y remitente configurado', asyn
 
 test('mailer: un error de Resend se propaga', async () => {
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response('{"message":"domain not verified"}', { status: 403 })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response('{"message":"domain not verified"}', { status: 403 })) as typeof fetch;
   try {
-    await withEnv({ NODE_ENV: 'production', RESEND_API_KEY: 're_test' }, async () => {
-      await assert.rejects(sendMail({ to: 'a@b.com', subject: 's', html: 'h', text: 't' }), /403/);
-    });
+    await withEnv(
+      { NODE_ENV: 'production', RESEND_API_KEY: 're_test', EMAIL_FROM: 'Databi <no-reply@x.cr>' },
+      async () => {
+        await assert.rejects(
+          sendMail({ to: 'a@b.com', subject: 's', html: 'h', text: 't' }),
+          /403/
+        );
+      }
+    );
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -147,7 +194,14 @@ test('mailer: un error de Resend se propaga', async () => {
 
 function sessionTokenFor(userId: string): string {
   const session = {
-    user: { id: userId, email: 'a@b.com', name: 'A', companyIds: ['c1'], roles: ['admin'], provider: 'local' },
+    user: {
+      id: userId,
+      email: 'a@b.com',
+      name: 'A',
+      companyIds: ['c1'],
+      roles: ['admin'],
+      provider: 'local',
+    },
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     provider: 'local',
   } as AuthSession;
@@ -155,15 +209,29 @@ function sessionTokenFor(userId: string): string {
 }
 
 function run(emailVerified: boolean | undefined) {
-  const requireAuth = createRequireAuth(async () => ({ companyIds: ['c1'], roles: ['admin'], emailVerified }));
+  const requireAuth = createRequireAuth(async () => ({
+    companyIds: ['c1'],
+    roles: ['admin'],
+    emailVerified,
+  }));
   const req: any = { cookies: { [SESSION_COOKIE_NAME]: sessionTokenFor('u1') } };
   const res: any = {
-    locals: {}, statusCode: 0, body: undefined,
-    status(code: number) { this.statusCode = code; return this; },
-    json(body: unknown) { this.body = body; return this; },
+    locals: {},
+    statusCode: 0,
+    body: undefined,
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body: unknown) {
+      this.body = body;
+      return this;
+    },
   };
   let nextCalled = false;
-  return requireAuth(req, res, () => { nextCalled = true; }).then(() => ({ res, nextCalled }));
+  return requireAuth(req, res, () => {
+    nextCalled = true;
+  }).then(() => ({ res, nextCalled }));
 }
 
 test('requireAuth: una cuenta pendiente de verificar no pasa aunque tenga cookie', async () => {

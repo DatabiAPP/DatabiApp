@@ -10,13 +10,25 @@ const router = Router();
 router.param('externalDbId', externalDbParamGuard);
 
 // GET /table-data/:externalDbId/:tableName?page=1&limit=20&sortBy=field&sortOrder=asc&search=query
-router.get('/:externalDbId/:tableName', validateRequest(tableDataSchemas.list), tableDataController.getTableData);
+router.get(
+  '/:externalDbId/:tableName',
+  validateRequest(tableDataSchemas.list),
+  tableDataController.getTableData
+);
 
 // GET /table-data/:externalDbId/:tableName/schema
-router.get('/:externalDbId/:tableName/schema', validateRequest(tableDataSchemas.table), tableDataController.getTableSchema);
+router.get(
+  '/:externalDbId/:tableName/schema',
+  validateRequest(tableDataSchemas.table),
+  tableDataController.getTableSchema
+);
 
 // GET /table-data/:externalDbId/:tableName/columns
-router.get('/:externalDbId/:tableName/columns', validateRequest(tableDataSchemas.table), tableDataController.getTableColumns);
+router.get(
+  '/:externalDbId/:tableName/columns',
+  validateRequest(tableDataSchemas.table),
+  tableDataController.getTableColumns
+);
 
 // GET /table-data/:externalDbId/:tableName/parameter-template
 router.get(
@@ -26,7 +38,11 @@ router.get(
 );
 
 // GET /table-data/:externalDbId/:tableName/full-schema
-router.get('/:externalDbId/:tableName/full-schema', validateRequest(tableDataSchemas.table), tableDataController.getTableFullSchema);
+router.get(
+  '/:externalDbId/:tableName/full-schema',
+  validateRequest(tableDataSchemas.table),
+  tableDataController.getTableFullSchema
+);
 
 // GET /table-data/:externalDbId/:tableName/all-params-template
 router.get(
@@ -42,7 +58,18 @@ router.get(
   tableDataController.getMissingCount
 );
 
+// GET /table-data/:externalDbId/:tableName/:paramName/suggestions
+router.get(
+  '/:externalDbId/:tableName/:paramName/suggestions',
+  validateRequest(tableDataSchemas.paramSuggestions),
+  tableDataController.getParamSuggestions
+);
+
 // PATCH /table-data/:externalDbId/:tableName/:rowKey/params — editar params de UNA fila (modal)
-router.patch('/:externalDbId/:tableName/:rowKey/params', validateRequest(tableDataSchemas.updateRow), tableDataController.updateRowParams);
+router.patch(
+  '/:externalDbId/:tableName/:rowKey/params',
+  validateRequest(tableDataSchemas.updateRow),
+  tableDataController.updateRowParams
+);
 
 export default router;

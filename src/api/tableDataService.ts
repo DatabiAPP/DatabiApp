@@ -4,17 +4,13 @@ import {
   TABLE_PARAMETER_TEMPLATE_PATH,
   TABLE_ALL_PARAMS_TEMPLATE_PATH,
   TABLE_ROW_PARAMS_PATH,
+  TABLE_PARAM_SUGGESTIONS_PATH,
   API_BASE_URL,
 } from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
 import { getLocaleTexts } from '@/i18n';
 import { downloadBlobAsFile } from '@/lib/downloadFile';
-import type {
-  ITable,
-  IPaginationInfo,
-  IPaginatedResponse,
-  ITableDataRequest,
-} from '@ikxvxn/databi-sharedtypes';
+import type { ITable, IPaginatedResponse, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
 
 export interface ParameterTemplateRequest {
   externalDbId: string;
@@ -34,6 +30,25 @@ export interface UpdateRowParamsResult {
   updated: string[];
   errors: UpdateRowParamsError[];
   values: Record<string, unknown>;
+}
+
+export async function fetchParamSuggestions(
+  externalDbId: string,
+  tableName: string,
+  paramName: string,
+  search?: string,
+  limit = 20,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const query = buildQueryString({
+    search: search?.trim() || undefined,
+    limit: String(limit),
+  });
+  const endpoint = `${TABLE_PARAM_SUGGESTIONS_PATH(externalDbId, tableName, paramName)}${
+    query ? `?${query}` : ''
+  }`;
+  const response = await apiFetch<{ values: string[] }>(endpoint, { signal });
+  return response.values;
 }
 
 /**

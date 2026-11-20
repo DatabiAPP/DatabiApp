@@ -11,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-type TemplateSummaryData = Pick<ReportTemplate, 'reportKey' | 'filters' | 'externalDbId' | 'visibleColumns'>;
+type TemplateSummaryData = Pick<ReportTemplate, 'reportKey' | 'filters' | 'externalDbId'>;
 
 interface TemplateListLabels {
   templates: string;
@@ -128,9 +128,10 @@ export default function ReportTemplatesList({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null);
   const visibleTemplates = useMemo(
-    () => templates.filter((template) =>
-      template.name.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())
-    ),
+    () =>
+      templates.filter((template) =>
+        template.name.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())
+      ),
     [searchQuery, templates]
   );
   const summaries = useMemo(
@@ -168,13 +169,24 @@ export default function ReportTemplatesList({
         }}
       >
         {error && (
-          <div role="alert" className={`flex flex-col items-center gap-3 p-4 ${templates.length === 0 ? 'min-h-0 flex-1 justify-center' : 'shrink-0'}`}>
+          <div
+            role="alert"
+            className={`flex flex-col items-center gap-3 p-4 ${templates.length === 0 ? 'min-h-0 flex-1 justify-center' : 'shrink-0'}`}
+          >
             <TableState icon={<AlertCircle />} text={error} className="h-auto" />
-            {onRetry && <Button variant="outline" onClick={onRetry}>{labels.templateRetry}</Button>}
+            {onRetry && (
+              <Button variant="outline" onClick={onRetry}>
+                {labels.templateRetry}
+              </Button>
+            )}
           </div>
         )}
         {loading && templates.length === 0 ? (
-          <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={labels.loading} className="min-h-0 flex-1" />
+          <TableState
+            icon={<Spinner className="size-8 text-muted-foreground" />}
+            text={labels.loading}
+            className="min-h-0 flex-1"
+          />
         ) : error && templates.length === 0 ? null : visibleTemplates.length === 0 ? (
           <TableState
             icon={templates.length === 0 ? <Files /> : <SearchX />}

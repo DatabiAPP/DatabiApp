@@ -100,6 +100,7 @@ type GeneralInfoItem =
   | { kind: 'geoPart'; paramName: string; part: 'provincia' | 'canton' | 'distrito' };
 
 type CustomerInfoSectionKey = 'identification' | 'contact' | 'financial' | 'commercial';
+const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
 
 function getCustomerInfoSection(item: GeneralInfoItem): CustomerInfoSectionKey {
   if (item.kind === 'geoPart') return 'contact';
@@ -120,6 +121,7 @@ function getCustomerInfoSection(item: GeneralInfoItem): CustomerInfoSectionKey {
       'personalEmail',
       'clientType',
       'customerType',
+      'consolidatedCustomer',
       'geoZone',
       'segment',
       'zone',
@@ -286,8 +288,12 @@ export function RowDetailModal({
 
   function paramLabel(name: string): string {
     if (!tableName) return capitalize(name);
-    const resolved = getParamAliasForSource(sourceKey, tableName, name, capitalize(name));
-    return resolved === name ? capitalize(name) : resolved;
+    if (matchesParamName(name, CONSOLIDATED_CUSTOMER_PARAM)) {
+      return editUi.consolidatedCustomerLabel;
+    }
+    const fallback = capitalize(name);
+    const resolved = getParamAliasForSource(sourceKey, tableName, name, fallback);
+    return resolved === name ? fallback : resolved;
   }
 
   function formatParamValue(name: string, value: unknown): string {
@@ -317,6 +323,21 @@ export function RowDetailModal({
           matchesParamName(item.name, 'customerType')
         )
     );
+    if (
+      isCustomerTable &&
+      virtualParams.some((param) => matchesParamName(param.name, CONSOLIDATED_CUSTOMER_PARAM)) &&
+      !items.some(
+        (item) => item.kind === 'param' && matchesParamName(item.name, CONSOLIDATED_CUSTOMER_PARAM)
+      )
+    ) {
+      const aliasIndex = items.findIndex(
+        (item) => item.kind === 'param' && matchesParamName(item.name, 'alias')
+      );
+      items.splice(aliasIndex >= 0 ? aliasIndex + 1 : 0, 0, {
+        kind: 'param',
+        name: CONSOLIDATED_CUSTOMER_PARAM,
+      });
+    }
     const includedParams = new Set(
       items.filter((item) => item.kind === 'param').map((item) => item.name)
     );
@@ -324,7 +345,7 @@ export function RowDetailModal({
       if (!includedParams.has(name)) items.push({ kind: 'param', name });
     }
     return items;
-  }, [generalSpec, logicalExpressionsByName]);
+  }, [generalSpec, isCustomerTable, logicalExpressionsByName, virtualParams]);
   const editableVirtualParams = useMemo(
     () => virtualParams.filter((param) => param.populationMethod !== 'logical_rule'),
     [virtualParams]
@@ -563,6 +584,8 @@ export function RowDetailModal({
       ) : (
         <ParamValueEditor
           vp={param}
+          externalDbId={externalDbId}
+          tableName={tableName}
           value={
             isClientTypeParamName(param.name) && !hasClientTypeValue(paramValues[param.name])
               ? (getSuggestedClientType(
@@ -600,7 +623,7 @@ export function RowDetailModal({
       item.kind === 'field'
         ? (aliasEntry?.fields?.[item.key] ?? capitalize(item.key))
         : item.kind === 'param'
-          ? (aliasEntry?.paramAliases?.[item.name] ?? capitalize(item.name))
+          ? paramLabel(item.name)
           : GEO_PART_LABELS[item.part];
     const itemKey =
       item.kind === 'geoPart'
@@ -887,6 +910,8 @@ export function RowDetailModal({
                             ) : (
                               <ParamValueEditor
                                 vp={vp}
+                                externalDbId={externalDbId}
+                                tableName={tableName}
                                 value={paramValues[vp.name]}
                                 onChange={(v) => handleParamChange(vp.name, v)}
                                 disabled={saving || !rowKey}

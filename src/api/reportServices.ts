@@ -5,8 +5,8 @@ import type {
   ReportDefinition,
   ReportExecutionResponse,
   ReportRequest,
-  CreateReportTemplatePayload,
-  ReportTemplate,
+  CreateReportTemplatePayload as SharedCreateReportTemplatePayload,
+  ReportTemplate as SharedReportTemplate,
   ReportSnapshot,
   CreateReportSnapshotPayload,
   ReportSnapshotExportSection,
@@ -23,14 +23,15 @@ export type {
   ReportSummary,
   ReportPagination,
   ReportRequest,
-  CreateReportTemplatePayload,
-  ReportTemplate,
   ReportSnapshot,
   ReportSnapshotFormat,
   ReportSnapshotStatus,
   ReportSnapshotExportSection,
   CreateReportSnapshotPayload,
 } from '@ikxvxn/databi-sharedtypes';
+
+export type CreateReportTemplatePayload = Omit<SharedCreateReportTemplatePayload, 'visibleColumns'>;
+export type ReportTemplate = Omit<SharedReportTemplate, 'visibleColumns'>;
 
 type ReportSnapshotApiResponse = Omit<ReportSnapshot, 'id'> & {
   id?: string;
@@ -109,8 +110,8 @@ export function createReportSnapshot(
 
 /** Lista archivos y normaliza sus identificadores para seleccion y descarga. */
 export function fetchReportSnapshots(signal?: AbortSignal): Promise<ReportSnapshot[]> {
-  return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots', { signal }).then((snapshots) =>
-    snapshots.map(normalizeReportSnapshot)
+  return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots', { signal }).then(
+    (snapshots) => snapshots.map(normalizeReportSnapshot)
   );
 }
 

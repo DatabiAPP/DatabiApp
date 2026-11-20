@@ -678,6 +678,8 @@ export const es = {
         numContinuousPlaceholder: 'Ingresar número...',
         numDiscretePlaceholder: 'Ingresar valor entre 0 y {max}',
         categoryPlaceholder: 'Seleccionar categoría...',
+        consolidatedCustomerLabel: 'Cliente Consolidado',
+        consolidatedSuggestionsError: 'No se pudieron cargar los aliases consolidados.',
         countriesLoading: 'Cargando países...',
         countriesLoadError: 'No se pudo cargar el catálogo de países.',
         countriesEmpty: 'El catálogo de países no tiene opciones disponibles.',

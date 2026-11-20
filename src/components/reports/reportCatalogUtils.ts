@@ -1,10 +1,22 @@
 import type { ClientReportDefinition } from '@/api/reportServices';
 
 import { getTableAliasesForOrigin, isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
-import type { ReportAliasDefinition, ReportSortState, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import type {
+  ReportAliasDefinition,
+  ReportSortState,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import { currentLang, getLocaleTexts } from '@/i18n';
-import { isEmptyFilterOperator, normalizeReportViewConfiguration } from '@/app/validators/clientReportValidation';
-import { DATE_PRESET_KEYS, toIsoDateFromDisplay, type DatePresetKey } from '@/components/reports/reportDatePresets';
+import { getParamAliasForSource } from '@/i18n/sourceAliases';
+import {
+  isEmptyFilterOperator,
+  normalizeReportViewConfiguration,
+} from '@/app/validators/clientReportValidation';
+import {
+  DATE_PRESET_KEYS,
+  toIsoDateFromDisplay,
+  type DatePresetKey,
+} from '@/components/reports/reportDatePresets';
 import { getGroupColumnKey } from '@/components/reports/reportViewUtils';
 
 export const sanitizeReportTemplateFilters = (
@@ -14,9 +26,14 @@ export const sanitizeReportTemplateFilters = (
   const periodKeys = new Set(['startDate', 'endDate', 'datePreset', 'customPeriodActive']);
   const comparisonKeys = new Set(['comparison', 'activeComparisonYear', 'showAllComparisonYears']);
   const hasPeriod = report?.filters.some((filter) => filter.type === 'date') ?? false;
-  const hasComparison = hasPeriod && Boolean(report?.columns?.some((column) => isNumericParameterType(column.type ?? '')));
-  return Object.fromEntries(Object.entries(filters).filter(([key]) =>
-    periodKeys.has(key) ? hasPeriod : comparisonKeys.has(key) ? hasComparison : true));
+  const hasComparison =
+    hasPeriod &&
+    Boolean(report?.columns?.some((column) => isNumericParameterType(column.type ?? '')));
+  return Object.fromEntries(
+    Object.entries(filters).filter(([key]) =>
+      periodKeys.has(key) ? hasPeriod : comparisonKeys.has(key) ? hasComparison : true
+    )
+  );
 };
 
 export const getReportSummaryFieldLabel = (
@@ -26,23 +43,30 @@ export const getReportSummaryFieldLabel = (
   origin?: TypeOfOriginEnum
 ): string => {
   const labels = getLocaleTexts().pages.clientReports;
-  const getBaseLabel = (field: string) => field === 'currency' ? labels.currency :
-    localizedReport?.columns?.find((column) => column.key === field)?.label ??
-    getReportFieldLabel(localizedReport, aliases, field, origin);
+  const getBaseLabel = (field: string) =>
+    field === 'currency'
+      ? labels.currency
+      : (localizedReport?.columns?.find((column) => column.key === field)?.label ??
+        getReportFieldLabel(localizedReport, aliases, field, origin));
   if (key === 'comparisonLabel') return labels.comparison;
   const comparison = /^(current|previous|changePercent|change)_(.+?)(?:_(\d{4}))?$/.exec(key);
   if (comparison) {
     const [, kind, field, year] = comparison;
-    const period = kind === 'current' ? labels.currentPeriod :
-      kind === 'previous' ? year ?? labels.previousPeriod :
-        `${kind === 'change' ? labels.change : labels.changePercent}${year ? ` ${year}` : ''}`;
+    const period =
+      kind === 'current'
+        ? labels.currentPeriod
+        : kind === 'previous'
+          ? (year ?? labels.previousPeriod)
+          : `${kind === 'change' ? labels.change : labels.changePercent}${year ? ` ${year}` : ''}`;
     return `${getBaseLabel(field)} · ${period}`;
   }
   if (key.startsWith('pivot_')) {
-    const metrics = [...new Set([
-      ...(localizedReport?.columns?.map((column) => column.key) ?? []),
-      ...Object.keys(aliases?.columns ?? {}),
-    ])].sort((first, second) => second.length - first.length);
+    const metrics = [
+      ...new Set([
+        ...(localizedReport?.columns?.map((column) => column.key) ?? []),
+        ...Object.keys(aliases?.columns ?? {}),
+      ]),
+    ].sort((first, second) => second.length - first.length);
     const metric = metrics.find((field) => key.endsWith(`_${field}`));
     if (metric) {
       const encodedValue = key.slice('pivot_'.length, -(metric.length + 1));
@@ -70,23 +94,41 @@ export const restoreReportTemplateConfiguration = (
 } => {
   const configuration = normalizeReportViewConfiguration(filters);
   const datePreset = DATE_PRESET_KEYS.find((key) => key === filters.datePreset) ?? '';
-  const startDate = typeof filters.startDate === 'string' ? toIsoDateFromDisplay(filters.startDate.replaceAll('-', '/')) : '';
-  const endDate = typeof filters.endDate === 'string' ? toIsoDateFromDisplay(filters.endDate.replaceAll('-', '/')) : '';
-  const sortState: ReportSortState | null = typeof filters.sortBy === 'string' && filters.sortBy.trim() &&
+  const startDate =
+    typeof filters.startDate === 'string'
+      ? toIsoDateFromDisplay(filters.startDate.replaceAll('-', '/'))
+      : '';
+  const endDate =
+    typeof filters.endDate === 'string'
+      ? toIsoDateFromDisplay(filters.endDate.replaceAll('-', '/'))
+      : '';
+  const sortState: ReportSortState | null =
+    typeof filters.sortBy === 'string' &&
+    filters.sortBy.trim() &&
     (filters.sortDirection === 'asc' || filters.sortDirection === 'desc')
-    ? { key: filters.sortBy.trim(), direction: filters.sortDirection } : null;
+      ? { key: filters.sortBy.trim(), direction: filters.sortDirection }
+      : null;
   return {
     ...configuration,
     datePreset,
-    customPeriodActive: !datePreset && (typeof filters.customPeriodActive === 'boolean'
-      ? filters.customPeriodActive : Boolean(startDate && endDate)),
+    customPeriodActive:
+      !datePreset &&
+      (typeof filters.customPeriodActive === 'boolean'
+        ? filters.customPeriodActive
+        : Boolean(startDate && endDate)),
     startDate: startDate || fallbackRange.startDate,
     endDate: endDate || fallbackRange.endDate,
     sortState,
-    showAllComparisonYears: configuration.comparisonYears.length > 0 &&
-      (typeof filters.showAllComparisonYears === 'boolean' ? filters.showAllComparisonYears : configuration.comparisonYears.length > 1),
-    activeComparisonYear: typeof filters.activeComparisonYear === 'number' && configuration.comparisonYears.includes(filters.activeComparisonYear)
-      ? filters.activeComparisonYear : configuration.comparisonYears[0] ?? null,
+    showAllComparisonYears:
+      configuration.comparisonYears.length > 0 &&
+      (typeof filters.showAllComparisonYears === 'boolean'
+        ? filters.showAllComparisonYears
+        : configuration.comparisonYears.length > 1),
+    activeComparisonYear:
+      typeof filters.activeComparisonYear === 'number' &&
+      configuration.comparisonYears.includes(filters.activeComparisonYear)
+        ? filters.activeComparisonYear
+        : (configuration.comparisonYears[0] ?? null),
   };
 };
 
@@ -99,41 +141,109 @@ export const buildReportConfigurationSummary = (
 ) => {
   filters = sanitizeReportTemplateFilters(filters, report);
   const configuration = restoreReportTemplateConfiguration(filters, { startDate: '', endDate: '' });
-  const groupedColumnLabels = new Map(configuration.groupBy.map((group, index) =>
-    [getGroupColumnKey(index), getFieldLabel(group.key)]));
-  const getColumnLabel = (key: string) => key === 'currency' ? labels.currency : groupedColumnLabels.get(key) ?? getFieldLabel(key);
-  const directionLabel = (direction: string) =>
-    direction === 'desc' ? '↓' : '↑';
-  const preset = Object.entries(labels.datePresets).find(([key]) => key === filters.datePreset)?.[1];
+  const groupedColumnLabels = new Map(
+    configuration.groupBy.map((group, index) => [
+      getGroupColumnKey(index),
+      getFieldLabel(group.key),
+    ])
+  );
+  const getColumnLabel = (key: string) =>
+    key === 'currency' ? labels.currency : (groupedColumnLabels.get(key) ?? getFieldLabel(key));
+  const directionLabel = (direction: string) => (direction === 'desc' ? '↓' : '↑');
+  const preset = Object.entries(labels.datePresets).find(
+    ([key]) => key === filters.datePreset
+  )?.[1];
   const formatFilterValue = (key: string, value: string) => {
-    const type = report?.parameters?.find((parameter) => parameter.key === key)?.type ??
+    const type =
+      report?.parameters?.find((parameter) => parameter.key === key)?.type ??
       report?.columns?.find((column) => column.key === key)?.type;
     if (type !== 'boolean') return value;
     const booleanLabels = getLocaleTexts().pages.dataViewer;
-    return value === 'true' ? booleanLabels.boolTrue : value === 'false' ? booleanLabels.boolFalse : value;
+    return value === 'true'
+      ? booleanLabels.boolTrue
+      : value === 'false'
+        ? booleanLabels.boolFalse
+        : value;
   };
   return [
-    { label: labels.savedDateRange, value: [filters.startDate, filters.endDate].filter(Boolean).join(' - ') },
-    { label: labels.datePreset, value: preset ?? (filters.customPeriodActive ? labels.customPeriod : '') },
-    { label: labels.savedCurrency, value: filters.currency === 'ALL' ? labels.allCurrencies : String(filters.currency ?? '') },
+    {
+      label: labels.savedDateRange,
+      value: [filters.startDate, filters.endDate].filter(Boolean).join(' - '),
+    },
+    {
+      label: labels.datePreset,
+      value: preset ?? (filters.customPeriodActive ? labels.customPeriod : ''),
+    },
+    {
+      label: labels.savedCurrency,
+      value: filters.currency === 'ALL' ? labels.allCurrencies : String(filters.currency ?? ''),
+    },
     { label: labels.savedSearch, value: String(filters.search ?? '') },
-    { label: labels.savedGrouping, value: configuration.groupBy.map((group, index) =>
-      `${index + 1}. ${getFieldLabel(group.key)} (${directionLabel(group.direction)})`).join('; ') },
-    { label: labels.savedPivot, value: configuration.pivotBy ? [getFieldLabel(configuration.pivotBy),
-      labels.pivotAggregations[configuration.pivotAggregation], labels.pivotRowModes[configuration.pivotRowMode]].join(' / ') : '' },
+    {
+      label: labels.savedGrouping,
+      value: configuration.groupBy
+        .map(
+          (group, index) =>
+            `${index + 1}. ${getFieldLabel(group.key)} (${directionLabel(group.direction)})`
+        )
+        .join('; '),
+    },
+    {
+      label: labels.savedPivot,
+      value: configuration.pivotBy
+        ? [
+            getFieldLabel(configuration.pivotBy),
+            labels.pivotAggregations[configuration.pivotAggregation],
+            labels.pivotRowModes[configuration.pivotRowMode],
+          ].join(' / ')
+        : '',
+    },
     { label: labels.savedComparison, value: configuration.comparisonYears.join(', ') },
-    { label: labels.comparisonYear, value: configuration.comparisonYears.length
-      ? configuration.showAllComparisonYears ? labels.comparisonAllYears : String(configuration.activeComparisonYear) : '' },
-    { label: labels.savedAdvancedFilters, value: configuration.filterBy.map((condition) =>
-      `${getFieldLabel(condition.key)}: ${labels.filterOperators[condition.operator]}${isEmptyFilterOperator(condition.operator) ? '' : ` ${formatFilterValue(condition.key, condition.value)}${condition.operator === 'between' ? ` - ${condition.secondValue}` : ''}`}`).join('; ') },
-    { label: labels.savedRanking, value: configuration.ranking.mode === 'none' ? '' :
-      `${configuration.ranking.mode === 'top' ? labels.rankingTop : labels.rankingBottom}: ${getFieldLabel(configuration.ranking.key)} (${configuration.ranking.count} ${labels.rankingCount.toLocaleLowerCase()})` },
+    {
+      label: labels.comparisonYear,
+      value: configuration.comparisonYears.length
+        ? configuration.showAllComparisonYears
+          ? labels.comparisonAllYears
+          : String(configuration.activeComparisonYear)
+        : '',
+    },
+    {
+      label: labels.savedAdvancedFilters,
+      value: configuration.filterBy
+        .map(
+          (condition) =>
+            `${getFieldLabel(condition.key)}: ${labels.filterOperators[condition.operator]}${isEmptyFilterOperator(condition.operator) ? '' : ` ${formatFilterValue(condition.key, condition.value)}${condition.operator === 'between' ? ` - ${condition.secondValue}` : ''}`}`
+        )
+        .join('; '),
+    },
+    {
+      label: labels.savedRanking,
+      value:
+        configuration.ranking.mode === 'none'
+          ? ''
+          : `${configuration.ranking.mode === 'top' ? labels.rankingTop : labels.rankingBottom}: ${getFieldLabel(configuration.ranking.key)} (${configuration.ranking.count} ${labels.rankingCount.toLocaleLowerCase()})`,
+    },
     { label: labels.columnVisibility, value: visibleColumns.map(getColumnLabel).join(', ') },
-    { label: labels.savedHiddenColumns, value: configuration.hiddenColumnKeys.map(getColumnLabel).join(', ') },
-    { label: labels.savedView, value: configuration.rowVisibility === 'subtotals' ? labels.rowVisibilitySummary :
-      configuration.rowVisibility === 'totals' ? labels.comparisonTotals : labels.rowVisibilityDetailed },
-    { label: labels.savedSorting, value: typeof filters.sortBy === 'string' && filters.sortBy ?
-      `${getColumnLabel(filters.sortBy)} (${directionLabel(String(filters.sortDirection))})` : '' },
+    {
+      label: labels.savedHiddenColumns,
+      value: configuration.hiddenColumnKeys.map(getColumnLabel).join(', '),
+    },
+    {
+      label: labels.savedView,
+      value:
+        configuration.rowVisibility === 'subtotals'
+          ? labels.rowVisibilitySummary
+          : configuration.rowVisibility === 'totals'
+            ? labels.comparisonTotals
+            : labels.rowVisibilityDetailed,
+    },
+    {
+      label: labels.savedSorting,
+      value:
+        typeof filters.sortBy === 'string' && filters.sortBy
+          ? `${getColumnLabel(filters.sortBy)} (${directionLabel(String(filters.sortDirection))})`
+          : '',
+    },
   ].filter((field) => field.value.trim());
 };
 
@@ -144,6 +254,9 @@ export function getReportFieldLabel(
   origin?: TypeOfOriginEnum
 ): string {
   if (key === 'currency') return getLocaleTexts().pages.clientReports.currency;
+  if (key.trim().toLowerCase() === 'consolidatedcustomer') {
+    return getParamAliasForSource(origin, 'Customer', key);
+  }
   const explicit = aliases?.columns?.[key] ?? aliases?.parameters?.[key];
   if (explicit) return explicit;
 
@@ -192,7 +305,7 @@ export function mapReportAliases(
   origin?: TypeOfOriginEnum
 ): ClientReportDefinition {
   const resolveOperand = (fieldName: string) =>
-    (report.columns?.some(candidate => candidate.key === fieldName)
+    (report.columns?.some((candidate) => candidate.key === fieldName)
       ? getReportFieldLabel(report, aliases, fieldName, origin)
       : aliases?.formulaOperands?.[fieldName]) ??
     getReportFieldLabel(report, aliases, fieldName, origin);

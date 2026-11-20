@@ -130,7 +130,13 @@ import {
   type ReportTotalKind,
   REPORT_GROUP_COLUMN_PREFIX,
 } from '@/components/reports/reportViewUtils';
-import { buildReportConfigurationSummary, getReportSummaryFieldLabel, mapReportAliases, restoreReportTemplateConfiguration, sanitizeReportTemplateFilters } from '@/components/reports/reportCatalogUtils';
+import {
+  buildReportConfigurationSummary,
+  getReportSummaryFieldLabel,
+  mapReportAliases,
+  restoreReportTemplateConfiguration,
+  sanitizeReportTemplateFilters,
+} from '@/components/reports/reportCatalogUtils';
 import {
   buildComparisonColumns,
   buildMultiComparisonResponse,
@@ -223,18 +229,26 @@ function ReportViewerContent({
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const session = useAppSelector(selectSession);
-  const templateScope = session ? stableSerialize({
-    userId: session.user.id,
-    companyIds: [...session.user.companyIds].sort(),
-  }) : null;
+  const templateScope = session
+    ? stableSerialize({
+        userId: session.user.id,
+        companyIds: [...session.user.companyIds].sort(),
+      })
+    : null;
   const { error: requestError, handleError, clearError } = useErrorHandler();
-  const { error: catalogError, handleError: handleCatalogError, clearError: clearCatalogError } = useErrorHandler();
+  const {
+    error: catalogError,
+    handleError: handleCatalogError,
+    clearError: clearCatalogError,
+  } = useErrorHandler();
   const initialRange = useMemo(getInitialDateRange, []);
   const validator = useMemo(createValidator, [createValidator]);
 
   const [reports, setReports] = useState<ClientReportDefinition[]>([]);
   const [catalogSourceId, setCatalogSourceId] = useState('');
-  const [templateCatalogs, setTemplateCatalogs] = useState<Record<string, ClientReportDefinition[]>>({});
+  const [templateCatalogs, setTemplateCatalogs] = useState<
+    Record<string, ClientReportDefinition[]>
+  >({});
   const [reportsLoading, setReportsLoading] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
@@ -252,7 +266,6 @@ function ReportViewerContent({
   const [filterStates, setFilterStates] = useState<ReportFilterState[]>([]);
   const [ranking, setRanking] = useState<ReportRanking>(DEFAULT_REPORT_RANKING);
   const [configuredHiddenColumnKeys, setHiddenColumnKeys] = useState<string[]>([]);
-  const [legacyVisibleColumnKeys, setLegacyVisibleColumnKeys] = useState<string[] | null>(null);
   const columnPreference = useColumnVisibilityPreference({
     viewType: 'report',
     externalDbId: selectedSourceId,
@@ -331,7 +344,10 @@ function ReportViewerContent({
         if (revision !== snapshotRevision.current) return await load();
         setSnapshots(items);
       } catch (requestError: unknown) {
-        if (!cancelled) toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
+        if (!cancelled)
+          toast.error(
+            requestError instanceof ApiError ? requestError.message : labels.reportFileError
+          );
       } finally {
         if (!cancelled) setSnapshotsLoading(false);
       }
@@ -381,34 +397,49 @@ function ReportViewerContent({
   }, [snapshots, labels.reportFileGenerated, labels.reportFileError]);
 
   const selectedReport = useMemo(
-    () => catalogSourceId === selectedSourceId
-      ? reports.find((report) => report.key === selectedReportKey)
-      : undefined,
+    () =>
+      catalogSourceId === selectedSourceId
+        ? reports.find((report) => report.key === selectedReportKey)
+        : undefined,
     [catalogSourceId, reports, selectedReportKey, selectedSourceId]
   );
   const selectedSource = dataSources.find((source) => source.id === selectedSourceId);
   const selectedSourceOrigin = selectedSource?.typeOfOrigin;
-  const sourceSchemaKey = stableSerialize(selectedSource?.tables?.map((table) => ({
-    name: table.name,
-    params: table.params,
-    virtualParamIds: table.virtualParamIds,
-  })) ?? []);
-  const validation = useMemo(() => validator.validate({
-    sourceId: selectedSourceId,
-    reportKey: selectedReportKey,
-    startDate,
-    endDate,
-  }), [validator, selectedSourceId, selectedReportKey, startDate, endDate]);
+  const sourceSchemaKey = stableSerialize(
+    selectedSource?.tables?.map((table) => ({
+      name: table.name,
+      params: table.params,
+      virtualParamIds: table.virtualParamIds,
+    })) ?? []
+  );
+  const validation = useMemo(
+    () =>
+      validator.validate({
+        sourceId: selectedSourceId,
+        reportKey: selectedReportKey,
+        startDate,
+        endDate,
+      }),
+    [validator, selectedSourceId, selectedReportKey, startDate, endDate]
+  );
   const requestSignature = stableSerialize({
     externalDbId: selectedSourceId,
-    filters: selectedReport?.filters.some((filter) => filter.type === 'date') ? {
-      startDate: toBackendDate(startDate), endDate: toBackendDate(endDate),
-    } : {},
+    filters: selectedReport?.filters.some((filter) => filter.type === 'date')
+      ? {
+          startDate: toBackendDate(startDate),
+          endDate: toBackendDate(endDate),
+        }
+      : {},
     currency: currencyFilter,
-    ...(comparisonYears.length > 0 && isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
-      ? { comparison: { enabled: true, years: comparisonYears } } : {}),
+    ...(comparisonYears.length > 0 &&
+    isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
+      ? { comparison: { enabled: true, years: comparisonYears } }
+      : {}),
   });
-  const reportRequest = useMemo(() => JSON.parse(requestSignature) as ReportRequest, [requestSignature]);
+  const reportRequest = useMemo(
+    () => JSON.parse(requestSignature) as ReportRequest,
+    [requestSignature]
+  );
   const reportQueryKey = stableSerialize({
     requestSignature,
     reportKey: selectedReportKey,
@@ -416,9 +447,16 @@ function ReportViewerContent({
     refreshKey: datePresetRefreshKey,
   });
   const error = catalogError ?? (settledQueryKey === reportQueryKey ? requestError : null);
-  const loading = Boolean(selectedSourceId && selectedReportKey && validation.success && !error && (
-    fetching || reportsLoading || catalogSourceId !== selectedSourceId || settledQueryKey !== reportQueryKey
-  ));
+  const loading = Boolean(
+    selectedSourceId &&
+    selectedReportKey &&
+    validation.success &&
+    !error &&
+    (fetching ||
+      reportsLoading ||
+      catalogSourceId !== selectedSourceId ||
+      settledQueryKey !== reportQueryKey)
+  );
   const getTemplateReport = useCallback(
     (template: Pick<ReportTemplate, 'reportKey' | 'externalDbId'>) =>
       templateCatalogs[template.externalDbId]?.find((report) => report.key === template.reportKey),
@@ -442,36 +480,52 @@ function ReportViewerContent({
     () => (selectedReport?.parameters ?? []).filter((parameter) => parameter.pivotable),
     [selectedReport]
   );
-  const activeGroupBy = useMemo(() => getReportActiveGroups(groupBy, {
-    key: pivotBy, aggregation: pivotAggregation, rowMode: pivotRowMode,
-  }), [groupBy, pivotBy, pivotAggregation, pivotRowMode]);
-  const getPivotRowDimensions = useCallback((groups: ReportSortState[], rowMode: 'detail' | 'columnTotals'): ReportPivotDimension[] => {
-    const reportDimensions = (selectedReport?.columns ?? [])
-      .filter((column) => column.key !== 'groupValue' && !isNumericParameterType(column.type ?? ''))
-      .map((column) => ({
-        key: column.key,
-        label: column.label,
-        type: column.type,
-      }));
-    const groupingDimensions = groups.flatMap((group) => {
-      const parameter = groupingOptions.find((item) => item.key === group.key);
-      return parameter ? [{ key: parameter.key, label: parameter.name, type: parameter.type }] : [];
-    });
-    const hasCurrency = allRows.some((row) =>
-      Object.prototype.hasOwnProperty.call(row, 'currency')
-    );
-    const dimensions =
-      rowMode === 'columnTotals' ? [] : [...groupingDimensions, ...reportDimensions];
-    const nonCurrencyDimensions = dimensions.filter((dimension) => dimension.key !== 'currency');
-    const orderedDimensions =
-      hasCurrency && rowMode !== 'columnTotals'
-        ? [{ key: 'currency', label: labels.currency, type: 'string' }, ...nonCurrencyDimensions]
-        : hasCurrency
-          ? [{ key: 'currency', label: labels.currency, type: 'string' }]
-          : nonCurrencyDimensions;
-    return orderedDimensions;
-  }, [allRows, groupingOptions, labels.currency, selectedReport]);
-  const pivotRowDimensions = useMemo(() => getPivotRowDimensions(activeGroupBy, pivotRowMode), [getPivotRowDimensions, activeGroupBy, pivotRowMode]);
+  const activeGroupBy = useMemo(
+    () =>
+      getReportActiveGroups(groupBy, {
+        key: pivotBy,
+        aggregation: pivotAggregation,
+        rowMode: pivotRowMode,
+      }),
+    [groupBy, pivotBy, pivotAggregation, pivotRowMode]
+  );
+  const getPivotRowDimensions = useCallback(
+    (groups: ReportSortState[], rowMode: 'detail' | 'columnTotals'): ReportPivotDimension[] => {
+      const reportDimensions = (selectedReport?.columns ?? [])
+        .filter(
+          (column) => column.key !== 'groupValue' && !isNumericParameterType(column.type ?? '')
+        )
+        .map((column) => ({
+          key: column.key,
+          label: column.label,
+          type: column.type,
+        }));
+      const groupingDimensions = groups.flatMap((group) => {
+        const parameter = groupingOptions.find((item) => item.key === group.key);
+        return parameter
+          ? [{ key: parameter.key, label: parameter.name, type: parameter.type }]
+          : [];
+      });
+      const hasCurrency = allRows.some((row) =>
+        Object.prototype.hasOwnProperty.call(row, 'currency')
+      );
+      const dimensions =
+        rowMode === 'columnTotals' ? [] : [...groupingDimensions, ...reportDimensions];
+      const nonCurrencyDimensions = dimensions.filter((dimension) => dimension.key !== 'currency');
+      const orderedDimensions =
+        hasCurrency && rowMode !== 'columnTotals'
+          ? [{ key: 'currency', label: labels.currency, type: 'string' }, ...nonCurrencyDimensions]
+          : hasCurrency
+            ? [{ key: 'currency', label: labels.currency, type: 'string' }]
+            : nonCurrencyDimensions;
+      return orderedDimensions;
+    },
+    [allRows, groupingOptions, labels.currency, selectedReport]
+  );
+  const pivotRowDimensions = useMemo(
+    () => getPivotRowDimensions(activeGroupBy, pivotRowMode),
+    [getPivotRowDimensions, activeGroupBy, pivotRowMode]
+  );
   const currencyFormatter = useMemo(
     () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     []
@@ -551,11 +605,19 @@ function ReportViewerContent({
     [allRows, currencyFormatter, groupBy, selectedReport]
   );
   const filteredSourceRows = useMemo(
-    () => rankReportRows(applyLocalFilters(allRows, {
-      filters: normalFilters,
-      search: debouncedSearch,
-      columns: normalFilterParameters.map((parameter) => ({ key: parameter.key, label: parameter.name, type: parameter.type })),
-    }), ranking),
+    () =>
+      rankReportRows(
+        applyLocalFilters(allRows, {
+          filters: normalFilters,
+          search: debouncedSearch,
+          columns: normalFilterParameters.map((parameter) => ({
+            key: parameter.key,
+            label: parameter.name,
+            type: parameter.type,
+          })),
+        }),
+        ranking
+      ),
     [allRows, debouncedSearch, normalFilters, normalFilterParameters, ranking]
   );
   const pivotResult = useMemo(() => {
@@ -586,14 +648,18 @@ function ReportViewerContent({
     pivotRowMode,
     selectedReport,
   ]);
-  const reportColumns = useMemo(() => pivotResult
-    ? [
-        ...buildReportColumns(selectedReport, activeGroupBy, currencyFormatter, false)
-          .filter((column) => column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX)),
-        ...pivotResult.columns,
-      ]
-    : baseReportColumns,
-  [pivotResult, selectedReport, activeGroupBy, currencyFormatter, baseReportColumns]);
+  const reportColumns = useMemo(
+    () =>
+      pivotResult
+        ? [
+            ...buildReportColumns(selectedReport, activeGroupBy, currencyFormatter, false).filter(
+              (column) => column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX)
+            ),
+            ...pivotResult.columns,
+          ]
+        : baseReportColumns,
+    [pivotResult, selectedReport, activeGroupBy, currencyFormatter, baseReportColumns]
+  );
   const activeSortStates = useMemo(
     () => [
       ...activeGroupBy.map((group, index) => ({
@@ -634,17 +700,13 @@ function ReportViewerContent({
   );
 
   const hiddenColumnKeys = useMemo(() => {
-    if (!legacyVisibleColumnKeys) return configuredHiddenColumnKeys;
-    const visibleKeys = new Set(legacyVisibleColumnKeys);
-    return (comparisonYears.length ? comparisonColumns : reportColumns)
-      .filter((column) => !visibleKeys.has(column.key)).map((column) => column.key);
-  }, [legacyVisibleColumnKeys, configuredHiddenColumnKeys, comparisonYears.length, comparisonColumns, reportColumns]);
+    return configuredHiddenColumnKeys;
+  }, [configuredHiddenColumnKeys]);
 
   useEffect(() => {
     if (
       !selectedSourceId ||
       !selectedReportKey ||
-      loadedTemplateId ||
       columnPreference.loading ||
       columnPreference.hiddenColumnKeys === null
     ) {
@@ -654,7 +716,6 @@ function ReportViewerContent({
   }, [
     columnPreference.hiddenColumnKeys,
     columnPreference.loading,
-    loadedTemplateId,
     selectedReportKey,
     selectedSourceId,
   ]);
@@ -675,11 +736,7 @@ function ReportViewerContent({
       .then((catalog) => {
         if (!cancelled) {
           const localizedReports = catalog.reports.map((report) =>
-              mapReportAliases(
-                report,
-                reportAliases[report.key],
-                selectedSourceOrigin
-              )
+            mapReportAliases(report, reportAliases[report.key], selectedSourceOrigin)
           );
           setReports(localizedReports);
           setCatalogSourceId(selectedSourceId);
@@ -702,33 +759,61 @@ function ReportViewerContent({
       cancelled = true;
       controller.abort();
     };
-  }, [clearCatalogError, handleCatalogError, reportAliases, selectedSourceId, selectedSourceOrigin, sourceSchemaKey]);
+  }, [
+    clearCatalogError,
+    handleCatalogError,
+    reportAliases,
+    selectedSourceId,
+    selectedSourceOrigin,
+    sourceSchemaKey,
+  ]);
 
   useEffect(() => {
     if (!isTemplatesListOpen && !isTemplateLoadOpen) return;
-    const sourceIds = [...new Set([
-      ...(isTemplatesListOpen ? templates.map((template) => template.externalDbId) : []),
-      ...(isTemplateLoadOpen && pendingTemplate ? [pendingTemplate.externalDbId] : []),
-    ])].filter((sourceId) => !templateCatalogs[sourceId]);
+    const sourceIds = [
+      ...new Set([
+        ...(isTemplatesListOpen ? templates.map((template) => template.externalDbId) : []),
+        ...(isTemplateLoadOpen && pendingTemplate ? [pendingTemplate.externalDbId] : []),
+      ]),
+    ].filter((sourceId) => !templateCatalogs[sourceId]);
     if (!sourceIds.length) return;
     const controller = new AbortController();
-    Promise.all(sourceIds.map(async (sourceId) => {
-      try {
-        const catalog = await fetchReports(sourceId, controller.signal);
-        const origin = dataSources.find((source) => source.id === sourceId)?.typeOfOrigin;
-        return [sourceId, catalog.reports.map((report) => mapReportAliases(report, reportAliases[report.key], origin))] as const;
-      } catch (requestError: unknown) {
-        if (!controller.signal.aborted) toast.error(requestError instanceof ApiError ? requestError.message : labels.templateListError);
-        return null;
-      }
-    })).then((results) => {
+    Promise.all(
+      sourceIds.map(async (sourceId) => {
+        try {
+          const catalog = await fetchReports(sourceId, controller.signal);
+          const origin = dataSources.find((source) => source.id === sourceId)?.typeOfOrigin;
+          return [
+            sourceId,
+            catalog.reports.map((report) =>
+              mapReportAliases(report, reportAliases[report.key], origin)
+            ),
+          ] as const;
+        } catch (requestError: unknown) {
+          if (!controller.signal.aborted)
+            toast.error(
+              requestError instanceof ApiError ? requestError.message : labels.templateListError
+            );
+          return null;
+        }
+      })
+    ).then((results) => {
       const loaded = results.filter((result) => result !== null);
       if (!controller.signal.aborted && loaded.length) {
         setTemplateCatalogs((current) => ({ ...current, ...Object.fromEntries(loaded) }));
       }
     });
     return () => controller.abort();
-  }, [isTemplatesListOpen, isTemplateLoadOpen, pendingTemplate, templates, templateCatalogs, dataSources, reportAliases, labels.templateListError]);
+  }, [
+    isTemplatesListOpen,
+    isTemplateLoadOpen,
+    pendingTemplate,
+    templates,
+    templateCatalogs,
+    dataSources,
+    reportAliases,
+    labels.templateListError,
+  ]);
 
   useEffect(() => {
     if (selectedSourceId && !dataSources.some((source) => source.id === selectedSourceId)) {
@@ -847,11 +932,17 @@ function ReportViewerContent({
   );
   const calculatedSummary = useMemo(() => {
     const result = pivotResult
-      ? calculateLocalSummary({
-          label: labels.groupTotal,
-          values: {},
-          ...(pivotResult.rows.some((row) => row.currency != null) ? { valuesByCurrency: {} } : {}),
-        }, pivotResult.rows.filter((row) => row.rowType !== 'subtotal'), reportColumns)
+      ? calculateLocalSummary(
+          {
+            label: labels.groupTotal,
+            values: {},
+            ...(pivotResult.rows.some((row) => row.currency != null)
+              ? { valuesByCurrency: {} }
+              : {}),
+          },
+          pivotResult.rows.filter((row) => row.rowType !== 'subtotal'),
+          reportColumns
+        )
       : calculateLocalSummary(
           summary,
           filteredSourceRows.filter((row) => row.rowType !== 'subtotal'),
@@ -868,29 +959,42 @@ function ReportViewerContent({
       visibleComparisonColumns: comparisonColumns.filter((column) => !hiddenKeys.has(column.key)),
     };
   }, [reportColumns, comparisonColumns, hiddenColumnKeys]);
-  const filteredRows = useMemo(() => rowVisibility === 'totals'
-    ? (filteredSourceRows.length ? buildSummaryRows(visibleReportColumns, calculatedSummary, visibleTotals) : [])
-    : getReportVisibleRows(groupedRows, rowVisibility),
-  [rowVisibility, filteredSourceRows.length, visibleReportColumns, calculatedSummary, groupedRows, visibleTotals]);
+  const filteredRows = useMemo(
+    () =>
+      rowVisibility === 'totals'
+        ? filteredSourceRows.length
+          ? buildSummaryRows(visibleReportColumns, calculatedSummary, visibleTotals)
+          : []
+        : getReportVisibleRows(groupedRows, rowVisibility),
+    [
+      rowVisibility,
+      filteredSourceRows.length,
+      visibleReportColumns,
+      calculatedSummary,
+      groupedRows,
+      visibleTotals,
+    ]
+  );
   const displayedSummary = rowVisibility === 'all' && !pivotResult ? calculatedSummary : null;
   const totalLocalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
-  const visibleRows = useMemo(() => filteredRows.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  ), [filteredRows, currentPage]);
+  const visibleRows = useMemo(
+    () => filteredRows.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE),
+    [filteredRows, currentPage]
+  );
   const reportColumnLayoutKey = useMemo(
-    () => stableSerialize({
-      reportQueryKey,
-      search: debouncedSearch,
-      filters: filterStates,
-      groupBy: activeGroupBy,
-      pivotBy,
-      pivotAggregation,
-      pivotRowMode,
-      ranking,
-      rowVisibility,
-      columns: visibleReportColumns.map(({ key, label, type }) => [key, label, type]),
-    }),
+    () =>
+      stableSerialize({
+        reportQueryKey,
+        search: debouncedSearch,
+        filters: filterStates,
+        groupBy: activeGroupBy,
+        pivotBy,
+        pivotAggregation,
+        pivotRowMode,
+        ranking,
+        rowVisibility,
+        columns: visibleReportColumns.map(({ key, label, type }) => [key, label, type]),
+      }),
     [
       reportQueryKey,
       debouncedSearch,
@@ -927,10 +1031,15 @@ function ReportViewerContent({
       visibleComparisonColumns,
       selectedReport?.key !== 'customer-list'
     );
-    return filtered ? {
-      ...filtered,
-      data: filterReportTotalRows(getReportVisibleRows(filtered.data, rowVisibility), visibleTotals),
-    } : null;
+    return filtered
+      ? {
+          ...filtered,
+          data: filterReportTotalRows(
+            getReportVisibleRows(filtered.data, rowVisibility),
+            visibleTotals
+          ),
+        }
+      : null;
   }, [
     comparison,
     comparisonColumns,
@@ -944,17 +1053,30 @@ function ReportViewerContent({
     selectedReport,
     visibleTotals,
   ]);
-  const exportSections = useMemo(() => buildExportSections(
-    filteredRows,
-    displayedSummary,
-    visibleComparison,
-    visibleReportColumns,
-    visibleComparisonColumns,
-    { title: labels.title, comparison: labels.comparison },
-    comparisonYears.length > 0,
-    visibleTotals
-  ), [filteredRows, displayedSummary, visibleComparison, visibleReportColumns,
-    visibleComparisonColumns, labels.title, labels.comparison, comparisonYears.length, visibleTotals]);
+  const exportSections = useMemo(
+    () =>
+      buildExportSections(
+        filteredRows,
+        displayedSummary,
+        visibleComparison,
+        visibleReportColumns,
+        visibleComparisonColumns,
+        { title: labels.title, comparison: labels.comparison },
+        comparisonYears.length > 0,
+        visibleTotals
+      ),
+    [
+      filteredRows,
+      displayedSummary,
+      visibleComparison,
+      visibleReportColumns,
+      visibleComparisonColumns,
+      labels.title,
+      labels.comparison,
+      comparisonYears.length,
+      visibleTotals,
+    ]
+  );
   const renderedComparisonRows = visibleComparison?.data ?? [];
   const comparisonTotalRows = renderedComparisonRows.filter(
     (row) => row.comparisonType === 'total'
@@ -983,28 +1105,33 @@ function ReportViewerContent({
       }
     : null;
 
-  const snapshotFilters = sanitizeReportTemplateFilters({
-    startDate: toBackendDate(startDate),
-    endDate: toBackendDate(endDate),
-    datePreset,
-    customPeriodActive,
-    sortBy: sortState?.key ?? '',
-    sortDirection: sortState?.direction ?? '',
-    activeComparisonYear,
-    showAllComparisonYears,
-    currency: currencyFilter,
-    search: searchQuery,
-    groupBy,
-    filterBy: filterStates,
-    pivotBy,
-    pivotAggregation,
-    pivotRowMode,
-    ranking,
-    hiddenColumnKeys,
-    rowVisibility,
-    comparison:
-      comparisonYears.length > 0 ? { enabled: true, years: comparisonYears } : { enabled: false },
-  }, selectedReport);
+  const snapshotFilters = sanitizeReportTemplateFilters(
+    {
+      startDate: toBackendDate(startDate),
+      endDate: toBackendDate(endDate),
+      datePreset,
+      customPeriodActive,
+      sortBy: sortState?.key ?? '',
+      sortDirection: sortState?.direction ?? '',
+      activeComparisonYear,
+      showAllComparisonYears,
+      currency: currencyFilter,
+      search: searchQuery,
+      groupBy,
+      filterBy: filterStates,
+      pivotBy,
+      pivotAggregation,
+      pivotRowMode,
+      ranking,
+      hiddenColumnKeys,
+      rowVisibility,
+      comparison:
+        comparisonYears.length > 0 ? { enabled: true, years: comparisonYears } : { enabled: false },
+    },
+    selectedReport
+  );
+  const templateFilters = { ...snapshotFilters };
+  delete templateFilters.hiddenColumnKeys;
 
   /** Prepara la confirmacion de generacion de un archivo en el formato solicitado. */
   const handleGenerateSnapshot = (format: ReportSnapshotFormat) => {
@@ -1031,7 +1158,10 @@ function ReportViewerContent({
         reportKey: selectedReport.key,
         externalDbId: selectedSourceId,
         filters: snapshotFilters,
-        visibleColumns: (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
+        visibleColumns: (comparisonYears.length
+          ? visibleComparisonColumns
+          : visibleReportColumns
+        ).map((column) => column.key),
         sections: exportSections,
       });
       if (snapshotsScope.current !== templateScope) return;
@@ -1098,8 +1228,7 @@ function ReportViewerContent({
         module: 'reports',
         reportKey: selectedReport.key,
         externalDbId: selectedSourceId,
-        filters: snapshotFilters,
-        visibleColumns: (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
+        filters: templateFilters,
       };
       const duplicateConfiguration =
         !skipDuplicateWarning && shouldCreateNew
@@ -1107,9 +1236,7 @@ function ReportViewerContent({
               (template) =>
                 template.reportKey === payload.reportKey &&
                 template.externalDbId === payload.externalDbId &&
-                stableSerialize(template.filters) === stableSerialize(payload.filters) &&
-                [...template.visibleColumns].sort().join('|') ===
-                  [...payload.visibleColumns].sort().join('|')
+                stableSerialize(template.filters) === stableSerialize(payload.filters)
             )
           : undefined;
       if (duplicateConfiguration) {
@@ -1155,9 +1282,6 @@ function ReportViewerContent({
     setGroupBy(configuration.groupBy);
     setFilterStates(configuration.filterBy);
     setRanking(configuration.ranking);
-    setHiddenColumnKeys(configuration.hiddenColumnKeys);
-    setLegacyVisibleColumnKeys(Array.isArray(filters.hiddenColumnKeys) || !template.visibleColumns.length
-      ? null : template.visibleColumns);
     setRowVisibility(configuration.rowVisibility);
     setComparisonTab(configuration.rowVisibility === 'totals' ? 'totals' : 'table');
     setPivotBy(configuration.pivotBy);
@@ -1210,15 +1334,19 @@ function ReportViewerContent({
         {
           externalDbId: selectedSourceId,
           currency: currencyFilter,
-          filters: dateFilters.length ? {
-            startDate: toBackendDate(startDate),
-            endDate: toBackendDate(endDate),
-          } : {},
+          filters: dateFilters.length
+            ? {
+                startDate: toBackendDate(startDate),
+                endDate: toBackendDate(endDate),
+              }
+            : {},
           ...(comparisonYears.length > 0
             ? { comparison: { enabled: true, years: comparisonYears } }
             : {}),
         },
-        (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
+        (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map(
+          (column) => column.key
+        ),
         exportSections
       );
     } catch (requestError: unknown) {
@@ -1248,14 +1376,19 @@ function ReportViewerContent({
 
   /** Presenta la configuracion de una plantilla sin ejecutar el reporte. */
   const renderConfigurationSummary = useCallback(
-    (template: Pick<ReportTemplate, 'reportKey' | 'filters' | 'externalDbId'> & Partial<Pick<ReportTemplate, 'visibleColumns'>>) => {
+    (template: Pick<ReportTemplate, 'reportKey' | 'filters' | 'externalDbId'>) => {
       const fields = [
         {
           label: labels.savedReport,
           value: getTemplateReport(template)?.name ?? getTemplateReportName(template.reportKey),
         },
-        ...buildReportConfigurationSummary(template.filters, template.visibleColumns ?? [], labels,
-          (key) => getTemplateFieldLabel(template, key), getTemplateReport(template)),
+        ...buildReportConfigurationSummary(
+          template.filters,
+          [],
+          labels,
+          (key) => getTemplateFieldLabel(template, key),
+          getTemplateReport(template)
+        ),
       ];
 
       return (
@@ -1332,7 +1465,6 @@ function ReportViewerContent({
     setLoadedTemplateId(null);
     setTemplateName('');
     pendingTemplateLoadRef.current = null;
-    setLegacyVisibleColumnKeys(null);
     setComparisonYearsKnown(false);
     setComparisonTab('table');
     setSummary(null);
@@ -1405,7 +1537,6 @@ function ReportViewerContent({
     setRanking(DEFAULT_REPORT_RANKING);
     setHiddenColumnKeys([]);
     columnPreference.save([]);
-    setLegacyVisibleColumnKeys(null);
     setRowVisibility('all');
     setSearchQuery('');
     setComparisonYears([]);
@@ -1434,7 +1565,6 @@ function ReportViewerContent({
     setRanking(value.ranking ?? DEFAULT_REPORT_RANKING);
     setHiddenColumnKeys(value.hiddenColumnKeys ?? []);
     columnPreference.save(value.hiddenColumnKeys ?? []);
-    setLegacyVisibleColumnKeys(null);
     setPivotBy(value.pivot.key);
     setPivotAggregation(value.pivot.aggregation);
     setPivotRowMode(value.pivot.rowMode);
@@ -1461,27 +1591,64 @@ function ReportViewerContent({
     sortState
   );
 
-  const getDraftColumns = useCallback((
-    groups: ReportSortState[],
-    pivot: ReportPivotFilterValue,
-    years: number[]
-  ) => {
-    if (years.length) return buildComparisonColumns(selectedReport, comparison, {
-      comparison: labels.comparison, currentPeriod: labels.currentPeriod,
-      previousPeriod: labels.previousPeriod, change: labels.change, changePercent: labels.changePercent,
-    }, currencyFormatter, undefined, years);
-    const activeGroups = getReportActiveGroups(groups, pivot);
-    const columns = buildReportColumns(selectedReport, activeGroups, currencyFormatter, allRows.some((row) => row.currency != null));
-    if (!pivot.key || !selectedReport) return columns;
-    const parameter = selectedReport.parameters?.find((item) => item.key === pivot.key);
-    if (!parameter) return columns;
-    const result = buildPivotReport(allRows.filter((row) => row.rowType !== 'subtotal'),
-      { key: pivot.key, label: parameter.name }, getPivotRowDimensions(activeGroups, pivot.rowMode),
-      selectedReport.columns ?? [], labels.emptyGroup, labels.groupTotal, pivot.aggregation, false, currencyFormatter);
-    return [...columns.filter((column) => column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX)), ...result.columns];
-  }, [selectedReport, comparison, currencyFormatter, allRows, getPivotRowDimensions,
-    labels.comparison, labels.currentPeriod, labels.previousPeriod, labels.change,
-    labels.changePercent, labels.emptyGroup, labels.groupTotal]);
+  const getDraftColumns = useCallback(
+    (groups: ReportSortState[], pivot: ReportPivotFilterValue, years: number[]) => {
+      if (years.length)
+        return buildComparisonColumns(
+          selectedReport,
+          comparison,
+          {
+            comparison: labels.comparison,
+            currentPeriod: labels.currentPeriod,
+            previousPeriod: labels.previousPeriod,
+            change: labels.change,
+            changePercent: labels.changePercent,
+          },
+          currencyFormatter,
+          undefined,
+          years
+        );
+      const activeGroups = getReportActiveGroups(groups, pivot);
+      const columns = buildReportColumns(
+        selectedReport,
+        activeGroups,
+        currencyFormatter,
+        allRows.some((row) => row.currency != null)
+      );
+      if (!pivot.key || !selectedReport) return columns;
+      const parameter = selectedReport.parameters?.find((item) => item.key === pivot.key);
+      if (!parameter) return columns;
+      const result = buildPivotReport(
+        allRows.filter((row) => row.rowType !== 'subtotal'),
+        { key: pivot.key, label: parameter.name },
+        getPivotRowDimensions(activeGroups, pivot.rowMode),
+        selectedReport.columns ?? [],
+        labels.emptyGroup,
+        labels.groupTotal,
+        pivot.aggregation,
+        false,
+        currencyFormatter
+      );
+      return [
+        ...columns.filter((column) => column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX)),
+        ...result.columns,
+      ];
+    },
+    [
+      selectedReport,
+      comparison,
+      currencyFormatter,
+      allRows,
+      getPivotRowDimensions,
+      labels.comparison,
+      labels.currentPeriod,
+      labels.previousPeriod,
+      labels.change,
+      labels.changePercent,
+      labels.emptyGroup,
+      labels.groupTotal,
+    ]
+  );
 
   const filterActions = (
     <div className="flex items-center gap-2">
@@ -1515,7 +1682,10 @@ function ReportViewerContent({
         getColumns={getDraftColumns}
         getFilterParameters={getFilterParameters}
         getFilterValues={(key, years) => {
-          return getReportFilterValues(years.length ? [...allRows, ...(comparison?.data ?? [])] : allRows, key);
+          return getReportFilterValues(
+            years.length ? [...allRows, ...(comparison?.data ?? [])] : allRows,
+            key
+          );
         }}
         datePresetOptions={getAvailableDatePresetKeys().map((preset) => ({
           value: preset,
@@ -1654,10 +1824,7 @@ function ReportViewerContent({
                 {labels.printReport}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <ColumnSizingMenu
-                labels={commonLabels}
-                disabled={!visibleReportColumns.length}
-              />
+              <ColumnSizingMenu labels={commonLabels} disabled={!visibleReportColumns.length} />
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger className="gap-2 text-[13px]">
                   <Sigma className="size-4 stroke-[1.5]" />
@@ -1673,9 +1840,11 @@ function ReportViewerContent({
                       checked={visibleTotals.includes(key as ReportTotalKind)}
                       onSelect={(event) => event.preventDefault()}
                       onCheckedChange={(checked) => {
-                        setVisibleTotals((current) => checked
-                          ? [...current, key as ReportTotalKind]
-                          : current.filter((kind) => kind !== key));
+                        setVisibleTotals((current) =>
+                          checked
+                            ? [...current, key as ReportTotalKind]
+                            : current.filter((kind) => kind !== key)
+                        );
                         setComparisonTab('table');
                       }}
                     >
@@ -1688,20 +1857,26 @@ function ReportViewerContent({
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               <DropdownMenuItem
-                disabled={rowVisibility !== 'subtotals' && (
-                  loading || comparisonYears.length > 0 ||
-                  !groupedRows.some((row) => row.rowType === 'subtotal')
-                )}
+                disabled={
+                  rowVisibility !== 'subtotals' &&
+                  (loading ||
+                    comparisonYears.length > 0 ||
+                    !groupedRows.some((row) => row.rowType === 'subtotal'))
+                }
                 onSelect={() => {
                   setRowVisibility(rowVisibility === 'subtotals' ? 'all' : 'subtotals');
                   setComparisonTab('table');
                   setCurrentPage(1);
                 }}
               >
+                {rowVisibility === 'subtotals' ? (
+                  <Rows3 className="size-4 stroke-[1.5]" />
+                ) : (
+                  <ListCollapse className="size-4 stroke-[1.5]" />
+                )}
                 {rowVisibility === 'subtotals'
-                  ? <Rows3 className="size-4 stroke-[1.5]" />
-                  : <ListCollapse className="size-4 stroke-[1.5]" />}
-                {rowVisibility === 'subtotals' ? labels.rowVisibilityDetailed : labels.rowVisibilitySummary}
+                  ? labels.rowVisibilityDetailed
+                  : labels.rowVisibilitySummary}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{labels.templates}</DropdownMenuLabel>
@@ -1788,8 +1963,7 @@ function ReportViewerContent({
         configuration={renderConfigurationSummary({
           externalDbId: selectedSourceId,
           reportKey: selectedReportKey,
-          filters: snapshotFilters,
-          visibleColumns: (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
+          filters: templateFilters,
         })}
         footer={{
           secondaryText: commonLabels.cancel,
@@ -1856,8 +2030,7 @@ function ReportViewerContent({
         configuration={renderConfigurationSummary({
           externalDbId: selectedSourceId,
           reportKey: selectedReportKey,
-          filters: snapshotFilters,
-          visibleColumns: (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map((column) => column.key),
+          filters: templateFilters,
         })}
         footer={{
           secondaryText: commonLabels.cancel,
@@ -1960,128 +2133,131 @@ function ReportViewerContent({
           showText={labels.showControls}
           hideText={labels.hideControls}
         >
-            <div className="flex flex-col gap-4">
-              <ReportSelector
-                dataSources={dataSources}
-                selectedSourceId={selectedSourceId}
-                selectedReportKey={selectedReportKey}
-                reports={reports}
-                labels={{
-                  ...labels,
-                  sourcePlaceholder:
-                    !dataSourcesLoading && dataSources.length === 0
-                      ? labels.noEligibleSources
-                      : labels.sourcePlaceholder,
-                }}
-                onSourceChange={handleSourceChange}
-                onReportChange={handleReportChange}
-                disabled={dataSourcesLoading || reportsLoading || dataSources.length === 0}
+          <div className="flex flex-col gap-4">
+            <ReportSelector
+              dataSources={dataSources}
+              selectedSourceId={selectedSourceId}
+              selectedReportKey={selectedReportKey}
+              reports={reports}
+              labels={{
+                ...labels,
+                sourcePlaceholder:
+                  !dataSourcesLoading && dataSources.length === 0
+                    ? labels.noEligibleSources
+                    : labels.sourcePlaceholder,
+              }}
+              onSourceChange={handleSourceChange}
+              onReportChange={handleReportChange}
+              disabled={dataSourcesLoading || reportsLoading || dataSources.length === 0}
+            />
+
+            {(fieldErrors.sourceId || fieldErrors.reportKey) && (
+              <p className="text-sm text-destructive">
+                {fieldErrors.sourceId ?? fieldErrors.reportKey}
+              </p>
+            )}
+
+            <div className="space-y-1">
+              <SubseccionTitleGroup
+                title={labels.selectFilters}
+                ordinal={3}
+                action={filterActions}
               />
-
-              {(fieldErrors.sourceId || fieldErrors.reportKey) && (
-                <p className="text-sm text-destructive">
-                  {fieldErrors.sourceId ?? fieldErrors.reportKey}
-                </p>
-              )}
-
-              <div className="space-y-1">
-                <SubseccionTitleGroup
-                  title={labels.selectFilters}
-                  ordinal={3}
-                  action={filterActions}
-                />
+              <div
+                className={`grid items-end gap-3 ${
+                  dateFilters.length > 0
+                    ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
+                    : ''
+                }`}
+              >
+                {dateFilters.length > 0 && (
+                  <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                      <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
+                        <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
+                        <Select
+                          value={datePreset || '__none__'}
+                          onValueChange={handleDatePresetChange}
+                          disabled={!selectedSourceId || !selectedReportKey || loading}
+                        >
+                          <SelectTrigger id={`${idPrefix}-date-preset`}>
+                            <SelectValue placeholder={labels.datePresetPlaceholder} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
+                            {getAvailableDatePresetKeys().map((preset) => (
+                              <SelectItem key={preset} value={preset}>
+                                {labels.datePresets[preset]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
+                          {labels.startDate}
+                        </Label>
+                        <Input
+                          id={`${idPrefix}-start-date`}
+                          type="date"
+                          value={startDate}
+                          className="font-light"
+                          onChange={(event) => handleDateInputChange('start', event.target.value)}
+                          disabled={
+                            !selectedSourceId ||
+                            !selectedReportKey ||
+                            loading ||
+                            Boolean(datePreset)
+                          }
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
+                          {labels.endDate}
+                        </Label>
+                        <Input
+                          id={`${idPrefix}-end-date`}
+                          type="date"
+                          value={endDate}
+                          className="font-light"
+                          onChange={(event) => handleDateInputChange('end', event.target.value)}
+                          disabled={
+                            !selectedSourceId ||
+                            !selectedReportKey ||
+                            loading ||
+                            Boolean(datePreset)
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div
-                  className={`grid items-end gap-3 ${
+                  className={`grid min-w-0 items-end gap-3 ${
+                    availableCurrencies.length > 0
+                      ? 'min-[480px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+                      : ''
+                  } ${
                     dateFilters.length > 0
-                      ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
+                      ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1'
                       : ''
                   }`}
                 >
-                  {dateFilters.length > 0 && (
-                    <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
-                      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                        <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
-                          <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
-                          <Select
-                            value={datePreset || '__none__'}
-                            onValueChange={handleDatePresetChange}
-                            disabled={!selectedSourceId || !selectedReportKey || loading}
-                          >
-                            <SelectTrigger id={`${idPrefix}-date-preset`}>
-                              <SelectValue placeholder={labels.datePresetPlaceholder} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
-                              {getAvailableDatePresetKeys().map((preset) => (
-                                <SelectItem key={preset} value={preset}>
-                                  {labels.datePresets[preset]}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
-                            {labels.startDate}
-                          </Label>
-                          <Input
-                            id={`${idPrefix}-start-date`}
-                            type="date"
-                            value={startDate}
-                            className="font-light"
-                            onChange={(event) => handleDateInputChange('start', event.target.value)}
-                            disabled={
-                              !selectedSourceId ||
-                              !selectedReportKey ||
-                              loading ||
-                              Boolean(datePreset)
-                            }
-                          />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
-                            {labels.endDate}
-                          </Label>
-                          <Input
-                            id={`${idPrefix}-end-date`}
-                            type="date"
-                            value={endDate}
-                            className="font-light"
-                            onChange={(event) => handleDateInputChange('end', event.target.value)}
-                            disabled={
-                              !selectedSourceId ||
-                              !selectedReportKey ||
-                              loading ||
-                              Boolean(datePreset)
-                            }
-                          />
-                        </div>
-                      </div>
-                    </div>
+                  {availableCurrencies.length > 0 && (
+                    <CurrencySelector
+                      options={availableCurrencies}
+                      value={currencyFilter}
+                      label={labels.currency}
+                      allLabel={labels.allCurrencies}
+                      className="w-full"
+                      disabled={loading || !selectedSourceId || !selectedReportKey}
+                      onChange={(value) => {
+                        setCurrencyFilter(value);
+                        setCurrentPage(1);
+                      }}
+                    />
                   )}
-                  <div
-                    className={`grid min-w-0 items-end gap-3 ${availableCurrencies.length > 0
-                      ? 'min-[480px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' : ''} ${
-                      dateFilters.length > 0
-                        ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1'
-                        : ''
-                    }`}
-                  >
-                    {availableCurrencies.length > 0 && (
-                      <CurrencySelector
-                        options={availableCurrencies}
-                        value={currencyFilter}
-                        label={labels.currency}
-                        allLabel={labels.allCurrencies}
-                        className="w-full"
-                        disabled={loading || !selectedSourceId || !selectedReportKey}
-                        onChange={(value) => {
-                          setCurrencyFilter(value);
-                          setCurrentPage(1);
-                        }}
-                      />
-                    )}
-                    <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <Label htmlFor={`${idPrefix}-search`}>{commonLabels.search}</Label>
                     <SearchInput
                       id={`${idPrefix}-search`}
@@ -2093,11 +2269,11 @@ function ReportViewerContent({
                       disabled={loading || allRows.length === 0}
                       className="w-full min-w-0"
                     />
-                    </div>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
         </ReportControls>
 
         {comparisonYears.length > 0 &&
@@ -2147,7 +2323,10 @@ function ReportViewerContent({
                       }
                     }}
                   >
-                    <SelectTrigger className="h-9 w-64 max-w-full sm:w-72" aria-label={labels.comparisonYear}>
+                    <SelectTrigger
+                      className="h-9 w-64 max-w-full sm:w-72"
+                      aria-label={labels.comparisonYear}
+                    >
                       <SelectValue placeholder={labels.comparisonYearPlaceholder} />
                     </SelectTrigger>
                     <SelectContent>
@@ -2270,9 +2449,7 @@ function ReportViewerContent({
                 </p>
               )}
             </div>
-            <div
-              className="report-table-scroll relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border"
-            >
+            <div className="report-table-scroll relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border">
               <div className="report-screen-only flex min-h-0 flex-1 flex-col">
                 <ReportResults
                   error={error}

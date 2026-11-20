@@ -1,6 +1,6 @@
 'use client';
 
-import type React from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -17,14 +17,19 @@ import {
   type VirtualParam,
 } from '@ikxvxn/databi-sharedtypes';
 import { useCountries } from '@/hooks/useCountries';
+import { useParamSuggestions } from '@/hooks/useParamSuggestions';
 
 interface Props {
   vp: VirtualParam;
   value: unknown;
   onChange: (value: unknown) => void;
+  externalDbId?: string;
+  tableName?: string;
   disabled?: boolean;
   error?: string;
 }
+
+const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
 
 function isCountryParam(name: string): boolean {
   return name.trim().toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase();
@@ -36,12 +41,31 @@ function isClientTypeParam(name: string): boolean {
 }
 
 /** Control de edición para params de tipo text/numeric_continuous/numeric_discrete/category. */
-export function ParamValueEditor({ vp, value, onChange, disabled, error }: Props) {
+export function ParamValueEditor({
+  vp,
+  value,
+  onChange,
+  externalDbId,
+  tableName,
+  disabled,
+  error,
+}: Props) {
   const locale = getLocaleTexts();
   const ui = locale.pages.dataViewer.editParams;
   const { countries, error: countriesError, loading: countriesLoading } = useCountries();
+  const [suggestionsFocused, setSuggestionsFocused] = useState(false);
+  const suggestionsListId = useId();
+  const isConsolidatedCustomer =
+    vp.name.trim().toLowerCase() === CONSOLIDATED_CUSTOMER_PARAM.toLowerCase();
+  const { suggestions, error: suggestionsError } = useParamSuggestions({
+    externalDbId,
+    tableName,
+    paramName: vp.name,
+    search: typeof value === 'string' ? value : '',
+    enabled: isConsolidatedCustomer && suggestionsFocused && !disabled,
+  });
 
-  let control: React.ReactNode;
+  let control: ReactNode;
 
   switch (vp.parameterType) {
     case 'text':
@@ -56,13 +80,25 @@ export function ParamValueEditor({ vp, value, onChange, disabled, error }: Props
             disabled={disabled}
           />
         ) : (
-          <Input
-            type="text"
-            value={(value as string | undefined) ?? ''}
-            placeholder={ui.textPlaceholder}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-          />
+          <>
+            <Input
+              type="text"
+              value={(value as string | undefined) ?? ''}
+              placeholder={ui.textPlaceholder}
+              onFocus={() => setSuggestionsFocused(true)}
+              onChange={(e) => onChange(e.target.value)}
+              disabled={disabled}
+              list={isConsolidatedCustomer ? suggestionsListId : undefined}
+              aria-autocomplete={isConsolidatedCustomer ? 'list' : undefined}
+            />
+            {isConsolidatedCustomer && (
+              <datalist id={suggestionsListId}>
+                {suggestions.map((suggestion) => (
+                  <option key={suggestion} value={suggestion} />
+                ))}
+              </datalist>
+            )}
+          </>
         );
       break;
 
@@ -146,6 +182,9 @@ export function ParamValueEditor({ vp, value, onChange, disabled, error }: Props
   return (
     <div className="flex flex-col gap-1">
       {control}
+      {isConsolidatedCustomer && suggestionsError && (
+        <p className="text-xs text-destructive">{ui.consolidatedSuggestionsError}</p>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );

@@ -8,7 +8,9 @@ import {
   textSchema,
 } from './common.js';
 
-export const reportKeySchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'clave de reporte inválida');
+export const reportKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, 'clave de reporte inválida');
 
 // Un valor de filtro por parámetro es un escalar: nunca un objeto (que podría llevar operadores).
 const filterScalar = z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()]);
@@ -53,7 +55,6 @@ const templateFields = {
   reportKey: reportKeySchema,
   externalDbId: objectIdSchema,
   filters: safeJsonRecordSchema(),
-  visibleColumns: columnList,
 };
 
 const exportSection = z.object({
@@ -95,7 +96,6 @@ export const reportTemplateSchemas = {
       ...templateFields,
       module: templateFields.module.optional(),
       filters: templateFields.filters.default({}),
-      visibleColumns: templateFields.visibleColumns.default([]),
     }),
   },
   byId: { params: idParams },
@@ -108,9 +108,11 @@ export const reportTemplateSchemas = {
         reportKey: templateFields.reportKey.optional(),
         externalDbId: templateFields.externalDbId.optional(),
         filters: templateFields.filters.optional(),
-        visibleColumns: templateFields.visibleColumns.optional(),
       })
-      .refine(body => Object.values(body).some(value => value !== undefined), 'el cuerpo no puede estar vacío'),
+      .refine(
+        body => Object.values(body).some(value => value !== undefined),
+        'el cuerpo no puede estar vacío'
+      ),
   },
   // Misma validación para `POST /snapshots` y `POST /:templateId/snapshots`.
   createSnapshot: {

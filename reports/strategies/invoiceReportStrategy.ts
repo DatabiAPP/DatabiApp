@@ -15,8 +15,10 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
+  loadCustomerConsolidationMap,
   loadReportLogicalRules,
   queryReportAvailableYears,
+  resolveCustomerConsolidation,
 } from '../reportModelUtils.js';
 import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
 import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
@@ -33,7 +35,9 @@ import {
  * y suma SalesTaxTotal real en vez de recalcular un porcentaje; MongoDB hace el calculo. */
 type InvoiceReportFilters = ReportFilters & Record<string, unknown>;
 type CurrencyInvoiceReportRow = InvoiceReportRow & {
+  customerId: string | null;
   currency: string;
+  consolidatedCustomer: string | null;
   _homeCurrency: ReportHomeCurrencyValues;
 };
 const labels = getServerTexts().REPORT_COLUMN_LABELS;
@@ -99,6 +103,10 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
     const subtotalExpression = compileField(billingSourceFields.subtotal);
     const taxExpression = compileField(billingSourceFields.tax);
     const totalExpression = compileField(invoice.amountField);
+    const customerConsolidation = await loadCustomerConsolidationMap(
+      context.externalDb,
+      context.tenantConnection
+    );
 
     const data = await invoiceModel
       .aggregate<CurrencyInvoiceReportRow>([
@@ -111,6 +119,7 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
         {
           $group: {
             _id: {
+              customerId: '$CustomerId',
               customerName: `$${billingSourceFields.customer}`,
               currency: '$_reportCurrency',
             },
@@ -130,6 +139,7 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
             customerName: {
               $ifNull: ['$_id.customerName', getServerTexts(context.lang).REPORT_NO_CUSTOMER],
             },
+            customerId: { $ifNull: ['$_id.customerId', null] },
             currency: '$_id.currency',
             subtotal: {
               $convert: { input: '$subtotal', to: 'double', onError: null, onNull: null },
@@ -148,6 +158,11 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       filters,
       data: data.map(row => ({
         ...row,
+        consolidatedCustomer: resolveCustomerConsolidation(
+          customerConsolidation,
+          row.customerId,
+          row.customerName
+        ),
         _homeCurrency: normalizeReportHomeCurrencyValues(row._homeCurrency),
       })),
     };

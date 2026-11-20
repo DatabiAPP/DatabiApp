@@ -7,7 +7,9 @@ import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
   loadReportLogicalRules,
+  loadCustomerConsolidationMap,
   queryReportAvailableYears,
+  resolveCustomerConsolidation,
 } from '../reportModelUtils.js';
 import { buildCurrencyNormalizationExpression } from '../currency.js';
 import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
@@ -29,6 +31,7 @@ export interface BillingPaymentsByCustomerFilters extends Record<string, unknown
 
 export interface BillingPaymentsByCustomerRow {
   customer: string;
+  consolidatedCustomer: string | null;
   currency: string;
   totalBilling: number;
   paymentsReceived: number;
@@ -38,6 +41,7 @@ export interface BillingPaymentsByCustomerRow {
 
 interface CustomerAmountRow {
   _homeCurrency: ReportHomeCurrencyValues;
+  customerId: string | null;
   customer: string;
   currency: string;
   amount: number;
@@ -127,6 +131,10 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     const paymentCustomerField = findConfiguredField(paymentTable, paymentCustomerCandidates);
     const paymentAmountField = findConfiguredField(paymentTable, paymentAmountCandidates);
     const paymentCurrencyField = findConfiguredField(paymentTable, paymentCurrencyCandidates);
+    const customerConsolidation = await loadCustomerConsolidationMap(
+      context.externalDb,
+      context.tenantConnection
+    );
 
     assertOrThrow(
       paymentDateField && paymentCustomerField && paymentAmountField,
@@ -163,6 +171,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
           {
             $group: {
               _id: {
+                customerId: '$CustomerId',
                 customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
                 currency: buildCurrencyNormalizationExpression(
                   { $ifNull: ['$CurrencyName', '$CurrencyId'] },
@@ -178,6 +187,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
           {
             $project: {
               _id: 0,
+              customerId: { $ifNull: ['$_id.customerId', null] },
               customer: '$_id.customer',
               currency: '$_id.currency',
               _homeCurrency: buildHomeCurrencyProjection(['totalBilling']),
@@ -219,6 +229,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
           {
             $project: {
               _id: 0,
+              customerId: { $literal: null },
               customer: '$_id.customer',
               currency: '$_id.currency',
               _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived']),
@@ -250,6 +261,11 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       };
       return {
         customer: row.customer,
+        consolidatedCustomer: resolveCustomerConsolidation(
+          customerConsolidation,
+          row.customerId,
+          row.customer
+        ),
         currency,
         totalBilling: row.amount,
         paymentsReceived,

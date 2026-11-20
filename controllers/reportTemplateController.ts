@@ -31,7 +31,6 @@ export const createTemplate = asyncHandler(async (req, res) => {
       reportKey: body.reportKey,
       externalDbId: body.externalDbId,
       filters: body.filters,
-      visibleColumns: body.visibleColumns,
     }),
     sessionOrThrow(req, res),
     res.locals.lang
@@ -55,7 +54,6 @@ export const updateTemplate = asyncHandler(async (req, res) => {
         reportKey: body.reportKey,
         externalDbId: body.externalDbId,
         filters: body.filters,
-        visibleColumns: body.visibleColumns,
       }),
       sessionOrThrow(req, res),
       res.locals.lang

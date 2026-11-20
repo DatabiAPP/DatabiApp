@@ -7,6 +7,78 @@ import { getComparisonPeriod } from './reportComparison.js';
 import { parseReportDate } from './dateUtils.js';
 import { buildCurrencyNormalizationExpression } from './currency.js';
 import type { BillingSourceFields } from './reportTypes.js';
+
+export const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
+
+export interface CustomerConsolidationMap {
+  byId: Map<string, string>;
+  byName: Map<string, string>;
+}
+
+function normalizeCustomerLookup(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const normalized = String(value).trim().toLocaleLowerCase();
+  return normalized || undefined;
+}
+
+/** Carga una vez los aliases consolidados para enriquecer reportes que parten de Invoice. */
+export async function loadCustomerConsolidationMap(
+  externalDb: IExternalDb,
+  tenantConnection: mongoose.Connection
+): Promise<CustomerConsolidationMap> {
+  const customerTable = externalDb.tables?.find(table => table.name === 'Customer');
+  if (!customerTable) return { byId: new Map(), byName: new Map() };
+
+  const customerModel = getReportDynamicModel(externalDb, tenantConnection, customerTable);
+  const rows = await customerModel.collection
+    .find(
+      {},
+      {
+        projection: {
+          Id: 1,
+          FullName: 1,
+          [CONSOLIDATED_CUSTOMER_PARAM]: 1,
+        },
+      }
+    )
+    .toArray();
+  const result: CustomerConsolidationMap = { byId: new Map(), byName: new Map() };
+
+  for (const row of rows) {
+    const consolidatedCustomer =
+      typeof row[CONSOLIDATED_CUSTOMER_PARAM] === 'string'
+        ? row[CONSOLIDATED_CUSTOMER_PARAM].trim()
+        : '';
+    if (!consolidatedCustomer) continue;
+
+    const customerId = normalizeCustomerLookup(row.Id);
+    const customerName = normalizeCustomerLookup(row.FullName);
+    if (customerId && !result.byId.has(customerId)) {
+      result.byId.set(customerId, consolidatedCustomer);
+    }
+    if (customerName && !result.byName.has(customerName)) {
+      result.byName.set(customerName, consolidatedCustomer);
+    }
+  }
+
+  return result;
+}
+
+export function resolveCustomerConsolidation(
+  customerMap: CustomerConsolidationMap,
+  customerId?: unknown,
+  customerName?: unknown
+): string | null {
+  const byId = normalizeCustomerLookup(customerId);
+  if (byId) {
+    const consolidatedById = customerMap.byId.get(byId);
+    if (consolidatedById) return consolidatedById;
+  }
+
+  const byName = normalizeCustomerLookup(customerName);
+  return (byName ? customerMap.byName.get(byName) : undefined) ?? null;
+}
+
 /** Consulta fechas y moneda para devolver anos con datos, sin ejecutar reportes completos.
  * Omite tablas no configuradas y propaga errores de fecha o de acceso a MongoDB. */
 export async function queryReportAvailableYears(
@@ -45,10 +117,7 @@ export async function queryReportAvailableYears(
                   {
                     $toLower: buildCurrencyNormalizationExpression(
                       {
-                        $ifNull: [
-                          `$${sourceFields.currencyName}`,
-                          `$${sourceFields.currencyId}`,
-                        ],
+                        $ifNull: [`$${sourceFields.currencyName}`, `$${sourceFields.currencyId}`],
                       },
                       lang
                     ),

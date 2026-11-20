@@ -45,6 +45,9 @@ export const es = {
 
   // VirtualParams
   VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
+  VIRTUALPARAM_SUGGESTIONS_TEXT_ONLY:
+    'Las sugerencias solo están disponibles para parámetros de texto',
+  VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED: 'No se pudo preparar el parámetro Cliente Consolidado',
   VIRTUALPARAM_LOGICAL_RULE_NOT_EDITABLE: (paramName: string) =>
     `El parámetro calculado "${paramName}" no es editable`,
   VIRTUALPARAM_DUPLICATE_NAME: 'Ya existe un parámetro enriquecido con ese nombre en esta tabla',

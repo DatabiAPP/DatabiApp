@@ -52,6 +52,29 @@ import {
 } from '../utils/logicalRuleMetadata.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
+const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
+const CONSOLIDATED_CUSTOMER_PARAMETER_TYPE = 'text';
+const CUSTOMER_TABLE_NAME_NORMALIZED = CUSTOMER_TABLE_NAME.toLowerCase();
+
+function getDefaultParamsWithCustomerConsolidation(
+  defaultParams: Array<Partial<VirtualParam>>,
+  tableName: string
+): Array<Partial<VirtualParam>> {
+  if (
+    tableName.trim().toLowerCase() !== CUSTOMER_TABLE_NAME_NORMALIZED ||
+    defaultParams.some(param => param.name === CONSOLIDATED_CUSTOMER_PARAM)
+  ) {
+    return defaultParams;
+  }
+  return [
+    ...defaultParams,
+    {
+      name: CONSOLIDATED_CUSTOMER_PARAM,
+      parameterType: CONSOLIDATED_CUSTOMER_PARAMETER_TYPE,
+      populationMethod: 'excel',
+    },
+  ];
+}
 
 function matchesParamName(actualName: string, expectedName: string): boolean {
   return actualName.trim().toLowerCase() === expectedName.toLowerCase();
@@ -136,7 +159,7 @@ interface TenantModelContext {
  * de datos. Centraliza el enrutamiento multi-tenant para todas las operaciones
  * que tocan la colección física de datos.
  */
-async function resolveTenantModel(
+export async function resolveTenantModel(
   externalDbId: string,
   tableName: string,
   lang?: string
@@ -310,7 +333,8 @@ export const getVirtualParamById = async (id: string, lang?: string) => {
 export const getVirtualParamsByTable = async (
   externalDbId: string,
   tableName: string,
-  typeOfOrigin?: string
+  typeOfOrigin?: string,
+  lang?: string
 ) => {
   const [virtualParams, resolvedTypeOfOrigin] = await Promise.all([
     VirtualParamModel.find({ externalDbId, tableName }).exec(),
@@ -323,6 +347,12 @@ export const getVirtualParamsByTable = async (
     String(
       (resolvedTypeOfOrigin as { typeOfOrigin?: unknown } | null | undefined)?.typeOfOrigin ?? ''
     );
+  if (tableName.trim().toLowerCase() === CUSTOMER_TABLE_NAME_NORMALIZED) {
+    const consolidatedParam = await ensureConsolidatedCustomerParam(externalDbId, tableName, lang);
+    if (!virtualParams.some(param => param.name === CONSOLIDATED_CUSTOMER_PARAM)) {
+      virtualParams.push(consolidatedParam);
+    }
+  }
   const logicalExpressions = new Map(
     getSharedLogicalRuleParams(origin, tableName).map(param => [param.name, param.expression])
   );
@@ -335,6 +365,46 @@ export const getVirtualParamsByTable = async (
     return param;
   });
 };
+
+async function ensureConsolidatedCustomerParam(
+  externalDbId: string,
+  tableName: string,
+  lang?: string
+) {
+  const t = getServerTexts(lang);
+  try {
+    const param = await VirtualParamModel.findOneAndUpdate(
+      { externalDbId, tableName, name: CONSOLIDATED_CUSTOMER_PARAM },
+      {
+        $setOnInsert: {
+          externalDbId,
+          tableName,
+          name: CONSOLIDATED_CUSTOMER_PARAM,
+          parameterType: CONSOLIDATED_CUSTOMER_PARAMETER_TYPE,
+          populationMethod: VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.excel],
+          status: 'configuring',
+        },
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    ).exec();
+
+    assertOrThrow(param, 500, t.VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED);
+    await ExternalDb.updateOne(
+      { _id: externalDbId, 'tables.name': tableName },
+      { $addToSet: { 'tables.$.virtualParamIds': String(param._id) } }
+    ).exec();
+    return param;
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    const existing = await VirtualParamModel.findOne({
+      externalDbId,
+      tableName,
+      name: CONSOLIDATED_CUSTOMER_PARAM,
+    }).exec();
+    assertOrThrow(existing, 500, t.VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED);
+    return existing;
+  }
+}
 
 /**
  * Obtiene todos los VirtualParams de una base de datos externa.
@@ -755,7 +825,10 @@ export const generateAllParamsTemplate = async (
   const { externalDb, table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
 
   const suggestion = getTableSuggestion(String(externalDb.typeOfOrigin), tableName);
-  const defaultParams = suggestion?.defaultParams ?? [];
+  const defaultParams = getDefaultParamsWithCustomerConsolidation(
+    suggestion?.defaultParams ?? [],
+    tableName
+  );
   assertOrThrow(
     defaultParams.length > 0,
     400,
@@ -866,7 +939,10 @@ export const processAllParamsUpload = async (
     await resolveTenantModel(externalDbId, tableName, lang);
 
   const suggestion = getTableSuggestion(String(externalDb.typeOfOrigin), tableName);
-  const defaultParams = suggestion?.defaultParams ?? [];
+  const defaultParams = getDefaultParamsWithCustomerConsolidation(
+    suggestion?.defaultParams ?? [],
+    tableName
+  );
   assertOrThrow(
     defaultParams.length > 0,
     400,

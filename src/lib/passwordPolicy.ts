@@ -166,7 +166,6 @@ export function checkPassword(password: string, context: PasswordContext = {}): 
 
   if (chars.length < PASSWORD_MIN_LENGTH) failed.push('min_length');
   if (bytes > PASSWORD_MAX_BYTES) failed.push('max_bytes');
-  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001F\u007F]/.test(password)) failed.push('control_chars');
 
   const isPassphrase = chars.length >= PASSWORD_PASSPHRASE_LENGTH;

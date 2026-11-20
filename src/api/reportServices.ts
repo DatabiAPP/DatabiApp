@@ -3,6 +3,7 @@ import { getLocaleTexts } from '@/i18n';
 import type {
   ClientReportsResponse,
   ReportDefinition,
+  ReportColumnDefinition as SharedReportColumnDefinition,
   ReportExecutionResponse,
   ReportRequest,
   CreateReportTemplatePayload as SharedCreateReportTemplatePayload,
@@ -14,7 +15,6 @@ import type {
 
 export type {
   ClientReportsResponse,
-  ReportColumnDefinition,
   ReportParameterDefinition,
   ReportDefinition,
   ReportExecutionResponse,
@@ -32,6 +32,9 @@ export type {
 
 export type CreateReportTemplatePayload = Omit<SharedCreateReportTemplatePayload, 'visibleColumns'>;
 export type ReportTemplate = Omit<SharedReportTemplate, 'visibleColumns'>;
+export type ReportColumnDefinition = SharedReportColumnDefinition & {
+  description?: string;
+};
 
 type ReportSnapshotApiResponse = Omit<ReportSnapshot, 'id'> & {
   id?: string;
@@ -61,7 +64,9 @@ function normalizeReportTemplate(template: ReportTemplateApiResponse): ReportTem
   return { ...template, id };
 }
 
-export type ClientReportDefinition = ReportDefinition;
+export type ClientReportDefinition = Omit<ReportDefinition, 'columns'> & {
+  columns?: ReportColumnDefinition[];
+};
 
 /** Guarda una configuracion validada por el servidor y normaliza su identificador. */
 export function createReportTemplate(

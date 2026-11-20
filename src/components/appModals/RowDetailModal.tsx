@@ -602,13 +602,6 @@ export function RowDetailModal({
           error={fieldErrors[param.name]}
         />
       )}
-      {countryParamName &&
-        param.parameterType === 'geolocation' &&
-        locationParamName === param.name &&
-        resolveCountryCode(paramValues[countryParamName ?? CUSTOMER_COUNTRY_PARAM]) !==
-          COSTA_RICA_COUNTRY_CODE && (
-          <p className="text-xs text-muted-foreground">{editUi.locationDisabledByCountry}</p>
-        )}
     </div>
   );
 

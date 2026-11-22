@@ -11,15 +11,12 @@ export { CLIENT_REPORT_SOURCE_TABLE } from "./reports";
 export {
   defaultTablesByExternalDb,
   quickBooksDesktopNonSelectableFields,
-} from "./defaultTablesByExternalDb";
-export type { ITableImportDefinition, ITablexParamsSuggestions } from "./defaultTablesByExternalDb";
-export {
   itemsTableSchema,
   itemTypes,
   requiredItemFields,
   quickBooksDesktopItemImports,
-} from "./itemsTableSchema";
-export type { ItemType } from "./itemsTableSchema";
+} from "./defaultTablesByExternalDb";
+export type { ITableImportDefinition, ITablexParamsSuggestions, ItemType } from "./defaultTablesByExternalDb";
 export {
   generalInfoSchemaByOrigin,
   getGeneralInfoSchema,

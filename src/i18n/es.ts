@@ -91,37 +91,8 @@ export const es = {
   },
 
   navbar: {
-    main: [
-      /*
-      {
-        key: 'dataViewer',
-        label: 'Visor de datos',
-      },
-      {
-        key: 'reports',
-        label: 'Reportes',
-        submenu: [
-          { key: 'sales', label: 'Ventas' },
-          { key: 'purchases', label: 'Compras' },
-          { key: 'inventory', label: 'Inventarios' },
-          { key: 'general', label: 'General' },
-        ],
-      },
-      {
-        key: 'graphics',
-        label: 'Análisis gráfico',
-        submenu: [
-          { key: 'sales', label: 'Ventas' },
-          { key: 'purchases', label: 'Compras' },
-          { key: 'inventory', label: 'Inventarios' },
-          { key: 'general', label: 'General' },
-        ],
-      },*/
-    ],
-    /*cuando se implementó esto, se hizo tomando la posición de elemento como fixed, por eso, también se debe cambiar el orden en el esquema para que funcione*/
+    currentSession: 'Sesión actual',
     secondaryMenu: [
-      //{ key: 'graphics', label: 'Análisis gráfico' },
-      //{ key: 'notifications', label: 'Notificaciones' },
       { key: 'reports', label: 'Reportes' },
       { key: 'configuration', label: 'Centro de ajustes' },
     ],

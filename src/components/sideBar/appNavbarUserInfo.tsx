@@ -3,13 +3,12 @@
 import { CircleUserRound, EllipsisVertical } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { type NavbarLocaleItem, type NavbarConfigItem, type User } from '@/config/navbarSchema';
+import { type NavbarLocaleItem, type User } from '@/config/navbarSchema';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -25,7 +24,7 @@ import { clearStoredCurrentCompanyId } from '@/lib/utils';
 
 const UserAvatar = ({ user }: { user: User }) => (
   <Avatar className="h-8 w-8 rounded-lg">
-    <AvatarImage src={user.avatar} alt={user.name} />
+    {user.avatar && <AvatarImage src={user.avatar} alt={user.name} />}
     <AvatarFallback className="rounded-lg">
       <CircleUserRound />
     </AvatarFallback>

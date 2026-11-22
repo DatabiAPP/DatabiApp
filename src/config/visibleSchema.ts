@@ -6,7 +6,7 @@
  * Fuente de verdad: `defaultTablesByExternalDb` de @ikxvxn/databi-sharedtypes.
  */
 import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import type { IParam } from '@ikxvxn/databi-sharedtypes';
+import type { IParam, ITablexParamsSuggestions } from '@ikxvxn/databi-sharedtypes';
 import { toEnumValue, findByNormalizedKey } from '@/lib/utils';
 
 /** Información de un campo dentro de una tabla visible. */
@@ -23,6 +23,7 @@ export interface VisibleTableInfo {
   alias: string;
   /** Indica si la tabla es visible para los usuarios finales. */
   visible: boolean;
+  detailPresentation?: ITablexParamsSuggestions['detailPresentation'];
   /** Campos de la tabla, indexados por nombre. */
   fieldsByName: ReadonlyMap<string, VisibleFieldInfo>;
   /** Conjunto de nombres de campos (para lookup O(1)). */
@@ -61,6 +62,7 @@ for (const [originKey, tables] of Object.entries(defaultTablesByExternalDb)) {
       name: t.table,
       alias: t.alias,
       visible: t.visible === true,
+      detailPresentation: t.detailPresentation,
       fieldsByName,
       fieldNames: new Set(fieldsByName.keys()),
     });

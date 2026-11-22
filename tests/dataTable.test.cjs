@@ -417,12 +417,15 @@ function cachedViewerStore() {
   const tableCache = {};
   const schemaCache = {};
   const schemaFetchedAt = {};
-  for (const tableName of ['Invoice', 'Customer']) {
-    schemaCache[`db:${tableName}`] = [{ name: 'name', type: 'string' }];
+  for (const tableName of ['Invoice', 'Customer', 'Items']) {
+    schemaCache[`db:${tableName}`] = tableName === 'Items'
+      ? [{ name: 'ItemType', type: 'string' }]
+      : [{ name: 'name', type: 'string' }];
     schemaFetchedAt[`db:${tableName}`] = Date.now();
     for (const page of [1, 2]) {
       tableCache[tableViewerSlice.getTableCacheKey({ externalDbId: 'db', tableName, page, limit: 50 })] = {
-        data: [{ name: `${tableName}-${page}` }], lastFetched: Date.now(),
+        data: tableName === 'Items' ? [{ ItemType: 'inventory_assembly' }] : [{ name: `${tableName}-${page}` }],
+        lastFetched: Date.now(),
         pagination: { page, limit: 50, totalItems: 100, totalPages: 2, hasNextPage: page === 1, hasPrevPage: page === 2 },
       };
     }
@@ -432,6 +435,19 @@ function cachedViewerStore() {
     preloadedState: { tableViewer: { ...state, tableCache, schemaCache, schemaFetchedAt } },
   });
 }
+
+test('el visor traduce el tipo de artículo sin cambiar el valor de la fila', async () => {
+  const store = cachedViewerStore();
+  const { result } = renderHook(() => useTableViewer({
+    externalDbId: 'db', tableName: 'Items', sourceKey: 'quickbooks_desktop', limit: 50,
+  }), { wrapper: ({ children }) => React.createElement(Provider, { store }, children) });
+  await waitFor(() => assert.equal(result.current.loading, false));
+  const { columns, data } = result.current;
+  const view = render(React.createElement(DataTable, props({ columns, data, totalItems: 1 })));
+  assert.ok(view.getByText('Tipo de artículo'));
+  assert.ok(view.getByText('Ensamblaje de inventario'));
+  assert.equal(data[0].ItemType, 'inventory_assembly');
+});
 
 test('cached tables and pages show loading before presenting rows without requesting data again', async () => {
   const store = cachedViewerStore();

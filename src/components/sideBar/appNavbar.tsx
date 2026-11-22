@@ -1,6 +1,5 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { AppNavbarContent } from '@/components/sideBar/appNavbarContent';
 import { AppNavbarContentSecondary } from '@/components/sideBar/appNavbarContentSecondary';
 import { AppNavbarUserInfo } from './appNavbarUserInfo';
 import { Separator } from '@/components/ui/separator';
@@ -10,7 +9,6 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from '@/components/ui/sidebar';
-import { SIDEBAR_DATA } from './sidebarMockup';
 import { getLocaleTexts } from '@/i18n';
 import { navbarSchema } from '@/config/navbarSchema';
 
@@ -34,16 +32,17 @@ export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           />
         </Link>
       </SidebarHeader>
-      <SidebarContent>
-        <AppNavbarContent localeItems={locale.navbar.main} configItems={navbarSchema.main} />
-      </SidebarContent>
+      <SidebarContent />
       <SidebarFooter>
         <AppNavbarContentSecondary
           localeItems={locale.navbar.secondaryMenu}
           configItems={navbarSchema.secondaryMenu}
         />
         <Separator />
-        <AppNavbarUserInfo user={SIDEBAR_DATA.user} localeItems={locale.navbar.userMenu} />
+        <AppNavbarUserInfo
+          user={{ name: locale.navbar.currentSession, email: '' }}
+          localeItems={locale.navbar.userMenu}
+        />
       </SidebarFooter>
     </Sidebar>
   );

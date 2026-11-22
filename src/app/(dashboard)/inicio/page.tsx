@@ -332,9 +332,7 @@ function DataViewerPageContent() {
   );
 
   // Columnas visibles para el DataTable: solo las marcadas con visible === true en defaultTablesByExternalDb.
-  // La mayoría de las tablas de @ikxvxn/databi-sharedtypes todavía no tienen curados sus campos
-  // visibles (solo Customer/Vendor/ItemInventory los tienen); si ninguna quedó marcada,
-  // mostramos todas las columnas para no dejar la tabla vacía (solo con el ícono de detalle).
+  // Si ninguna columna está marcada, mostramos todas para no dejar la tabla vacía.
   const defaultVisibleColumns = useMemo(() => {
     if (!selectedDb || !selectedTableName) return viewerResult.columns;
     const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;

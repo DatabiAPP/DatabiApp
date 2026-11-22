@@ -74,6 +74,10 @@ export function getFieldAliasForSource(
   );
 }
 
+export function getValueAliasesForSource(sourceKey: SourceAliasTarget, tableName: string) {
+  return resolveTableEntry(sourceKey, tableName)?.valueAliases;
+}
+
 export function getParamAliasForSource(
   sourceKey: SourceAliasTarget,
   tableName: string,

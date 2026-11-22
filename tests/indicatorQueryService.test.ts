@@ -518,11 +518,11 @@ test('articulos sin ventas agrupa lineas por factura y consulta la actividad una
     .createConnection(server.getUri(), { dbName: 'items_without_sales_tests' })
     .asPromise();
   context.after(() => connection.close());
-  const externalDb = source('inventory_source', ['ItemInventory', 'InvoiceLineItem', 'Invoice']);
+  const externalDb = source('inventory_source', ['Items', 'InvoiceLineItem', 'Invoice']);
   const registry = DynamicModelRegistry.getInstance();
   const collection = (name: string) =>
     connection.collection(registry.getCollectionName(name, String(externalDb._id)));
-  await collection('ItemInventory').insertMany([
+  await collection('Items').insertMany([
     { Id: 'old', Name: 'Old', SalesDesc: 'Historico' },
     { Id: 'current', Name: 'Current' },
     { Id: 'end', Name: 'End' },

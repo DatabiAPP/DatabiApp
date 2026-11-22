@@ -1,8 +1,10 @@
 import axios from 'axios';
+import { quickBooksDesktopNonSelectableFields } from '@ikxvxn/databi-sharedtypes';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { generateSQL, isQueryResult } from '../utils/dbUtils.js';
 import { decrypt } from '../utils/encryptationUtils.js';
 import { quickBooksDesktopReportProvider } from '../reports/origins/quickbooksDesktop/reportProvider.js';
+import { itemImports } from './quickBooksDesktopItemImports.js';
 
 // Sin timeout a propósito: QuickBooks Desktop/Skyvia puede tardar más de 30s
 // en tablas grandes; un timeout aquí hace fallar syncs legítimos (regresión
@@ -19,16 +21,6 @@ async function executeGet<T>(url: string, token?: string): Promise<T> {
 }
 
 const QB_PAGE_SIZE = process.env.QB_PAGE_SIZE ? parseInt(process.env.QB_PAGE_SIZE, 10) : 5000;
-
-// Keep this fallback local while the sharedtypes fix is not published. Existing
-// connections may already contain these fields in their persisted params.
-const NON_SELECTABLE_FIELDS: Record<string, readonly string[]> = {
-  CreditMemo: ['TotalAmountInHomeCurrency'],
-  ItemInventory: ['Max'],
-  ItemService: ['Desc'],
-  ItemNonInventory: ['Desc'],
-  ItemOtherCharge: ['Desc'],
-};
 
 // Skyvia rejects valid field combinations for this table (for example,
 // UnitOfMeasureSetId together with UnitOfMeasureSetName). SELECT * is accepted
@@ -58,8 +50,6 @@ async function executeQuery(
     },
   });
 
-  console.log('Response from QuickBooks Desktop:', response);
-
   const res = response.data || {};
   return {
     data: Array.isArray(res.data) ? res.data : [],
@@ -74,10 +64,10 @@ Sincroniza una tabla de QuickBooks Desktop. Usando sobrecarga de funciones
 Si viene un IExternalDb y un ITable, se ejecuta una consulta SQL para sincronizar la tabla.
 Si viene un IQueryResult, se reutiliza la información de la consulta anterior.
 */
-async function syncTable(db: IExternalDb, table: ITable): Promise<IQueryResult>;
+async function syncTable(db: IExternalDb, table: ITable, pageToken?: string): Promise<IQueryResult>;
 async function syncTable(previousRes: IQueryResult): Promise<IQueryResult>;
 
-async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promise<IQueryResult> {
+async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable, pageToken?: string): Promise<IQueryResult> {
   if (isQueryResult(arg1)) {
     const { db, sql, nextPageToken } = arg1;
     return await executeQuery(db as IExternalDb, sql as string, nextPageToken || undefined);
@@ -85,7 +75,7 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
   const db = arg1 as IExternalDb;
   const table = arg2 as ITable;
 
-  const nonSelectableFields = new Set(NON_SELECTABLE_FIELDS[table.name] || []);
+  const nonSelectableFields = new Set(quickBooksDesktopNonSelectableFields[table.name] || []);
   const paramsToFetch = (table.params || [])
     .map((p: IParam) => p.name)
     .filter((name) => !nonSelectableFields.has(name));
@@ -109,7 +99,7 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable): Promi
   }
   const sql = generateSQL(finalParams, table);
 
-  return await executeQuery(db, sql);
+  return await executeQuery(db, sql, pageToken);
 }
 
 async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
@@ -131,4 +121,4 @@ async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
   }
 }
 
-export default { syncTable, pingDbByUrl, reports: quickBooksDesktopReportProvider };
+export default { syncTable, pingDbByUrl, reports: quickBooksDesktopReportProvider, imports: itemImports };

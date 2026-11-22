@@ -51,6 +51,8 @@ export const quickBooksAmountCompilation = {
 } satisfies Pick<LogicalRuleCompileContext,
   'numericType' | 'resolveInput' | 'resolveCalculatedInput'>;
 
+// Facturación = Facturas − Notas de crédito
+// Ventas netas = Facturas + Recibos de venta − Notas de crédito
 export function buildQuickBooksHomeCurrencyValuation(
   tableName: string,
   amountExpression: unknown,

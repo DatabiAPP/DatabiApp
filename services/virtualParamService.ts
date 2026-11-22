@@ -16,6 +16,7 @@ import {
   CUSTOMER_TYPE_PARAM,
   getSuggestedClientType,
   getTableAliasEntry,
+  getTableValueAlias,
   VirtualPopulationMethodEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import VirtualParamModel from '../models/virtualParamModel.js';
@@ -609,7 +610,10 @@ export const generateParameterTemplate = async (
 
   for (const row of rows) {
     const rowData: Record<string, unknown> = {};
-    for (const col of tableColumns) rowData[col.key] = row[col.key] ?? '';
+    for (const col of tableColumns) {
+      const value = row[col.key];
+      rowData[col.key] = getTableValueAlias(aliasEntry?.valueAliases?.[col.key], value) ?? value ?? '';
+    }
     for (const col of paramCols) {
       if (parameterType === 'geolocation') {
         const geoVal = row[col.key] as { districtId?: number } | undefined;
@@ -894,7 +898,10 @@ export const generateAllParamsTemplate = async (
 
   for (const row of rows) {
     const rowData: Record<string, unknown> = {};
-    for (const col of refColumns) rowData[col.key] = row[col.key] ?? '';
+    for (const col of refColumns) {
+      const value = row[col.key];
+      rowData[col.key] = getTableValueAlias(aliasEntry?.valueAliases?.[col.key], value) ?? value ?? '';
+    }
     for (const col of allColumns) {
       const dp = templateParams.find(p => p.name === col.key);
       if (dp?.parameterType === 'geolocation') {

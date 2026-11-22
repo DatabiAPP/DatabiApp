@@ -240,7 +240,7 @@ export function externalBdTransformer(schema: Schema) {
       if (ret && ret.tables) {
         ret.tables = (sanitizeTables(ret.tables) ?? [])
           .filter((table: any) => table.visible !== false)
-          .map((table: any) => ({
+          .map(({ importCheckpoints: _importCheckpoints, ...table }: any) => ({
             ...table,
             params: filterConfigurationParams(table.params, ret.typeOfOrigin, table.name),
           }));

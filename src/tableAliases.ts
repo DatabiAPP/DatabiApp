@@ -69,6 +69,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           country: "País",
           postalCode: "Código Postal",
           alias: "Alias",
+          consolidatedCustomer: "Cliente Consolidado",
           economicGroup: "Grupo Económico",
           location: "Localización",
           clientType: "Tipo de Cliente",

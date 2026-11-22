@@ -1,5 +1,6 @@
 import { TypeOfOriginEnum, IParam } from "./externalDb";
 import { VirtualParam, VirtualParameterTypeEnum } from "./virtualparam";
+import { CUSTOMER_TYPE_CATEGORIES } from "./countries";
 
 export interface ITablexParamsSuggestions {
   table: string;
@@ -9,6 +10,14 @@ export interface ITablexParamsSuggestions {
   visible?: boolean;
   progressiveSyncField?: string;
 }
+
+export const quickBooksDesktopNonSelectableFields: Record<string, readonly string[]> = {
+  CreditMemo: ['TotalAmountInHomeCurrency'],
+  ItemInventory: ['Max'],
+  ItemService: ['Desc'],
+  ItemNonInventory: ['Desc'],
+  ItemOtherCharge: ['Desc'],
+};
 
 export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSuggestions[]> = {
   [TypeOfOriginEnum.quickbooks_desktop]: [
@@ -306,17 +315,23 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         },
         {
           name: "alias",
+          parameterType: "category",
+          populationMethod: "excel",
+        },
+        {
+          name: "consolidatedCustomer",
           parameterType: "text",
           populationMethod: "excel",
         },
         {
           name: "economicGroup",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "clientType",
-          parameterType: "text",
+          parameterType: "category",
+          categories: [...CUSTOMER_TYPE_CATEGORIES],
           populationMethod: "excel",
         },
         {
@@ -324,13 +339,13 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
           parameterType: "category",
           populationMethod: "excel",
         },
-        { name: "geoZone", parameterType: "text", populationMethod: "excel" },
-        { name: "segment", parameterType: "text", populationMethod: "excel" },
-        { name: "zone", parameterType: "text", populationMethod: "excel" },
-        { name: "route", parameterType: "text", populationMethod: "excel" },
-        { name: "category", parameterType: "text", populationMethod: "excel" },
-        { name: "executive", parameterType: "text", populationMethod: "excel" },
-        { name: "activeAnalysis", parameterType: "text", populationMethod: "excel" },
+        { name: "geoZone", parameterType: "category", populationMethod: "excel" },
+        { name: "segment", parameterType: "category", populationMethod: "excel" },
+        { name: "zone", parameterType: "category", populationMethod: "excel" },
+        { name: "route", parameterType: "category", populationMethod: "excel" },
+        { name: "category", parameterType: "category", populationMethod: "excel" },
+        { name: "executive", parameterType: "category", populationMethod: "excel" },
+        { name: "activeAnalysis", parameterType: "category", populationMethod: "excel" },
         { name: "contact", parameterType: "text", populationMethod: "excel" },
         { name: "observations", parameterType: "text", populationMethod: "excel" },
       ],
@@ -657,37 +672,37 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
       defaultParams: [
         {
           name: "businessLine",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "family",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "category",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "productType",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "brand",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "supplier",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "activeAnalysis",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {

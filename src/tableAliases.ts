@@ -1,5 +1,9 @@
 import { TypeOfOriginEnum } from "./externalDb";
 import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
+import {
+  getTableAliasesForOrigin as getBaseTableAliasesForOrigin,
+  getTableFieldAlias as getBaseTableFieldAlias,
+} from "@ikxvxn/databi-sharedtypes-base";
 import type { ICanton, IDistrito, IGeoRef, IProvincia } from "./geographic";
 
 /**
@@ -15,6 +19,7 @@ export interface ITableAliasEntry {
   alias: string;
   fields?: Record<string, string>;
   paramAliases?: Record<string, string>;
+  valueAliases?: Record<string, Record<string, string>>;
 }
 
 export type SupportedAliasLang = "es";
@@ -85,9 +90,30 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           observations: "Observaciones",
         },
       },
-      ItemInventory: {
-        alias: "Inventario",
+      Items: {
+        alias: "Artículos",
+        valueAliases: {
+          ItemType: {
+            inventory: "Inventario",
+            inventory_assembly: "Ensamblaje de inventario",
+            non_inventory: "Sin inventario",
+            service: "Servicio",
+            other_charge: "Otro cargo",
+            group: "Grupo",
+          },
+        },
         fields: {
+          ItemType: "Tipo de artículo",
+          Price: "Importe",
+          PricePercent: "Porcentaje de precio",
+          ExternalGUID: "Identificador externo",
+          AccountId: "Id de cuenta",
+          AccountName: "Cuenta",
+          ExpenseAccountId: "Id de cuenta de gastos",
+          ExpenseAccountName: "Cuenta de gastos",
+          SpecialItemType: "Tipo especial de artículo",
+          IsPrintItemsInGroup: "Imprimir artículos del grupo",
+          ItemLines: "Componentes del grupo",
           Id: "Id Articulo",
           TimeCreated: "Fecha Creación",
           Name: "Código Articulo",
@@ -1054,13 +1080,21 @@ function resolveAliasLang(lang?: string): SupportedAliasLang {
   return lang === "es" ? "es" : DEFAULT_ALIAS_LANG;
 }
 
+const origin = TypeOfOriginEnum.quickbooks_desktop;
+const { ItemInventory: _legacyInventoryAlias, ...quickBooksAliases } = getBaseTableAliasesForOrigin(origin) ?? {};
+const quickBooksDesktopAliases = {
+  ...quickBooksAliases,
+  Items: tableAliasesByExternalDb.es[origin].Items,
+};
+
 /** Devuelve todas las entradas de alias de un origen para un idioma dado. */
 export function getTableAliasesForOrigin(
   origin: TypeOfOriginEnum | undefined,
   lang?: string
 ): Record<string, ITableAliasEntry> | undefined {
-  if (origin === undefined) return undefined;
-  return tableAliasesByExternalDb[resolveAliasLang(lang)][origin];
+  return origin === TypeOfOriginEnum.quickbooks_desktop
+    ? quickBooksDesktopAliases
+    : getBaseTableAliasesForOrigin(origin, lang);
 }
 
 /** Devuelve la entrada de alias de una tabla para un idioma y origen dados, o undefined. */
@@ -1076,12 +1110,24 @@ export function getModelAliasEntry(modelName: string, lang?: string): ITableAlia
   return modelAliasesByLang[resolveAliasLang(lang)][modelName];
 }
 
+export function getTableValueAlias(
+  aliases: Record<string, string> | undefined,
+  value: unknown
+): string | undefined {
+  return typeof value === "string" && aliases && Object.hasOwn(aliases, value)
+    ? aliases[value]
+    : undefined;
+}
+
 export const getTableFieldAlias = (
   origin: TypeOfOriginEnum | undefined,
   tableName: string,
   fieldName: string,
   lang?: string
 ): string | undefined => {
+  if (origin !== TypeOfOriginEnum.quickbooks_desktop || tableName !== "Items") {
+    return getBaseTableFieldAlias(origin, tableName, fieldName, lang);
+  }
   const entry = getTableAliasEntry(origin, tableName, lang);
   const direct = entry?.fields?.[fieldName] ?? entry?.paramAliases?.[fieldName];
   if (direct) return direct;

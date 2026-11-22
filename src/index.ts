@@ -1,10 +1,25 @@
 export * from "@ikxvxn/databi-sharedtypes-base";
 export * from "./reportApiExtensions";
 export {
+  getTableAliasEntry,
+  getTableAliasesForOrigin,
+  getTableFieldAlias,
+  getTableValueAlias,
+} from "./tableAliases";
+export type { ITableAliasEntry } from "./tableAliases";
+export { CLIENT_REPORT_SOURCE_TABLE } from "./reports";
+export {
   defaultTablesByExternalDb,
   quickBooksDesktopNonSelectableFields,
 } from "./defaultTablesByExternalDb";
-export type { ITablexParamsSuggestions } from "./defaultTablesByExternalDb";
+export type { ITableImportDefinition, ITablexParamsSuggestions } from "./defaultTablesByExternalDb";
+export {
+  itemsTableSchema,
+  itemTypes,
+  requiredItemFields,
+  quickBooksDesktopItemImports,
+} from "./itemsTableSchema";
+export type { ItemType } from "./itemsTableSchema";
 export {
   generalInfoSchemaByOrigin,
   getGeneralInfoSchema,

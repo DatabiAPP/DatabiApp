@@ -1,4 +1,4 @@
-export const CLIENT_REPORT_SOURCE_TABLE = "ItemInventory";
+export const CLIENT_REPORT_SOURCE_TABLE = "Items";
 
 /** Indica si un tipo puede usarse como dimension de agrupacion, no como medida. */
 export function isPivotableParameterType(type: string): boolean {

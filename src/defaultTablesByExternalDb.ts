@@ -1,14 +1,20 @@
 import { TypeOfOriginEnum, IParam } from "./externalDb";
 import { VirtualParam, VirtualParameterTypeEnum } from "./virtualparam";
 import { CUSTOMER_TYPE_CATEGORIES } from "./countries";
+import { itemsTableSchema } from "./itemsTableSchema";
 
-export interface ITablexParamsSuggestions {
+export interface ITableImportDefinition {
+  storageTable?: string;
+}
+
+export interface ITablexParamsSuggestions extends ITableImportDefinition {
   table: string;
   alias: string;
   fields: IParam[];
   defaultParams?: Partial<VirtualParam>[];
   visible?: boolean;
   progressiveSyncField?: string;
+  detailPresentation?: { inlineEdit: boolean; trailingParameters?: readonly string[] };
 }
 
 export const quickBooksDesktopNonSelectableFields: Record<string, readonly string[]> = {
@@ -623,52 +629,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
       ],
     },
     {
-      table: "ItemInventory",
-      alias: "Artículo de inventario",
-      visible: true,
-      progressiveSyncField: "TimeModified",
-      fields: [
-        { name: "Id", type: "string", isKey: true, visible: true },
-        { name: "TimeCreated", type: "date" },
-        { name: "TimeModified", configurationParam: true, type: "date" },
-        { name: "EditSequence", configurationParam: true, type: "string" },
-        { name: "Name", type: "string", visible: true },
-        { name: "FullName", type: "string" },
-        { name: "BarCode", configurationParam: true, type: "string" },
-        { name: "IsActive", type: "boolean" },
-        { name: "ClassId", configurationParam: true, type: "string" },
-        { name: "ClassName", configurationParam: true, type: "string" },
-        { name: "ParentId", configurationParam: true, type: "string" },
-        { name: "ParentName", configurationParam: true, type: "string" },
-        { name: "Sublevel", type: "number" },
-        { name: "ManufacturerPartNumber", configurationParam: true, type: "string" },
-        { name: "UnitOfMeasureSetId", configurationParam: true, type: "string" },
-        { name: "UnitOfMeasureSetName", type: "string" },
-        { name: "IsTaxIncluded", configurationParam: true, type: "boolean" },
-        { name: "SalesTaxCodeId", configurationParam: true, type: "string" },
-        { name: "SalesTaxCodeName", type: "string" },
-        { name: "SalesDesc", type: "string", visible: true },
-        { name: "SalesPrice", type: "number", visible: true },
-        { name: "IncomeAccountId", configurationParam: true, type: "string" },
-        { name: "IncomeAccountName", type: "string" },
-        { name: "PurchaseDesc", type: "string" },
-        { name: "PurchaseCost", type: "number" },
-        { name: "PurchaseTaxCodeId", configurationParam: true, type: "string" },
-        { name: "PurchaseTaxCodeName", configurationParam: true, type: "string" },
-        { name: "COGSAccountId", configurationParam: true, type: "string" },
-        { name: "COGSAccountName", configurationParam: true, type: "string" },
-        { name: "PrefVendorId", configurationParam: true, type: "string" },
-        { name: "PrefVendorName", configurationParam: true, type: "string" },
-        { name: "AssetAccountId", configurationParam: true, type: "string" },
-        { name: "AssetAccountName", type: "string" },
-        { name: "ReorderPoint", type: "number" },
-        { name: "QuantityOnHand", type: "number", visible: true },
-        { name: "TotalValue", type: "number" },
-        { name: "InventoryDate", configurationParam: true, type: "date" },
-        { name: "AverageCost", type: "number" },
-        { name: "QuantityOnOrder", type: "number" },
-        { name: "QuantityOnSalesOrder", type: "number" },
-      ],
+      ...itemsTableSchema,
       defaultParams: [
         {
           name: "businessLine",

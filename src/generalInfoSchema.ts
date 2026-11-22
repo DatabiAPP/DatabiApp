@@ -68,7 +68,7 @@ export const generalInfoSchemaByOrigin: GeneralInfoByOrigin = {
       { kind: "field", key: "IsActive" },
       { kind: "field", key: "Sublevel" },
     ],
-    ItemInventory: [
+    Items: [
       { kind: "field", key: "Id" },
       { kind: "field", key: "TimeCreated" },
       { kind: "field", key: "Name" },

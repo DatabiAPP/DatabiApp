@@ -31,7 +31,7 @@ after(() => server.close());
 
 const sessionFor = (id: string): AuthSession =>
   ({
-    user: { id, email: `${id}@x.com`, name: id, companyIds: [], roles: ['admin'], provider: 'local' },
+    user: { id, email: `${id}@x.com`, name: id, companyIds: [], provider: 'local' },
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     provider: 'local',
   }) as AuthSession;

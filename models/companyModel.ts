@@ -50,6 +50,7 @@ const CompanySchema = new Schema({
   // Nombre de la BD física donde viven los datos (plano de datos) de esta empresa.
   // Opcional: las empresas existentes lo reciben vía script de backfill.
   dataDbName: { type: String, index: true },
+  authorizationRevision: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
 });
 

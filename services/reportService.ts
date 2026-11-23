@@ -27,7 +27,7 @@ import type {
   ServerReportParameterDefinition,
 } from '../reports/reportTypes.js';
 import type { ClientReportsResponse, IExternalDb } from '@ikxvxn/databi-sharedtypes';
-import { User } from '../models/userModel.js';
+import { AuthorizationAssignment } from '../models/authorizationModels.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
 
 async function enrichReportCatalog(
@@ -62,10 +62,9 @@ async function resolveAuthorizedExternalDb(externalDbId: string, userId: string,
   assertOrThrow(externalDb.companyId, 500, t.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
 
   const companyId = String(externalDb.companyId);
-  const user = await User.findById(userId).select('companyIds').lean().exec();
-  assertOrThrow(user, 401, t.AUTH_INVALID_TOKEN);
+  const assignment = await AuthorizationAssignment.exists({ userId, companyId });
   assertOrThrow(
-    user.companyIds?.some(ownedCompanyId => String(ownedCompanyId) === companyId),
+    assignment,
     403,
     t.ERR_COMPANY_ACCESS_DENIED
   );

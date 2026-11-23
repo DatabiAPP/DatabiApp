@@ -91,6 +91,8 @@ export const reportSchemas = {
 };
 
 export const reportTemplateSchemas = {
+  list: { query: z.object({ companyId: objectIdSchema }) },
+  listSnapshots: { query: z.object({ companyId: objectIdSchema }) },
   create: {
     body: z.object({
       ...templateFields,

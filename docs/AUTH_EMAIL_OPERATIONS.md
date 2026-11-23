@@ -30,6 +30,7 @@ secretos separados.
 | ------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------- |
 | `RESEND_API_KEY`    | Opcional; sin ella el correo se imprime en la consola del Server. | Obligatoria. Debe pertenecer al proyecto Resend de producción. |
 | `EMAIL_FROM`        | Opcional; el modo consola no requiere remitente.                  | Obligatoria. Debe usar un dominio verificado en Resend.        |
+| `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED` | Por defecto `false`: usuarios creados por admin quedan activos sin correo. | Por defecto `false` durante pruebas; cambiar a `true` para exigir y enviar verificación a cuentas creadas por admin. |
 | `FRONTEND_BASE_URL` | Opcional; el valor por defecto es `http://localhost:3000`.        | Obligatoria para generar enlaces útiles y debe usar `https`.   |
 
 No se deben copiar valores de `dev` a `prod`, ni registrar claves en el
@@ -55,6 +56,9 @@ producción.
 ## Comportamiento esperado
 
 - Registro, reenvío y recuperación no revelan si un correo existe.
+- El autorregistro público sigue requiriendo verificación por correo.
+- Las cuentas creadas por admin no requieren verificación mientras
+  `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED=false`; pasan a requerirla cuando se configura `true`.
 - Una cuenta pendiente no puede iniciar sesión localmente.
 - Un fallo de transporte elimina el `sentAt` provisional y permite reintentar
   sin esperar el cooldown.

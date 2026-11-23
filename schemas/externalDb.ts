@@ -106,6 +106,7 @@ export const externalDbSchemas = {
   },
   ping: {
     query: z.object({
+      companyId: objectIdSchema,
       endpointUrl: httpUrlSchema,
       typeOfOrigin: enumKeySchema(TypeOfOriginEnum),
       token: z.string().max(4096).optional(),

@@ -189,6 +189,16 @@ export const es = {
   AUTH_PASSWORD_REUSED: 'La contraseña nueva no puede ser igual a la actual.',
   AUTH_MAIL_UNAVAILABLE:
     'El envío de correos no está disponible en este momento. Intenta más tarde.',
+  AUTHORIZATION_POLICY_UNAVAILABLE: 'El servicio de permisos no está disponible.',
+  AUTHORIZATION_POLICY_CONFLICT:
+    'La matriz de permisos cambió mientras la editabas. Recarga la página y vuelve a intentar.',
+  AUTHORIZATION_PROTECTED_GRANT: 'Este permiso está protegido y no se puede modificar.',
+  AUTHORIZATION_REVISION_NOT_FOUND: 'La versión de la matriz de permisos no existe.',
+  AUTHORIZATION_INVALID_INPUT: 'Los datos de autorización no son válidos.',
+  AUTHORIZATION_ADMIN_ROLE_RESTRICTED:
+    'El rol Admin solo puede asignarse a un administrador autorizado de Databi.',
+  AUTHORIZATION_LAST_ADMIN: 'No se puede quitar o degradar al último administrador de la empresa.',
+  AUTHORIZATION_ASSIGNMENT_NOT_FOUND: 'No se encontró la asignación del usuario en la empresa.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
   AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',
   AUTH_PASSWORD_WEAK: (reasons: string[]) =>

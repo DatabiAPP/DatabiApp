@@ -5,6 +5,10 @@ import { exportLimiter, heavyLimiter } from '../middlewares/rateLimiters.js';
 import { externalDbParamGuard } from '../middlewares/authorize.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { externalDbSchemas } from '../schemas/externalDb.js';
+import {
+  requireCompanyPermission,
+  resolveExternalDbCompany,
+} from '../middlewares/authorization.js';
 
 const router = Router();
 
@@ -19,26 +23,26 @@ router.param('id', externalDbParamGuard);
 router.param('externalDbId', externalDbParamGuard);
 
 // Utils
-router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping), externalDbController.pingExternalDbByDbURL);
+router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.pingExternalDbByDbURL);
 
 // Overwrite manual (syncMode manual) de tablas específicas de una conexión
-router.post('/manual-sync', heavyLimiter, validateRequest(externalDbSchemas.manualSync), externalDbController.runManualTableOverwriteSync);
-router.get('/:id/manual-sync-progress', validateRequest(externalDbSchemas.byId), externalDbController.getManualSyncProgress);
+router.post('/manual-sync', heavyLimiter, validateRequest(externalDbSchemas.manualSync), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.runManualTableOverwriteSync);
+router.get('/:id/manual-sync-progress', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.getManualSyncProgress);
 
 // CRUD principal
-router.get('/:id', validateRequest(externalDbSchemas.byId), externalDbController.getExternalDbById);
-router.post('/', validateRequest(externalDbSchemas.create), externalDbController.createExternalDb);
-router.post('/full', heavyLimiter, validateRequest(externalDbSchemas.createFull), externalDbController.createExternalDbWithTables);
-router.put('/:id', validateRequest(externalDbSchemas.update), externalDbController.updateExternalDb);
-router.delete('/:id', validateRequest(externalDbSchemas.byId), externalDbController.deleteExternalDb);
+router.get('/:id', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getExternalDbById);
+router.post('/', validateRequest(externalDbSchemas.create), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.createExternalDb);
+router.post('/full', heavyLimiter, validateRequest(externalDbSchemas.createFull), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.createExternalDbWithTables);
+router.put('/:id', validateRequest(externalDbSchemas.update), requireCompanyPermission('data_source', 'update', resolveExternalDbCompany), externalDbController.updateExternalDb);
+router.delete('/:id', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'delete', resolveExternalDbCompany), externalDbController.deleteExternalDb);
 
 // Operaciones con tablas dentro de la base externa
-router.post('/:externalDbId/tables', validateRequest(externalDbSchemas.addTable), externalDbController.addTableToExternalDb);
-router.put('/:externalDbId/tables/:tableName', validateRequest(externalDbSchemas.updateTable), externalDbController.updateTableToExternalDb);
-router.delete('/:externalDbId/tables/:tableName', validateRequest(externalDbSchemas.removeTable), externalDbController.removeTableFromExternalDb);
+router.post('/:externalDbId/tables', validateRequest(externalDbSchemas.addTable), requireCompanyPermission('data_source', 'update', resolveExternalDbCompany), externalDbController.addTableToExternalDb);
+router.put('/:externalDbId/tables/:tableName', validateRequest(externalDbSchemas.updateTable), requireCompanyPermission('data_source', 'update', resolveExternalDbCompany), externalDbController.updateTableToExternalDb);
+router.delete('/:externalDbId/tables/:tableName', validateRequest(externalDbSchemas.removeTable), requireCompanyPermission('data_source', 'update', resolveExternalDbCompany), externalDbController.removeTableFromExternalDb);
 
 // Upsert incremental por lote: crea o actualiza (por `name`) solo las tablas
 // enviadas, sin reemplazar el array `tables` completo (ver PUT /:id).
-router.patch('/:id/tables', validateRequest(externalDbSchemas.upsertTables), externalDbController.upsertTablesBatch);
+router.patch('/:id/tables', validateRequest(externalDbSchemas.upsertTables), requireCompanyPermission('data_source', 'update', resolveExternalDbCompany), externalDbController.upsertTablesBatch);
 
 export default router;

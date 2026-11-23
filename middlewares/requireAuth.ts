@@ -5,6 +5,7 @@ import { getSessionFromCookie } from '../utils/sessionUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { User } from '../models/userModel.js';
 import { isSessionRevoked } from '../utils/sessionRevocation.js';
+import { getCompanyIdsForUser } from '../services/authorizationService.js';
 
 declare global {
   namespace Express {
@@ -17,7 +18,6 @@ declare global {
 
 export interface FreshUser {
   companyIds: unknown[];
-  roles: string[];
   emailVerified?: boolean;
   sessionsValidAfter?: Date;
 }
@@ -25,7 +25,15 @@ export type UserLoader = (userId: string) => Promise<FreshUser | null>;
 
 const loadUserFromDb: UserLoader = async userId => {
   if (!mongoose.isValidObjectId(userId)) return null;
-  return User.findById(userId).select('companyIds roles emailVerified sessionsValidAfter').lean<FreshUser | null>();
+  const user = await User.findById(userId)
+    .select('emailVerified sessionsValidAfter')
+    .lean<{ emailVerified?: boolean; sessionsValidAfter?: Date } | null>();
+  if (!user) return null;
+  return {
+    companyIds: await getCompanyIdsForUser(userId),
+    emailVerified: user.emailVerified,
+    sessionsValidAfter: user.sessionsValidAfter,
+  };
 };
 
 // Exige una cookie de sesión con firma válida y no expirada. Además relee del usuario sus
@@ -46,9 +54,12 @@ export function createRequireAuth(loadUser: UserLoader = loadUserFromDb) {
         res.status(401).json({ error: t.AUTH_SESSION_REQUIRED });
         return;
       }
+      const { roles: _legacyRoles, ...authenticatedUser } = session.user as AuthSession['user'] & {
+        roles?: unknown;
+      };
       req.authSession = {
         ...session,
-        user: { ...session.user, companyIds: user.companyIds.map(String), roles: user.roles },
+        user: { ...authenticatedUser, companyIds: user.companyIds.map(String) },
       };
       next();
     } catch (err) {

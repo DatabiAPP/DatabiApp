@@ -22,7 +22,7 @@ const GOOD_ENV = {
 
 function makeSession(overrides: Partial<AuthSession> = {}, companyIds: string[] = ['c1']): AuthSession {
   return {
-    user: { id: 'u1', email: 'a@b.com', name: 'A', companyIds, roles: ['admin'], provider: 'local' },
+    user: { id: 'u1', email: 'a@b.com', name: 'A', companyIds, provider: 'local' },
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     provider: 'local',
     ...overrides,
@@ -103,7 +103,7 @@ test('validateEnv no bloquea login/session por correo no configurado', () => {
 });
 
 test('requireAuth: sin cookie, con cookie falsificada o con usuario inexistente → 401', async () => {
-  const requireAuth = createRequireAuth(async id => (id === 'u1' ? { companyIds: ['c1'], roles: ['admin'] } : null));
+  const requireAuth = createRequireAuth(async id => (id === 'u1' ? { companyIds: ['c1'] } : null));
   const cases: Array<[string, any]> = [
     ['sin cookie', reqWith()],
     ['JSON plano falsificado', reqWith(JSON.stringify(makeSession()))],
@@ -118,19 +118,23 @@ test('requireAuth: sin cookie, con cookie falsificada o con usuario inexistente 
   }
 });
 
-test('requireAuth: usa las empresas y roles de la BASE, no los de la cookie', async () => {
-  const requireAuth = createRequireAuth(async () => ({ companyIds: ['c1', 'c-nueva'], roles: ['owner'] }));
-  const req = reqWith(signSession(makeSession({}, ['c1'])));
+test('requireAuth: usa las asignaciones actuales y elimina los roles globales de una cookie anterior', async () => {
+  const requireAuth = createRequireAuth(async () => ({ companyIds: ['c1', 'c-nueva'] }));
+  const staleSession = makeSession({}, ['c1']) as AuthSession & {
+    user: AuthSession['user'] & { roles: string[] };
+  };
+  staleSession.user.roles = ['admin'];
+  const req = reqWith(signSession(staleSession));
   const res = fakeRes();
   let nextCalled = false;
   await requireAuth(req, res, () => { nextCalled = true; });
   assert.equal(nextCalled, true);
   assert.deepEqual(req.authSession.user.companyIds, ['c1', 'c-nueva']);
-  assert.deepEqual(req.authSession.user.roles, ['owner']);
+  assert.equal('roles' in req.authSession.user, false);
 });
 
 test('requireAuth: un acceso revocado en la BD se respeta aunque la cookie siga vigente', async () => {
-  const requireAuth = createRequireAuth(async () => ({ companyIds: [], roles: ['admin'] }));
+  const requireAuth = createRequireAuth(async () => ({ companyIds: [] }));
   const req = reqWith(signSession(makeSession({}, ['c1'])));
   await requireAuth(req, fakeRes(), () => {});
   assert.deepEqual(req.authSession.user.companyIds, []);

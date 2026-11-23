@@ -293,13 +293,15 @@ test('enums numéricos: acepta el número o su nombre y entrega siempre el núme
   rejects(externalDbSchemas.update.body, { syncMode: 99 });
 });
 
-test('textos de varias líneas (actividad económica) y categorías vacías siguen siendo válidos', () => {
-  const reg = { businessName: 'Acme', companyType: 'fisica', phone: '88888888', idNumber: '12345678', provinceId: 1, cantonId: 1, districtId: 1, email: 'a@b.com', password: 'x' };
-  accepts(authSchemas.register.body, { ...reg, economicActivity: 'Línea uno\nLínea dos\tcon tab' });
-  rejects(authSchemas.register.body, { ...reg, economicActivity: 'con\u0000nulo' });
-  rejects(authSchemas.register.body, { ...reg, companyType: 'otra' });
-  rejects(authSchemas.register.body, { ...reg, provinceId: '1' });
-  rejects(authSchemas.register.body, { ...reg, phone: OPERATOR });
+test('el autorregistro crea solo una cuenta y no acepta datos de empresa', () => {
+  const registration = { name: 'Acme', email: 'a@b.com', password: 'x' };
+  assert.deepEqual(accepts(authSchemas.register.body, registration), registration);
+  assert.deepEqual(
+    accepts(authSchemas.register.body, { ...registration, companyId: VALID_ID, businessName: 'Other' }),
+    registration
+  );
+  rejects(authSchemas.register.body, { email: registration.email, password: registration.password });
+  rejects(authSchemas.register.body, { ...registration, name: 'con\u0000nulo' });
   accepts(virtualParamSchemas.create.body, { externalDbId: VALID_ID, tableName: 'T', name: 'p', parameterType: 'category', populationMethod: 'manual', categories: ['a', ''] });
 });
 test('las peticiones reales del Client de reportes (ejecutar, plantilla y snapshot) pasan la validación', () => {

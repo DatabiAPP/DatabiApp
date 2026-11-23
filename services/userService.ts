@@ -1,8 +1,6 @@
 import bcrypt from 'bcryptjs';
-import { type ClientSession } from 'mongoose';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
 import { Company } from '../models/companyModel.js';
-import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertPasswordPolicy } from '../utils/passwordGuard.js';
@@ -41,39 +39,46 @@ export async function validateUserExists(email: string) {
 }
 
 // ─── Creación de usuarios ───────────────────────────────────────────────────
-export async function createOwner(
-  companyId: string,
-  payload: RegisterPayload,
-  session: ClientSession
+export async function createUnassignedUser(
+  email: string,
+  name: string,
+  password: string,
+  options: { emailVerified?: boolean } = {}
 ) {
-  // Defensa en profundidad: la política también se exige aquí, no solo en el controller.
-  assertPasswordPolicy(
-    payload.password,
-    { email: payload.email, names: [payload.businessName] },
-    getServerTexts()
-  );
-  const passwordHash = await bcrypt.hash(payload.password, SALT_ROUNDS);
-
-  const user = await User.create(
-    [
-      {
-        companyIds: [companyId],
-        name: payload.businessName,
-        email: payload.email.toLowerCase(),
-        passwordHash,
-        emailVerified: false, // Solo puede iniciar sesión tras confirmar el correo.
-        provider: 'local', // Indica cómo se autenticará el usuario (local vs google). De momento solo local.
-        lastLogin: new Date(),
-      },
-    ],
-    { session }
-  );
-
-  return user[0];
+  const normalizedEmail = email.trim().toLowerCase();
+  await validateEmailAvailable(normalizedEmail);
+  assertPasswordPolicy(password, { email: normalizedEmail, names: [name] }, getServerTexts());
+  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+  const [user] = await User.create([{
+    companyIds: [],
+    name: name.trim(),
+    email: normalizedEmail,
+    passwordHash,
+    emailVerified: options.emailVerified ?? false,
+    provider: 'local',
+  }]);
+  return user;
 }
 
-export async function addCompanyToUser(userId: string, companyId: string): Promise<void> {
-  await User.findByIdAndUpdate(userId, { $addToSet: { companyIds: companyId } }).exec();
+export async function listManagedUsers(search?: string) {
+  const filter = search
+    ? {
+        $or: [
+          { email: { $regex: escapeRegExp(search), $options: 'i' } },
+          { name: { $regex: escapeRegExp(search), $options: 'i' } },
+        ],
+      }
+    : {};
+  return User.find(filter)
+    .select('name email emailVerified')
+    .sort({ email: 1 })
+    .limit(100)
+    .lean()
+    .exec();
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // ─── Actualización de usuarios ──────────────────────────────────────────────

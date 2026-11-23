@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { Types } from 'mongoose';
+import mongoose from 'mongoose';
 import { OAuth2Client } from 'google-auth-library';
 import {
   type AuthenticatedUser,
@@ -9,17 +9,16 @@ import {
   type GetSessionResponse,
   type GoogleAuthStartResponse,
   type RegisterPayload,
-  CompanyTypeEnum,
+  type RegisterResponse,
 } from '@ikxvxn/databi-sharedtypes';
-import { User, SALT_ROUNDS } from '../models/userModel.js';
-import { Company } from '../models/companyModel.js';
+import { User } from '../models/userModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
-import * as companyService from './companyService.js';
 import * as userService from './userService.js';
 import { issueVerificationEmail } from './emailVerificationService.js';
 import { isMailConfigured } from '../utils/mailer.js';
-import { SESSION_TTL_MS } from '../utils/sessionRevocation.js';
+import { isSessionRevoked, SESSION_TTL_MS } from '../utils/sessionRevocation.js';
+import { getCompanyIdsForUser } from './authorizationService.js';
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
@@ -31,15 +30,14 @@ const ALLOWED_DOMAIN = process.env.GOOGLE_ALLOWED_DOMAIN ?? '';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-function buildSession(user: InstanceType<typeof User>): AuthSession {
+async function buildSession(user: InstanceType<typeof User>): Promise<AuthSession> {
   return {
     user: {
       id: String(user._id),
       email: user.email,
       name: user.name,
       ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
-      companyIds: (user.companyIds ?? []).map(String),
-      roles: user.roles,
+      companyIds: await getCompanyIdsForUser(String(user._id)),
       provider: user.provider,
     } satisfies AuthenticatedUser,
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
@@ -104,7 +102,7 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
   user.loginTries = 0;
   await user.save();
 
-  return { ok: true, session: buildSession(user) };
+  return { ok: true, session: await buildSession(user) };
 }
 
 // ─── Login local ─────────────────────────────────────────────────────────────
@@ -136,73 +134,46 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   user.loginTries = 0;
   await user.save();
 
-  return { ok: true, session: buildSession(user) };
+  return { ok: true, session: await buildSession(user) };
 }
 
-export interface RegisterPendingResponse {
-  ok: true;
-  verificationRequired: true;
-  email: string;
-}
-
-// Flujo atómico de registro del propietario de una nueva compañía
-export async function registerOwnerFlow(payload: RegisterPayload): Promise<RegisterPendingResponse> {
+export async function registerUserAccount(
+  payload: RegisterPayload
+): Promise<RegisterResponse> {
   const t = getServerTexts();
 
-  // Sin proveedor de correo no hay forma de verificar: mejor no crear una cuenta inutilizable.
   assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
-
   await userService.releaseUnverifiedEmail(payload.email);
-  await userService.validateEmailAvailable(payload.email);
+  const user = await userService.createUnassignedUser(
+    payload.email,
+    payload.name,
+    payload.password
+  );
+  await issueVerificationEmail(String(user._id));
+  return { ok: true, verificationRequired: true, email: user.email };
+}
 
-  const session = await User.startSession();
-  session.startTransaction();
-
-  try {
-    // 1. Crear compañía (grupo de negocio) con el negocio inicial embebido
-    const company = await companyService.createCompany({
-      name: `Grupo de negocio ${payload.businessName}`,
-      businesses: [
-        {
-          _id: new Types.ObjectId(),
-          name: payload.businessName,
-          companyType: CompanyTypeEnum[payload.companyType] as any,
-          economicActivity: payload.economicActivity,
-          phone: payload.phone,
-          idNumber: payload.idNumber,
-          geo: {
-            provinceId: payload.provinceId,
-            cantonId: payload.cantonId,
-            districtId: payload.districtId,
-          },
-          roles: [],
-          accessibleTables: [],
-          recipes: [],
-          createdAt: new Date(),
-        },
-      ],
-    } as any);
-
-    // 2. Crear usuario propietario vinculado a la compañía
-    const users = await userService.createOwner(String(company._id), payload, session);
-
-    await session.commitTransaction();
-
-    // No se crea sesión: la cuenta queda pendiente hasta que confirme el correo. Si el envío
-    // falla, la cuenta existe y puede pedir el reenvío; no se pierde el registro.
-    try {
-      await issueVerificationEmail(String(users!._id));
-    } catch (error) {
-      console.error('[email-verification] No se pudo enviar el correo de verificación:', error);
-    }
-
-    return { ok: true, verificationRequired: true, email: users!.email };
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    await session.endSession();
+export async function refreshSession(session: AuthSession): Promise<AuthSession | null> {
+  const user = mongoose.isValidObjectId(session.user.id)
+    ? await User.findById(session.user.id)
+        .select('name email emailVerified sessionsValidAfter')
+        .lean()
+    : null;
+  if (!user || user.emailVerified === false || isSessionRevoked(session, user.sessionsValidAfter)) {
+    return null;
   }
+  const { roles: _legacyRoles, ...authenticatedUser } = session.user as AuthSession['user'] & {
+    roles?: unknown;
+  };
+  return {
+    ...session,
+    user: {
+      ...authenticatedUser,
+      name: user.name,
+      email: user.email,
+      companyIds: await getCompanyIdsForUser(session.user.id),
+    },
+  };
 }
 // ─── Sesión ───────────────────────────────────────────────────────────────────
 

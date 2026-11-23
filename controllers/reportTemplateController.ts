@@ -13,13 +13,14 @@ import { pickDefined } from '../schemas/common.js';
 // Los datos llegan validados (schemas/report.ts); cada handler arma explícitamente lo que se escribe.
 
 function sessionOrThrow(req: Request, res: Response) {
-  const session = getAuthSessionFromCookie(req);
+  const session = req.authSession ?? getAuthSessionFromCookie(req);
   assertOrThrow(session, 401, getServerTexts(res.locals.lang).AUTH_INVALID_TOKEN);
   return session;
 }
 
 export const listTemplates = asyncHandler(async (req, res) => {
-  res.json(await service.listTemplates(sessionOrThrow(req, res)));
+  const { query } = getValidated<typeof reportTemplateSchemas.list>(req);
+  res.json(await service.listTemplates(sessionOrThrow(req, res), query.companyId));
 });
 
 export const createTemplate = asyncHandler(async (req, res) => {
@@ -68,7 +69,8 @@ export const deleteTemplate = asyncHandler(async (req, res) => {
 });
 
 export const listSnapshots = asyncHandler(async (req, res) => {
-  res.json(await service.listSnapshots(sessionOrThrow(req, res)));
+  const { query } = getValidated<typeof reportTemplateSchemas.listSnapshots>(req);
+  res.json(await service.listSnapshots(sessionOrThrow(req, res), query.companyId));
 });
 
 export const createSnapshot = asyncHandler(async (req, res) => {

@@ -3,17 +3,21 @@ import * as controller from '../controllers/reportTemplateController.js';
 import { exportLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { reportTemplateSchemas } from '../schemas/report.js';
+import {
+  requireCompanyPermission,
+  resolveReportTemplateCompany,
+} from '../middlewares/authorization.js';
 
 const router = Router();
-router.get('/', controller.listTemplates);
-router.post('/', validateRequest(reportTemplateSchemas.create), controller.createTemplate);
-router.get('/snapshots', controller.listSnapshots);
-router.get('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), controller.getSnapshot);
-router.get('/snapshots/:id/download', validateRequest(reportTemplateSchemas.byId), controller.downloadSnapshot);
-router.delete('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), controller.deleteSnapshot);
-router.post('/snapshots', exportLimiter, validateRequest(reportTemplateSchemas.createSnapshot), controller.createSnapshot);
-router.get('/:id', validateRequest(reportTemplateSchemas.byId), controller.getTemplate);
-router.put('/:id', validateRequest(reportTemplateSchemas.update), controller.updateTemplate);
-router.delete('/:id', validateRequest(reportTemplateSchemas.byId), controller.deleteTemplate);
-router.post('/:templateId/snapshots', exportLimiter, validateRequest(reportTemplateSchemas.createSnapshot), controller.createSnapshot);
+router.get('/', validateRequest(reportTemplateSchemas.list), requireCompanyPermission('report_template', 'read', resolveReportTemplateCompany), controller.listTemplates);
+router.post('/', validateRequest(reportTemplateSchemas.create), requireCompanyPermission('report_template', 'create', resolveReportTemplateCompany), controller.createTemplate);
+router.get('/snapshots', validateRequest(reportTemplateSchemas.listSnapshots), requireCompanyPermission('report_snapshot', 'read', resolveReportTemplateCompany), controller.listSnapshots);
+router.get('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'read', resolveReportTemplateCompany), controller.getSnapshot);
+router.get('/snapshots/:id/download', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.downloadSnapshot);
+router.delete('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'delete', resolveReportTemplateCompany), controller.deleteSnapshot);
+router.post('/snapshots', exportLimiter, validateRequest(reportTemplateSchemas.createSnapshot), requireCompanyPermission('report_snapshot', 'create', resolveReportTemplateCompany), controller.createSnapshot);
+router.get('/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_template', 'read', resolveReportTemplateCompany), controller.getTemplate);
+router.put('/:id', validateRequest(reportTemplateSchemas.update), requireCompanyPermission('report_template', 'update', resolveReportTemplateCompany), controller.updateTemplate);
+router.delete('/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_template', 'delete', resolveReportTemplateCompany), controller.deleteTemplate);
+router.post('/:templateId/snapshots', exportLimiter, validateRequest(reportTemplateSchemas.createSnapshot), requireCompanyPermission('report_snapshot', 'create', resolveReportTemplateCompany), controller.createSnapshot);
 export default router;

@@ -199,7 +199,6 @@ function sessionTokenFor(userId: string): string {
       email: 'a@b.com',
       name: 'A',
       companyIds: ['c1'],
-      roles: ['admin'],
       provider: 'local',
     },
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -211,7 +210,6 @@ function sessionTokenFor(userId: string): string {
 function run(emailVerified: boolean | undefined) {
   const requireAuth = createRequireAuth(async () => ({
     companyIds: ['c1'],
-    roles: ['admin'],
     emailVerified,
   }));
   const req: any = { cookies: { [SESSION_COOKIE_NAME]: sessionTokenFor('u1') } };

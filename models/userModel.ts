@@ -11,7 +11,6 @@ export interface IUser extends Document {
   provider: AuthProvider;
   googleId?: string;
   avatarUrl?: string;
-  roles: string[];
   /**
    * `false` = cuenta nueva pendiente de verificar el correo (no puede iniciar sesión).
    * `undefined` = cuenta anterior a la verificación de correo: se acepta (decisión explícita).
@@ -43,7 +42,6 @@ const UserSchema = new Schema<IUser>({
   provider:     { type: String, enum: ['google', 'local'], required: true },
   googleId:     { type: String, sparse: true, index: true },
   avatarUrl:    { type: String },
-  roles:        { type: [String], default: ['admin'] },
   // Sin default a propósito: las cuentas existentes no tienen el campo y siguen entrando.
   emailVerified:   { type: Boolean },
   emailVerifiedAt: { type: Date },

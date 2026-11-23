@@ -22,8 +22,8 @@ const invoiceDefinition = getReportProvider('quickbooks_desktop').getReportStrat
 const { reportSchemas, reportTemplateSchemas } = await import('../schemas/report.js');
 const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
 const { ReportTemplate } = await import('../models/reportTemplateModel.js');
+const { AuthorizationAssignment } = await import('../models/authorizationModels.js');
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
-const { User } = await import('../models/userModel.js');
 const { createSnapshot, processSnapshot, getSnapshotFile, snapshotResponse } = await import(
   '../services/reportTemplateService.js'
 );
@@ -489,8 +489,8 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
   context.mock.method(ExternalDb, 'findById', () => ({
     lean: () => ({ exec: async () => externalDb }),
   } as never));
-  context.mock.method(User, 'findById', () => ({
-    select: () => ({ lean: () => ({ exec: async () => ({ companyIds: [snapshot.companyId] }) }) }),
+  context.mock.method(AuthorizationAssignment, 'exists', async () => ({
+    _id: snapshot.requestedBy,
   } as never));
   const artifacts = new Map<string, { body: Uint8Array; contentType: string }>();
   const requests: { method: string; authorization: string | null }[] = [];

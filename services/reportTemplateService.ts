@@ -33,7 +33,7 @@ function getBlobToken(lang?: string): string {
 
 async function getTemplateForSession(id: string, session: AuthSession, lang?: string) {
   const t = getServerTexts(lang);
-  const template = await ReportTemplate.findById(id).select('-visibleColumns');
+  const template = await ReportTemplate.findById(id);
   assertOrThrow(template, 404, t.REPORT_TEMPLATE_NOT_FOUND);
   assertUserOwnsCompany(session, String(template.companyId), lang);
   return template;
@@ -66,8 +66,9 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
   });
 }
 
-export async function listTemplates(session: AuthSession) {
-  return ReportTemplate.find({ companyId: { $in: session.user.companyIds } })
+export async function listTemplates(session: AuthSession, companyId: string) {
+  assertUserOwnsCompany(session, companyId);
+  return ReportTemplate.find({ companyId })
     .select('-visibleColumns')
     .sort({ updatedAt: -1 })
     .lean()
@@ -312,8 +313,9 @@ export function snapshotResponse(
   };
 }
 
-export async function listSnapshots(session: AuthSession) {
-  const snapshots = await ReportSnapshot.find({ companyId: { $in: session.user.companyIds } })
+export async function listSnapshots(session: AuthSession, companyId: string) {
+  assertUserOwnsCompany(session, companyId);
+  const snapshots = await ReportSnapshot.find({ companyId })
     .select('-fileUrl -blobPathname -exportRows -exportColumns -exportSections')
     .sort({ createdAt: -1 })
     .lean()

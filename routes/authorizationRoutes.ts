@@ -1,0 +1,56 @@
+import { Router } from 'express';
+import * as controller from '../controllers/authorizationController.js';
+import { requireAuth } from '../middlewares/requireAuth.js';
+import { requirePlatformCapability } from '../middlewares/authorization.js';
+import { validateRequest } from '../middlewares/validateRequest.js';
+import { authorizationSchemas } from '../schemas/authorization.js';
+
+const router = Router();
+
+router.use(requireAuth);
+router.get('/platform-capabilities', controller.getPlatformCapabilities);
+router.get('/permissions', validateRequest(authorizationSchemas.companyId), controller.getCompanyPermissions);
+
+router.get('/policy', controller.getPolicy);
+router.put(
+  '/policy',
+  validateRequest(authorizationSchemas.updatePolicy),
+  controller.updatePolicy
+);
+router.post(
+  '/policy/:revision/restore',
+  validateRequest(authorizationSchemas.restorePolicy),
+  controller.restorePolicy
+);
+
+router.get(
+  '/roles',
+  validateRequest(authorizationSchemas.assignments),
+  controller.listRoles
+);
+router.get(
+  '/assignments',
+  validateRequest(authorizationSchemas.assignments),
+  controller.listAssignments
+);
+router.put('/assignments', validateRequest(authorizationSchemas.assignment), controller.setAssignment);
+router.delete(
+  '/assignments/:userId',
+  validateRequest(authorizationSchemas.removeAssignment),
+  controller.removeAssignment
+);
+
+router.get(
+  '/users',
+  requirePlatformCapability('users:manage'),
+  validateRequest(authorizationSchemas.users),
+  controller.listUsers
+);
+router.post(
+  '/users',
+  requirePlatformCapability('users:manage'),
+  validateRequest(authorizationSchemas.createUser),
+  controller.createUser
+);
+
+export default router;

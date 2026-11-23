@@ -1,17 +1,12 @@
 import { type Request, type Response } from 'express';
-import mongoose from 'mongoose';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import * as authService from '../services/authService.js';
 import * as emailVerificationService from '../services/emailVerificationService.js';
 import * as passwordResetService from '../services/passwordResetService.js';
-import { User } from '../models/userModel.js';
-import { isSessionRevoked } from '../utils/sessionRevocation.js';
 import { getServerTexts } from '../i18n/index.js';
-import { type RegisterPayload } from '@ikxvxn/databi-sharedtypes';
 import { type AuthSession } from '@ikxvxn/databi-sharedtypes';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
 import { signSession } from '../utils/sessionToken.js';
-import { assertPasswordPolicy } from '../utils/passwordGuard.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type authSchemas } from '../schemas/auth.js';
 import {
@@ -119,25 +114,10 @@ export const loginLocal = asyncHandler(async (req: Request, res: Response) => {
 
 // POST /auth/register
 export const register = asyncHandler(async (req: Request, res: Response) => {
-  const t = getServerTexts(res.locals?.lang);
   const { body } = getValidated<typeof authSchemas.register>(req);
 
-  // La forma ya está validada; la política necesita el correo y el nombre del negocio.
-  assertPasswordPolicy(body.password, { email: body.email, names: [body.businessName] }, t);
-
   // Sin cookie de sesión: la cuenta queda pendiente hasta confirmar el correo.
-  const result = await authService.registerOwnerFlow({
-    businessName: body.businessName,
-    companyType: body.companyType,
-    phone: body.phone,
-    idNumber: body.idNumber,
-    economicActivity: body.economicActivity,
-    provinceId: body.provinceId,
-    cantonId: body.cantonId,
-    districtId: body.districtId,
-    email: body.email,
-    password: body.password,
-  } as RegisterPayload);
+  const result = await authService.registerUserAccount(body);
   res.status(201).json(result);
 });
 
@@ -193,18 +173,8 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response) =>
 // GET /auth/session
 export const getSession = asyncHandler(async (req: Request, res: Response) => {
   let session = getAuthSessionFromCookie(req);
-
-  // Una sesión firmada puede haber dejado de valer: cuenta borrada, pendiente de verificar o
-  // sesiones cerradas al cambiar la contraseña. Se comprueba contra la base, como requireAuth.
-  if (session) {
-    const fresh = mongoose.isValidObjectId(session.user.id)
-      ? await User.findById(session.user.id).select('emailVerified sessionsValidAfter').lean()
-      : null;
-    if (!fresh || fresh.emailVerified === false || isSessionRevoked(session, fresh.sessionsValidAfter)) {
-      clearSessionCookie(res, req);
-      session = null;
-    }
-  }
+  if (session) session = await authService.refreshSession(session);
+  if (!session) clearSessionCookie(res, req);
 
   // Refresh silencioso: si la sesión es válida, renovar cookie
   if (session) setSessionCookie(res, req, session);

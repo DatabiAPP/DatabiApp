@@ -1,12 +1,9 @@
 import { type Request, type Response } from 'express';
-import { Types } from 'mongoose';
 import * as companyService from '../services/companyService.js';
-import * as userService from '../services/userService.js';
 import { asyncHandler } from '../utils/errorHandlerUtils.js';
 import { getRequestSession } from '../utils/authorizationUtils.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type companySchemas } from '../schemas/company.js';
-import { type IBusiness } from '@ikxvxn/databi-sharedtypes';
 
 // Los datos llegan validados y con la forma exacta del esquema (schemas/company.ts); cada handler
 // arma explícitamente lo que se escribe en MongoDB, sin pasar el body tal cual.
@@ -18,14 +15,12 @@ export const getCompanyById = asyncHandler(async (req: Request, res: Response) =
 
 export const createCompany = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof companySchemas.create>(req);
-
-  const newCompany = await companyService.createCompany({ name: body.name });
-
-  const userId = req.authSession?.user.id;
-  if (userId) {
-    await userService.addCompanyToUser(userId, String(newCompany._id));
-  }
-
+  const userId = getRequestSession(req).user.id;
+  const newCompany = await companyService.createCompanyForOperator(
+    body.name,
+    userId,
+    res.locals?.lang
+  );
   res.status(201).json(newCompany);
 });
 
@@ -45,22 +40,13 @@ export const updateCompany = asyncHandler(async (req: Request, res: Response) =>
 
 export const deleteCompany = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof companySchemas.byId>(req);
-  res.json(await companyService.deleteCompany(params.id));
+  const userId = getRequestSession(req).user.id;
+  res.json(await companyService.deleteCompany(params.id, userId, res.locals?.lang));
 });
 
 export const addBusinessToCompany = asyncHandler(async (req: Request, res: Response) => {
   const { params, body } = getValidated<typeof companySchemas.addBusiness>(req);
-
-  const newBusiness: IBusiness = {
-    _id: new Types.ObjectId(),
-    name: body.name,
-    roles: [],
-    accessibleTables: [],
-    recipes: [],
-    createdAt: new Date(),
-  };
-
-  res.json(await companyService.addBusinessToCompany(params.companyId, newBusiness));
+  res.json(await companyService.createBusinessInCompany(params.companyId, body.name));
 });
 
 export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: Response) => {
@@ -70,7 +56,8 @@ export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: 
 
 export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof companySchemas.byCompanyId>(req);
-  res.json(await companyService.getExternalDbsByCompanyId(params.companyId));
+  const userId = getRequestSession(req).user.id;
+  res.json(await companyService.getExternalDbSourcesForCompany(params.companyId, userId));
 });
 
 export const getBusinessesForCompany = asyncHandler(async (req: Request, res: Response) => {

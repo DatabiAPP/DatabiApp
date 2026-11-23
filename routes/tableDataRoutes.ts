@@ -3,6 +3,10 @@ import * as tableDataController from '../controllers/tableDataController.js';
 import { externalDbParamGuard } from '../middlewares/authorize.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { tableDataSchemas } from '../schemas/tableData.js';
+import {
+  requireCompanyPermission,
+  resolveExternalDbCompany,
+} from '../middlewares/authorization.js';
 
 const router = Router();
 
@@ -13,6 +17,7 @@ router.param('externalDbId', externalDbParamGuard);
 router.get(
   '/:externalDbId/:tableName',
   validateRequest(tableDataSchemas.list),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getTableData
 );
 
@@ -20,6 +25,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/schema',
   validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getTableSchema
 );
 
@@ -27,6 +33,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/columns',
   validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getTableColumns
 );
 
@@ -34,6 +41,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/parameter-template',
   validateRequest(tableDataSchemas.parameterTemplate),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getParameterTableTemplate
 );
 
@@ -41,6 +49,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/full-schema',
   validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getTableFullSchema
 );
 
@@ -48,6 +57,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/all-params-template',
   validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getAllParamsTemplate
 );
 
@@ -55,6 +65,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/:paramName/missing-count',
   validateRequest(tableDataSchemas.missingCount),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getMissingCount
 );
 
@@ -62,6 +73,7 @@ router.get(
 router.get(
   '/:externalDbId/:tableName/:paramName/suggestions',
   validateRequest(tableDataSchemas.paramSuggestions),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
   tableDataController.getParamSuggestions
 );
 
@@ -69,6 +81,7 @@ router.get(
 router.patch(
   '/:externalDbId/:tableName/:rowKey/params',
   validateRequest(tableDataSchemas.updateRow),
+  requireCompanyPermission('data_viewer', 'update', resolveExternalDbCompany),
   tableDataController.updateRowParams
 );
 

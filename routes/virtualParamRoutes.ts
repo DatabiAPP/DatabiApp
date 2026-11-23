@@ -4,6 +4,10 @@ import { externalDbParamGuard, virtualParamParamGuard } from '../middlewares/aut
 import { heavyLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { virtualParamSchemas } from '../schemas/virtualParam.js';
+import {
+  requireCompanyPermission,
+  resolveVirtualParamCompany,
+} from '../middlewares/authorization.js';
 
 const router = Router();
 
@@ -11,24 +15,25 @@ router.param('id', virtualParamParamGuard);
 router.param('externalDbId', externalDbParamGuard);
 
 // POST /virtual-params — crear un VirtualParam
-router.post('/', validateRequest(virtualParamSchemas.create), virtualParamController.createParam);
+router.post('/', validateRequest(virtualParamSchemas.create), requireCompanyPermission('virtual_parameter', 'create', resolveVirtualParamCompany), virtualParamController.createParam);
 
 // GET /virtual-params?externalDbId=...&tableName=... — listar con filtros
-router.get('/', validateRequest(virtualParamSchemas.list), virtualParamController.listParams);
+router.get('/', validateRequest(virtualParamSchemas.list), requireCompanyPermission('virtual_parameter', 'read', resolveVirtualParamCompany), virtualParamController.listParams);
 
 // GET /virtual-params/:id — obtener uno
-router.get('/:id', validateRequest(virtualParamSchemas.byId), virtualParamController.getParam);
+router.get('/:id', validateRequest(virtualParamSchemas.byId), requireCompanyPermission('virtual_parameter', 'read', resolveVirtualParamCompany), virtualParamController.getParam);
 
 // PUT /virtual-params/:id — actualizar
-router.put('/:id', validateRequest(virtualParamSchemas.update), virtualParamController.updateParam);
+router.put('/:id', validateRequest(virtualParamSchemas.update), requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany), virtualParamController.updateParam);
 
 // DELETE /virtual-params/:id — eliminar (transaccional)
-router.delete('/:id', validateRequest(virtualParamSchemas.byId), virtualParamController.deleteParam);
+router.delete('/:id', validateRequest(virtualParamSchemas.byId), requireCompanyPermission('virtual_parameter', 'delete', resolveVirtualParamCompany), virtualParamController.deleteParam);
 
 // POST /virtual-params/:id/upload — subir Excel (raw buffer) para poblar el parámetro
 router.post(
   '/:id/upload',
   validateRequest(virtualParamSchemas.upload),
+  requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany),
   heavyLimiter,
   express.raw({ type: 'application/octet-stream', limit: '50mb' }),
   virtualParamController.uploadParam
@@ -38,6 +43,7 @@ router.post(
 router.post(
   '/upload-all/:externalDbId/:tableName',
   validateRequest(virtualParamSchemas.uploadAll),
+  requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany),
   heavyLimiter,
   express.raw({ type: 'application/octet-stream', limit: '50mb' }),
   virtualParamController.uploadAllParams

@@ -52,11 +52,11 @@ test('los correos escapan el nombre y no incluyen la contraseña ni el token del
 
 function runRequireAuth(user: { emailVerified?: boolean; sessionsValidAfter?: Date }, issuedAt: number) {
   const session = {
-    user: { id: 'u1', email: 'a@b.com', name: 'A', companyIds: ['c1'], roles: ['admin'], provider: 'local' },
+    user: { id: 'u1', email: 'a@b.com', name: 'A', companyIds: ['c1'], provider: 'local' },
     expiresAt: new Date(issuedAt + SESSION_TTL_MS).toISOString(),
     provider: 'local',
   } as AuthSession;
-  const requireAuth = createRequireAuth(async () => ({ companyIds: ['c1'], roles: ['admin'], ...user }));
+  const requireAuth = createRequireAuth(async () => ({ companyIds: ['c1'], ...user }));
   const req: any = { cookies: { [SESSION_COOKIE_NAME]: signSession(session) } };
   const res: any = {
     locals: {}, statusCode: 0,

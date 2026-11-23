@@ -10,12 +10,14 @@ import reportRoutes from './reportRoutes.js';
 import reportTemplateRoutes from './reportTemplateRoutes.js';
 import userViewPreferenceRoutes from './userViewPreferenceRoutes.js';
 import countryRoutes from './countryRoutes.js';
+import authorizationRoutes from './authorizationRoutes.js';
 import { requireAuth } from '../middlewares/requireAuth.js';
 
 const router = express.Router();
 
 // Montar rutas de autenticación en /auth
 router.use('/auth', authRoutes);
+router.use('/authorization', authorizationRoutes);
 
 // Montar rutas de datos geográficos en /geo
 router.use('/geo', geoRoutes);

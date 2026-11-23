@@ -4,6 +4,8 @@ import { pingExternalDb } from '@/api/externalDbService';
 import { getLocaleTexts } from '@/i18n';
 import { toEnumKey } from '@/lib/utils';
 import { TIMING } from '@/config/timing';
+import { useAppSelector } from '@/hooks/useStore';
+import { selectCurrentCompanyId } from '@/store/authSlice';
 
 type OnStatus = (s: DataSourceStatusEnum) => void;
 
@@ -11,6 +13,7 @@ const TIMEOUT_MS = TIMING.CONNECTION_TIMEOUT_MS;
 const MIN_SPINNER_MS = TIMING.MIN_SPINNER_MS;
 
 export function useConnectionVerify(onStatusChange?: OnStatus) {
+  const companyId = useAppSelector(selectCurrentCompanyId);
   const [isChecking, setIsChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +35,12 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
     async (connectionUrl: string, selectedProvider?: number) => {
       const locale = getLocaleTexts();
       const texts = locale.pages?.dataSources?.modal?.verifyErrors;
+      if (!companyId) {
+        setError(locale.pages.authorizationAdmin.companyRequired);
+        setIsChecking(false);
+        onStatusChange?.(DataSourceStatusEnum.error);
+        return;
+      }
 
       // Reset state
       abortedRef.current = false;
@@ -60,7 +69,7 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
 
         // Minimum delay for UX
         const minDelay = new Promise((res) => setTimeout(res, MIN_SPINNER_MS));
-        const fetchPromise = pingExternalDb(connectionUrl, providerString);
+        const fetchPromise = pingExternalDb(connectionUrl, providerString, companyId);
         const [data] = await Promise.all([fetchPromise, minDelay]);
 
         // Check if aborted during request
@@ -89,7 +98,7 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
         }
       }
     },
-    [onStatusChange]
+    [companyId, onStatusChange]
   );
 
   const cancel = useCallback(() => {

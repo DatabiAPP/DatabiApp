@@ -7,7 +7,11 @@ import { getLocaleTexts } from '@/i18n';
 
 const TEMPLATE_TTL_MS = 60_000;
 
-export function useReportTemplates(scopeKey: string | null, open: boolean) {
+export function useReportTemplates(
+  scopeKey: string | null,
+  open: boolean,
+  companyId: string | null
+) {
   const [state, setState] = useState<{
     scopeKey: string | null;
     items: ReportTemplate[];
@@ -26,7 +30,7 @@ export function useReportTemplates(scopeKey: string | null, open: boolean) {
   } | null>(null);
 
   const refresh = useCallback((): Promise<void> => {
-    if (!scopeKey) return Promise.resolve();
+    if (!scopeKey || !companyId) return Promise.resolve();
     if (inFlight.current?.scopeKey === scopeKey) return inFlight.current.promise;
     const currentRequest = ++requestId.current;
     const startingRevision = revision.current;
@@ -37,7 +41,7 @@ export function useReportTemplates(scopeKey: string | null, open: boolean) {
       loading: true,
       error: null,
     }));
-    const promise = fetchReportTemplates(controller.signal)
+    const promise = fetchReportTemplates(companyId, controller.signal)
       .then((items) => {
         if (controller.signal.aborted || requestId.current !== currentRequest) return;
         const reconciled = new Map(items.map((item) => [item.id, item]));
@@ -71,7 +75,7 @@ export function useReportTemplates(scopeKey: string | null, open: boolean) {
       });
     inFlight.current = { scopeKey, controller, promise };
     return promise;
-  }, [scopeKey]);
+  }, [companyId, scopeKey]);
 
   useEffect(() => {
     activeScope.current = scopeKey;

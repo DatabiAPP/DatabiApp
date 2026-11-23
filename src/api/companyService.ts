@@ -16,10 +16,14 @@ export async function addBusiness(
   });
 }
 
-export async function getCompanies(companyIds: string[]): Promise<ICompany[]> {
+export async function getCompanies(
+  companyIds: string[],
+  signal?: AbortSignal
+): Promise<ICompany[]> {
   return apiFetch<ICompany[]>(COMPANIES_BY_IDS_PATH, {
     method: 'POST',
     body: JSON.stringify({ ids: companyIds }),
+    signal,
   });
 }
 

@@ -5,6 +5,7 @@ import type {
   LoginResponse,
   LogoutResponse,
   RegisterPayload,
+  RegisterResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from './apiClient';
 import {
@@ -52,19 +53,12 @@ export async function startGoogleLogin(): Promise<void> {
   window.location.href = redirectUrl;
 }
 
-/** Respuesta del registro: la cuenta queda pendiente hasta confirmar el correo (no hay sesión). */
-export interface RegisterPendingResponse {
-  ok: true;
-  verificationRequired: true;
-  email: string;
-}
-
 /**
- * Registra una nueva cuenta con empresa y usuario propietario.
+ * Registra una cuenta sin asignación a empresas.
  * No inicia sesión: el usuario debe confirmar su correo con el enlace que recibe.
  */
-export async function register(payload: RegisterPayload): Promise<RegisterPendingResponse> {
-  return apiFetch<RegisterPendingResponse>(AUTH_REGISTER_PATH, {
+export async function register(payload: RegisterPayload): Promise<RegisterResponse> {
+  return apiFetch<RegisterResponse>(AUTH_REGISTER_PATH, {
     method: 'POST',
     body: JSON.stringify(payload),
   });

@@ -3,6 +3,7 @@ import {
   Sliders,
   Users,
   ShieldCheck,
+  KeyRound,
   Bell,
   FileText,
   LucideIcon,
@@ -30,14 +31,17 @@ export const configurationCenterSchema: ConfigurationCenterItem[] = [
   {
     key: 'userManagement',
     icon: Users,
-    href: 'manejo-de-usuarios',
-    disabled: true,
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/gestion-de-usuarios`,
   },
   {
     key: 'userRoles',
     icon: ShieldCheck,
-    href: 'roles-de-usuario',
-    disabled: true,
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/roles-de-usuario`,
+  },
+  {
+    key: 'permissionMatrix',
+    icon: KeyRound,
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/matriz-de-permisos`,
   },
   {
     key: 'notifications',

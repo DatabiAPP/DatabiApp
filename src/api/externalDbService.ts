@@ -33,9 +33,11 @@ export async function createExternalDbFull(
 export async function pingExternalDb(
   endpointUrl: string,
   typeOfOrigin: string,
+  companyId: string,
   token?: string
 ): Promise<{ ok: boolean }> {
   const params = new URLSearchParams({
+    companyId,
     endpointUrl,
     typeOfOrigin,
     ...(token && { token }),

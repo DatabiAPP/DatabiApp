@@ -1,6 +1,7 @@
 import pLimit from 'p-limit';
 import mongoose from 'mongoose';
 import ExternalDb from '../models/externalDbModel.js';
+import VirtualParam from '../models/virtualParamModel.js';
 import { Company } from '../models/companyModel.js';
 import {
   SyncModeEnum,
@@ -185,7 +186,9 @@ export async function syncSingleDB(db: IExternalDb) {
       const session = await startRequiredSession(tenantConn);
 
       try {
-        await performSync(handler, db, table, DynModel, session);
+        if (!(await performRoutedImports(handler, db, table, DynModel, session, deletionQueue, false))) {
+          await performSync(handler, db, table, DynModel, session);
+        }
       } finally {
         session.endSession();
       }
@@ -238,7 +241,7 @@ export async function syncAllDatabases() {
   console.log('DATABI MAIN - Sincronización global de BDs completa\n');
 }
 
-function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[]) {
+function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[], unset?: Record<string, 1>) {
   const key = getUniqueKeyField(table);
 
   const ops = data.map(record => {
@@ -246,7 +249,7 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
     return {
       updateOne: {
         filter: { [key]: keyValue },
-        update: { $set: record },
+        update: { $set: record, ...(unset && { $unset: unset }) },
         upsert: true,
       },
     };
@@ -264,6 +267,87 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
 // nuevos; las que no vienen en la respuesta del origen se conservan tal cual
 // estaban (ya no se borra ni reemplaza la colección completa).
 // ---------------------------------------------------------------------
+
+async function performRoutedImports(
+  handler: OriginHandler,
+  db: IExternalDb,
+  table: ITable,
+  model: mongoose.Model<Record<string, unknown>>,
+  session: mongoose.ClientSession,
+  deletionQueue: DeletionQueue,
+  full: boolean
+): Promise<boolean> {
+  const imports = handler.imports?.filter(route => route.storageTable === table.name);
+  if (!imports?.length) return false;
+
+  const dbId = String(db._id);
+  const checkpoints = (table as ITable & { importCheckpoints?: Map<string, Date> }).importCheckpoints;
+  const parameterNames = await VirtualParam.distinct('name', { externalDbId: dbId, tableName: table.name });
+  const key = getUniqueKeyField(table);
+  if (parameterNames.includes(key)) throw new Error(getServerTexts().ERR_ITEM_IMPORT_INVALID(key));
+  await model.init();
+
+  for (const route of imports) {
+    const unset = Object.fromEntries((route.inapplicableFields ?? [])
+      .filter(field => !parameterNames.includes(field))
+      .map(field => [field, 1 as const]));
+    const source = { ...route.source, lastSync: full ? undefined : checkpoints?.get(route.source.name) };
+    let pageToken: string | undefined;
+    let checkpoint = checkpoints?.get(source.name);
+    const seenTokens = new Set<string>();
+
+    do {
+      const result = await handler.syncTable(db, source, pageToken);
+      const records = result.data.map(record => {
+        const normalized = route.normalize(record);
+        for (const name of parameterNames) delete normalized[name];
+        return normalized;
+      });
+      if (deletionQueue.isQueued(dbId)) throw new Error('Deletion requested');
+      if (records.length) {
+        const operations = buildBulkUpsertOperations(table, records, unset);
+        const discriminator = route.discriminatorField;
+        if (discriminator) {
+          for (const [index, operation] of operations.entries()) {
+            const revisionField = source.progressiveSyncField;
+            const revision = revisionField ? records[index][revisionField] : undefined;
+            operation.updateOne.filter.$or = [
+              { [discriminator]: records[index][discriminator] },
+              { [discriminator]: { $exists: false } },
+              ...(revisionField && revision != null ? [{ [revisionField]: { $lt: revision } }] : []),
+            ];
+          }
+        }
+        try {
+          await session.withTransaction(async () => {
+            await model.bulkWrite(operations, { ordered: true, session });
+          });
+        } catch (error) {
+          if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
+            throw new Error(getServerTexts().ERR_TABLE_IMPORT_IDENTITY_CONFLICT);
+          }
+          throw error;
+        }
+      }
+      const pageMax = computePageMaxTs(result.data, source.progressiveSyncField);
+      if (pageMax && (!checkpoint || pageMax > checkpoint)) checkpoint = pageMax;
+      pageToken = result.nextPageToken;
+      if (pageToken) {
+        if (seenTokens.has(pageToken)) throw new Error(getServerTexts().ERR_ITEM_IMPORT_INVALID('nextPageToken'));
+        seenTokens.add(pageToken);
+      }
+    } while (pageToken);
+
+    if (checkpoint) {
+      await ExternalDb.updateOne({ _id: dbId, 'tables.name': table.name }, {
+        $max: { [`tables.$.importCheckpoints.${source.name}`]: checkpoint },
+      });
+    }
+  }
+
+  await saveTableSyncState(dbId, table.name, { lastSync: new Date(), initiallySynced: true });
+  return true;
+}
 
 async function performTableMerge(
   handler: OriginHandler,
@@ -367,7 +451,9 @@ async function overwriteTables(
     assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
 
     try {
-      await performTableMerge(handler, db, table, DynModel, session, deletionQueue);
+      if (!(await performRoutedImports(handler, db, table, DynModel, session, deletionQueue, true))) {
+        await performTableMerge(handler, db, table, DynModel, session, deletionQueue);
+      }
       succeeded.push(table.name);
       progressTracker.setTableState(dbId, table.name, 'done');
     } catch (err) {

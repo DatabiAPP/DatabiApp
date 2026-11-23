@@ -120,6 +120,8 @@ export const es = {
 
   // Sync
   ERR_SYNC_IN_PROGRESS: (dbName: string) => `${dbName} - Sincronización ya en progreso`,
+  ERR_ITEM_IMPORT_INVALID: (field: string) => `El artículo de origen contiene un campo inválido: ${field}.`,
+  ERR_TABLE_IMPORT_IDENTITY_CONFLICT: 'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',
   ERR_CRON_UNAUTHORIZED: 'No autorizado',
   ERR_ORIGIN_NOT_ALLOWED: 'Origen no permitido',

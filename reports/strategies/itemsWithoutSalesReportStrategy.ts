@@ -37,8 +37,8 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
     key: 'items-without-sales',
     name: 'items-without-sales',
     endpoint: '/reports/items-without-sales/run',
-    requiredSourceTable: 'ItemInventory',
-    parameterTables: ['ItemInventory'],
+    requiredSourceTable: 'Items',
+    parameterTables: ['Items'],
     columns: [
       { key: 'code', label: 'Code' },
       { key: 'description', label: 'Description' },
@@ -56,7 +56,7 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
 
   async execute(filters, context) {
     const t = getServerTexts(context.lang);
-    const itemTable = context.externalDb.tables.find(table => table.name === 'ItemInventory');
+    const itemTable = context.externalDb.tables.find(table => table.name === 'Items');
     const lineTable = context.externalDb.tables.find(table => table.name === 'InvoiceLineItem');
     const invoiceTable = context.externalDb.tables.find(table => table.name === 'Invoice');
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);

@@ -8,8 +8,8 @@ export type ItemListReportFilters = Record<string, unknown>;
 export interface ItemListReportRow {
   code: string | null;
   salesDescription: string | null;
-  availableQuantity: number;
-  price: number;
+  availableQuantity: number | null;
+  price: number | null;
   suggestedPrice: number | null;
   iva: string | null;
 }
@@ -19,8 +19,8 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
     key: 'item-list',
     name: 'item-list',
     endpoint: '/reports/item-list/run',
-    requiredSourceTable: 'ItemInventory',
-    parameterTables: ['ItemInventory'],
+    requiredSourceTable: 'Items',
+    parameterTables: ['Items'],
     columns: [
       { key: 'code', label: 'Code' },
       { key: 'salesDescription', label: 'Description' },
@@ -38,7 +38,7 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
 
   async execute(filters, context) {
     const t = getServerTexts(context.lang);
-    const itemTable = context.externalDb.tables.find(table => table.name === 'ItemInventory');
+    const itemTable = context.externalDb.tables.find(table => table.name === 'Items');
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);
 
     const model = getReportDynamicModel(context.externalDb, context.tenantConnection, itemTable);
@@ -53,8 +53,8 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
             _id: 0,
             code: { $ifNull: ['$Name', null] },
             salesDescription: { $ifNull: ['$SalesDesc', null] },
-            availableQuantity: numberExpression('QuantityOnHand'),
-            price: numberExpression('SalesPrice'),
+            availableQuantity: { $ifNull: ['$QuantityOnHand', null] },
+            price: { $ifNull: ['$SalesPrice', null] },
             suggestedPrice: {
               $cond: [
                 { $ne: [{ $type: '$publicPrice' }, 'missing'] },

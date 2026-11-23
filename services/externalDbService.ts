@@ -167,6 +167,20 @@ export const addTableToExternalDb = async (
   table: ITable,
   session?: mongoose.ClientSession
 ) => {
+  const query = ExternalDb.findById(oid(externalDbId)).select('typeOfOrigin');
+  if (session) query.session(session);
+  const db = await query.exec();
+  assertOrThrow(db, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+  const origin = normalizeTypeOfOrigin(db.typeOfOrigin) as TypeOfOrigin | undefined;
+  if (origin) {
+    const imports = getOriginHandler(origin).imports ?? [];
+    assertOrThrow(!imports.some(route => route.source.name === table.name), 400, getServerTexts().ERR_TABLE_NOT_FOUND(table.name));
+    if (imports.some(route => route.storageTable === table.name)) {
+      const definition = defaultTablesByExternalDb[TypeOfOriginEnum[origin]]?.find(candidate => candidate.table === table.name);
+      assertOrThrow(definition, 400, getServerTexts().ERR_TABLE_NOT_FOUND(table.name));
+      table = { name: definition.table, alias: table.alias ?? definition.alias, params: definition.fields, initiallySynced: false };
+    }
+  }
   validateAndGetUniqueKey(table);
 
   return atomicTableUpdate(
@@ -185,6 +199,13 @@ export const updateTableToExternalDb = async (
 ) => {
   // Si el payload incluye cambios en params, validar uniqueKey
   if (updates.params) {
+    const db = await getExternalDbOrThrow(externalDbId);
+    const origin = db.typeOfOrigin;
+    if (origin && getOriginHandler(origin).imports?.some(route => route.storageTable === tableName)) {
+      const definition = defaultTablesByExternalDb[TypeOfOriginEnum[origin]]?.find(candidate => candidate.table === tableName);
+      assertOrThrow(definition, 400, getServerTexts().ERR_TABLE_NOT_FOUND(tableName));
+      updates = { ...updates, params: definition.fields };
+    }
     const temp: ITable = { name: tableName, params: updates.params } as ITable;
     validateAndGetUniqueKey(temp);
   }

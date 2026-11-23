@@ -18,8 +18,8 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
     key: 'item-costs',
     name: 'item-costs',
     endpoint: '/reports/item-costs/run',
-    requiredSourceTable: 'ItemInventory',
-    parameterTables: ['ItemInventory'],
+    requiredSourceTable: 'Items',
+    parameterTables: ['Items'],
     columns: [
       { key: 'code', label: 'Code' },
       { key: 'salesDescription', label: 'Description' },
@@ -36,7 +36,7 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
 
   async execute(filters, context) {
     const t = getServerTexts(context.lang);
-    const itemTable = context.externalDb.tables.find(table => table.name === 'ItemInventory');
+    const itemTable = context.externalDb.tables.find(table => table.name === 'Items');
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);
 
     const model = getReportDynamicModel(context.externalDb, context.tenantConnection, itemTable);
@@ -48,6 +48,7 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
 
     const data = await model
       .aggregate<ItemCostsReportRow>([
+        { $match: { QuantityOnHand: { $type: 'number' }, PurchaseCost: { $type: 'number' } } },
         {
           $project: {
             _id: 0,

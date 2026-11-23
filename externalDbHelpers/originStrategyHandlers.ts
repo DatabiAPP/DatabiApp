@@ -1,4 +1,4 @@
-import type { IExternalDb, ITable, IQueryResult, TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
+import type { IExternalDb, ITable, IQueryResult, TypeOfOrigin, ITableImportDefinition } from '@ikxvxn/databi-sharedtypes';
 import type { ReportProvider } from '../reports/reportTypes.js';
 import quickBooksDesktopHandler from './quickBooksDesktopHandler.js';
 
@@ -9,6 +9,14 @@ export interface OriginHandler {
   syncTable(db: IExternalDb, table: ITable, pageToken?: string | undefined): Promise<IQueryResult>;
   pingDbByUrl(url: string, token?: string): Promise<boolean>;
   reports?: ReportProvider;
+  imports?: readonly TableImport[];
+}
+
+export interface TableImport extends ITableImportDefinition {
+  source: ITable;
+  normalize(record: Record<string, unknown>): Record<string, unknown>;
+  inapplicableFields?: readonly string[];
+  discriminatorField?: string;
 }
 
 //este map sigue el patrón Strategy, lo que permite agregar nuevos orígenes fácilmente a futuro

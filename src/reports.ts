@@ -3,6 +3,7 @@ export const CLIENT_REPORT_SOURCE_TABLE = "ItemInventory";
 export interface ReportColumnDefinition {
   key: string;
   label: string;
+  description?: string;
   type?: string;
   pivotable?: boolean;
 }

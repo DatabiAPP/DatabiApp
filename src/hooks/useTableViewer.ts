@@ -14,8 +14,8 @@ import {
 } from '@/store/tableViewerSlice';
 import type { TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
-import { DEFAULT_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
-import { getFieldAliasForSource } from '@/i18n/sourceAliases';
+import { DEFAULT_PAGE_SIZE, getTableValueAlias } from '@ikxvxn/databi-sharedtypes';
+import { getFieldAliasForSource, getValueAliasesForSource } from '@/i18n/sourceAliases';
 import {
   getLogicalExpressionsByName,
   hasLogicalOperation,
@@ -146,15 +146,22 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       tableName,
       []
     );
-    return schema.map((param: IParam) => ({
-      key: param.name,
-      label: getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
-      logicalExpression: hasLogicalOperation(logicalExpressions.get(param.name))
-        ? localizeLogicalExpression(logicalExpressions.get(param.name)!, sourceKey, tableName)
-        : undefined,
-      type: param.type,
-      populationMethod: param.populationMethod,
-    }));
+    const valueAliases = getValueAliasesForSource(sourceKey, tableName);
+    return schema.map((param: IParam) => {
+      const aliases = valueAliases?.[param.name];
+      return {
+        key: param.name,
+        label: getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
+        logicalExpression: hasLogicalOperation(logicalExpressions.get(param.name))
+          ? localizeLogicalExpression(logicalExpressions.get(param.name)!, sourceKey, tableName)
+          : undefined,
+        type: param.type,
+        populationMethod: param.populationMethod,
+        render: aliases
+          ? (value: unknown) => getTableValueAlias(aliases, value) ?? String(value ?? '-')
+          : undefined,
+      };
+    });
   }, [schema, sourceKey, tableName]);
 
   // Campo clave (isKey) de la tabla actual

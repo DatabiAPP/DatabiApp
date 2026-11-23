@@ -753,48 +753,6 @@
   transform: none !important;
 }
 
-.expandable-list-item button:active,
-.expandable-list-item [role='button']:active {
-  transform: none !important;
-}
-
-.expandable-list-content {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 280ms ease,
-    opacity 280ms ease;
-}
-
-.expandable-list-content[data-state='open'] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.report-viewer-controls {
-  margin-bottom: -1rem;
-  transition:
-    grid-template-rows 200ms linear,
-    opacity 200ms linear,
-    margin-bottom 200ms linear;
-}
-
-.report-viewer-controls[data-state='open'] {
-  margin-bottom: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
-}
-
 /* Navbar items */
 .navbar-item {
   @apply flex items-center gap-2 pt-4 font-normal text-base;

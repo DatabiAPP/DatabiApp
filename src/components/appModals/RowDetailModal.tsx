@@ -21,6 +21,7 @@ import {
   getGeneralInfoSchema,
   getSuggestedClientType,
   getTableAliasEntry,
+  getTableValueAlias,
   type VirtualParam,
 } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
@@ -30,7 +31,7 @@ import {
   hasLogicalOperation,
   localizeLogicalExpression as getLocalizedLogicalExpression,
 } from '@/lib/utils';
-import { resolveOriginKey } from '@/config/visibleSchema';
+import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import type { IGeoAncestry } from '@/api/geoService';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ModalFooter from './ModalFooter';
@@ -154,10 +155,6 @@ function shouldKeepHalfWidth(parameter: VirtualParam): boolean {
   return parameter.name === 'VATRate' || parameter.name === 'clientMargin';
 }
 
-function isInventoryTrailingParameter(parameter: VirtualParam): boolean {
-  return parameter.name === 'VATRate' || parameter.name === 'clientMargin';
-}
-
 /**
  * Conserva la relación visual entre parámetros que forman una pareja.
  * Si uno de los dos necesita espacio adicional, ambos ocupan la fila completa.
@@ -201,12 +198,7 @@ export function RowDetailModal({
   const editUi = pageTexts.editParams;
   const { countries } = useCountries();
   const isCustomerTable = tableName.trim().toLowerCase() === 'customer';
-  const isInventoryTable = tableName.trim().toLowerCase() === 'iteminventory';
-  const schemaTableName = isCustomerTable
-    ? 'Customer'
-    : isInventoryTable
-      ? 'ItemInventory'
-      : tableName;
+  const schemaTableName = isCustomerTable ? 'Customer' : tableName;
 
   // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
@@ -232,6 +224,7 @@ export function RowDetailModal({
   // Curación de "Información General" para esta tabla (si existe); si no, se usa el
   // fallback genérico con todas las columnas visibles del schema.
   const origin = useMemo(() => resolveOriginKey(sourceKey), [sourceKey]);
+  const presentation = getTableInfo(origin, schemaTableName)?.detailPresentation;
   const generalSpec = useMemo(
     () => getGeneralInfoSchema(origin, schemaTableName),
     [origin, schemaTableName]
@@ -294,6 +287,11 @@ export function RowDetailModal({
     const fallback = capitalize(name);
     const resolved = getParamAliasForSource(sourceKey, tableName, name, fallback);
     return resolved === name ? fallback : resolved;
+  }
+
+  function formatFieldValue(key: string): string {
+    const value = row?.[key];
+    return getTableValueAlias(aliasEntry?.valueAliases?.[key], value) ?? formatValue(value);
   }
 
   function formatParamValue(name: string, value: unknown): string {
@@ -400,23 +398,23 @@ export function RowDetailModal({
     [countries]
   );
   const orderedEditableVirtualParams = useMemo(() => {
-    if (!isInventoryTable) return editableVirtualParams;
+    if (!presentation?.trailingParameters?.length) return editableVirtualParams;
 
-    const trailingNames = new Set(['VATRate', 'clientMargin']);
+    const trailingNames = new Set(presentation.trailingParameters);
     const trailingParams = editableVirtualParams.filter((param) => trailingNames.has(param.name));
     const regularParams = editableVirtualParams.filter((param) => !trailingNames.has(param.name));
-    const orderedTrailingParams = ['VATRate', 'clientMargin']
+    const orderedTrailingParams = presentation.trailingParameters
       .map((name) => trailingParams.find((param) => param.name === name))
       .filter((param): param is VirtualParam => param !== undefined);
 
     return [...regularParams, ...orderedTrailingParams];
-  }, [editableVirtualParams, isInventoryTable]);
+  }, [editableVirtualParams, presentation]);
   const firstTrailingIndex = useMemo(
     () =>
-      isInventoryTable ? orderedEditableVirtualParams.findIndex(isInventoryTrailingParameter) : -1,
-    [orderedEditableVirtualParams, isInventoryTable]
+      orderedEditableVirtualParams.findIndex(param => presentation?.trailingParameters?.includes(param.name)),
+    [orderedEditableVirtualParams, presentation]
   );
-  const inlineEditEnabled = isCustomerTable || isInventoryTable;
+  const inlineEditEnabled = isCustomerTable || presentation?.inlineEdit === true;
   const generalInfoSections = useMemo(() => {
     if (!generalItems) return undefined;
     const itemsForDisplay = isEditing
@@ -608,7 +606,7 @@ export function RowDetailModal({
   const renderGeneralItem = (item: GeneralInfoItem) => {
     const value =
       item.kind === 'field'
-        ? formatValue(row?.[item.key])
+        ? formatFieldValue(item.key)
         : item.kind === 'param'
           ? formatParamValue(item.name, getEditingParamValue(item.name))
           : formatValue(getGeoPartValue(row, item.paramName, item.part));
@@ -835,7 +833,7 @@ export function RowDetailModal({
                       <DetailField
                         key={col.key}
                         label={fieldLabel(col.key, capitalize(col.label))}
-                        value={formatValue(row?.[col.key])}
+                        value={formatFieldValue(col.key)}
                       />
                     ))}
                     {visibleColumns.length === 0 && (

@@ -33,12 +33,11 @@ export interface ReportAliasDefinition {
 export interface ReportColumnDefinition {
   key: string;
   label: string;
+  /** Explicación localizada de la medida; no participa en el cálculo. */
   description?: string;
   type?: string;
   format?: "currency" | "number" | "percent";
   logicalExpression?: string;
-  /** Explicación localizada de la medida; no participa en el cálculo. */
-  description?: string;
   dependsOn?: string[];
   pivotable?: boolean;
 }

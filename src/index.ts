@@ -1,4 +1,19 @@
 export * from "@ikxvxn/databi-sharedtypes-base";
+export * from "./authorization";
+export { AuthProviderEnum } from "./auth";
+export type {
+  AuthProvider,
+  AuthenticatedUser,
+  SessionStatus,
+  AuthSession,
+  GetSessionResponse,
+  LogoutResponse,
+  GoogleAuthStartResponse,
+  LocalLoginPayload,
+  LoginResponse,
+  RegisterPayload,
+  RegisterResponse,
+} from "./auth";
 export * from "./reportApiExtensions";
 export {
   getTableAliasEntry,

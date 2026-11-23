@@ -1,0 +1,106 @@
+export const AUTHORIZATION_RESOURCES = [
+  'report',
+  'report_template',
+  'report_snapshot',
+  'data_viewer',
+  'virtual_parameter',
+  'data_source',
+  'company_settings',
+  'company_membership',
+] as const;
+export type AuthorizationResource = (typeof AUTHORIZATION_RESOURCES)[number];
+
+export const AUTHORIZATION_ACTIONS = [
+  'read',
+  'run',
+  'export',
+  'create',
+  'update',
+  'delete',
+  'download',
+  'sync',
+  'assign',
+  'manage',
+] as const;
+export type AuthorizationAction = (typeof AUTHORIZATION_ACTIONS)[number];
+
+export type AuthorizationRoleKey = string;
+
+export interface AuthorizationRoleDefinition {
+  key: AuthorizationRoleKey;
+  name: string;
+}
+
+export interface AuthorizationGrant {
+  roleKey: AuthorizationRoleKey;
+  resourceKey: AuthorizationResource;
+  actionKey: AuthorizationAction;
+}
+
+export interface AuthorizationCatalogEntry {
+  resourceKey: AuthorizationResource;
+  actions: AuthorizationAction[];
+}
+
+export interface AuthorizationAssignment {
+  userId: string;
+  companyId: string;
+  roleKey: AuthorizationRoleKey;
+}
+
+export interface EffectivePermission {
+  resource: AuthorizationResource;
+  action: AuthorizationAction;
+}
+
+export interface CompanyPermissionsResponse {
+  companyId: string;
+  permissions: EffectivePermission[];
+}
+
+export interface AuthorizationPolicyRevision {
+  revision: number;
+  grants: AuthorizationGrant[];
+  actorId: string;
+  createdAt: string;
+}
+
+export interface AuthorizationPolicyResponse {
+  revision: number;
+  roles: AuthorizationRoleDefinition[];
+  catalog: AuthorizationCatalogEntry[];
+  grants: AuthorizationGrant[];
+  history: AuthorizationPolicyRevision[];
+}
+
+export interface UpdateAuthorizationPolicyPayload {
+  expectedRevision: number;
+  grants: AuthorizationGrant[];
+}
+
+export interface CompanyRoleAssignment {
+  userId: string;
+  companyId: string;
+  roleKey: AuthorizationRoleKey;
+  email?: string;
+  name?: string;
+}
+
+export interface CreateManagedUserPayload {
+  email: string;
+  name: string;
+  password: string;
+}
+
+export interface ManagedUser {
+  id: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+}
+
+export type PlatformCapability = 'users:manage' | 'policy:manage' | 'companies:create';
+
+export interface PlatformCapabilitiesResponse {
+  capabilities: PlatformCapability[];
+}

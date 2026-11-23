@@ -1,4 +1,3 @@
-import type { CompanyType } from './company';
 
 /**
  * Contratos compartidos de autenticación.
@@ -23,7 +22,6 @@ export interface AuthenticatedUser {
   name: string;
   avatarUrl?: string;
   companyIds: string[];
-  roles: string[];
   provider: AuthProvider;
 }
 
@@ -67,19 +65,13 @@ export interface LoginResponse {
 // ─── Registro de dueño ───────────────────────────────────────────────────────────────────
 
 export interface RegisterPayload {
-  businessName: string;
-  companyType: CompanyType;
-  phone: string;
-  idNumber: string;
-  economicActivity: string;
-  provinceId: number;
-  cantonId: number;
-  districtId: number;
+  name: string;
   email: string;
   password: string;
 }
 
 export interface RegisterResponse {
-  ok: boolean;
-  session: AuthSession; // login automático tras registro
+  ok: true;
+  verificationRequired: true;
+  email: string;
 }

@@ -81,7 +81,7 @@ import {
 } from '@/components/reports/ReportAdvancedFiltersModal';
 import ReportResults from '@/components/reports/ReportResults';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
-import { selectSession } from '@/store/authSlice';
+import { selectCurrentCompanyId, selectSession } from '@/store/authSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
@@ -229,10 +229,11 @@ function ReportViewerContent({
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const session = useAppSelector(selectSession);
-  const templateScope = session
+  const companyId = useAppSelector(selectCurrentCompanyId);
+  const templateScope = session && companyId
     ? stableSerialize({
         userId: session.user.id,
-        companyIds: [...session.user.companyIds].sort(),
+        companyId,
       })
     : null;
   const { error: requestError, handleError, clearError } = useErrorHandler();
@@ -284,7 +285,7 @@ function ReportViewerContent({
     refresh: refreshTemplates,
     upsert: upsertTemplate,
     remove: removeTemplate,
-  } = useReportTemplates(templateScope, isTemplatesListOpen);
+  } = useReportTemplates(templateScope, isTemplatesListOpen, companyId);
   const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
   const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
@@ -339,7 +340,8 @@ function ReportViewerContent({
     const load = async (): Promise<void> => {
       const revision = snapshotRevision.current;
       try {
-        const items = await fetchReportSnapshots(controller.signal);
+        if (!companyId) return;
+        const items = await fetchReportSnapshots(companyId, controller.signal);
         if (cancelled) return;
         if (revision !== snapshotRevision.current) return await load();
         setSnapshots(items);
@@ -357,7 +359,7 @@ function ReportViewerContent({
       cancelled = true;
       controller.abort();
     };
-  }, [templateScope, isReportFilesOpen, labels.reportFileError]);
+  }, [companyId, templateScope, isReportFilesOpen, labels.reportFileError]);
 
   useEffect(() => {
     if (!snapshots.some((snapshot) => snapshot.status === 'pending')) return;
@@ -367,7 +369,8 @@ function ReportViewerContent({
     const poll = async () => {
       const revision = snapshotRevision.current;
       try {
-        const items = await fetchReportSnapshots(controller.signal);
+        if (!companyId) return;
+        const items = await fetchReportSnapshots(companyId, controller.signal);
         if (cancelled || revision !== snapshotRevision.current) return;
         for (const item of items) {
           if (item.status === 'pending' || !requestedSnapshots.current.delete(item.id)) continue;
@@ -394,7 +397,7 @@ function ReportViewerContent({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [snapshots, labels.reportFileGenerated, labels.reportFileError]);
+  }, [companyId, snapshots, labels.reportFileGenerated, labels.reportFileError]);
 
   const selectedReport = useMemo(
     () =>

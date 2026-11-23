@@ -1,11 +1,5 @@
-import LoginBackground from '@/components/login/LoginBackground';
-import BusinessSelectorForm from '@/components/login/BusinessSelectorForm';
+import { redirect } from 'next/navigation';
 
 export default function SelectBusinessPage() {
-  return (
-    <main className="flex min-h-screen">
-      <LoginBackground />
-      <BusinessSelectorForm />
-    </main>
-  );
+  redirect('/inicio');
 }

@@ -79,8 +79,15 @@ export function createReportTemplate(
 }
 
 /** Lista configuraciones autorizadas de la empresa activa. */
-export async function fetchReportTemplates(signal?: AbortSignal): Promise<ReportTemplate[]> {
-  const templates = await apiFetch<ReportTemplateApiResponse[]>('/report-templates', { signal });
+export async function fetchReportTemplates(
+  companyId: string,
+  signal?: AbortSignal
+): Promise<ReportTemplate[]> {
+  const query = new URLSearchParams({ companyId });
+  const templates = await apiFetch<ReportTemplateApiResponse[]>(
+    `/report-templates?${query.toString()}`,
+    { signal }
+  );
   return templates.map(normalizeReportTemplate);
 }
 
@@ -114,8 +121,15 @@ export function createReportSnapshot(
 }
 
 /** Lista archivos y normaliza sus identificadores para seleccion y descarga. */
-export function fetchReportSnapshots(signal?: AbortSignal): Promise<ReportSnapshot[]> {
-  return apiFetch<ReportSnapshotApiResponse[]>('/report-templates/snapshots', { signal }).then(
+export function fetchReportSnapshots(
+  companyId: string,
+  signal?: AbortSignal
+): Promise<ReportSnapshot[]> {
+  const query = new URLSearchParams({ companyId });
+  return apiFetch<ReportSnapshotApiResponse[]>(
+    `/report-templates/snapshots?${query.toString()}`,
+    { signal }
+  ).then(
     (snapshots) => snapshots.map(normalizeReportSnapshot)
   );
 }

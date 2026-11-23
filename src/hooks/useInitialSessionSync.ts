@@ -5,21 +5,21 @@ import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
   clearSession,
+  clearSelectedCompany,
   selectIsAuthenticated,
   setSession,
   setSelectedCompany,
 } from '@/store/authSlice';
 import { getSession } from '@/api/authService';
+import { clearStoredCurrentCompanyId, getStoredCurrentCompanyId, saveCurrentCompanyId } from '@/lib/utils';
 
 /**
  * Hook para sincronizar la sesión cuando carga la app.
  * Verifica GET /auth/session (usa la cookie HttpOnly de sesión).
  * Si hay sesión válida, actualiza el estado Redux y selecciona la empresa activa.
  *
- * Casos:
- * - 1 empresa → selecciona directamente y deja al usuario donde está.
- * - >1 empresa → redirige a /login/select-business para que elija.
- * - 0 empresas → redirige a /login/select-business para que cree una.
+ * La empresa activa se restaura desde localStorage cuando sigue asignada al usuario;
+ * si no, se usa la primera disponible. La selección y creación ocurren en la app.
  *
  * Debe ejecutarse en un componente raíz que envuelva toda la app
  * (e.g., ReduxProvider o layout.tsx).
@@ -55,14 +55,18 @@ export function useInitialSessionSync() {
           dispatch(setSession(response.session));
 
           const companyIds = response.session.user.companyIds ?? [];
+          const storedCompanyId = getStoredCurrentCompanyId();
+          const activeCompanyId =
+            storedCompanyId && companyIds.includes(storedCompanyId)
+              ? storedCompanyId
+              : companyIds[0];
 
-          if (companyIds.length === 1) {
-            // Caso normal: una sola empresa → seleccionarla directamente.
-            dispatch(setSelectedCompany(companyIds[0]));
+          if (activeCompanyId) {
+            saveCurrentCompanyId(activeCompanyId);
+            dispatch(setSelectedCompany(activeCompanyId));
           } else {
-            // Múltiples empresas o ninguna → ir al selector.
-            // BusinessSelectorForm se encarga de seleccionar o crear.
-            router.push('/login/select-business');
+            clearStoredCurrentCompanyId();
+            dispatch(clearSelectedCompany());
           }
           return;
         }

@@ -1,26 +1,169 @@
 import { TypeOfOriginEnum, IParam } from "./externalDb";
 import { VirtualParam, VirtualParameterTypeEnum } from "./virtualparam";
+import { CUSTOMER_TYPE_CATEGORIES } from "./countries";
 
-export interface ITablexParamsSuggestions {
+export interface ITableImportDefinition {
+  storageTable?: string;
+}
+
+export interface ITablexParamsSuggestions extends ITableImportDefinition {
   table: string;
   alias: string;
   fields: IParam[];
   defaultParams?: Partial<VirtualParam>[];
   visible?: boolean;
   progressiveSyncField?: string;
+  detailPresentation?: { inlineEdit: boolean; trailingParameters?: readonly string[] };
 }
 
-/**
- * Skyvia returns these fields in SELECT *, but rejects them in an explicit
- * SELECT list for the corresponding QuickBooks Desktop tables.
- */
 export const quickBooksDesktopNonSelectableFields: Record<string, readonly string[]> = {
-  CreditMemo: ["TotalAmountInHomeCurrency"],
-  ItemInventory: ["Max"],
-  ItemService: ["Desc"],
-  ItemNonInventory: ["Desc"],
-  ItemOtherCharge: ["Desc"],
+  CreditMemo: ['TotalAmountInHomeCurrency'],
+  ItemInventory: ['Max'],
+  ItemService: ['Desc'],
+  ItemNonInventory: ['Desc'],
+  ItemOtherCharge: ['Desc'],
 };
+
+export const itemTypes = [
+  "inventory",
+  "inventory_assembly",
+  "non_inventory",
+  "service",
+  "other_charge",
+  "group",
+] as const;
+
+export type ItemType = (typeof itemTypes)[number];
+
+export const requiredItemFields = ["Id", "Name", "ItemType"] as const;
+
+export const itemsTableSchema: ITablexParamsSuggestions = {
+  table: "Items",
+  alias: "Artículos",
+  visible: true,
+  detailPresentation: { inlineEdit: true, trailingParameters: ["VATRate", "clientMargin"] },
+  fields: [
+    { name: "Id", type: "string", isKey: true, visible: true },
+    { name: "TimeCreated", type: "date" },
+    { name: "TimeModified", configurationParam: true, type: "date" },
+    { name: "EditSequence", configurationParam: true, type: "string" },
+    { name: "Name", type: "string", visible: true },
+    { name: "FullName", type: "string" },
+    { name: "BarCode", configurationParam: true, type: "string" },
+    { name: "IsActive", type: "boolean" },
+    { name: "ClassId", configurationParam: true, type: "string" },
+    { name: "ClassName", configurationParam: true, type: "string" },
+    { name: "ParentId", configurationParam: true, type: "string" },
+    { name: "ParentName", configurationParam: true, type: "string" },
+    { name: "Sublevel", type: "number" },
+    { name: "ManufacturerPartNumber", configurationParam: true, type: "string" },
+    { name: "UnitOfMeasureSetId", configurationParam: true, type: "string" },
+    { name: "UnitOfMeasureSetName", type: "string" },
+    { name: "IsTaxIncluded", configurationParam: true, type: "boolean" },
+    { name: "SalesTaxCodeId", configurationParam: true, type: "string" },
+    { name: "SalesTaxCodeName", type: "string" },
+    { name: "SalesDesc", type: "string", visible: true },
+    { name: "SalesPrice", type: "number", visible: true },
+    { name: "IncomeAccountId", configurationParam: true, type: "string" },
+    { name: "IncomeAccountName", type: "string" },
+    { name: "PurchaseDesc", type: "string" },
+    { name: "PurchaseCost", type: "number" },
+    { name: "PurchaseTaxCodeId", configurationParam: true, type: "string" },
+    { name: "PurchaseTaxCodeName", configurationParam: true, type: "string" },
+    { name: "COGSAccountId", configurationParam: true, type: "string" },
+    { name: "COGSAccountName", configurationParam: true, type: "string" },
+    { name: "PrefVendorId", configurationParam: true, type: "string" },
+    { name: "PrefVendorName", configurationParam: true, type: "string" },
+    { name: "AssetAccountId", configurationParam: true, type: "string" },
+    { name: "AssetAccountName", type: "string" },
+    { name: "ReorderPoint", type: "number" },
+    { name: "QuantityOnHand", type: "number", visible: true },
+    { name: "TotalValue", type: "number" },
+    { name: "InventoryDate", configurationParam: true, type: "date" },
+    { name: "AverageCost", type: "number" },
+    { name: "QuantityOnOrder", type: "number" },
+    { name: "QuantityOnSalesOrder", type: "number" },
+    { name: "ItemType", type: "string", visible: true },
+    { name: "ExternalGUID", type: "string", configurationParam: true },
+    { name: "AccountId", type: "string", configurationParam: true },
+    { name: "AccountName", type: "string" },
+    { name: "ExpenseAccountId", type: "string", configurationParam: true },
+    { name: "ExpenseAccountName", type: "string" },
+    { name: "SpecialItemType", type: "string" },
+    { name: "Price", type: "number" },
+    { name: "PricePercent", type: "number" },
+    { name: "IsPrintItemsInGroup", type: "boolean" },
+    { name: "ItemLines", type: "string" },
+  ],
+  defaultParams: [
+    {
+      name: "businessLine",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "family",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "category",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "productType",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "brand",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "supplier",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "activeAnalysis",
+      parameterType: "category",
+      populationMethod: "excel",
+    },
+    {
+      name: "VATRate",
+      parameterType: "numeric_continuous",
+      populationMethod: "excel",
+    },
+    {
+      name: "clientMargin",
+      parameterType: "numeric_continuous",
+      populationMethod: "excel",
+    },
+    {
+      name: "publicPrice",
+      parameterType: "numeric_continuous",
+      populationMethod: "logical_rule",
+      expression: "SalesPrice * (1 + clientMargin / 100)",
+    },
+    {
+      name: "totalQuantity",
+      parameterType: "numeric_continuous",
+      populationMethod: "logical_rule",
+      expression: "QuantityOnHand + QuantityOnOrder",
+    },
+  ],
+};
+
+export const quickBooksDesktopItemImports = {
+  ItemInventory: { storageTable: itemsTableSchema.table, itemType: "inventory" },
+  ItemInventoryAssembly: { storageTable: itemsTableSchema.table, itemType: "inventory_assembly" },
+  ItemNonInventory: { storageTable: itemsTableSchema.table, itemType: "non_inventory" },
+  ItemService: { storageTable: itemsTableSchema.table, itemType: "service" },
+  ItemOtherCharge: { storageTable: itemsTableSchema.table, itemType: "other_charge" },
+  ItemGroup: { storageTable: itemsTableSchema.table, itemType: "group" },
+} as const satisfies Record<string, ITableImportDefinition & { itemType: ItemType }>;
 
 export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSuggestions[]> = {
   [TypeOfOriginEnum.quickbooks_desktop]: [
@@ -318,17 +461,23 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         },
         {
           name: "alias",
+          parameterType: "category",
+          populationMethod: "excel",
+        },
+        {
+          name: "consolidatedCustomer",
           parameterType: "text",
           populationMethod: "excel",
         },
         {
           name: "economicGroup",
-          parameterType: "text",
+          parameterType: "category",
           populationMethod: "excel",
         },
         {
           name: "clientType",
-          parameterType: "text",
+          parameterType: "category",
+          categories: [...CUSTOMER_TYPE_CATEGORIES],
           populationMethod: "excel",
         },
         {
@@ -336,13 +485,13 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
           parameterType: "category",
           populationMethod: "excel",
         },
-        { name: "geoZone", parameterType: "text", populationMethod: "excel" },
-        { name: "segment", parameterType: "text", populationMethod: "excel" },
-        { name: "zone", parameterType: "text", populationMethod: "excel" },
-        { name: "route", parameterType: "text", populationMethod: "excel" },
-        { name: "category", parameterType: "text", populationMethod: "excel" },
-        { name: "executive", parameterType: "text", populationMethod: "excel" },
-        { name: "activeAnalysis", parameterType: "text", populationMethod: "excel" },
+        { name: "geoZone", parameterType: "category", populationMethod: "excel" },
+        { name: "segment", parameterType: "category", populationMethod: "excel" },
+        { name: "zone", parameterType: "category", populationMethod: "excel" },
+        { name: "route", parameterType: "category", populationMethod: "excel" },
+        { name: "category", parameterType: "category", populationMethod: "excel" },
+        { name: "executive", parameterType: "category", populationMethod: "excel" },
+        { name: "activeAnalysis", parameterType: "category", populationMethod: "excel" },
         { name: "contact", parameterType: "text", populationMethod: "excel" },
         { name: "observations", parameterType: "text", populationMethod: "excel" },
       ],
@@ -486,6 +635,35 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
       ],
     },
     {
+      table: "CreditMemo",
+      alias: "Nota de crédito",
+      progressiveSyncField: "TimeModified",
+      fields: [
+        { name: "Id", type: "string", isKey: true },
+        { name: "TimeCreated", type: "date" },
+        { name: "TimeModified", type: "date" },
+        { name: "TxnDate", type: "date" },
+        { name: "RefNumber", type: "string" },
+        { name: "CustomerId", type: "string" },
+        { name: "CustomerName", type: "string" },
+        { name: "Subtotal", type: "number" },
+        { name: "SalesTaxTotal", type: "number" },
+        { name: "TotalAmount", type: "number" },
+        { name: "CurrencyId", type: "string" },
+        { name: "CurrencyName", type: "string" },
+        { name: "ExchangeRate", type: "number" },
+        { name: "Memo", type: "string" },
+      ],
+      defaultParams: [
+        {
+          name: "creditMemoBilling",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "Subtotal + SalesTaxTotal",
+        },
+      ],
+    },
+    {
       table: "Invoice",
       alias: "Factura",
       progressiveSyncField: "TimeModified",
@@ -532,6 +710,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "ItemSalesTaxName", type: "string" },
         { name: "SalesTaxPercentage", type: "number" },
         { name: "SalesTaxTotal", type: "number" },
+        { name: "TotalAmount", type: "number" },
         { name: "AppliedAmount", type: "number" },
         { name: "BalanceRemaining", type: "number" },
         { name: "CurrencyId", type: "string" },
@@ -547,6 +726,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "IsTaxIncluded", type: "boolean" },
         { name: "CustomerSalesTaxCodeId", type: "string" },
         { name: "CustomerSalesTaxCodeName", type: "string" },
+      ],
+      defaultParams: [
+        {
+          name: "invoiceBilling",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "Subtotal + SalesTaxTotal",
+        },
       ],
     },
     {
@@ -581,113 +768,7 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "SalesTaxCodeName", type: "string" },
       ],
     },
-    {
-      table: "ItemInventory",
-      alias: "Artículo de inventario",
-      visible: true,
-      progressiveSyncField: "TimeModified",
-      fields: [
-        { name: "Id", type: "string", isKey: true, visible: true },
-        { name: "TimeCreated", type: "date" },
-        { name: "TimeModified", configurationParam: true, type: "date" },
-        { name: "EditSequence", configurationParam: true, type: "string" },
-        { name: "Name", type: "string", visible: true },
-        { name: "FullName", type: "string" },
-        { name: "BarCode", configurationParam: true, type: "string" },
-        { name: "IsActive", type: "boolean" },
-        { name: "ClassId", configurationParam: true, type: "string" },
-        { name: "ClassName", configurationParam: true, type: "string" },
-        { name: "ParentId", configurationParam: true, type: "string" },
-        { name: "ParentName", configurationParam: true, type: "string" },
-        { name: "Sublevel", type: "number" },
-        { name: "ManufacturerPartNumber", configurationParam: true, type: "string" },
-        { name: "UnitOfMeasureSetId", configurationParam: true, type: "string" },
-        { name: "UnitOfMeasureSetName", type: "string" },
-        { name: "IsTaxIncluded", configurationParam: true, type: "boolean" },
-        { name: "SalesTaxCodeId", configurationParam: true, type: "string" },
-        { name: "SalesTaxCodeName", type: "string" },
-        { name: "SalesDesc", type: "string", visible: true },
-        { name: "SalesPrice", type: "number", visible: true },
-        { name: "IncomeAccountId", configurationParam: true, type: "string" },
-        { name: "IncomeAccountName", type: "string" },
-        { name: "PurchaseDesc", type: "string" },
-        { name: "PurchaseCost", type: "number" },
-        { name: "PurchaseTaxCodeId", configurationParam: true, type: "string" },
-        { name: "PurchaseTaxCodeName", configurationParam: true, type: "string" },
-        { name: "COGSAccountId", configurationParam: true, type: "string" },
-        { name: "COGSAccountName", configurationParam: true, type: "string" },
-        { name: "PrefVendorId", configurationParam: true, type: "string" },
-        { name: "PrefVendorName", configurationParam: true, type: "string" },
-        { name: "AssetAccountId", configurationParam: true, type: "string" },
-        { name: "AssetAccountName", type: "string" },
-        { name: "ReorderPoint", type: "number" },
-        { name: "QuantityOnHand", type: "number", visible: true },
-        { name: "TotalValue", type: "number" },
-        { name: "InventoryDate", configurationParam: true, type: "date" },
-        { name: "AverageCost", type: "number" },
-        { name: "QuantityOnOrder", type: "number" },
-        { name: "QuantityOnSalesOrder", type: "number" },
-      ],
-      defaultParams: [
-        {
-          name: "businessLine",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "family",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "category",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "productType",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "brand",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "supplier",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "activeAnalysis",
-          parameterType: "text",
-          populationMethod: "excel",
-        },
-        {
-          name: "VATRate",
-          parameterType: "numeric_continuous",
-          populationMethod: "excel",
-        },
-        {
-          name: "clientMargin",
-          parameterType: "numeric_continuous",
-          populationMethod: "excel",
-        },
-        {
-          name: "publicPrice",
-          parameterType: "numeric_continuous",
-          populationMethod: "logical_rule",
-          expression: "SalesPrice * (1 + clientMargin / 100)",
-        },
-        {
-          name: "totalQuantity",
-          parameterType: "numeric_continuous",
-          populationMethod: "logical_rule",
-          expression: "QuantityOnHand + QuantityOnOrder",
-        },
-      ],
-    },
+    itemsTableSchema,
 
     {
       table: "PriceLevel",
@@ -854,6 +935,14 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "DepositToAccountId", type: "string" },
         { name: "DepositToAccountName", type: "string" },
         { name: "ExchangeRate", type: "number" },
+      ],
+      defaultParams: [
+        {
+          name: "salesReceiptBilling",
+          parameterType: "numeric_continuous",
+          populationMethod: "logical_rule",
+          expression: "TotalAmount",
+        },
       ],
     },
     {

@@ -1,4 +1,10 @@
 import { TypeOfOriginEnum } from "./externalDb";
+import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
+import {
+  getTableAliasesForOrigin as getBaseTableAliasesForOrigin,
+  getTableFieldAlias as getBaseTableFieldAlias,
+} from "@ikxvxn/databi-sharedtypes-base";
+import type { ICanton, IDistrito, IGeoRef, IProvincia } from "./geographic";
 
 /**
  * Alias legibles de una tabla: nombre de tabla, campos físicos y VirtualParams.
@@ -13,6 +19,7 @@ export interface ITableAliasEntry {
   alias: string;
   fields?: Record<string, string>;
   paramAliases?: Record<string, string>;
+  valueAliases?: Record<string, Record<string, string>>;
 }
 
 export type SupportedAliasLang = "es";
@@ -52,6 +59,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           CustomerTypeName: "Tipo de Cliente",
           SalesRepId: "Id Representante de Ventas",
           SalesRepName: "Representante de Ventas",
+          TermsId: "Id Términos",
           TermsName: "Términos",
           Balance: "Saldo",
           CreditLimit: "Límite Crédito",
@@ -66,11 +74,9 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           country: "País",
           postalCode: "Código Postal",
           alias: "Alias",
+          consolidatedCustomer: "Cliente Consolidado",
           economicGroup: "Grupo Económico",
           location: "Localización",
-          "location.provincia": "Provincia",
-          "location.canton": "Cantón",
-          "location.distrito": "Distrito",
           clientType: "Tipo de Cliente",
           customerType: "Tipo de Cliente",
           geoZone: "Zona geográfica",
@@ -84,9 +90,30 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           observations: "Observaciones",
         },
       },
-      ItemInventory: {
-        alias: "Inventario",
+      Items: {
+        alias: "Artículos",
+        valueAliases: {
+          ItemType: {
+            inventory: "Inventario",
+            inventory_assembly: "Ensamblaje de inventario",
+            non_inventory: "Sin inventario",
+            service: "Servicio",
+            other_charge: "Otro cargo",
+            group: "Grupo",
+          },
+        },
         fields: {
+          ItemType: "Tipo de artículo",
+          Price: "Importe",
+          PricePercent: "Porcentaje de precio",
+          ExternalGUID: "Identificador externo",
+          AccountId: "Id de cuenta",
+          AccountName: "Cuenta",
+          ExpenseAccountId: "Id de cuenta de gastos",
+          ExpenseAccountName: "Cuenta de gastos",
+          SpecialItemType: "Tipo especial de artículo",
+          IsPrintItemsInGroup: "Imprimir artículos del grupo",
+          ItemLines: "Componentes del grupo",
           Id: "Id Articulo",
           TimeCreated: "Fecha Creación",
           Name: "Código Articulo",
@@ -472,6 +499,29 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           Country: "País",
         },
       },
+      CreditMemo: {
+        alias: "Nota de crédito",
+        fields: {
+          Id: "Id Nota de Crédito",
+          TimeCreated: "Fecha Creación",
+          TimeModified: "Fecha Modificación",
+          TxnDate: "Fecha Transacción",
+          RefNumber: "Número Referencia",
+          CustomerId: "Id Cliente",
+          CustomerName: "Cliente",
+          Subtotal: "Subtotal",
+          SalesTaxTotal: "Total Impuesto Ventas",
+          TotalAmount: "Monto Total",
+          CurrencyId: "Id Moneda",
+          CurrencyName: "Moneda",
+          ExchangeRate: "Tipo de Cambio",
+          TotalAmountInHomeCurrency: "Monto Total en Moneda Local",
+          Memo: "Nota",
+        },
+        paramAliases: {
+          creditMemoBilling: "Facturación de Notas de Crédito",
+        },
+      },
       Invoice: {
         alias: "Factura",
         fields: {
@@ -500,6 +550,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           ShipState: "Estado Envío",
           ShipPostalCode: "Código Postal Envío",
           ShipCountry: "País Envío",
+          TotalAmount: "Monto Total",
           IsPending: "Pendiente",
           IsFinanceCharge: "Cargo Financiero",
           PONumber: "Número Orden de Compra",
@@ -532,6 +583,9 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           IsTaxIncluded: "Impuesto Incluido",
           CustomerSalesTaxCodeId: "Id Código Impuesto Cliente",
           CustomerSalesTaxCodeName: "Código Impuesto Cliente",
+        },
+        paramAliases: {
+          invoiceBilling: "Facturación de Facturas",
         },
       },
       InvoiceLineItem: {
@@ -719,6 +773,9 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           DepositToAccountId: "Id Cuenta de Depósito",
           DepositToAccountName: "Cuenta de Depósito",
           ExchangeRate: "Tipo de Cambio",
+        },
+        paramAliases: {
+          salesReceiptBilling: "Facturación de Recibos de Venta",
         },
       },
       SalesReceiptLineItem: {
@@ -955,17 +1012,89 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
   },
 };
 
+export const modelAliasesByLang: Record<SupportedAliasLang, Record<string, ITableAliasEntry>> = {
+  es: {
+    Provincia: {
+      alias: "Provincia",
+      fields: {
+        _id: "Id Provincia",
+        idProvincia: "Id Provincia",
+        nombre: "Nombre de Provincia",
+      } satisfies Record<keyof IProvincia | "_id", string>,
+    },
+    Canton: {
+      alias: "Cantón",
+      fields: {
+        _id: "Id Cantón",
+        idCanton: "Id Cantón",
+        idProvincia: "Id Provincia",
+        nombre: "Nombre de Cantón",
+      } satisfies Record<keyof ICanton | "_id", string>,
+    },
+    Distrito: {
+      alias: "Distrito",
+      fields: {
+        _id: "Id Distrito",
+        idDistrito: "Id Distrito",
+        idCanton: "Id Cantón",
+        nombre: "Nombre de Distrito",
+        codigoPostal: "Código Postal",
+      } satisfies Record<keyof IDistrito | "_id", string>,
+    },
+    GeoRef: {
+      alias: "Localización",
+      fields: {
+        provinceId: "Id Provincia",
+        cantonId: "Id Cantón",
+        districtId: "Id Distrito",
+        provincia: "Provincia",
+        canton: "Cantón",
+        distrito: "Distrito",
+        codigoPostal: "Código Postal",
+      } satisfies Record<
+        keyof IGeoRef | "provincia" | "canton" | "distrito" | "codigoPostal",
+        string
+      >,
+    },
+  },
+};
+
+for (const lang of Object.keys(modelAliasesByLang) as SupportedAliasLang[]) {
+  for (const [origin, tables] of Object.entries(defaultTablesByExternalDb)) {
+    for (const table of tables) {
+      const entry =
+        tableAliasesByExternalDb[lang][Number(origin) as TypeOfOriginEnum]?.[table.table];
+      if (!entry) continue;
+      for (const parameter of table.defaultParams ?? []) {
+        if (parameter.parameterType !== "geolocation" || !parameter.name) continue;
+        const parameterAliases = (entry.paramAliases ??= {});
+        for (const [field, alias] of Object.entries(modelAliasesByLang[lang].GeoRef.fields ?? {})) {
+          parameterAliases[`${parameter.name}.${field}`] = alias;
+        }
+      }
+    }
+  }
+}
+
 function resolveAliasLang(lang?: string): SupportedAliasLang {
   return lang === "es" ? "es" : DEFAULT_ALIAS_LANG;
 }
+
+const origin = TypeOfOriginEnum.quickbooks_desktop;
+const { ItemInventory: _legacyInventoryAlias, ...quickBooksAliases } = getBaseTableAliasesForOrigin(origin) ?? {};
+const quickBooksDesktopAliases = {
+  ...quickBooksAliases,
+  Items: tableAliasesByExternalDb.es[origin].Items,
+};
 
 /** Devuelve todas las entradas de alias de un origen para un idioma dado. */
 export function getTableAliasesForOrigin(
   origin: TypeOfOriginEnum | undefined,
   lang?: string
 ): Record<string, ITableAliasEntry> | undefined {
-  if (origin === undefined) return undefined;
-  return tableAliasesByExternalDb[resolveAliasLang(lang)][origin];
+  return origin === TypeOfOriginEnum.quickbooks_desktop
+    ? quickBooksDesktopAliases
+    : getBaseTableAliasesForOrigin(origin, lang);
 }
 
 /** Devuelve la entrada de alias de una tabla para un idioma y origen dados, o undefined. */
@@ -976,3 +1105,41 @@ export function getTableAliasEntry(
 ): ITableAliasEntry | undefined {
   return getTableAliasesForOrigin(origin, lang)?.[tableName];
 }
+
+export function getModelAliasEntry(modelName: string, lang?: string): ITableAliasEntry | undefined {
+  return modelAliasesByLang[resolveAliasLang(lang)][modelName];
+}
+
+export function getTableValueAlias(
+  aliases: Record<string, string> | undefined,
+  value: unknown
+): string | undefined {
+  return typeof value === "string" && aliases && Object.hasOwn(aliases, value)
+    ? aliases[value]
+    : undefined;
+}
+
+export const getTableFieldAlias = (
+  origin: TypeOfOriginEnum | undefined,
+  tableName: string,
+  fieldName: string,
+  lang?: string
+): string | undefined => {
+  if (origin !== TypeOfOriginEnum.quickbooks_desktop || tableName !== "Items") {
+    return getBaseTableFieldAlias(origin, tableName, fieldName, lang);
+  }
+  const entry = getTableAliasEntry(origin, tableName, lang);
+  const direct = entry?.fields?.[fieldName] ?? entry?.paramAliases?.[fieldName];
+  if (direct) return direct;
+
+  const [parameterName, ...path] = fieldName.split(".");
+  const parameter =
+    origin === undefined
+      ? undefined
+      : defaultTablesByExternalDb[origin]
+          ?.find((table) => table.table === tableName)
+          ?.defaultParams?.find((candidate) => candidate.name === parameterName);
+  if (parameter?.parameterType !== "geolocation" || path.length === 0) return undefined;
+
+  return getModelAliasEntry("GeoRef", lang)?.fields?.[path.join(".")];
+};

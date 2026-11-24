@@ -1,14 +1,16 @@
 import { User } from '../models/userModel.js';
 import { getServerTexts } from '../i18n/index.js';
+import * as userService from './userService.js';
 import {
   RESEND_COOLDOWN_MS,
   VERIFICATION_TTL_MS,
+  buildInvitationUrl,
   buildVerificationUrl,
   generateVerificationToken,
   hashVerificationToken,
   isWellFormedToken,
 } from '../utils/emailVerification.js';
-import { verificationEmail } from '../utils/emailTemplates.js';
+import { accountInvitationEmail, verificationEmail } from '../utils/emailTemplates.js';
 import { sendMail } from '../utils/mailer.js';
 
 const AUTH_CODE_TOKEN_INVALID = 'AUTH_VERIFICATION_TOKEN_INVALID';
@@ -44,11 +46,18 @@ export async function issueVerificationEmail(userId: string): Promise<boolean> {
   );
   if (!user) return false;
 
-  const message = verificationEmail({
-    name: user.name,
-    url: buildVerificationUrl(token),
-    ttlHours: VERIFICATION_TTL_MS / 3_600_000,
-  });
+  const invitation = !user.passwordHash;
+  const message = invitation
+    ? accountInvitationEmail({
+        name: user.name,
+        url: buildInvitationUrl(token),
+        ttlHours: VERIFICATION_TTL_MS / 3_600_000,
+      })
+    : verificationEmail({
+        name: user.name,
+        url: buildVerificationUrl(token),
+        ttlHours: VERIFICATION_TTL_MS / 3_600_000,
+      });
   try {
     await sendMail({ to: user.email, ...message });
   } catch (error) {
@@ -76,10 +85,62 @@ export async function verifyEmailToken(token: unknown, lang?: string): Promise<v
       'emailVerification.tokenHash': hashVerificationToken(token),
       'emailVerification.expiresAt': { $gt: now },
       emailVerified: false,
+      passwordHash: { $type: 'string' },
     },
     { $set: { emailVerified: true, emailVerifiedAt: now }, $unset: { emailVerification: 1 } }
   );
   if (!user) invalid();
+}
+
+/** Consume una invitación y crea la contraseña antes de activar la cuenta. */
+export async function acceptAccountInvitation(
+  token: unknown,
+  password: unknown,
+  lang?: string
+): Promise<void> {
+  const t = getServerTexts(lang);
+  const invalid = (): never => {
+    throw {
+      status: 400,
+      message: t.AUTH_INVITATION_TOKEN_INVALID,
+      code: 'AUTH_INVITATION_TOKEN_INVALID',
+    };
+  };
+  if (!isWellFormedToken(token)) return invalid();
+
+  const now = new Date();
+  const tokenHash = hashVerificationToken(token);
+  const filter = {
+    'emailVerification.tokenHash': tokenHash,
+    'emailVerification.expiresAt': { $gt: now },
+    emailVerified: false,
+    passwordHash: null,
+    provider: 'local',
+  };
+  const invitee = await User.findOne(filter).select('email name').lean().exec();
+  if (!invitee) return invalid();
+
+  const passwordHash = await userService.hashUserPassword(
+    invitee.email,
+    invitee.name,
+    password,
+    lang
+  );
+  const updated = await User.findOneAndUpdate(
+    filter,
+    {
+      $set: {
+        passwordHash,
+        emailVerified: true,
+        emailVerifiedAt: now,
+        passwordChangedAt: now,
+        loginTries: 0,
+      },
+      $unset: { emailVerification: 1 },
+    },
+    { new: false }
+  ).select('_id').lean().exec();
+  if (!updated) return invalid();
 }
 
 /**

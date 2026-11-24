@@ -129,6 +129,17 @@ export const verifyEmail = asyncHandler(async (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
+// POST /auth/accept-invitation { token, password }
+export const acceptInvitation = asyncHandler(async (req: Request, res: Response) => {
+  const { body } = getValidated<typeof authSchemas.acceptInvitation>(req);
+  await emailVerificationService.acceptAccountInvitation(
+    body.token,
+    body.password,
+    res.locals?.lang
+  );
+  res.json({ ok: true });
+});
+
 // Una cuenta que existe tarda más (envía un correo) que una que no. Se iguala el tiempo mínimo de
 // respuesta para que el reloj tampoco delate qué correos están registrados.
 const MIN_ENUMERATION_RESPONSE_MS = () => {

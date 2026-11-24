@@ -49,12 +49,14 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
 
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
+  // El visor transforma los resultados en el cliente; los archivos descargables usan export-file.
   const result = await reportService.executeReport(
     params.reportKey,
     body.externalDbId,
     session.user.id,
     getReportFilters(body),
-    res.locals.lang
+    res.locals.lang,
+    { paginate: false }
   );
   if (params.reportKey === 'invoices') {
     res.json(result as unknown as InvoiceReportResponse);

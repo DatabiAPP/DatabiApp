@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AuthSession } from '@ikxvxn/databi-sharedtypes';
+import nodemailer from 'nodemailer';
 
 process.env.SESSION_SECRET = 'secreto-de-prueba-'.padEnd(48, 'x');
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
@@ -132,6 +133,52 @@ test('mailer: en producción sin EMAIL_FROM no está configurado aunque exista l
         /EMAIL_FROM/
       );
     }
+  );
+});
+
+test('mailer: Gmail SMTP requiere las variables de aplicación y usa el transporte TLS configurado', async t => {
+  const sent: unknown[] = [];
+  let smtpOptions: Record<string, unknown> | undefined;
+  t.mock.method(nodemailer, 'createTransport', options => {
+    smtpOptions = options as Record<string, unknown>;
+    return {
+      sendMail: async (message: unknown) => {
+        sent.push(message);
+      },
+      close: () => {},
+    } as ReturnType<typeof nodemailer.createTransport>;
+  });
+
+  await withEnv(
+    {
+      NODE_ENV: 'production',
+      EMAIL_PROVIDER: 'gmail-smtp',
+      GMAIL_USER: 'databi.test@gmail.com',
+      GMAIL_APP_PASSWORD: 'abcdefghijklmnop',
+      RESEND_API_KEY: undefined,
+      EMAIL_FROM: undefined,
+    },
+    async () => {
+      assert.equal(isMailConfigured(), true);
+      await sendMail({ to: 'user@example.com', subject: 'Verifica tu correo', html: '<p>h</p>', text: 't' });
+    }
+  );
+
+  assert.equal(smtpOptions?.host, 'smtp.gmail.com');
+  assert.equal(smtpOptions?.port, 465);
+  assert.equal(smtpOptions?.secure, true);
+  assert.deepEqual(sent, [{
+    from: 'Databi <databi.test@gmail.com>',
+    to: 'user@example.com',
+    subject: 'Verifica tu correo',
+    html: '<p>h</p>',
+    text: 't',
+  }]);
+  setMailTransport(null);
+
+  await withEnv(
+    { NODE_ENV: 'production', EMAIL_PROVIDER: 'gmail-smtp', GMAIL_USER: 'databi.test@gmail.com', GMAIL_APP_PASSWORD: undefined },
+    () => assert.equal(isMailConfigured(), false)
   );
 });
 

@@ -1,9 +1,10 @@
-// Envío de correo transaccional. Proveedor: Resend (API HTTP, sin dependencias nuevas).
+import nodemailer, { type Transporter } from 'nodemailer';
+
+// Resend es el proveedor predeterminado; Gmail SMTP está disponible como opción temporal.
 //
-//  - Producción: RESEND_API_KEY es obligatoria; sin ella no se crean cuentas que nadie podría verificar.
+//  - Producción: las credenciales dependen de EMAIL_PROVIDER.
 //  - Desarrollo sin clave: el mensaje se imprime en consola (con el enlace), no se envía nada.
-//  - EMAIL_FROM debe ser un remitente de un dominio verificado en Resend (SPF/DKIM). El valor por
-//    defecto de Resend (onboarding@resend.dev) solo entrega al dueño de la cuenta de Resend.
+//  - Gmail SMTP debe usar una contraseña de aplicación y enviar desde GMAIL_USER.
 
 export interface MailMessage {
   to: string;
@@ -17,19 +18,36 @@ export type MailTransport = (message: MailMessage) => Promise<void>;
 const RESEND_URL = 'https://api.resend.com/emails';
 const SEND_TIMEOUT_MS = 8000;
 const DEFAULT_FROM = 'Databi <onboarding@resend.dev>';
+const DEFAULT_EMAIL_PROVIDER = 'resend';
 
 let transportOverride: MailTransport | null = null;
+let gmailTransporter: Transporter | null = null;
 
 /** Solo para pruebas: reemplaza el transporte real. */
 export function setMailTransport(transport: MailTransport | null): void {
   transportOverride = transport;
+  if (!transport) {
+    gmailTransporter?.close();
+    gmailTransporter = null;
+  }
 }
 
 const isProduction = () => process.env.NODE_ENV === 'production';
 
+function emailProvider() {
+  return process.env.EMAIL_PROVIDER?.trim() || DEFAULT_EMAIL_PROVIDER;
+}
+
 export function isMailConfigured(): boolean {
   if (transportOverride || !isProduction()) return true;
-  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
+  if (emailProvider() === 'resend') {
+    return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
+  }
+  if (emailProvider() === 'gmail-smtp') {
+    const credentials = gmailCredentials();
+    return Boolean(credentials && credentials.appPassword.length === 16);
+  }
+  return false;
 }
 
 async function sendWithResend(message: MailMessage, apiKey: string): Promise<void> {
@@ -55,13 +73,65 @@ async function sendWithResend(message: MailMessage, apiKey: string): Promise<voi
   }
 }
 
+async function sendWithGmail(message: MailMessage, user: string, appPassword: string): Promise<void> {
+  if (appPassword.length !== 16) {
+    throw new Error('GMAIL_APP_PASSWORD debe tener 16 caracteres; revisa la contraseña de aplicación configurada');
+  }
+  if (!gmailTransporter) {
+    gmailTransporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user, pass: appPassword },
+      connectionTimeout: SEND_TIMEOUT_MS,
+      greetingTimeout: SEND_TIMEOUT_MS,
+      socketTimeout: SEND_TIMEOUT_MS,
+    });
+  }
+  await gmailTransporter.sendMail({
+    from: `Databi <${user}>`,
+    to: message.to,
+    subject: message.subject,
+    html: message.html,
+    text: message.text,
+  });
+}
+
+function gmailCredentials() {
+  const user = process.env.GMAIL_USER?.trim();
+  const appPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, '');
+  if (!user || !appPassword) {
+    return null;
+  }
+  return { user, appPassword };
+}
+
 export async function sendMail(message: MailMessage): Promise<void> {
   if (transportOverride) return transportOverride(message);
 
+  const provider = emailProvider();
+  if (provider === 'gmail-smtp') {
+    const credentials = gmailCredentials();
+    if (!credentials) {
+      if (isProduction()) throw new Error('GMAIL_USER y GMAIL_APP_PASSWORD deben estar configuradas');
+      console.info(`[mail:dev] Para: ${message.to}\nAsunto: ${message.subject}\n${message.text}`);
+      return;
+    }
+    return sendWithGmail(message, credentials.user, credentials.appPassword);
+  }
+
+  if (provider !== 'resend') {
+    throw new Error('EMAIL_PROVIDER debe ser "resend" o "gmail-smtp"');
+  }
+
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (isProduction() && !apiKey) throw new Error('RESEND_API_KEY no está configurada');
-  if (isProduction() && !process.env.EMAIL_FROM?.trim())
-    throw new Error('EMAIL_FROM no está configurada');
-  if (apiKey) return sendWithResend(message, apiKey);
-  console.info(`[mail:dev] Para: ${message.to}\nAsunto: ${message.subject}\n${message.text}`);
+  if (!apiKey || !process.env.EMAIL_FROM?.trim()) {
+    if (isProduction()) {
+      if (!apiKey) throw new Error('RESEND_API_KEY no está configurada');
+      throw new Error('EMAIL_FROM no está configurada');
+    }
+    console.info(`[mail:dev] Para: ${message.to}\nAsunto: ${message.subject}\n${message.text}`);
+    return;
+  }
+  return sendWithResend(message, apiKey);
 }

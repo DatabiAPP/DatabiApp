@@ -14,6 +14,33 @@ conecta la operación a la acción en su ruta protegida, agrega una prueba y pub
 cambió. Tras desplegar el código, la acción aparece en la matriz sin concesiones iniciales; un admin
 de plataforma debe otorgarla explícitamente.
 
+**Usuarios y roles de empresa.** «Crear usuario» en Gestión de usuarios muestra la empresa
+seleccionada en el encabezado y permite elegir un rol inicial de empresa mediante
+`POST /authorization/company-users`. No se ofrece `admin` en el formulario: ese rol queda
+reservado a cuentas con privilegios de plataforma. El rol `analyst` solo puede leer recursos y
+ejecutar reportes; no puede exportar ni modificar información o permisos. La API global
+`POST /authorization/users` conserva su contrato de crear una cuenta sin empresa ni rol, pero ya
+no se usa en esos formularios. «Usuarios y roles» solo administra las cuentas ya vinculadas a la
+empresa activa: `PUT /authorization/assignments` cambia el rol de un miembro
+existente; el Empresario puede usarlo con `company_membership.update` solo para asignar roles
+inferiores. La creación de cuentas y la gestión de acceso a empresas se realiza desde Gestión de
+usuarios.
+La jerarquía se guarda con cada rol y se publica en SharedTypes: Admin (4) > Empresario (3) >
+Empleado (2) > Analista (1). Un actor solo administra roles de nivel inferior; el rol superior
+puede administrar miembros de su mismo nivel, sujeto a las restricciones de cuentas de
+plataforma y protección del último administrador. El Empresario puede cambiar Empleados o
+Analistas, pero no asignar otro Empresario ni cambiar a un miembro a un nivel igual o superior.
+
+Para dar acceso a otra empresa a una cuenta ya existente, «Gestionar empresas» en Gestión de
+usuarios muestra únicamente las empresas disponibles para ese operador y vincula la cuenta como
+Empleado. El cambio posterior de rol se realiza en «Usuarios y roles» para esa empresa.
+
+En «Gestión de usuarios», la lista paginada incluye los nombres de las empresas de cada cuenta.
+El modal «Gestionar empresas» consulta `GET /authorization/users/:userId/memberships`: muestra
+las membresías actuales y las empresas donde el operador puede vincular la cuenta. Las altas
+usan el rol inicial `employee`; cada alta o baja reutiliza las rutas de asignaciones y comprueba
+los permisos de la empresa. Quitar una membresía no elimina la cuenta ni sus demás accesos.
+
 Para validar SharedTypes localmente antes de publicar:
 
 ```powershell

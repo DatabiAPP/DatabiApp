@@ -180,6 +180,8 @@ export const es = {
     'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.',
   AUTH_VERIFICATION_TOKEN_INVALID:
     'El enlace de verificación no es válido, ya fue usado o venció. Si tu cuenta ya está verificada, inicia sesión; si no, solicita uno nuevo.',
+  AUTH_INVITATION_TOKEN_INVALID:
+    'El enlace de invitación no es válido, ya fue usado o venció. Solicita que te envíen una invitación nueva.',
   AUTH_VERIFICATION_RESENT:
     'Si existe una cuenta pendiente de verificar con ese correo, enviamos un nuevo enlace.',
   AUTH_RESET_TOKEN_INVALID:
@@ -189,6 +191,8 @@ export const es = {
   AUTH_PASSWORD_REUSED: 'La contraseña nueva no puede ser igual a la actual.',
   AUTH_MAIL_UNAVAILABLE:
     'El envío de correos no está disponible en este momento. Intenta más tarde.',
+  AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION:
+    'La creación de usuarios por invitación requiere activar ADMIN_USER_EMAIL_VERIFICATION_REQUIRED.',
   AUTHORIZATION_POLICY_UNAVAILABLE: 'El servicio de permisos no está disponible.',
   AUTHORIZATION_POLICY_CONFLICT:
     'La matriz de permisos cambió mientras la editabas. Recarga la página y vuelve a intentar.',
@@ -197,8 +201,16 @@ export const es = {
   AUTHORIZATION_INVALID_INPUT: 'Los datos de autorización no son válidos.',
   AUTHORIZATION_ADMIN_ROLE_RESTRICTED:
     'El rol Admin solo puede asignarse a un administrador autorizado de Databi.',
+  AUTHORIZATION_ADMIN_ROLE_MANAGE_RESTRICTED:
+    'Solo un administrador puede quitar o degradar a otro administrador.',
   AUTHORIZATION_LAST_ADMIN: 'No se puede quitar o degradar al último administrador de la empresa.',
   AUTHORIZATION_ASSIGNMENT_NOT_FOUND: 'No se encontró la asignación del usuario en la empresa.',
+  AUTHORIZATION_ALREADY_ASSIGNED:
+    'Uno o más usuarios ya tienen un rol en esta empresa. Usa «Cambiar rol» para editarlo.',
+  AUTHORIZATION_USER_NOT_FOUND: 'No se encontró el usuario.',
+  AUTHORIZATION_USER_DELETE_SELF: 'No puedes eliminar tu propia cuenta.',
+  AUTHORIZATION_USER_LAST_ADMIN:
+    'No se puede eliminar al último administrador de una empresa.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
   AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',
   AUTH_PASSWORD_WEAK: (reasons: string[]) =>

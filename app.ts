@@ -141,6 +141,7 @@ app.use(sanitizeRequest);
 app.use('/auth/login', loginIpLimiter, loginAccountLimiter);
 app.use('/auth/register', registerLimiter);
 app.use('/auth/verify-email', verifyEmailLimiter);
+app.use('/auth/accept-invitation', resetPasswordLimiter);
 app.use('/auth/forgot-password', forgotPasswordIpLimiter, forgotPasswordAccountLimiter);
 app.use('/auth/reset-password', resetPasswordLimiter);
 app.use('/auth/resend-verification', resendVerificationIpLimiter, resendVerificationAccountLimiter);

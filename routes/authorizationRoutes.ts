@@ -34,6 +34,7 @@ router.get(
   controller.listAssignments
 );
 router.put('/assignments', validateRequest(authorizationSchemas.assignment), controller.setAssignment);
+router.post('/assignments', validateRequest(authorizationSchemas.assignUsers), controller.assignUsers);
 router.delete(
   '/assignments/:userId',
   validateRequest(authorizationSchemas.removeAssignment),
@@ -46,11 +47,29 @@ router.get(
   validateRequest(authorizationSchemas.users),
   controller.listUsers
 );
+router.get(
+  '/users/:userId/memberships',
+  requirePlatformCapability('users:manage'),
+  validateRequest(authorizationSchemas.managedUser),
+  controller.listUserMembershipOptions
+);
 router.post(
   '/users',
   requirePlatformCapability('users:manage'),
   validateRequest(authorizationSchemas.createUser),
   controller.createUser
+);
+router.post(
+  '/company-users',
+  requirePlatformCapability('users:manage'),
+  validateRequest(authorizationSchemas.createCompanyUser),
+  controller.createCompanyUser
+);
+router.delete(
+  '/users/:userId',
+  requirePlatformCapability('users:manage'),
+  validateRequest(authorizationSchemas.managedUser),
+  controller.deleteUser
 );
 
 export default router;

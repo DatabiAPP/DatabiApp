@@ -10,11 +10,16 @@ process.env.GOOGLE_CLIENT_ID = 'test-google-client';
 process.env.GOOGLE_ALLOWED_DOMAIN = 'example.com';
 
 const { User } = await import('../models/userModel.js');
-const { issueVerificationEmail, verifyEmailToken } = await import(
+const {
+  acceptAccountInvitation,
+  issueVerificationEmail,
+  verifyEmailToken,
+} = await import(
   '../services/emailVerificationService.js'
 );
+const userService = await import('../services/userService.js');
 const { requestPasswordReset } = await import('../services/passwordResetService.js');
-const { handleGoogleCallback } = await import('../services/authService.js');
+const { handleGoogleCallback, loginWithPassword } = await import('../services/authService.js');
 const { hashVerificationToken, RESEND_COOLDOWN_MS } = await import('../utils/emailVerification.js');
 const { setMailTransport } = await import('../utils/mailer.js');
 const { getServerTexts } = await import('../i18n/index.js');
@@ -86,6 +91,81 @@ test('verificación: envía, respeta cooldown, permite reintento tras fallo y co
         assert.equal((error as { code?: string }).code, 'AUTH_VERIFICATION_TOKEN_INVALID');
         return true;
       });
+    } finally {
+      setMailTransport(null);
+    }
+  });
+});
+
+test('invitación: permite crear contraseña desde un token de un solo uso y verifica el correo', async () => {
+  await withDatabase('account_invitation_flow', async () => {
+    const sent: Array<{ subject: string; text: string }> = [];
+    setMailTransport(async message => {
+      sent.push({ subject: message.subject, text: message.text });
+    });
+    try {
+      const invited = await userService.createInvitedUser(
+        'invited@example.com',
+        'Invited User'
+      );
+      assert.equal(invited.passwordHash, null);
+      assert.equal(invited.emailVerified, false);
+
+      assert.equal(await issueVerificationEmail(String(invited._id)), true);
+      assert.match(sent[0].subject, /crea tu contraseña/i);
+      assert.match(sent[0].text, /\/auth\/accept-invitation#token=/);
+      const token = extractToken(sent[0].text);
+
+      await assert.rejects(verifyEmailToken(token), error => {
+        assert.equal((error as { code?: string }).code, 'AUTH_VERIFICATION_TOKEN_INVALID');
+        return true;
+      });
+      await assert.rejects(acceptAccountInvitation(token, 'short'), (error: { status?: number }) =>
+        error.status === 400
+      );
+      assert.ok(await User.exists({
+        _id: invited._id,
+        emailVerified: false,
+        'emailVerification.tokenHash': hashVerificationToken(token),
+      }));
+
+      await acceptAccountInvitation(token, 'Q7!river-Lamp-84');
+      const accepted = await User.findById(invited._id).lean();
+      assert.equal(accepted?.emailVerified, true);
+      assert.ok(accepted?.passwordHash);
+      assert.equal(accepted?.emailVerification, undefined);
+      const login = await loginWithPassword({
+        email: 'invited@example.com',
+        password: 'Q7!river-Lamp-84',
+      });
+      assert.equal(login.session.user.email, 'invited@example.com');
+      await assert.rejects(acceptAccountInvitation(token, 'Q7!river-Lamp-84'), error => {
+        assert.equal((error as { code?: string }).code, 'AUTH_INVITATION_TOKEN_INVALID');
+        return true;
+      });
+
+      const expiredInvite = await userService.createInvitedUser(
+        'expired-invitation@example.com',
+        'Expired Invite'
+      );
+      await issueVerificationEmail(String(expiredInvite._id));
+      const expiredToken = extractToken(sent[1].text);
+      await User.updateOne(
+        { _id: expiredInvite._id },
+        { $set: { 'emailVerification.expiresAt': new Date(Date.now() - 1) } }
+      );
+      await assert.rejects(
+        acceptAccountInvitation(expiredToken, 'Q7!river-Lamp-84'),
+        error => {
+          assert.equal((error as { code?: string }).code, 'AUTH_INVITATION_TOKEN_INVALID');
+          return true;
+        }
+      );
+      assert.ok(await User.exists({
+        _id: expiredInvite._id,
+        emailVerified: false,
+        passwordHash: null,
+      }));
     } finally {
       setMailTransport(null);
     }

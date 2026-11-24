@@ -43,6 +43,30 @@ export function verificationEmail(params: { name: string; url: string; ttlHours:
 
   return { subject, html, text };
 }
+
+export function accountInvitationEmail(params: { name: string; url: string; ttlHours: number }): RenderedEmail {
+  const name = escapeHtml(params.name.slice(0, 100));
+  const url = escapeHtml(params.url);
+  const subject = 'Activa tu cuenta de Databi y crea tu contraseña';
+  const text = [
+    `Hola, ${params.name.slice(0, 100)}.`,
+    '',
+    'Un administrador creó una cuenta de Databi para ti. Abre este enlace para verificar tu correo y crear tu propia contraseña:',
+    params.url,
+    '',
+    `El enlace vence en ${params.ttlHours} horas y solo puede usarse una vez.`,
+    'Si no esperabas esta invitación, ignora este mensaje.',
+  ].join('\n');
+  const html = layout(
+    'Activa tu cuenta',
+    `<p style="font-size:15px;line-height:22px;margin:0 0 16px">Hola, ${name}. Un administrador creó una cuenta de Databi para ti. Verifica tu correo y crea tu propia contraseña para activarla.</p>
+<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:#0f62fe;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:6px;font-size:15px">Crear contraseña y activar cuenta</a></p>
+<p style="font-size:13px;line-height:20px;color:#5b6573;margin:0 0 8px">Si el botón no funciona, copia este enlace en tu navegador:<br><span style="word-break:break-all">${url}</span></p>
+<p style="font-size:13px;line-height:20px;color:#5b6573;margin:0">El enlace vence en ${params.ttlHours} horas y solo puede usarse una vez. Si no esperabas esta invitación, ignora este mensaje.</p>`
+  );
+  return { subject, html, text };
+}
+
 function layout(title: string, bodyHtml: string): string {
   return `<!doctype html>
 <html lang="es"><body style="margin:0;padding:24px;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif;color:#1b2430">

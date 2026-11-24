@@ -2,17 +2,17 @@
 
 ## Estado actual
 
-La entrega de correo está **fuera del alcance de la POC** hasta discutirla con el
-stakeholder. Este documento registra las decisiones necesarias para retomarla; no
-autoriza crear secretos, verificar un dominio ni activar envíos reales.
+El Server soporta dos transportes detrás de `sendMail`: Resend por API HTTP
+(predeterminado) y Gmail SMTP temporal. No se guardan secretos en el repositorio;
+la cuenta Gmail y su contraseña de aplicación deben configurarse como secretos
+del ambiente que enviará correo.
 
-Mientras tanto, el servidor puede ejecutar los flujos de autenticación con el
-transporte de prueba. En desarrollo, sin `RESEND_API_KEY`, el enlace se imprime
-en la consola y no se envía ningún correo.
+En desarrollo, si faltan las credenciales del proveedor seleccionado, el enlace
+se imprime en la consola del Server en vez de enviar correo.
 
 ## Decisiones pendientes con el stakeholder
 
-- Proveedor de correo transaccional.
+- Si Gmail SMTP se usará solo para la incorporación inicial o también en producción a largo plazo.
 - Dominio y dirección remitente.
 - Si se requiere una bandeja para responder a los usuarios.
 - Si la verificación por correo será obligatoria durante la POC o si se definirá
@@ -21,22 +21,41 @@ en la consola y no se envía ningún correo.
 
 ## Proveedor y variables por ambiente
 
-La implementación actual tiene un adaptador para [Resend](https://resend.com/),
-pero el proveedor todavía no está aprobado como decisión operativa de la POC.
-Cuando se retome, `dev` y `prod` deben tener cuentas, dominios, bases de datos y
-secretos separados.
+Resend sigue siendo la opción recomendada para producción cuando haya un dominio
+remitente propio y verificado. Gmail SMTP permite una prueba temporal de bajo
+volumen mientras tanto. Mantener proveedores y secretos separados entre `dev`,
+`preview` y `prod`.
 
-| Variable            | Desarrollo                                                        | Producción                                                     |
-| ------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------- |
-| `RESEND_API_KEY`    | Opcional; sin ella el correo se imprime en la consola del Server. | Obligatoria. Debe pertenecer al proyecto Resend de producción. |
-| `EMAIL_FROM`        | Opcional; el modo consola no requiere remitente.                  | Obligatoria. Debe usar un dominio verificado en Resend.        |
-| `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED` | Por defecto `false`: usuarios creados por admin quedan activos sin correo. | Por defecto `false` durante pruebas; cambiar a `true` para exigir y enviar verificación a cuentas creadas por admin. |
-| `FRONTEND_BASE_URL` | Opcional; el valor por defecto es `http://localhost:3000`.        | Obligatoria para generar enlaces útiles y debe usar `https`.   |
+| Variable | Resend | Gmail SMTP |
+| --- | --- | --- |
+| `EMAIL_PROVIDER` | `resend` (predeterminado) | `gmail-smtp` |
+| `RESEND_API_KEY` | Obligatoria en producción; debe pertenecer al proyecto Resend correcto. | No se usa |
+| `EMAIL_FROM` | Obligatoria; dominio verificado en Resend (SPF/DKIM). | No se usa; el `from` usa `GMAIL_USER` |
+| `GMAIL_USER` | No se usa | Obligatoria; dirección de la cuenta remitente |
+| `GMAIL_APP_PASSWORD` | No se usa | Obligatoria; contraseña de aplicación, no la contraseña normal |
+| `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED` | `true` envía verificación a cuentas creadas por admin. | Igual |
+| `FRONTEND_BASE_URL` | Obligatoria en producción para enlaces HTTPS. | Igual |
 
 No se deben copiar valores de `dev` a `prod`, ni registrar claves en el
 repositorio o en esta documentación.
 
 ## Dominio y entrega
+
+### Gmail SMTP temporal
+
+1. Usar una cuenta dedicada al proyecto y activar 2-Step Verification.
+2. Crear una contraseña de aplicación desde Google Account; no usar la contraseña normal.
+3. Configurar `EMAIL_PROVIDER=gmail-smtp`, `GMAIL_USER` y `GMAIL_APP_PASSWORD` en Vercel.
+4. Usar el remitente de esa misma cuenta. El transporte usa SMTP `smtp.gmail.com:465`
+   con TLS y espera la respuesta antes de finalizar la petición.
+5. Probar primero en Preview con una bandeja controlada y comprobar el enlace de verificación.
+
+Gmail personal tiene límites antiabuso y no es una cola transaccional con reintentos.
+Usarlo solo para un volumen pequeño y temporal; Vercel recomienda APIs HTTP para producción.
+La creación de usuarios de empresa usa una invitación: no se pide ni se envía una contraseña
+inicial. El destinatario crea su contraseña y verifica el correo desde un enlace de un solo uso.
+
+### Resend con dominio propio
 
 Antes de probar el registro con una cuenta controlada:
 

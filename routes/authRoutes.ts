@@ -5,6 +5,7 @@ import {
   loginLocal,
   register,
   verifyEmail,
+  acceptInvitation,
   resendVerification,
   forgotPassword,
   resetPassword,
@@ -35,6 +36,7 @@ router.post('/logout', logout);
 
 router.post('/register', validateRequest(authSchemas.register), register);
 router.post('/verify-email', validateRequest(authSchemas.verifyEmail), verifyEmail);
+router.post('/accept-invitation', validateRequest(authSchemas.acceptInvitation), acceptInvitation);
 router.post('/resend-verification', validateRequest(authSchemas.resendVerification), resendVerification);
 router.post('/forgot-password', validateRequest(authSchemas.forgotPassword), forgotPassword);
 router.post('/reset-password', validateRequest(authSchemas.resetPassword), resetPassword);

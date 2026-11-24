@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs';
+import type { ClientSession } from 'mongoose';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
 import { Company } from '../models/companyModel.js';
+import { MAX_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertPasswordPolicy } from '../utils/passwordGuard.js';
@@ -38,29 +40,71 @@ export async function validateUserExists(email: string) {
   return user;
 }
 
+export async function hashUserPassword(
+  email: string,
+  name: string,
+  password: unknown,
+  lang?: string
+): Promise<string> {
+  const normalizedEmail = email.trim().toLowerCase();
+  assertPasswordPolicy(
+    password,
+    { email: normalizedEmail, names: [name] },
+    getServerTexts(lang)
+  );
+  return bcrypt.hash(password, SALT_ROUNDS);
+}
+
 // ─── Creación de usuarios ───────────────────────────────────────────────────
 export async function createUnassignedUser(
   email: string,
   name: string,
   password: string,
-  options: { emailVerified?: boolean } = {}
+  options: { emailVerified?: boolean; session?: ClientSession } = {}
 ) {
   const normalizedEmail = email.trim().toLowerCase();
   await validateEmailAvailable(normalizedEmail);
-  assertPasswordPolicy(password, { email: normalizedEmail, names: [name] }, getServerTexts());
-  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-  const [user] = await User.create([{
-    companyIds: [],
-    name: name.trim(),
-    email: normalizedEmail,
-    passwordHash,
-    emailVerified: options.emailVerified ?? false,
-    provider: 'local',
-  }]);
+  const passwordHash = await hashUserPassword(normalizedEmail, name, password);
+  const [user] = await User.create(
+    [{
+      companyIds: [],
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      emailVerified: options.emailVerified ?? false,
+      provider: 'local',
+    }],
+    options.session ? { session: options.session } : undefined
+  );
   return user;
 }
 
-export async function listManagedUsers(search?: string) {
+export async function createInvitedUser(
+  email: string,
+  name: string,
+  options: { session?: ClientSession } = {}
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  await validateEmailAvailable(normalizedEmail);
+  const [user] = await User.create(
+    [{
+      companyIds: [],
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash: null,
+      emailVerified: false,
+      provider: 'local',
+    }],
+    options.session ? { session: options.session } : undefined
+  );
+  return user;
+}
+
+export async function listManagedUsers(
+  search?: string,
+  page = 1,
+  limit = MAX_PAGE_SIZE
+) {
   const filter = search
     ? {
         $or: [
@@ -69,12 +113,30 @@ export async function listManagedUsers(search?: string) {
         ],
       }
     : {};
-  return User.find(filter)
+
+  const totalItems = await User.countDocuments(filter).exec();
+  const safeLimit = Math.min(Math.max(1, Math.floor(limit)), MAX_PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(totalItems / safeLimit));
+  const safePage = Math.min(Math.max(1, Math.floor(page)), totalPages);
+  const data = await User.find(filter)
     .select('name email emailVerified')
     .sort({ email: 1 })
-    .limit(100)
+    .skip((safePage - 1) * safeLimit)
+    .limit(safeLimit)
     .lean()
     .exec();
+
+  return {
+    data,
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      totalItems,
+      totalPages,
+      hasNextPage: safePage < totalPages,
+      hasPrevPage: safePage > 1,
+    },
+  };
 }
 
 function escapeRegExp(value: string) {

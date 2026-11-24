@@ -3,6 +3,7 @@ import mongoose, { Schema, model, type Document, type Model, type Types } from '
 export interface IAuthorizationRole extends Document {
   key: string;
   name: string;
+  hierarchyLevel: number;
   active: boolean;
   createdAt: Date;
 }
@@ -10,6 +11,7 @@ export interface IAuthorizationRole extends Document {
 const AuthorizationRoleSchema = new Schema<IAuthorizationRole>({
   key: { type: String, required: true, unique: true, trim: true },
   name: { type: String, required: true, trim: true },
+  hierarchyLevel: { type: Number, required: true, min: 1 },
   active: { type: Boolean, default: true, required: true },
   createdAt: { type: Date, default: Date.now, required: true },
 });
@@ -70,6 +72,8 @@ export interface AuthorizationPolicyRevisionRecord {
 
 export interface IAuthorizationPolicy extends Document {
   revision: number;
+  companyMemberRolesMigrated?: boolean;
+  analystRoleMigrated?: boolean;
   grants: AuthorizationGrantRecord[];
   history: AuthorizationPolicyRevisionRecord[];
   updatedAt: Date;
@@ -100,6 +104,8 @@ const AuthorizationPolicySchema = new Schema<IAuthorizationPolicy>({
   revision: { type: Number, required: true },
   grants: { type: [GrantSchema], required: true },
   history: { type: [PolicyRevisionSchema], default: [] },
+  companyMemberRolesMigrated: Boolean,
+  analystRoleMigrated: Boolean,
   updatedAt: { type: Date, required: true },
   updatedBy: { type: String, required: true },
 });

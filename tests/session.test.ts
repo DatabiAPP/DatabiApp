@@ -11,7 +11,7 @@ const { signSession, verifySessionToken } = await import('../utils/sessionToken.
 const { SESSION_COOKIE_NAME } = await import('../utils/sessionUtils.js');
 const { createRequireAuth } = await import('../middlewares/requireAuth.js');
 const { companyParamGuard } = await import('../middlewares/authorize.js');
-const { validateEnv } = await import('../utils/envRules.js');
+const { recommendedInProduction, validateEnv } = await import('../utils/envRules.js');
 
 const GOOD_ENV = {
   MONGO_URI: 'x',
@@ -96,10 +96,28 @@ test('validateEnv exige SESSION_SECRET de al menos 32 caracteres', () => {
   assert.deepEqual(validateEnv(GOOD_ENV), []);
   assert.ok(validateEnv({ ...GOOD_ENV, SESSION_SECRET: undefined }).some(e => e.includes('SESSION_SECRET')));
   assert.ok(validateEnv({ ...GOOD_ENV, SESSION_SECRET: 'corta' }).some(e => e.includes('32')));
+  assert.ok(validateEnv({
+    ...GOOD_ENV,
+    EMAIL_PROVIDER: 'gmail-smtp',
+    GMAIL_APP_PASSWORD: 'too-short',
+  }).some(e => e.includes('GMAIL_APP_PASSWORD')));
+  assert.deepEqual(validateEnv({
+    ...GOOD_ENV,
+    EMAIL_PROVIDER: 'gmail-smtp',
+    GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop',
+  }), []);
 });
 
 test('validateEnv no bloquea login/session por correo no configurado', () => {
   assert.deepEqual(validateEnv({ ...GOOD_ENV, NODE_ENV: 'production' }), []);
+  assert.ok(validateEnv({ ...GOOD_ENV, EMAIL_PROVIDER: 'invalid' }).some(e => e.includes('EMAIL_PROVIDER')));
+  const gmailRecommendations = recommendedInProduction({ EMAIL_PROVIDER: 'gmail-smtp' });
+  assert.ok(gmailRecommendations.includes('GMAIL_USER'));
+  assert.ok(gmailRecommendations.includes('GMAIL_APP_PASSWORD'));
+  assert.ok(!gmailRecommendations.includes('RESEND_API_KEY'));
+  const resendRecommendations = recommendedInProduction({ EMAIL_PROVIDER: 'resend' });
+  assert.ok(resendRecommendations.includes('RESEND_API_KEY'));
+  assert.ok(resendRecommendations.includes('EMAIL_FROM'));
 });
 
 test('requireAuth: sin cookie, con cookie falsificada o con usuario inexistente → 401', async () => {

@@ -87,12 +87,11 @@ export const listRoles = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.assignments>(req);
   const id = actorId(req, res);
-  await authorizationService.requirePlatformCapability(id, 'users:manage', res.locals?.lang);
   await authorizationService.requireCompanyPermission(
     id,
     query.companyId,
     'company_membership',
-    'assign',
+    'read',
     res.locals?.lang
   );
   const policy = await authorizationService.getPolicyResponse();
@@ -103,12 +102,11 @@ export const listAssignments = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.assignments>(req);
   const id = actorId(req, res);
-  await authorizationService.requirePlatformCapability(id, 'users:manage', res.locals?.lang);
   await authorizationService.requireCompanyPermission(
     id,
     query.companyId,
     'company_membership',
-    'assign',
+    'read',
     res.locals?.lang
   );
   res.json(await authorizationService.listCompanyAssignments(query.companyId, res.locals?.lang));
@@ -128,6 +126,16 @@ export const setAssignment = asyncHandler(async (req, res) => {
   );
 });
 
+export const assignUsers = asyncHandler(async (req, res) => {
+  noStore(res);
+  const { body } = getValidated<typeof authorizationSchemas.assignUsers>(req);
+  res.json(
+    await authorizationService.assignCompanyUsers(
+      actorId(req, res), body.companyId, body.userIds, body.roleKey, res.locals?.lang
+    )
+  );
+});
+
 export const removeAssignment = asyncHandler(async (req, res) => {
   noStore(res);
   const { params, query } = getValidated<typeof authorizationSchemas.removeAssignment>(req);
@@ -143,16 +151,34 @@ export const removeAssignment = asyncHandler(async (req, res) => {
 export const listUsers = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.users>(req);
-  const search = query.search;
-  const users = await userService.listManagedUsers(search);
-  res.json(
-    users.map(user => ({
-      id: String(user._id),
-      name: user.name,
-      email: user.email,
-      emailVerified: user.emailVerified !== false,
-    }))
+  const result = await userService.listManagedUsers(
+    query.search, query.page, query.limit
   );
+  const memberships = query.page !== undefined || query.limit !== undefined
+    ? await authorizationService.listManagedUserMemberships(result.data.map(user => String(user._id)))
+    : null;
+  const data = result.data.map(user => ({
+    id: String(user._id),
+    name: user.name,
+    email: user.email,
+    emailVerified: user.emailVerified !== false,
+    ...(memberships ? { memberships: memberships.get(String(user._id)) ?? [] } : {}),
+  }));
+
+  if (query.page === undefined && query.limit === undefined) {
+    res.json(data);
+    return;
+  }
+
+  res.json({ data, pagination: result.pagination });
+});
+
+export const listUserMembershipOptions = asyncHandler(async (req, res) => {
+  noStore(res);
+  const { params } = getValidated<typeof authorizationSchemas.managedUser>(req);
+  res.json(await authorizationService.listUserMembershipOptions(
+    actorId(req, res), params.userId, res.locals?.lang
+  ));
 });
 
 export const createUser = asyncHandler(async (req, res) => {
@@ -174,5 +200,40 @@ export const createUser = asyncHandler(async (req, res) => {
     name: user.name,
     emailVerified: user.emailVerified === true,
   });
+});
+
+export const createCompanyUser = asyncHandler(async (req, res) => {
+  noStore(res);
+  const { body } = getValidated<typeof authorizationSchemas.createCompanyUser>(req);
+  const t = getServerTexts(res.locals?.lang);
+  const requireVerification = process.env.ADMIN_USER_EMAIL_VERIFICATION_REQUIRED === 'true';
+  assertOrThrow(requireVerification, 503, t.AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION);
+  assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
+  const user = await authorizationService.createCompanyUser(
+    actorId(req, res),
+    body.companyId,
+    body.email,
+    body.name,
+    body.roleKey,
+    res.locals?.lang
+  );
+  await issueVerificationEmail(String(user._id));
+  res.status(201).json({
+    id: String(user._id),
+    email: user.email,
+    name: user.name,
+    emailVerified: false,
+  });
+});
+
+export const deleteUser = asyncHandler(async (req, res) => {
+  noStore(res);
+  const { params } = getValidated<typeof authorizationSchemas.managedUser>(req);
+  await authorizationService.deleteManagedUser(
+    actorId(req, res),
+    params.userId,
+    res.locals?.lang
+  );
+  res.status(204).send();
 });
 

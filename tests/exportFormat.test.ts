@@ -104,6 +104,9 @@ test('Impresión: los importes salen con símbolo', async () => {
   assert.ok(html.includes(`₡9${NBSP}000,50`));
   assert.ok(html.includes(`$1${NBSP}234,50`));
   assert.ok(html.includes('12.35%'));
+  assert.ok(html.includes('#303af2'));
+  assert.ok(html.includes('class="report-document"'));
+  assert.ok(html.includes('class="numeric"'));
 });
 
 test('generateReportFile (Imprimir reporte): las columnas numéricas del reporte llevan símbolo', async () => {

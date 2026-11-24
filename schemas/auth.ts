@@ -22,6 +22,9 @@ export const authSchemas = {
     query: z.object({ code: z.string().min(1).max(2048), state: z.string().max(256).optional() }),
   },
   verifyEmail: { body: z.object({ token: tokenInput }) },
+  acceptInvitation: {
+    body: z.object({ token: tokenInput, password: passwordInput }),
+  },
   resendVerification: { body: z.object({ email: emailSchema }) },
   forgotPassword: { body: z.object({ email: emailSchema }) },
   resetPassword: { body: z.object({ token: tokenInput, password: passwordInput }) },

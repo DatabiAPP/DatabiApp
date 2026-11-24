@@ -30,6 +30,10 @@ export function buildVerificationUrl(token: string, baseUrl = process.env.FRONTE
   return buildFrontendTokenUrl('/auth/verify-email', token, baseUrl);
 }
 
+export function buildInvitationUrl(token: string, baseUrl = process.env.FRONTEND_BASE_URL): string {
+  return buildFrontendTokenUrl('/auth/accept-invitation', token, baseUrl);
+}
+
 export function buildFrontendTokenUrl(
   path: string,
   token: string,

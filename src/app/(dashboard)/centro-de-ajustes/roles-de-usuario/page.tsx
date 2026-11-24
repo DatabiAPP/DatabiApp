@@ -5,79 +5,92 @@ import {
   getCompanyAssignments,
   getCompanyPermissions,
   getCompanyRoles,
-  getManagedUsers,
-  getPlatformCapabilities,
+  type HierarchicalAuthorizationRole,
   removeCompanyAssignment,
   setCompanyAssignment,
 } from '@/api/authorizationService';
 import { ApiError } from '@/api/apiClient';
+import { getCompanies } from '@/api/companyService';
+import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
+import { getEntityId } from '@/lib/utils';
 import { selectCurrentCompanyId } from '@/store/authSlice';
-import type {
-  AuthorizationRoleDefinition,
-  CompanyRoleAssignment,
-  ManagedUser,
-} from '@ikxvxn/databi-sharedtypes';
+import { Pencil, UserMinus } from 'lucide-react';
+import type { CompanyRoleAssignment } from '@ikxvxn/databi-sharedtypes';
 
 export default function RolesDeUsuarioPage() {
-  const text = getLocaleTexts().pages.authorizationAdmin;
   const companyId = useAppSelector(selectCurrentCompanyId);
   const currentUserId = useAppSelector(state => state.auth.session?.user.id);
-  const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'no-company' | 'error'>('loading');
-  const [roles, setRoles] = useState<AuthorizationRoleDefinition[]>([]);
-  const [users, setUsers] = useState<ManagedUser[]>([]);
+  if (!companyId) return <p className="p-6">{getLocaleTexts().pages.authorizationAdmin.companyRequired}</p>;
+  return <CompanyRoles key={`${currentUserId}:${companyId}`} companyId={companyId} currentUserId={currentUserId} />;
+}
+
+function CompanyRoles({ companyId, currentUserId }: { companyId: string; currentUserId?: string }) {
+  const text = getLocaleTexts().pages.authorizationAdmin;
+  const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
+  const [roles, setRoles] = useState<HierarchicalAuthorizationRole[]>([]);
+  const [companyName, setCompanyName] = useState<string | null>(null);
+  const [companyNameError, setCompanyNameError] = useState(false);
   const [assignments, setAssignments] = useState<CompanyRoleAssignment[]>([]);
-  const [userId, setUserId] = useState('');
+  const [editing, setEditing] = useState<CompanyRoleAssignment | null>(null);
+  const [assignmentToRemove, setAssignmentToRemove] = useState<CompanyRoleAssignment | null>(null);
   const [roleKey, setRoleKey] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
+  const [canUpdateUsers, setCanUpdateUsers] = useState(false);
+  const [canDeleteUsers, setCanDeleteUsers] = useState(false);
+  const actorRoleKey = assignments.find(assignment => assignment.userId === currentUserId)?.roleKey;
+  const actorRole = roles.find(role => role.key === actorRoleKey);
+  const highestRoleLevel = Math.max(...roles.map(role => role.hierarchyLevel), 0);
+  const isTopLevelRole = actorRole?.hierarchyLevel === highestRoleLevel && highestRoleLevel > 0;
+  const canManageRole = (roleKey: string) => {
+    const targetRole = roles.find(role => role.key === roleKey);
+    return !!actorRole && !!targetRole &&
+      (actorRole.hierarchyLevel > targetRole.hierarchyLevel || isTopLevelRole);
+  };
 
   const loadAssignments = useCallback(async (signal?: AbortSignal) => {
-    if (!companyId) return;
     setAssignments(await getCompanyAssignments(companyId, signal));
   }, [companyId]);
 
   useEffect(() => {
     const controller = new AbortController();
     setError(null);
-    if (!companyId) {
-      setAccess('no-company');
-      setRoles([]);
-      setUsers([]);
-      setAssignments([]);
-      return () => controller.abort();
-    }
-
     setAccess('loading');
-    getPlatformCapabilities(controller.signal)
-      .then(async ({ capabilities }) => {
+    getCompanyPermissions(companyId, controller.signal)
+      .then(async effective => {
         if (controller.signal.aborted) return;
-        if (!capabilities.includes('users:manage')) {
-          setAccess('denied');
-          return;
-        }
-        const effective = await getCompanyPermissions(companyId, controller.signal);
-        const canAssign = effective.permissions.some(
-          permission =>
-            permission.resource === 'company_membership' && permission.action === 'assign'
+        const permissions = new Set(
+          effective.permissions.map(permission => `${permission.resource}:${permission.action}`)
         );
-        if (!canAssign) {
+        const canRead = permissions.has('company_membership:read');
+        const canDelete = permissions.has('company_membership:delete');
+        if (!canRead) {
           setAccess('denied');
           return;
         }
-        const [availableRoles, availableUsers, currentAssignments] = await Promise.all([
+        const [availableRoles, currentAssignments] = await Promise.all([
           getCompanyRoles(companyId, controller.signal),
-          getManagedUsers(undefined, controller.signal),
           getCompanyAssignments(companyId, controller.signal),
         ]);
         if (controller.signal.aborted) return;
         setRoles(availableRoles);
-        setUsers(availableUsers);
         setAssignments(currentAssignments);
-        setRoleKey(availableRoles[0]?.key ?? '');
+        setCanUpdateUsers(permissions.has('company_membership:update'));
+        setCanDeleteUsers(canDelete);
         setAccess('allowed');
       })
       .catch(() => {
@@ -86,15 +99,36 @@ export default function RolesDeUsuarioPage() {
     return () => controller.abort();
   }, [companyId, currentUserId]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    getCompanies([companyId], controller.signal)
+      .then(companies => {
+        if (controller.signal.aborted) return;
+        const name = companies.find(company => getEntityId(company) === companyId)?.name?.trim();
+        if (name) setCompanyName(name);
+        else setCompanyNameError(true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCompanyNameError(true);
+      });
+    return () => controller.abort();
+  }, [companyId]);
+
   const saveAssignment = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!companyId || !userId || !roleKey) return;
+    if (!editing || !roleKey || savingUserId !== null || !canUpdateUsers) return;
     setError(null);
-    setSavingUserId(userId);
+    setSuccess(null);
+    setSavingUserId(editing.userId);
     try {
-      await setCompanyAssignment({ companyId, userId, roleKey });
-      await loadAssignments();
-      setUserId('');
+      await setCompanyAssignment({ companyId, userId: editing.userId, roleKey });
+      setEditing(null);
+      setSuccess(text.roleUpdated);
+      try {
+        await loadAssignments();
+      } catch {
+        setError(text.loadError);
+      }
     } catch (requestError: unknown) {
       setError(requestError instanceof ApiError ? requestError.message : text.saveError);
     } finally {
@@ -102,83 +136,200 @@ export default function RolesDeUsuarioPage() {
     }
   };
 
-  const removeAssignment = async (target: CompanyRoleAssignment) => {
-    if (!companyId || !window.confirm(text.removeAssignment)) return;
+  const confirmRemoveAssignment = async () => {
+    if (!companyId || !assignmentToRemove || !canDeleteUsers) return false;
     setError(null);
-    setSavingUserId(target.userId);
+    setSuccess(null);
+    setSavingUserId(assignmentToRemove.userId);
     try {
-      await removeCompanyAssignment(companyId, target.userId);
-      await loadAssignments();
+      await removeCompanyAssignment(companyId, assignmentToRemove.userId);
+      setSuccess(text.companyMemberAccessRemoved(
+        assignmentToRemove.name ?? assignmentToRemove.email ?? '',
+        companyName ?? companyId
+      ));
     } catch (requestError: unknown) {
       setError(requestError instanceof ApiError ? requestError.message : text.saveError);
+      return false;
     } finally {
       setSavingUserId(null);
     }
+
+    try {
+      await loadAssignments();
+    } catch {
+      setError(text.loadError);
+    }
+    return true;
   };
+
+  const topLevelMembersCount = assignments.filter(assignment =>
+    roles.find(role => role.key === assignment.roleKey)?.hierarchyLevel === highestRoleLevel
+  ).length;
 
   if (access === 'loading') return <p className="p-6">{text.loading}</p>;
-  if (access === 'no-company') return <p className="p-6">{text.companyRequired}</p>;
   if (access === 'denied') return <p role="alert" className="p-6">{text.denied}</p>;
   if (access === 'error') return <p role="alert" className="p-6">{text.loadError}</p>;
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4">
-      <SeccionTitleGroup title={text.rolesTitle} description={text.rolesDescription} />
-      <form onSubmit={saveAssignment} className="grid max-w-3xl gap-4 rounded-lg border p-5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <label className="grid gap-2 text-sm">
-          {text.selectUser}
-          <select
-            required
-            value={userId}
-            onChange={event => setUserId(event.target.value)}
-            className="h-10 rounded-md border bg-background px-3"
-          >
-            <option value="">{text.selectUser}</option>
-            {users.map(user => (
-              <option key={user.id} value={user.id}>{user.name} — {user.email}</option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-2 text-sm">
-          {text.selectRole}
-          <select
-            required
-            value={roleKey}
-            onChange={event => setRoleKey(event.target.value)}
-            className="h-10 rounded-md border bg-background px-3"
-          >
-            {roles.map(role => <option key={role.key} value={role.key}>{role.name}</option>)}
-          </select>
-        </label>
-        <Button type="submit" disabled={!users.length || !roles.length || savingUserId !== null}>
-          {text.assignRole}
-        </Button>
-      </form>
-
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <section className="grid max-w-4xl gap-3">
+      <SeccionTitleGroup
+        title={companyName ? text.rolesCompanyTitle(companyName) : text.rolesTitle}
+        description={text.rolesDescription}
+        balancedSpacing
+      />
+      {companyNameError ? <p role="alert" className="text-sm text-destructive">{text.rolesCompanyNameError}</p> : null}
+      {!editing && !assignmentToRemove && error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {success ? <p role="status" className="text-sm text-green-700">{success}</p> : null}
+      <section className="grid w-full gap-3">
         <h2 className="text-lg font-semibold">{text.assignedUsers}</h2>
         {assignments.length === 0 ? <p className="text-sm text-muted-foreground">{text.noAssignments}</p> : null}
-        {assignments.map(assignment => (
-          <div key={assignment.userId} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
-            <div>
-              <p className="font-medium">{assignment.name}</p>
-              <p className="text-sm text-muted-foreground">{assignment.email}</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="text-sm">{roles.find(role => role.key === assignment.roleKey)?.name ?? assignment.roleKey}</span>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={savingUserId !== null}
-                onClick={() => void removeAssignment(assignment)}
-              >
-                {text.removeAssignment}
-              </Button>
-            </div>
-          </div>
-        ))}
+        {assignments.length > 0 ? (
+            <Table
+              containerClassName="w-full overflow-x-auto rounded-lg border bg-card"
+              className="h-auto min-w-[900px] text-sm"
+            >
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead className="h-11 w-[24%] px-4">{text.name}</TableHead>
+                  <TableHead className="h-11 w-[36%] px-4">{text.email}</TableHead>
+                  <TableHead className="h-11 w-[22%] px-4">{text.role}</TableHead>
+                  <TableHead className="h-11 w-[18%] px-4 text-right">
+                    <span className="sr-only">{text.userActions}</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {assignments.map(assignment => {
+                  const assignmentRole = roles.find(role => role.key === assignment.roleKey);
+                  const isLastTopRole =
+                    assignmentRole?.hierarchyLevel === highestRoleLevel && topLevelMembersCount <= 1;
+                  const canManageTarget =
+                    assignment.userId !== currentUserId && canManageRole(assignment.roleKey);
+
+                  return (
+                    <TableRow key={assignment.userId}>
+                      <TableCell className="whitespace-normal px-4 py-3 font-medium">{assignment.name}</TableCell>
+                      <TableCell className="whitespace-normal break-all px-4 py-3 text-muted-foreground">{assignment.email}</TableCell>
+                      <TableCell className="px-4 py-3">
+                        <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
+                          {assignmentRole?.name ?? assignment.roleKey}
+                        </span>
+                      </TableCell>
+                      <TableCell className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          {canUpdateUsers && canManageTarget ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="text-primary hover:bg-primary/10 hover:text-primary"
+                                  aria-label={`${text.changeRole}: ${assignment.name}`}
+                                  disabled={savingUserId !== null}
+                                  onClick={() => {
+                                    setError(null);
+                                    setSuccess(null);
+                                    setRoleKey('');
+                                    setEditing(assignment);
+                                  }}
+                                >
+                                  <Pencil className="size-4" aria-hidden="true" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">{text.changeRole}</TooltipContent>
+                            </Tooltip>
+                          ) : null}
+                          {canDeleteUsers && canManageTarget && !isLastTopRole ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  aria-label={`${text.removeAssignment}: ${assignment.name}`}
+                                  disabled={savingUserId !== null}
+                                  onClick={() => {
+                                    setError(null);
+                                    setSuccess(null);
+                                    setAssignmentToRemove(assignment);
+                                  }}
+                                >
+                                  <UserMinus className="size-4" aria-hidden="true" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">{text.removeAssignment}</TooltipContent>
+                            </Tooltip>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+        ) : null}
       </section>
+
+      <Dialog open={editing !== null} onOpenChange={open => {
+        if (!open && savingUserId === null) {
+          setEditing(null);
+          setError(null);
+        }
+      }}>
+        <DialogContent className="general-modal-container max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{text.changeRole}</DialogTitle>
+            <DialogDescription>{`${editing?.name ?? ''} — ${editing?.email ?? ''}`}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveAssignment} className="grid gap-4">
+            <label className="grid gap-2 text-sm">
+              {text.selectRole}
+              <select
+                required
+                disabled={savingUserId !== null}
+                value={roleKey}
+                onChange={event => setRoleKey(event.target.value)}
+                className="h-10 rounded-md border bg-background px-3"
+              >
+                <option value="">{text.selectRole}</option>
+                {roles.filter(role =>
+                  role.key !== editing?.roleKey &&
+                  actorRole !== undefined &&
+                  (role.hierarchyLevel < actorRole.hierarchyLevel ||
+                    (editing && isTopLevelRole && role.hierarchyLevel === highestRoleLevel))
+                ).map(role => <option key={role.key} value={role.key}>{role.name}</option>)}
+              </select>
+            </label>
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            <Button type="submit" disabled={!roleKey || savingUserId !== null}>
+              {text.changeRole}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmModal
+        open={assignmentToRemove !== null}
+        onOpenChange={open => {
+          if (!open) setAssignmentToRemove(null);
+        }}
+        intent={ConfirmModalIntent.Delete}
+        title={text.removeAssignment}
+        description={assignmentToRemove
+          ? text.confirmCompanyMemberRemoval(
+            assignmentToRemove.name ?? assignmentToRemove.email ?? '',
+            companyName ?? companyId
+          )
+          : undefined}
+        confirmText={text.removeAssignment}
+        cancelText={getLocaleTexts().common.cancel}
+        onConfirm={confirmRemoveAssignment}
+      >
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      </ConfirmModal>
+
     </div>
   );
 }

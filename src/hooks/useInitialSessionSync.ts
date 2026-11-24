@@ -31,7 +31,11 @@ import { clearStoredCurrentCompanyId, getStoredCurrentCompanyId, saveCurrentComp
  * }
  */
 // Páginas públicas que se usan sin sesión: no deben mandar al usuario a /login.
-const PAGES_WITHOUT_SESSION = ['/auth/verify-email', '/auth/reset-password'];
+const PAGES_WITHOUT_SESSION = [
+  '/auth/verify-email',
+  '/auth/reset-password',
+  '/auth/accept-invitation',
+];
 
 export function useInitialSessionSync() {
   const dispatch = useAppDispatch();

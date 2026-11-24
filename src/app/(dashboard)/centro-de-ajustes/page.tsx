@@ -55,9 +55,10 @@ export default function CentroDeAjustesPage() {
     if (key === 'userManagement') return capabilities?.capabilities.includes('users:manage') ?? false;
     if (key === 'userRoles') {
       return (
-        (capabilities?.capabilities.includes('users:manage') ?? false) &&
         (permissions?.permissions.some(
-          permission => permission.resource === 'company_membership' && permission.action === 'assign'
+          permission =>
+            permission.resource === 'company_membership' &&
+            permission.action === 'read'
         ) ?? false)
       );
     }

@@ -82,6 +82,7 @@ import {
 import ReportResults from '@/components/reports/ReportResults';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { selectCurrentCompanyId, selectSession } from '@/store/authSlice';
+import { getCompanyPermissions } from '@/api/authorizationService';
 import { useAppSelector } from '@/hooks/useStore';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
@@ -156,6 +157,7 @@ import { ReportControls } from '@/components/reports/ReportControls';
 import type { getLocaleTexts } from '@/i18n';
 
 const ITEMS_PER_PAGE = 50;
+const EMPTY_PERMISSION_KEYS: ReadonlySet<string> = new Set();
 
 type ReportViewerLabels = ReturnType<typeof getLocaleTexts>['pages']['clientReports'];
 type ReportViewerCommonLabels = Pick<
@@ -178,7 +180,7 @@ interface ReportViewerProps {
   reportAliases?: Record<string, ReportAliasDefinition>;
   idPrefix?: string;
   createValidator: () => ReportValidator;
-  exportReport: (
+  runReport: (
     report: ClientReportDefinition,
     request: ReportRequest,
     signal?: AbortSignal
@@ -224,18 +226,68 @@ function ReportViewerContent({
   reportAliases = {},
   idPrefix = 'report',
   createValidator,
-  exportReport,
+  runReport,
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const session = useAppSelector(selectSession);
   const companyId = useAppSelector(selectCurrentCompanyId);
+  const [companyPermissionState, setCompanyPermissionState] = useState<{
+    companyId: string;
+    keys: Set<string>;
+  } | null>(null);
+  const activeCompanyPermissions =
+    companyId && companyPermissionState?.companyId === companyId
+      ? companyPermissionState
+      : null;
+  const permissionsReady = activeCompanyPermissions !== null;
+  const permissionKeys = activeCompanyPermissions?.keys ?? EMPTY_PERMISSION_KEYS;
+  const canReadReports = permissionKeys.has('report:read');
+  const canRunReports = permissionKeys.has('report:run');
+  const canExportReports = permissionKeys.has('report:export');
+  const canReadTemplates = permissionKeys.has('report_template:read');
+  const canCreateTemplates = permissionKeys.has('report_template:create');
+  const canUpdateTemplates = permissionKeys.has('report_template:update');
+  const canDeleteTemplates = permissionKeys.has('report_template:delete');
+  const canReadSnapshots = permissionKeys.has('report_snapshot:read');
+  const canCreateSnapshots = permissionKeys.has('report_snapshot:create');
+  const canDownloadSnapshots = permissionKeys.has('report_snapshot:download');
+  const canDeleteSnapshots = permissionKeys.has('report_snapshot:delete');
   const templateScope = session && companyId
     ? stableSerialize({
         userId: session.user.id,
         companyId,
       })
     : null;
+  useEffect(() => {
+    if (!companyId) {
+      setCompanyPermissionState(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCompanyPermissionState(null);
+    getCompanyPermissions(companyId, controller.signal)
+      .then(response => {
+        if (controller.signal.aborted) return;
+        if (response.companyId !== companyId) {
+          throw new Error(labels.permissionLoadError);
+        }
+        setCompanyPermissionState({
+          companyId,
+          keys: new Set(
+            response.permissions.map(permission => `${permission.resource}:${permission.action}`)
+          ),
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setCompanyPermissionState({ companyId, keys: new Set() });
+        toast.error(labels.permissionLoadError);
+      });
+
+    return () => controller.abort();
+  }, [companyId, labels.permissionLoadError]);
   const { error: requestError, handleError, clearError } = useErrorHandler();
   const {
     error: catalogError,
@@ -285,7 +337,11 @@ function ReportViewerContent({
     refresh: refreshTemplates,
     upsert: upsertTemplate,
     remove: removeTemplate,
-  } = useReportTemplates(templateScope, isTemplatesListOpen, companyId);
+  } = useReportTemplates(
+    canReadTemplates ? templateScope : null,
+    isTemplatesListOpen,
+    companyId
+  );
   const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
   const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
@@ -333,7 +389,10 @@ function ReportViewerContent({
       requestedSnapshots.current.clear();
       setSnapshots([]);
     }
-    if (!templateScope) return;
+    if (!templateScope || !permissionsReady || !canReadSnapshots) {
+      setSnapshotsLoading(false);
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     setSnapshotsLoading(true);
@@ -359,10 +418,17 @@ function ReportViewerContent({
       cancelled = true;
       controller.abort();
     };
-  }, [companyId, templateScope, isReportFilesOpen, labels.reportFileError]);
+  }, [
+    companyId,
+    templateScope,
+    isReportFilesOpen,
+    labels.reportFileError,
+    permissionsReady,
+    canReadSnapshots,
+  ]);
 
   useEffect(() => {
-    if (!snapshots.some((snapshot) => snapshot.status === 'pending')) return;
+    if (!canReadSnapshots || !snapshots.some((snapshot) => snapshot.status === 'pending')) return;
     let cancelled = false;
     const controller = new AbortController();
     let timer: number;
@@ -397,7 +463,13 @@ function ReportViewerContent({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [companyId, snapshots, labels.reportFileGenerated, labels.reportFileError]);
+  }, [
+    companyId,
+    snapshots,
+    labels.reportFileGenerated,
+    labels.reportFileError,
+    canReadSnapshots,
+  ]);
 
   const selectedReport = useMemo(
     () =>
@@ -467,6 +539,8 @@ function ReportViewerContent({
   );
   const reportActionsDisabled =
     loading || reportsLoading || dataSourcesLoading || !selectedReport || !selectedSourceId;
+  const canSaveCurrentTemplate =
+    saveAsNewTemplate || !loadedTemplateId ? canCreateTemplates : canUpdateTemplates;
   const dateFilters = useMemo(
     () => selectedReport?.filters.filter((filter) => filter.type === 'date') ?? [],
     [selectedReport]
@@ -724,7 +798,7 @@ function ReportViewerContent({
   ]);
 
   useEffect(() => {
-    if (!selectedSourceId) {
+    if (!selectedSourceId || !permissionsReady || !canReadReports) {
       setReports([]);
       setReportsLoading(false);
       return;
@@ -769,10 +843,16 @@ function ReportViewerContent({
     selectedSourceId,
     selectedSourceOrigin,
     sourceSchemaKey,
+    permissionsReady,
+    canReadReports,
   ]);
 
   useEffect(() => {
-    if (!isTemplatesListOpen && !isTemplateLoadOpen) return;
+    if (
+      !canReadTemplates ||
+      !canReadReports ||
+      (!isTemplatesListOpen && !isTemplateLoadOpen)
+    ) return;
     const sourceIds = [
       ...new Set([
         ...(isTemplatesListOpen ? templates.map((template) => template.externalDbId) : []),
@@ -816,6 +896,8 @@ function ReportViewerContent({
     dataSources,
     reportAliases,
     labels.templateListError,
+    canReadTemplates,
+    canReadReports,
   ]);
 
   useEffect(() => {
@@ -838,6 +920,15 @@ function ReportViewerContent({
       setLoading(false);
       return;
     }
+    if (!permissionsReady || !canRunReports) {
+      setAllRows([]);
+      setSummary(null);
+      setComparison(null);
+      setLoading(false);
+      setSettledQueryKey(reportQueryKey);
+      clearError();
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
@@ -847,7 +938,7 @@ function ReportViewerContent({
     clearError();
 
     const requestedYears = reportRequest.comparison?.years ?? [];
-    exportReport(selectedReport, reportRequest, controller.signal)
+    runReport(selectedReport, reportRequest, controller.signal)
       .then((response) => {
         if (!cancelled) {
           const responseComparisonYears = response.comparisonOptions?.availableYears ?? [];
@@ -905,10 +996,12 @@ function ReportViewerContent({
     selectedReport,
     selectedReportKey,
     labels.templateLoaded,
-    exportReport,
+    runReport,
     reportQueryKey,
     reportRequest,
     validation,
+    permissionsReady,
+    canRunReports,
   ]);
 
   const groupedRows = useMemo(
@@ -1138,16 +1231,28 @@ function ReportViewerContent({
 
   /** Prepara la confirmacion de generacion de un archivo en el formato solicitado. */
   const handleGenerateSnapshot = (format: ReportSnapshotFormat) => {
+    if (!permissionsReady || !canRunReports || !canCreateSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     setSnapshotName(selectedReport?.name ?? '');
     setPendingSnapshotFormat(format);
   };
 
   const handleViewGeneratedReports = () => {
+    if (!permissionsReady || !canReadSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     setIsReportFilesOpen(true);
   };
 
   const handleConfirmSnapshot = async () => {
     if (!pendingSnapshotFormat || !selectedReport || !selectedSourceId) return;
+    if (!permissionsReady || !canRunReports || !canCreateSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     const trimmedSnapshotName = snapshotName.trim();
     if (!trimmedSnapshotName) {
       toast.error(labels.reportFileName);
@@ -1181,6 +1286,10 @@ function ReportViewerContent({
   };
 
   const handleDownloadSnapshot = async (snapshot: ReportSnapshot) => {
+    if (!permissionsReady || !canDownloadSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     try {
       const blob = await downloadReportSnapshot(snapshot.id);
       const url = URL.createObjectURL(blob);
@@ -1197,6 +1306,10 @@ function ReportViewerContent({
   };
 
   const handleDeleteSnapshot = async (snapshot: ReportSnapshot) => {
+    if (!permissionsReady || !canDeleteSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     try {
       await deleteReportSnapshot(snapshot.id);
       snapshotRevision.current += 1;
@@ -1213,9 +1326,16 @@ function ReportViewerContent({
     skipDuplicateWarning = false,
   }: { saveAsNew?: boolean; skipDuplicateWarning?: boolean } = {}) => {
     if (!selectedReport || !selectedSourceId || !templateName.trim()) return;
+    const shouldCreateNew = saveAsNew || !loadedTemplateId;
+    if (
+      !permissionsReady ||
+      (shouldCreateNew ? !canCreateTemplates : !canUpdateTemplates)
+    ) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     setSavingTemplate(true);
     try {
-      const shouldCreateNew = saveAsNew || !loadedTemplateId;
       const normalizedName = templateName.trim().toLocaleLowerCase();
       const duplicateName = templates.some(
         (template) =>
@@ -1313,6 +1433,10 @@ function ReportViewerContent({
 
   const handleDeleteTemplate = async () => {
     if (!templateToDelete) return false;
+    if (!permissionsReady || !canDeleteTemplates) {
+      toast.error(labels.permissionDenied);
+      return false;
+    }
     try {
       await deleteReportTemplate(templateToDelete.id);
       removeTemplate(templateToDelete.id);
@@ -1331,6 +1455,10 @@ function ReportViewerContent({
 
   const handlePrint = async () => {
     if (!selectedReport || !selectedSourceId) return;
+    if (!permissionsReady || !canExportReports) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
     try {
       await printReport(
         selectedReport,
@@ -1795,32 +1923,47 @@ function ReportViewerContent({
               className="w-64 text-[13px]"
             >
               <DropdownMenuLabel>{labels.reportsMenu}</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={handleViewGeneratedReports}>
+              <DropdownMenuItem
+                disabled={!permissionsReady || !canReadSnapshots}
+                onSelect={handleViewGeneratedReports}
+              >
                 <Archive className="size-4 stroke-[1.5]" />
                 {labels.viewGeneratedReports}
               </DropdownMenuItem>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger
                   className="gap-2 text-[13px]"
-                  disabled={reportActionsDisabled || snapshotBusy}
+                  disabled={
+                    reportActionsDisabled ||
+                    snapshotBusy ||
+                    !permissionsReady ||
+                    !canRunReports ||
+                    !canCreateSnapshots
+                  }
                 >
                   <FileDown className="size-4 stroke-[1.5]" />
                   {labels.saveAs}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-40 text-[13px]">
                   <DropdownMenuLabel>{labels.reportFileFormat}</DropdownMenuLabel>
-                  <DropdownMenuItem onSelect={() => handleGenerateSnapshot('pdf')}>
+                  <DropdownMenuItem
+                    disabled={!permissionsReady || !canRunReports || !canCreateSnapshots}
+                    onSelect={() => handleGenerateSnapshot('pdf')}
+                  >
                     <FileText className="size-4 stroke-[1.5]" />
                     {labels.reportFileFormatPdf}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => handleGenerateSnapshot('xlsx')}>
+                  <DropdownMenuItem
+                    disabled={!permissionsReady || !canRunReports || !canCreateSnapshots}
+                    onSelect={() => handleGenerateSnapshot('xlsx')}
+                  >
                     <FileSpreadsheet className="size-4 stroke-[1.5]" />
                     {labels.reportFileFormatExcel}
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               <DropdownMenuItem
-                disabled={reportActionsDisabled}
+                disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
                 onSelect={() => void handlePrint()}
               >
                 <Printer className="size-4 stroke-[1.5]" />
@@ -1883,12 +2026,17 @@ function ReportViewerContent({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{labels.templates}</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => setIsTemplatesListOpen(true)}>
+              <DropdownMenuItem
+                disabled={!permissionsReady || !canReadTemplates}
+                onSelect={() => setIsTemplatesListOpen(true)}
+              >
                 <Files className="size-4 stroke-[1.5]" />
                 {labels.viewSavedTemplates}
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={reportActionsDisabled}
+                disabled={
+                  reportActionsDisabled || !permissionsReady || !canCreateTemplates
+                }
                 onSelect={() => {
                   setTemplateName('');
                   setSaveAsNewTemplate(true);
@@ -1903,6 +2051,12 @@ function ReportViewerContent({
         }
       />
 
+      {selectedReport && permissionsReady && !canRunReports ? (
+        <p role="alert" className="text-sm text-destructive">
+          {labels.reportRunPermissionRequired}
+        </p>
+      ) : null}
+
       <Dialog open={isReportFilesOpen} onOpenChange={setIsReportFilesOpen}>
         <ReportDialogContent
           title={labels.reportFiles}
@@ -1915,6 +2069,8 @@ function ReportViewerContent({
               loading={snapshotsLoading}
               onDownload={(snapshot) => void handleDownloadSnapshot(snapshot)}
               onDelete={(snapshot) => void handleDeleteSnapshot(snapshot)}
+              canDownload={canDownloadSnapshots}
+              canDelete={canDeleteSnapshots}
               labels={{
                 loading: labels.loading,
                 empty: labels.noReportFiles,
@@ -1974,7 +2130,12 @@ function ReportViewerContent({
           secondaryDisabled: snapshotBusy,
           primaryText: labels.confirmGenerateFile,
           onPrimary: () => void handleConfirmSnapshot(),
-          primaryDisabled: snapshotBusy || !snapshotName.trim(),
+          primaryDisabled:
+            snapshotBusy ||
+            !snapshotName.trim() ||
+            !permissionsReady ||
+            !canRunReports ||
+            !canCreateSnapshots,
           primaryLoading: snapshotBusy,
         }}
       >
@@ -2018,6 +2179,7 @@ function ReportViewerContent({
           setIsTemplateLoadOpen(true);
         }}
         onDelete={setTemplateToDelete}
+        canDelete={canDeleteTemplates}
       />
 
       <ReportTemplateDialog
@@ -2041,14 +2203,22 @@ function ReportViewerContent({
           primaryText:
             loadedTemplateId && !saveAsNewTemplate ? labels.overwriteTemplate : labels.saveTemplate,
           onPrimary: () => void handleSaveTemplate({ saveAsNew: saveAsNewTemplate }),
-          primaryDisabled: savingTemplate || !templateName.trim(),
+          primaryDisabled:
+            savingTemplate ||
+            !templateName.trim() ||
+            !permissionsReady ||
+            !canSaveCurrentTemplate,
           primaryLoading: savingTemplate,
           extraButton:
             loadedTemplateId && !saveAsNewTemplate
               ? {
                   text: labels.saveAsNewTemplate,
                   onClick: () => void handleSaveTemplate({ saveAsNew: true }),
-                  disabled: savingTemplate || !templateName.trim(),
+                  disabled:
+                    savingTemplate ||
+                    !templateName.trim() ||
+                    !permissionsReady ||
+                    !canCreateTemplates,
                 }
               : undefined,
         }}
@@ -2088,6 +2258,9 @@ function ReportViewerContent({
               })
             }
             primaryLoading={savingTemplate}
+            primaryDisabled={
+              savingTemplate || !permissionsReady || !canCreateTemplates
+            }
           />
         </ReportDialogContent>
       </Dialog>
@@ -2112,7 +2285,7 @@ function ReportViewerContent({
       />
 
       <ConfirmModal
-        open={templateToDelete !== null}
+        open={templateToDelete !== null && permissionsReady && canDeleteTemplates}
         onOpenChange={(open) => {
           if (!open) setTemplateToDelete(null);
         }}
@@ -2151,7 +2324,13 @@ function ReportViewerContent({
               }}
               onSourceChange={handleSourceChange}
               onReportChange={handleReportChange}
-              disabled={dataSourcesLoading || reportsLoading || dataSources.length === 0}
+              disabled={
+                dataSourcesLoading ||
+                reportsLoading ||
+                dataSources.length === 0 ||
+                !permissionsReady ||
+                !canReadReports
+              }
             />
 
             {(fieldErrors.sourceId || fieldErrors.reportKey) && (

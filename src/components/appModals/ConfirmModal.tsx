@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import ModalFooter from '@/components/appModals/ModalFooter';
 import { getLocaleTexts } from '@/i18n';
 
@@ -75,7 +75,7 @@ export default function ConfirmModal({
         </DialogHeader>
 
         <div className="min-h-0 space-y-4 overflow-y-auto py-4 text-sm">
-          {description && <p>{description}</p>}
+          {description && <DialogDescription>{description}</DialogDescription>}
           {children}
         </div>
 

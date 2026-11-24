@@ -29,6 +29,7 @@ export type AuthorizationRoleKey = string;
 export interface AuthorizationRoleDefinition {
   key: AuthorizationRoleKey;
   name: string;
+  hierarchyLevel: number;
 }
 
 export interface AuthorizationGrant {

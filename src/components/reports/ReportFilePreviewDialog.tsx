@@ -29,6 +29,7 @@ export interface ReportFilePreviewLabels {
 interface ReportFilePreviewDialogProps {
   snapshot: ReportSnapshot | null;
   labels: ReportFilePreviewLabels;
+  downloadDisabled?: boolean;
   onDownload: (snapshot: ReportSnapshot) => void;
   onClose: () => void;
 }
@@ -65,6 +66,7 @@ async function readWorkbook(blob: Blob): Promise<SheetPreview[]> {
 export default function ReportFilePreviewDialog({
   snapshot,
   labels,
+  downloadDisabled = false,
   onDownload,
   onClose,
 }: ReportFilePreviewDialogProps) {
@@ -76,7 +78,7 @@ export default function ReportFilePreviewDialog({
   const snapshotFormat = snapshot?.format;
 
   useEffect(() => {
-    if (!snapshotId) return;
+    if (!snapshotId || downloadDisabled) return;
     let cancelled = false;
     const controller = new AbortController();
     setContent(null);
@@ -107,7 +109,7 @@ export default function ReportFilePreviewDialog({
         urlRef.current = null;
       }
     };
-  }, [snapshotId, snapshotFormat, labels.error]);
+  }, [snapshotId, snapshotFormat, labels.error, downloadDisabled]);
 
   const sheet = content?.kind === 'xlsx' ? content.sheets[activeSheet] : undefined;
 
@@ -202,7 +204,7 @@ export default function ReportFilePreviewDialog({
           primaryText={labels.download}
           primaryIcon={<Download />}
           onPrimary={() => { if (snapshot) onDownload(snapshot); }}
-          primaryDisabled={!snapshot}
+          primaryDisabled={!snapshot || downloadDisabled}
         />
       </ReportDialogContent>
     </Dialog>

@@ -30,6 +30,7 @@ interface TemplateRowProps {
   id: string;
   template: ReportTemplate;
   reportName: string;
+  canDelete: boolean;
   expanded: boolean;
   summary: ReactNode;
   labels: Pick<TemplateListLabels, 'loadTemplate' | 'deleteTemplate'>;
@@ -42,6 +43,7 @@ const TemplateRow = memo(function TemplateRow({
   id,
   template,
   reportName,
+  canDelete,
   expanded,
   summary,
   labels,
@@ -79,6 +81,7 @@ const TemplateRow = memo(function TemplateRow({
                 variant="ghost"
                 size="icon"
                 aria-label={`${labels.deleteTemplate}: ${template.name}`}
+                disabled={!canDelete}
                 onClick={() => onDelete(template)}
               >
                 <Trash2 className="size-4 text-destructive" aria-hidden="true" />
@@ -108,6 +111,7 @@ interface ReportTemplatesListProps {
   renderSummary: (template: TemplateSummaryData) => ReactNode;
   onLoad: (template: ReportTemplate) => void;
   onDelete: (template: ReportTemplate) => void;
+  canDelete: boolean;
 }
 
 export default function ReportTemplatesList({
@@ -124,6 +128,7 @@ export default function ReportTemplatesList({
   renderSummary,
   onLoad,
   onDelete,
+  canDelete,
 }: ReportTemplatesListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null);
@@ -201,6 +206,7 @@ export default function ReportTemplatesList({
                 id={`${idPrefix}-template-${template.id}`}
                 template={template}
                 reportName={getReportName(template.reportKey)}
+                canDelete={canDelete}
                 expanded={expandedTemplateId === template.id}
                 summary={summaries.get(template.id)}
                 labels={labels}

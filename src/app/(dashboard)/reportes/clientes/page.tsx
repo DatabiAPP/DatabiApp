@@ -2,7 +2,7 @@
 
 import { Users } from 'lucide-react';
 import ReportViewer from '@/components/reports/ReportViewer';
-import { exportInvoiceReport } from '@/api/reportServices';
+import { runInvoiceReport } from '@/api/reportServices';
 import { buildClientReportValidator } from '@/app/validators/clientReportValidation';
 import { getLocaleTexts } from '@/i18n';
 
@@ -22,7 +22,7 @@ export default function ClientReportsPage() {
       icon={Users}
       idPrefix="client-report"
       createValidator={buildClientReportValidator}
-      exportReport={exportInvoiceReport}
+      runReport={runInvoiceReport}
     />
   );
 }

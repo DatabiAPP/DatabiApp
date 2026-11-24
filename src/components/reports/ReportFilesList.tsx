@@ -42,6 +42,8 @@ interface ReportFilesListProps {
   snapshots: ReportSnapshot[];
   loading: boolean;
   labels: ReportFilesListLabels;
+  canDownload: boolean;
+  canDelete: boolean;
   onDownload: (snapshot: ReportSnapshot) => void;
   onDelete: (snapshot: ReportSnapshot) => void;
 }
@@ -52,6 +54,8 @@ export default function ReportFilesList({
   snapshots,
   loading,
   labels,
+  canDownload,
+  canDelete,
   onDownload,
   onDelete,
 }: ReportFilesListProps) {
@@ -128,7 +132,7 @@ export default function ReportFilesList({
                     icon={<Eye />}
                     aria-label={`${labels.preview}: ${snapshot.reportName}`}
                     title={labels.preview}
-                    disabled={snapshot.status !== 'completed'}
+                    disabled={snapshot.status !== 'completed' || !canDownload}
                     onClick={() => setPreviewing(snapshot)}
                   />
                   <ActionButton
@@ -136,7 +140,7 @@ export default function ReportFilesList({
                     icon={<Download />}
                     aria-label={`${labels.download}: ${snapshot.reportName}`}
                     title={labels.download}
-                    disabled={snapshot.status !== 'completed'}
+                    disabled={snapshot.status !== 'completed' || !canDownload}
                     onClick={() => onDownload(snapshot)}
                   />
                   <ActionButton
@@ -145,6 +149,7 @@ export default function ReportFilesList({
                     icon={<Trash2 />}
                     aria-label={`${labels.remove}: ${snapshot.reportName}`}
                     title={labels.remove}
+                    disabled={!canDelete}
                     onClick={() => onDelete(snapshot)}
                   />
                 </div>
@@ -171,6 +176,7 @@ export default function ReportFilesList({
         snapshot={previewing}
         labels={labels.previewDialog}
         onDownload={onDownload}
+        downloadDisabled={!canDownload}
         onClose={() => setPreviewing(null)}
       />
     </>

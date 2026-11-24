@@ -10,6 +10,7 @@ import type {
 import { apiFetch } from './apiClient';
 import {
   AUTH_GOOGLE_START_PATH,
+  AUTH_ACCEPT_INVITATION_PATH,
   AUTH_LOGIN_PATH,
   AUTH_FORGOT_PASSWORD_PATH,
   AUTH_LOGOUT_PATH,
@@ -69,6 +70,16 @@ export async function verifyEmail(token: string): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>(AUTH_VERIFY_EMAIL_PATH, {
     method: 'POST',
     body: JSON.stringify({ token }),
+  });
+}
+
+export async function acceptInvitation(
+  token: string,
+  password: string
+): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(AUTH_ACCEPT_INVITATION_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
   });
 }
 

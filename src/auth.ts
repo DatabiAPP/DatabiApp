@@ -57,6 +57,11 @@ export interface LocalLoginPayload {
   password: string;
 }
 
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface LoginResponse {
   ok: boolean;
   session: AuthSession;

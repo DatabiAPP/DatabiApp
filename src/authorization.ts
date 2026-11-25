@@ -1,3 +1,5 @@
+import type { AuthProvider } from './auth.js';
+
 export const AUTHORIZATION_RESOURCES = [
   'report',
   'report_template',
@@ -56,7 +58,7 @@ export interface EffectivePermission {
 
 export interface CompanyPermissionsResponse {
   companyId: string;
-  permissions: EffectivePermission[];
+  permissions: readonly EffectivePermission[];
 }
 
 export interface AuthorizationPolicyRevision {
@@ -87,6 +89,17 @@ export interface CompanyRoleAssignment {
   name?: string;
 }
 
+export interface UserMembershipOption {
+  companyId: string;
+  companyName: string;
+  roleKey: AuthorizationRoleKey | null;
+  assignableRoles: AuthorizationRoleDefinition[];
+  canAdd: boolean;
+  canUpdate: boolean;
+  canRemove: boolean;
+  protectedLastAdmin: boolean;
+}
+
 export interface CreateManagedUserPayload {
   email: string;
   name: string;
@@ -100,8 +113,33 @@ export interface ManagedUser {
   emailVerified: boolean;
 }
 
-export type PlatformCapability = 'users:manage' | 'policy:manage' | 'companies:create';
+export type PlatformCapability =
+  | 'users:manage'
+  | 'policy:manage'
+  | 'companies:create'
+  | 'memberships:manage:any_company';
 
 export interface PlatformCapabilitiesResponse {
   capabilities: PlatformCapability[];
+}
+
+export interface AccountMembershipSummary {
+  companyId: string;
+  companyName: string;
+  roleKey: AuthorizationRoleKey;
+  roleName: string;
+}
+
+export interface AccountOverviewResponse {
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    avatarUrl?: string;
+    provider: AuthProvider;
+    emailVerified: boolean;
+    hasPassword: boolean;
+  };
+  memberships: AccountMembershipSummary[];
+  platformCapabilities: PlatformCapability[];
 }

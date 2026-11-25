@@ -1,6 +1,6 @@
 {
   "name": "@dyland.blue/databi-sharedtypes",
-  "version": "0.0.113",
+  "version": "0.0.117",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [

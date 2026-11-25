@@ -1,4 +1,9 @@
 export * from "@ikxvxn/databi-sharedtypes-base";
+export type {
+  CompanySummary,
+  CompanyBusinessProfileInput,
+  CompanyProfileInput,
+} from "./company";
 export * from "./authorization";
 export { AuthProviderEnum } from "./auth";
 export type {
@@ -10,6 +15,7 @@ export type {
   LogoutResponse,
   GoogleAuthStartResponse,
   LocalLoginPayload,
+  ChangePasswordPayload,
   LoginResponse,
   RegisterPayload,
   RegisterResponse,

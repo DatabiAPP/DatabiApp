@@ -38,6 +38,25 @@ export interface IBusiness {
   createdAt: Date;
 }
 
+export interface CompanySummary {
+  id: string;
+  name: string;
+}
+
+export interface CompanyBusinessProfileInput {
+  name: string;
+  companyType: CompanyType;
+  phone: string;
+  idNumber: string;
+  economicActivity: string;
+  geo: IGeoRef;
+}
+
+export interface CompanyProfileInput {
+  name: string;
+  business: CompanyBusinessProfileInput;
+}
+
 export interface ICompany extends Document {
   _id: Types.ObjectId;
   name: string;

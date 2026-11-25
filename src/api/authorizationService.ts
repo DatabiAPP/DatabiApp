@@ -25,7 +25,9 @@ export type ManagedUserWithMemberships = ManagedUser & { memberships: ManagedUse
 
 export type UserMembershipOption = Omit<ManagedUserMembership, 'roleKey'> & {
   roleKey: ManagedUserMembership['roleKey'] | null;
+  assignableRoles: HierarchicalAuthorizationRole[];
   canAdd: boolean;
+  canUpdate: boolean;
   canRemove: boolean;
   protectedLastAdmin: boolean;
 };

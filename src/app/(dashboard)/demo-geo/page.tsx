@@ -97,7 +97,8 @@ export default function DemoGeoPage() {
                     setDistrito(undefined);
                   }}
                   disabled={!province || loadingCantones}
-                  placeholder={loadingCantones ? 'Cargando…' : 'Seleccione cantón'}
+                  loading={loadingCantones}
+                  placeholder="Seleccione cantón"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -107,7 +108,8 @@ export default function DemoGeoPage() {
                   value={distrito}
                   onChange={setDistrito}
                   disabled={!canton || loadingDistritos}
-                  placeholder={loadingDistritos ? 'Cargando…' : 'Seleccione distrito'}
+                  loading={loadingDistritos}
+                  placeholder="Seleccione distrito"
                 />
               </div>
             </div>

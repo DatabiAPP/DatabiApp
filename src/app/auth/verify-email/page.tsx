@@ -3,12 +3,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, MailWarning } from 'lucide-react';
+import { toast } from 'sonner';
 import { resendVerification, verifyEmail } from '@/api/authService';
 import { Input } from '@/components/ui/input';
+import { LoadingState } from '@/components/ui/loading-state';
+import { Spinner } from '@/components/ui/spinner';
 import { getLocaleTexts } from '@/i18n';
 
-const t = getLocaleTexts().pages.verifyEmail;
-const notice = getLocaleTexts().pages.verifyNotice;
+const locale = getLocaleTexts();
+const t = locale.pages.verifyEmail;
+const notice = locale.pages.verifyNotice;
 
 type Status = 'verifying' | 'success' | 'error';
 
@@ -23,7 +27,7 @@ export default function VerifyEmailPage() {
   const [status, setStatus] = useState<Status>('verifying');
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
-  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'failed'>('idle');
   // React Strict Mode ejecuta el efecto dos veces en desarrollo; el token solo sirve una vez.
   const started = useRef(false);
 
@@ -54,7 +58,8 @@ export default function VerifyEmailPage() {
     setResendState('sending');
     try {
       await resendVerification(email.trim());
-      setResendState('sent');
+      setResendState('idle');
+      toast.success(notice.resent);
     } catch {
       setResendState('failed');
     }
@@ -64,9 +69,7 @@ export default function VerifyEmailPage() {
     <main className="flex min-h-screen items-center justify-center bg-[#071528] p-4">
       <div className="glass-card w-full max-w-md text-center">
         {status === 'verifying' && (
-          <p className="text-white/70 text-sm animate-pulse" role="status">
-            {t.verifying}
-          </p>
+          <LoadingState label={t.verifying} className="justify-center text-white/70" />
         )}
 
         {status === 'success' && (
@@ -104,13 +107,9 @@ export default function VerifyEmailPage() {
                 className="btn-primary w-full"
                 disabled={!email.trim() || resendState === 'sending'}
               >
+                {resendState === 'sending' ? <Spinner aria-hidden="true" /> : null}
                 {resendState === 'sending' ? notice.resending : notice.resend}
               </button>
-              {resendState === 'sent' && (
-                <p className="text-white/80 text-sm" role="status">
-                  {notice.resent}
-                </p>
-              )}
               {resendState === 'failed' && (
                 <p className="auth-hint-error-text text-sm" role="alert">
                   {notice.resendFailed}

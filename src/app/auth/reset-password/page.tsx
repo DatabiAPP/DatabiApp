@@ -6,6 +6,7 @@ import { CheckCircle2, Eye, EyeOff, MailWarning } from 'lucide-react';
 import { resetPassword } from '@/api/authService';
 import { ApiError } from '@/api/apiClient';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import PasswordStrengthMeter from '@/components/login/PasswordStrengthMeter';
 import { checkPassword, passwordStrength } from '@/lib/passwordPolicy';
 import { validatePasswordMatch } from '@/app/validators/fieldValidation';
@@ -116,7 +117,13 @@ export default function ResetPasswordPage() {
                 {mismatch ?? formError}
               </p>
             )}
-            <button type="submit" className="btn-primary w-full" disabled={!canSubmit}>
+            <button
+              type="submit"
+              className="btn-primary w-full"
+              disabled={!canSubmit}
+              aria-busy={submitting}
+            >
+              {submitting ? <Spinner aria-hidden="true" /> : null}
               {submitting ? t.submitting : t.submit}
             </button>
           </form>

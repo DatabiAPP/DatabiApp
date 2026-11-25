@@ -37,14 +37,46 @@ dom.window.HTMLElement.prototype.hasPointerCapture = () => false;
 dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 
 const React = require('react');
+const { toast } = require('sonner');
 const { render, screen, within, fireEvent, cleanup, waitFor, act } = require('@testing-library/react');
 const state = {
-  auth: { selectedCompanyId: null, session: { user: { id: 'operator', companyIds: [] } } },
+  auth: {
+    selectedCompanyId: null,
+    session: {
+      user: { id: 'operator', companyIds: [] },
+      expiresAt: 'session-default',
+      provider: 'local',
+    },
+  },
+  geo: {
+    provincias: [{ idProvincia: 1, nombre: 'San José' }],
+    cantones: [{ idCanton: 101, idProvincia: 1, nombre: 'Central' }],
+    distritos: [{ idDistrito: 10101, idCanton: 101, nombre: 'Carmen' }],
+    loadingCantones: false,
+    loadingDistritos: false,
+    error: null,
+    errorPointer: null,
+    selectedProvincia: null,
+    selectedCanton: null,
+    cantonsByProvincia: { 1: [{ idCanton: 101, idProvincia: 1, nombre: 'Central' }] },
+    distritosByCanton: { 101: [{ idDistrito: 10101, idCanton: 101, nombre: 'Carmen' }] },
+    distritoAncestry: {},
+    loadingAncestryFor: {},
+  },
 };
-require('../src/hooks/useStore').useAppSelector = select => select(state);
+const storeHooks = require('../src/hooks/useStore');
+storeHooks.useAppSelector = select => select(state);
+storeHooks.useAppDispatch = () => action => action;
 const authorization = require('../src/api/authorizationService');
 const companies = require('../src/api/companyService');
+const authService = require('../src/api/authService');
 const Page = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-usuarios/page.tsx').default;
+const AccountPage = require('../src/app/(dashboard)/cuenta/page.tsx').default;
+const CompanyManagementPage = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-empresas/page.tsx').default;
+const CreateCompanyDialog = require('../src/components/companies/CreateCompanyDialog').default;
+const {
+  toCompanyBusinessProfileInput,
+} = require('../src/components/companies/CompanyBusinessProfileFields');
 const RolesPage = require('../src/app/(dashboard)/centro-de-ajustes/roles-de-usuario/page.tsx').default;
 const MatrixPage = require('../src/app/(dashboard)/centro-de-ajustes/matriz-de-permisos/page.tsx').default;
 const ReportTemplatesList = require('../src/components/reports/ReportTemplatesList').default;
@@ -54,13 +86,20 @@ const reportServices = require('../src/api/reportServices');
 const viewPreferences = require('../src/api/viewPreferenceService');
 const { Users } = require('lucide-react');
 const text = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
+const accountText = require('../src/i18n').getLocaleTexts().pages.account;
 const reportText = require('../src/i18n').getLocaleTexts().pages.clientReports;
 const locale = require('../src/i18n').getLocaleTexts();
+const passwordText = locale.pages.register.step3;
+const companyText = locale.pages.companyManagement;
 
 afterEach(() => {
   cleanup();
   state.auth.selectedCompanyId = null;
-  state.auth.session = { user: { id: 'operator', companyIds: [] } };
+  state.auth.session = {
+    user: { id: 'operator', companyIds: [] },
+    expiresAt: 'session-default',
+    provider: 'local',
+  };
   delete state.dataSources;
 });
 after(() => dom.window.close());
@@ -113,9 +152,18 @@ test('Create user displays and submits the selected company as the destination',
 
 test('the user table refreshes after linking and unlinking companies from the same modal', async t => {
   const user = { id: 'target', name: 'Target User', email: 'target@example.com', emailVerified: true };
+  const employeeRole = { key: 'employee', name: 'Empleado', hierarchyLevel: 2 };
   const readonly = { companyId: 'company-a', companyName: 'Company A', roleKey: 'employee',
-    canAdd: false, canRemove: false, protectedLastAdmin: false };
-  const editable = { companyId: 'company-b', companyName: 'Company B', protectedLastAdmin: false };
+    assignableRoles: [employeeRole], canAdd: false, canUpdate: false, canRemove: false, protectedLastAdmin: false };
+  const editable = {
+    companyId: 'company-b',
+    companyName: 'Company B',
+    assignableRoles: [employeeRole],
+    canAdd: false,
+    canUpdate: false,
+    canRemove: false,
+    protectedLastAdmin: false,
+  };
   let linked = false;
   t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['users:manage'] }));
   t.mock.method(authorization, 'getManagedUsersPage', async () => ({
@@ -127,6 +175,7 @@ test('the user table refreshes after linking and unlinking companies from the sa
   ]);
   const add = t.mock.method(authorization, 'assignCompanyUsers', async () => { linked = true; });
   const remove = t.mock.method(authorization, 'removeCompanyAssignment', async () => { linked = false; });
+  const successToast = t.mock.method(toast, 'success', () => undefined);
   const page = render(React.createElement(Page));
   assert.ok(await within(page.container).findByText('Company A'));
   const manageButton = screen.getByRole('button', { name: `${text.manageUserCompanies}: ${user.name}` });
@@ -135,7 +184,9 @@ test('the user table refreshes after linking and unlinking companies from the sa
   const dialog = within(await screen.findByRole('dialog'));
   assert.ok(await dialog.findByText(text.membershipReadOnly));
   fireEvent.click(dialog.getByRole('button', { name: text.addCompanyAccess }));
-  await dialog.findByText(text.companyAccessAdded('Company B'));
+  await waitFor(() => assert.ok(successToast.mock.calls.some(
+    call => call.arguments[0] === text.companyAccessAdded('Company B')
+  )));
   assert.deepEqual(add.mock.calls[0].arguments[0], {
     companyId: 'company-b', userIds: ['target'], roleKey: 'employee',
   });
@@ -146,16 +197,499 @@ test('the user table refreshes after linking and unlinking companies from the sa
   const confirm = dialog.getAllByRole('button', { name: text.removeCompanyAccess })
     .find(button => !button.disabled);
   fireEvent.click(confirm);
-  await dialog.findByText(text.companyAccessRemoved('Company B'));
+  await waitFor(() => assert.ok(successToast.mock.calls.some(
+    call => call.arguments[0] === text.companyAccessRemoved('Company B')
+  )));
   assert.deepEqual(remove.mock.calls[0].arguments, ['company-b', 'target']);
   await waitFor(() => assert.equal(within(page.container).queryByText('Company B'), null));
   assert.ok(within(page.container).getByText('Company A'));
 });
 
+test('the current account has a marker but no company-management action', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: {
+      id: 'current-user',
+      name: 'Current User',
+      email: 'current@example.com',
+      companyIds: ['company-a'],
+      provider: 'local',
+    },
+    expiresAt: 'current-user-session',
+    provider: 'local',
+  };
+  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
+    capabilities: ['users:manage'],
+  }));
+  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
+    data: [{
+      id: 'current-user',
+      name: 'Current User',
+      email: 'current@example.com',
+      emailVerified: true,
+      memberships: [],
+    }],
+    pagination: { page: 1, totalItems: 1, totalPages: 1 },
+  }));
+
+  render(React.createElement(Page));
+  const row = within(await screen.findByRole('row', { name: /Current User/ }));
+
+  assert.ok(row.getByText(text.currentUser));
+  assert.equal(row.queryByRole('button', {
+    name: `${text.manageUserCompanies}: Current User`,
+  }), null);
+  assert.equal(row.queryByRole('button', { name: `${text.deleteUser}: Current User` }), null);
+});
+
+test('platform membership manager can assign the company Admin role to an existing account', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  const user = {
+    id: 'target-admin',
+    name: 'Company Admin Candidate',
+    email: 'candidate@example.com',
+    emailVerified: true,
+    memberships: [],
+  };
+  const roles = [
+    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+  ];
+  let assignedRole = null;
+  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
+    capabilities: ['users:manage', 'memberships:manage:any_company'],
+  }));
+  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
+    data: [{
+      ...user,
+      memberships: assignedRole ? [{
+        companyId: 'company-b',
+        companyName: 'Company B',
+        roleKey: assignedRole,
+      }] : [],
+    }],
+    pagination: { page: 1, totalItems: 1, totalPages: 1 },
+  }));
+  t.mock.method(authorization, 'getUserMembershipOptions', async () => [{
+    companyId: 'company-b',
+    companyName: 'Company B',
+    roleKey: assignedRole,
+    assignableRoles: roles,
+    canAdd: assignedRole === null,
+    canUpdate: false,
+    canRemove: assignedRole !== null,
+    protectedLastAdmin: false,
+  }]);
+  const assign = t.mock.method(authorization, 'assignCompanyUsers', async payload => {
+    assignedRole = payload.roleKey;
+  });
+  const successToast = t.mock.method(toast, 'success', () => undefined);
+
+  render(React.createElement(Page));
+  fireEvent.click(await screen.findByRole('button', {
+    name: `${text.manageUserCompanies}: ${user.name}`,
+  }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const roleSelect = await dialog.findByLabelText(`${text.selectRole}: Company B`);
+  fireEvent.change(roleSelect, { target: { value: 'admin' } });
+  fireEvent.click(dialog.getByRole('button', { name: text.addCompanyAccess }));
+  await waitFor(() => assert.ok(successToast.mock.calls.some(
+    call => call.arguments[0] === text.companyAccessAdded('Company B')
+  )));
+  assert.deepEqual(assign.mock.calls[0].arguments[0], {
+    companyId: 'company-b',
+    userIds: ['target-admin'],
+    roleKey: 'admin',
+  });
+});
+
+test('account page shows account details and each company role separately', async t => {
+  state.auth.selectedCompanyId = 'company-b';
+  state.auth.session = {
+    user: {
+      id: 'account-user',
+      name: 'Account User',
+      email: 'account@example.com',
+      companyIds: ['company-a', 'company-b'],
+      provider: 'google',
+    },
+    expiresAt: 'account-session',
+    provider: 'google',
+  };
+  t.mock.method(authService, 'getAccountOverview', async () => ({
+    user: {
+      id: 'account-user',
+      name: 'Account User',
+      email: 'account@example.com',
+      provider: 'google',
+      emailVerified: true,
+      hasPassword: false,
+    },
+    memberships: [
+      { companyId: 'company-a', companyName: 'Company A', roleKey: 'employee', roleName: 'Empleado' },
+      { companyId: 'company-b', companyName: 'Company B', roleKey: 'analyst', roleName: 'Analista' },
+    ],
+    platformCapabilities: ['memberships:manage:any_company'],
+  }));
+
+  render(React.createElement(AccountPage));
+  assert.ok(await screen.findByRole('heading', { name: accountText.title }));
+  assert.ok(await screen.findByText('account@example.com'));
+  assert.ok(await screen.findByText('Empleado'));
+  assert.ok(await screen.findByText('Analista'));
+  assert.ok(await screen.findByText(accountText.activeCompany));
+  assert.ok(await screen.findByText(accountText.platformOwner));
+  assert.equal(screen.queryByLabelText(accountText.currentPassword), null);
+  fireEvent.click(screen.getByRole('button', { name: accountText.security }));
+  assert.ok(await screen.findByText(accountText.passwordNotConfigured));
+});
+
+test('account page rejects mismatched password confirmation before submitting', async t => {
+  t.mock.method(authService, 'getAccountOverview', async () => ({
+    user: {
+      id: 'account-user',
+      name: 'Account User',
+      email: 'account@example.com',
+      provider: 'local',
+      emailVerified: true,
+      hasPassword: true,
+    },
+    memberships: [],
+    platformCapabilities: [],
+  }));
+  const changePassword = t.mock.method(authService, 'changePassword', async () => ({ ok: true }));
+  render(React.createElement(AccountPage));
+
+  fireEvent.click(await screen.findByRole('button', { name: accountText.security }));
+  assert.ok(await screen.findByText(passwordText.passwordHint));
+  const currentPassword = await screen.findByLabelText(accountText.currentPassword);
+  const newPassword = screen.getByLabelText(accountText.newPassword);
+  const confirmPassword = screen.getByLabelText(accountText.confirmPassword);
+  fireEvent.change(currentPassword, { target: { value: 'current-password' } });
+  fireEvent.change(newPassword, { target: { value: 'Q7!river-Lamp-84' } });
+  fireEvent.change(confirmPassword, { target: { value: 'Q7!river-Lamp-85' } });
+
+  assert.ok(await screen.findByText(accountText.passwordMismatch));
+  assert.equal(changePassword.mock.callCount(), 0);
+  assert.equal(screen.getByRole('button', { name: accountText.updatePassword }).disabled, true);
+});
+
+test('account page shows localized strength rules and blocks a weak password without native validation', async t => {
+  t.mock.method(authService, 'getAccountOverview', async () => ({
+    user: {
+      id: 'account-user',
+      name: 'Account User',
+      email: 'account@example.com',
+      provider: 'local',
+      emailVerified: true,
+      hasPassword: true,
+    },
+    memberships: [],
+    platformCapabilities: [],
+  }));
+  const changePassword = t.mock.method(authService, 'changePassword', async () => ({ ok: true }));
+  render(React.createElement(AccountPage));
+
+  fireEvent.click(await screen.findByRole('button', { name: accountText.security }));
+  const newPassword = screen.getByLabelText(accountText.newPassword);
+  const form = screen.getByRole('button', { name: accountText.updatePassword }).closest('form');
+  fireEvent.change(newPassword, { target: { value: '123' } });
+
+  assert.ok(await screen.findByText(passwordText.passwordRules.min_length));
+  assert.equal(form.noValidate, true);
+  assert.equal(screen.getByRole('button', { name: accountText.updatePassword }).disabled, true);
+  assert.equal(changePassword.mock.callCount(), 0);
+});
+
+test('account page saves the display name and refreshes the session-facing profile', async t => {
+  const overview = {
+    user: {
+      id: 'account-user',
+      name: 'Old Name',
+      email: 'account@example.com',
+      provider: 'local',
+      emailVerified: true,
+      hasPassword: true,
+    },
+    memberships: [],
+    platformCapabilities: [],
+  };
+  t.mock.method(authService, 'getAccountOverview', async () => overview);
+  const update = t.mock.method(authService, 'updateAccountName', async name => ({
+    ...overview,
+    user: { ...overview.user, name },
+  }));
+  const successToast = t.mock.method(toast, 'success', () => undefined);
+  render(React.createElement(AccountPage));
+
+  const nameInput = await screen.findByLabelText(accountText.name);
+  fireEvent.change(nameInput, { target: { value: 'New Name' } });
+  fireEvent.click(screen.getByRole('button', { name: accountText.saveName }));
+
+  await waitFor(() => assert.ok(
+    successToast.mock.calls.some(call => call.arguments[0] === accountText.nameUpdated)
+  ));
+  assert.equal(update.mock.calls[0].arguments[0], 'New Name');
+  assert.equal(screen.getByLabelText(accountText.name).value, 'New Name');
+});
+
+test('company profile input serializes the legacy business fields and validates fixed-width numbers', () => {
+  const profile = toCompanyBusinessProfileInput({
+    name: '  Negocio Central  ',
+    companyType: 'juridica',
+    phone: '22223333',
+    idNumber: '31011234',
+    economicActivity: '  Comercio  ',
+    provinceId: '1',
+    cantonId: '101',
+    districtId: '10101',
+  });
+  assert.deepEqual(profile, {
+    name: 'Negocio Central',
+    companyType: 'juridica',
+    phone: '22223333',
+    idNumber: '31011234',
+    economicActivity: 'Comercio',
+    geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+  });
+  assert.equal(toCompanyBusinessProfileInput({
+    name: 'Negocio Central',
+    companyType: 'juridica',
+    phone: '123',
+    idNumber: '31011234',
+    economicActivity: 'Comercio',
+    provinceId: '1',
+    cantonId: '101',
+    districtId: '10101',
+  }), null);
+});
+
+test('company creation uses one name for the company and its profile', async t => {
+  const create = t.mock.method(companies, 'addCompany', async payload => ({
+    id: 'created-company',
+    name: payload.name,
+    businesses: [],
+    externalDbs: [],
+  }));
+  const onCreated = t.mock.fn();
+  render(React.createElement(CreateCompanyDialog, {
+    open: true,
+    onOpenChange: () => {},
+    onCreated,
+  }));
+  assert.ok((await screen.findByRole('dialog')).classList.contains('general-modal-container'));
+
+  fireEvent.change(screen.getByLabelText(companyText.businessName), {
+    target: { value: 'Acme Comercial' },
+  });
+  const chooseOption = async (label, optionName) => {
+    const trigger = screen.getByRole('combobox', { name: label });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: optionName }));
+  };
+  await chooseOption(companyText.companyType, companyText.legalPerson);
+  fireEvent.change(screen.getByLabelText(companyText.phone), { target: { value: '22223333' } });
+  fireEvent.change(screen.getByLabelText(companyText.idNumber), { target: { value: '31011234' } });
+  fireEvent.change(screen.getByLabelText(companyText.economicActivity), {
+    target: { value: 'Comercio' },
+  });
+  await chooseOption(companyText.province, 'San José');
+  await chooseOption(companyText.canton, 'Central');
+  await chooseOption(companyText.district, 'Carmen');
+  fireEvent.click(screen.getByRole('button', { name: companyText.createCompany }));
+
+  await waitFor(() => assert.deepEqual(create.mock.calls[0].arguments[0], {
+    name: 'Acme Comercial',
+    business: {
+      name: 'Acme Comercial',
+      companyType: 'juridica',
+      phone: '22223333',
+      idNumber: '31011234',
+      economicActivity: 'Comercio',
+      geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+    },
+  }));
+  assert.equal(onCreated.mock.calls.length, 1);
+});
+
+test('company creation reports an invalid phone next to its field', async t => {
+  const create = t.mock.method(companies, 'addCompany', async () => {
+    throw new Error('company should not be created');
+  });
+  render(React.createElement(CreateCompanyDialog, {
+    open: true,
+    onOpenChange: () => {},
+    onCreated: () => {},
+  }));
+
+  const phone = screen.getByLabelText(companyText.phone);
+  fireEvent.change(phone, { target: { value: '2222333' } });
+  fireEvent.click(screen.getByRole('button', { name: companyText.createCompany }));
+
+  assert.ok(await screen.findByText(companyText.phoneInvalid));
+  assert.equal(phone.getAttribute('aria-invalid'), 'true');
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test('employee can read company profile fields but cannot edit them', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: {
+      id: 'employee',
+      name: 'Employee',
+      email: 'employee@example.com',
+      companyIds: ['company-a'],
+      provider: 'local',
+    },
+    expiresAt: 'employee-session',
+    provider: 'local',
+  };
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [{ resource: 'company_settings', action: 'read' }],
+  }));
+  t.mock.method(companies, 'getCompanyById', async id => ({
+    id,
+    name: 'Grupo Central',
+    businesses: [{
+      _id: 'business-a',
+      name: 'Negocio Central',
+      companyType: 'juridica',
+      phone: '22223333',
+      idNumber: '31011234',
+      economicActivity: 'Comercio',
+      geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+      roles: [],
+      accessibleTables: [],
+      recipes: [],
+      createdAt: new Date(),
+    }],
+    externalDbs: [],
+  }));
+
+  render(React.createElement(CompanyManagementPage));
+  assert.ok(await screen.findByText('Grupo Central'));
+  assert.equal(screen.getByLabelText(companyText.businessName).value, 'Negocio Central');
+  assert.equal(screen.getByLabelText(companyText.businessName).disabled, true);
+  assert.equal(screen.queryByRole('button', { name: companyText.save }), null);
+  assert.ok(await screen.findByText(companyText.readOnly));
+});
+
+test('company Admin updates the company name through its business profile', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  const company = {
+    id: 'company-a',
+    name: 'Grupo original',
+    businesses: [{
+      _id: 'business-a',
+      name: 'Negocio original',
+      companyType: 'juridica',
+      phone: '22223333',
+      idNumber: '31011234',
+      economicActivity: 'Comercio',
+      geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+      roles: [],
+      accessibleTables: [],
+      recipes: [],
+      createdAt: new Date(),
+    }],
+    externalDbs: [],
+  };
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [
+      { resource: 'company_settings', action: 'read' },
+      { resource: 'company_settings', action: 'update' },
+    ],
+  }));
+  t.mock.method(companies, 'getCompanyById', async () => company);
+  const update = t.mock.method(companies, 'updateCompanyProfile', async (_companyId, payload) => ({
+    ...company,
+    name: payload.name,
+    businesses: [{ ...company.businesses[0], ...payload.business }],
+  }));
+  const successToast = t.mock.method(toast, 'success', () => undefined);
+
+  render(React.createElement(CompanyManagementPage));
+  const businessName = await screen.findByLabelText(companyText.businessName);
+  fireEvent.change(businessName, { target: { value: 'Empresa actualizada' } });
+  fireEvent.click(screen.getByRole('button', { name: companyText.save }));
+
+  await waitFor(() => assert.ok(
+    successToast.mock.calls.some(call => call.arguments[0] === companyText.saved)
+  ));
+  assert.equal(update.mock.calls[0].arguments[0], 'company-a');
+  assert.deepEqual(update.mock.calls[0].arguments[1], {
+    name: 'Empresa actualizada',
+    business: {
+      name: 'Empresa actualizada',
+      companyType: 'juridica',
+      phone: '22223333',
+      idNumber: '31011234',
+      economicActivity: 'Comercio',
+      geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+    },
+  });
+});
+
+test('analyst cannot load company profile details', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: {
+      id: 'analyst',
+      name: 'Analyst',
+      email: 'analyst@example.com',
+      companyIds: ['company-a'],
+      provider: 'local',
+    },
+    expiresAt: 'analyst-session',
+    provider: 'local',
+  };
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [],
+  }));
+  const loadCompany = t.mock.method(companies, 'getCompanyById', async () => {
+    throw new Error('company details must remain unread');
+  });
+
+  render(React.createElement(CompanyManagementPage));
+  assert.ok(await screen.findByText(companyText.accessDenied));
+  assert.equal(loadCompany.mock.callCount(), 0);
+});
+
+test('platform company creator can open company creation in settings without an active company', async t => {
+  state.auth.selectedCompanyId = null;
+  state.auth.session = {
+    user: {
+      id: 'platform-owner',
+      name: 'Platform Owner',
+      email: 'owner@example.com',
+      companyIds: [],
+      provider: 'local',
+    },
+    expiresAt: 'platform-owner-session',
+    provider: 'local',
+  };
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [],
+  }));
+  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
+    capabilities: ['companies:create'],
+  }));
+
+  render(React.createElement(CompanyManagementPage));
+  fireEvent.click(await screen.findByRole('button', { name: companyText.createCompany }));
+  assert.ok(await screen.findByRole('dialog'));
+  assert.ok(screen.getByLabelText(companyText.businessName));
+});
+
 test('the roles heading and members follow the active company', async t => {
   state.auth.selectedCompanyId = 'company-a';
   t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
-  t.mock.method(authorization, 'getCompanyPermissions', async () => ({
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
     permissions: [{ resource: 'company_membership', action: 'read' }],
   }));
   t.mock.method(authorization, 'getCompanyRoles', async () => [{ key: 'employee', name: text.employeeRole }]);
@@ -186,7 +720,8 @@ test('an entrepreneur can only choose strictly lower roles in the change-role fo
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ];
   t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
-  t.mock.method(authorization, 'getCompanyPermissions', async () => ({
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
     permissions: [
       { resource: 'company_membership', action: 'read' },
       { resource: 'company_membership', action: 'update' },
@@ -223,7 +758,8 @@ test('role management leaves account creation and company linking to user manage
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ];
   t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['users:manage'] }));
-  t.mock.method(authorization, 'getCompanyPermissions', async () => ({
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
     permissions: [
       { resource: 'company_membership', action: 'read' },
       { resource: 'company_membership', action: 'create' },
@@ -256,7 +792,8 @@ test('removing a company role asks for confirmation before revoking only that me
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ];
   let membershipRemoved = false;
-  t.mock.method(authorization, 'getCompanyPermissions', async () => ({
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
     permissions: [
       { resource: 'company_membership', action: 'read' },
       { resource: 'company_membership', action: 'delete' },
@@ -273,6 +810,7 @@ test('removing a company role asks for confirmation before revoking only that me
   const remove = t.mock.method(authorization, 'removeCompanyAssignment', async () => {
     membershipRemoved = true;
   });
+  const successToast = t.mock.method(toast, 'success', () => undefined);
 
   render(React.createElement(RolesPage));
   assert.ok(await screen.findByText('Existing Member'));
@@ -289,16 +827,48 @@ test('removing a company role asks for confirmation before revoking only that me
   await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
   await waitFor(() => assert.equal(screen.queryByRole('dialog'), null));
   assert.deepEqual(remove.mock.calls[0].arguments, ['company-a', 'member']);
-  assert.ok(await screen.findByText(roleText.companyMemberAccessRemoved('Existing Member', 'Company A')));
+  assert.ok(successToast.mock.calls.some(call =>
+    call.arguments[0] === roleText.companyMemberAccessRemoved('Existing Member', 'Company A')
+  ));
   assert.equal(screen.queryByText('Existing Member'), null);
 });
 
-test('permission matrix paginates roles and shows paginated grant diffs in history', async t => {
+test('permission matrix is unavailable to policy managers without platform-owner access', async t => {
+  const matrixText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
+  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
+    capabilities: ['policy:manage'],
+  }));
+  const loadPolicy = t.mock.method(authorization, 'getAuthorizationPolicy', async () => {
+    throw new Error('company policy should not load');
+  });
+
+  render(React.createElement(MatrixPage));
+
+  assert.ok(await screen.findByText(matrixText.denied));
+  assert.equal(loadPolicy.mock.callCount(), 0);
+});
+
+test('permission matrix lists roles and edits a selected role while history remains paginated', async t => {
   const matrixText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
   const locale = require('../src/i18n').getLocaleTexts();
+  const accountText = locale.pages.account;
   const roleRead = { roleKey: 'admin', resourceKey: 'report', actionKey: 'read' };
   const entrepreneurRead = { roleKey: 'client', resourceKey: 'report', actionKey: 'read' };
   const entrepreneurRun = { roleKey: 'client', resourceKey: 'report', actionKey: 'run' };
+  const analystTemplateCreate = {
+    roleKey: 'analyst',
+    resourceKey: 'report_template',
+    actionKey: 'create',
+  };
+  const roles = [
+    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
+    { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+  ];
+  const catalog = [
+    { resourceKey: 'report', actions: ['read', 'run'] },
+    { resourceKey: 'report_template', actions: ['create'] },
+  ];
   const history = [
     { revision: 8, grants: [roleRead, entrepreneurRead, entrepreneurRun], actorId: 'user-id', createdAt: '2026-11-23T12:00:00.000Z' },
     { revision: 7, grants: [roleRead, entrepreneurRead], actorId: 'system:change', createdAt: '2026-11-22T12:00:00.000Z' },
@@ -307,69 +877,111 @@ test('permission matrix paginates roles and shows paginated grant diffs in histo
     { revision: 4, grants: [roleRead], actorId: 'user-id', createdAt: '2026-11-19T12:00:00.000Z' },
     { revision: 3, grants: [], actorId: 'system', createdAt: '2026-11-18T12:00:00.000Z' },
   ];
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['policy:manage'] }));
+  let updatedHistory = history;
+  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
+    capabilities: ['policy:manage', 'memberships:manage:any_company'],
+  }));
   t.mock.method(authorization, 'getAuthorizationPolicy', async () => ({
     revision: 8,
-    roles: [
-      { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
-      { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
-      { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
-    ],
-    catalog: [
-      { resourceKey: 'report', actions: ['read', 'run'] },
-      { resourceKey: 'report_template', actions: ['create'] },
-    ],
+    roles,
+    catalog,
     grants: history[0].grants,
     history,
   }));
+  const updatePolicy = t.mock.method(authorization, 'updateAuthorizationPolicy', async payload => {
+    updatedHistory = [
+      {
+        revision: 9,
+        grants: payload.grants,
+        actorId: 'user-id',
+        createdAt: '2026-11-23T13:00:00.000Z',
+      },
+      ...history,
+    ];
+    return {
+      revision: 9,
+      roles,
+      catalog,
+      grants: payload.grants,
+      history: updatedHistory,
+    };
+  });
   const restorePolicy = t.mock.method(authorization, 'restoreAuthorizationPolicy', async () => ({
-    revision: 9,
-    roles: [
-      { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
-      { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
-      { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
-    ],
-    catalog: [
-      { resourceKey: 'report', actions: ['read', 'run'] },
-      { resourceKey: 'report_template', actions: ['create'] },
-    ],
+    revision: 10,
+    roles,
+    catalog,
     grants: history[5].grants,
     history: [
-      { ...history[0], revision: 9, createdAt: '2026-11-23T13:00:00.000Z' },
-      ...history,
+      {
+        revision: 10,
+        grants: history[5].grants,
+        actorId: 'user-id',
+        createdAt: '2026-11-23T14:00:00.000Z',
+      },
+      ...updatedHistory,
     ],
   }));
+  const successToast = t.mock.method(toast, 'success', () => undefined);
 
   render(React.createElement(MatrixPage));
-  assert.ok(await screen.findByRole('heading', { name: matrixText.rolePageTitle('Admin') }));
-  fireEvent.click(screen.getByRole('link', { name: locale.common.next }));
-  assert.ok(await screen.findByRole('heading', { name: matrixText.rolePageTitle('Empresario') }));
-  fireEvent.click(screen.getByRole('link', { name: locale.common.next }));
-  assert.ok(await screen.findByRole('heading', { name: matrixText.rolePageTitle('Analista') }));
-  const analystTemplateGrant = screen.getByRole('checkbox', {
+  assert.ok(await screen.findByRole('heading', { name: matrixText.companyRoleListTitle }));
+  const platformRoleName = accountText.platformOwner;
+  const platformRow = screen.getByRole('row', { name: new RegExp(platformRoleName) });
+  assert.ok(within(platformRow).getByText(matrixText.platformRoleScope));
+  fireEvent.click(within(platformRow).getByRole('button', {
+    name: matrixText.viewPermissionsFor(platformRoleName),
+  }));
+  const platformDialog = within(await screen.findByRole('dialog', {
+    name: matrixText.platformRolePermissionsTitle,
+  }));
+  assert.ok(platformDialog.getByText(accountText.manageUsers));
+  assert.ok(platformDialog.getByText(accountText.managePolicy));
+  assert.ok(platformDialog.getByText(accountText.createCompanies));
+  assert.ok(platformDialog.getByText(accountText.manageAnyMemberships));
+  assert.equal(platformDialog.queryAllByRole('checkbox').length, 0);
+  fireEvent.click(platformDialog.getAllByRole('button', { name: locale.common.close })[0]);
+
+  const analystRow = screen.getByRole('row', { name: /Analista/ });
+  fireEvent.click(within(analystRow).getByRole('button', {
+    name: matrixText.editRolePermissionsFor('Analista'),
+  }));
+  const editor = within(await screen.findByRole('dialog', {
+    name: matrixText.editRolePermissionsTitle('Analista'),
+  }));
+  const analystTemplateGrant = editor.getByRole('checkbox', {
     name: `Analista: ${matrixText.resources.report_template} — ${matrixText.actions.create}`,
   });
   assert.equal(analystTemplateGrant.disabled, false);
   fireEvent.click(analystTemplateGrant);
   assert.equal(analystTemplateGrant.checked, true);
-  fireEvent.click(analystTemplateGrant);
-  assert.equal(analystTemplateGrant.checked, false);
+  fireEvent.click(editor.getByRole('button', { name: matrixText.saveRolePermissions }));
+  await waitFor(() => assert.equal(updatePolicy.mock.callCount(), 1));
+  assert.deepEqual(updatePolicy.mock.calls[0].arguments[0], {
+    expectedRevision: 8,
+    grants: [...history[0].grants, analystTemplateCreate],
+  });
+  await waitFor(() => assert.ok(
+    successToast.mock.calls.some(call => call.arguments[0] === matrixText.matrixSaved)
+  ));
 
   fireEvent.click(screen.getByRole('button', { name: matrixText.openRevisionHistory }));
-  const dialog = within(await screen.findByRole('dialog'));
+  const dialog = within(await screen.findByRole('dialog', { name: matrixText.revisionHistory }));
   assert.ok(dialog.getByText('Empresario · Reportes · Ejecutar'));
   assert.ok(dialog.getAllByText(matrixText.historyAdded).length > 0);
   assert.equal(dialog.getAllByRole('article').length, 5);
   fireEvent.click(dialog.getByRole('link', { name: locale.common.next }));
-  await waitFor(() => assert.equal(dialog.getAllByRole('article').length, 1));
-  assert.ok(dialog.getByText(matrixText.revisionLabel(3)));
-  fireEvent.click(dialog.getByRole('button', { name: matrixText.restoreRevision }));
+  await waitFor(() => assert.equal(dialog.getAllByRole('article').length, 2));
+  const revisionThree = dialog.getAllByRole('article').find(article =>
+    article.textContent.includes(matrixText.revisionLabel(3))
+  );
+  assert.ok(revisionThree);
+  fireEvent.click(within(revisionThree).getByRole('button', { name: matrixText.restoreRevision }));
   const confirmation = within(await screen.findByRole('dialog', { name: matrixText.confirmRestoreTitle }));
   assert.ok(confirmation.getByRole('heading', { name: matrixText.confirmRestoreTitle }));
   fireEvent.click(confirmation.getByRole('button', { name: matrixText.restoreRevision }));
   await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
   await waitFor(() => assert.equal(screen.queryByRole('dialog'), null), { timeout: 3000 });
-  assert.deepEqual(restorePolicy.mock.calls[0].arguments, [3, 8]);
+  assert.deepEqual(restorePolicy.mock.calls[0].arguments, [3, 9]);
 });
 
 test('report template deletion is disabled without its permission', async () => {
@@ -466,7 +1078,11 @@ test('saved report download and deletion are disabled without their permissions'
 
 test('report export, template creation and saved report creation are disabled without grants', async t => {
   state.auth.selectedCompanyId = 'company-a';
-  state.auth.session = { user: { id: 'analyst', companyIds: ['company-a'] } };
+  state.auth.session = {
+    user: { id: 'analyst', companyIds: ['company-a'] },
+    expiresAt: 'session-a',
+    provider: 'local',
+  };
   state.dataSources = {
     items: [{
       id: 'source-1',
@@ -553,4 +1169,95 @@ test('report export, template creation and saved report creation are disabled wi
       .getAttribute('aria-disabled'),
     'true'
   );
+});
+
+test('late permissions from the previous company and session cannot enable report controls', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'analyst-a', companyIds: ['company-a'] },
+    expiresAt: 'session-a',
+    provider: 'local',
+  };
+  state.dataSources = {
+    items: [{
+      id: 'source-b',
+      name: 'Fuente B',
+      companyId: 'company-b',
+      typeOfOrigin: 1,
+      tables: [],
+    }],
+    loading: false,
+  };
+  const pending = new Map();
+  t.mock.method(authorization, 'getCompanyPermissions', companyId => {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    pending.set(companyId, { promise, resolve });
+    return promise;
+  });
+  const view = render(React.createElement(ReportViewer, {
+    labels: reportText,
+    reportAliases: {},
+    commonLabels: {
+      ...locale.common,
+      boolTrue: locale.pages.dataViewer.boolTrue,
+      boolFalse: locale.pages.dataViewer.boolFalse,
+    },
+    icon: Users,
+    idPrefix: 'report-permissions-race-test',
+    createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport: async () => ({
+      data: [],
+      summary: null,
+      pagination: { page: 1, pageSize: 0, totalItems: 0, totalPages: 0 },
+    }),
+  }));
+
+  await waitFor(() => assert.equal(pending.has('company-a'), true));
+  state.auth.selectedCompanyId = 'company-b';
+  state.auth.session = {
+    user: { id: 'analyst-b', companyIds: ['company-b'] },
+    expiresAt: 'session-b',
+    provider: 'local',
+  };
+  view.rerender(React.createElement(ReportViewer, {
+    labels: reportText,
+    reportAliases: {},
+    commonLabels: {
+      ...locale.common,
+      boolTrue: locale.pages.dataViewer.boolTrue,
+      boolFalse: locale.pages.dataViewer.boolFalse,
+    },
+    icon: Users,
+    idPrefix: 'report-permissions-race-test',
+    createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport: async () => ({
+      data: [],
+      summary: null,
+      pagination: { page: 1, pageSize: 0, totalItems: 0, totalPages: 0 },
+    }),
+  }));
+  await waitFor(() => assert.equal(pending.has('company-b'), true));
+
+  await act(async () => {
+    pending.get('company-b').resolve({
+      companyId: 'company-b',
+      permissions: [],
+    });
+    await pending.get('company-b').promise;
+  });
+  await act(async () => {
+    pending.get('company-a').resolve({
+      companyId: 'company-a',
+      permissions: [
+        { resource: 'report', action: 'read' },
+        { resource: 'report', action: 'run' },
+        { resource: 'report', action: 'export' },
+      ],
+    });
+    await pending.get('company-a').promise;
+  });
+
+  const sourceTrigger = screen.getByRole('combobox', { name: reportText.selectSource });
+  assert.equal(sourceTrigger.disabled, true);
 });

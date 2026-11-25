@@ -4,7 +4,11 @@ import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiFetch } from '@/api/apiClient';
 import { AUTH_GOOGLE_CALLBACK_PATH } from '@/config/api';
+import { LoadingState } from '@/components/ui/loading-state';
+import { getLocaleTexts } from '@/i18n';
 import type { LoginResponse } from '@ikxvxn/databi-sharedtypes';
+
+const loadingText = getLocaleTexts().pages.login.googleConnecting;
 
 /**
  * Componente que maneja la lógica de callback de Google
@@ -59,7 +63,7 @@ function GoogleCallbackContent() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#071528]">
-      <p className="text-white/60 text-sm animate-pulse">Autenticando con Google…</p>
+      <LoadingState label={loadingText} className="text-white/70" />
     </div>
   );
 }
@@ -75,7 +79,7 @@ export default function GoogleCallbackPage() {
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-[#071528]">
-          <p className="text-white/60 text-sm animate-pulse">Cargando…</p>
+          <LoadingState label={loadingText} className="text-white/70" />
         </div>
       }
     >

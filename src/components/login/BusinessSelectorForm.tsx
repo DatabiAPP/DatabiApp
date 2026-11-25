@@ -3,13 +3,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { selectCurrentUser, setSelectedCompany } from '@/store/authSlice';
-import { getCompanies, addCompany } from '@/api/companyService';
+import { selectCurrentUser, setSelectedCompany, setSession } from '@/store/authSlice';
+import { getSession } from '@/api/authService';
+import { getCompanies } from '@/api/companyService';
 import { getPlatformCapabilities } from '@/api/authorizationService';
-import type { ICompany } from '@ikxvxn/databi-sharedtypes';
+import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
+import type { CompanySummary, ICompany } from '@ikxvxn/databi-sharedtypes';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { Input } from '@/components/ui/input';
 import { cn, getEntityId, saveCurrentCompanyId } from '@/lib/utils';
 import { getLocaleTexts } from '@/i18n';
 import { Briefcase, Plus } from 'lucide-react';
@@ -22,7 +23,7 @@ export default function BusinessSelectorForm() {
   const router = useRouter();
   const user = useAppSelector(selectCurrentUser);
 
-  const [companies, setCompanies] = useState<ICompany[]>([]);
+  const [companies, setCompanies] = useState<CompanySummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,9 +31,7 @@ export default function BusinessSelectorForm() {
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [capabilityError, setCapabilityError] = useState<string | null>(null);
 
-  const [newCompanyName, setNewCompanyName] = useState('');
   const [showCreateCompanyForm, setShowCreateCompanyForm] = useState(false);
-  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,6 +60,7 @@ export default function BusinessSelectorForm() {
     }
     if (!user?.companyIds?.length) {
       setCompanies([]);
+      setShowCreateCompanyForm(canCreateCompany);
       setLoading(false);
       return;
     }
@@ -76,6 +76,7 @@ export default function BusinessSelectorForm() {
     try {
       const data = await getCompanies(user.companyIds);
       setCompanies(data);
+      if (data.length === 0 && canCreateCompany) setShowCreateCompanyForm(true);
       if (data.length === 1) setSelectedId(getEntityId(data[0]));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error al cargar los negocios');
@@ -95,32 +96,32 @@ export default function BusinessSelectorForm() {
     router.push('/inicio');
   }, [selectedId, dispatch, router]);
 
-  const handleCreateCompany = useCallback(async () => {
-    if (!newCompanyName.trim()) return;
-    setCreating(true);
-    setError(null);
-    try {
-      const created = await addCompany(newCompanyName.trim());
-      setNewCompanyName('');
-      const createdId = getEntityId(created);
-      if (!createdId) throw new Error(t.companyIdMissing);
-
-      // Si era su primera empresa, seleccionarla y entrar al dashboard.
-      if (companies.length === 0) {
-        saveCurrentCompanyId(createdId);
-        dispatch(setSelectedCompany(createdId));
-        router.push('/inicio');
-        return;
-      }
-
-      setCompanies((prev) => [...prev, created]);
-      setShowCreateCompanyForm(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error al crear negocio');
-    } finally {
-      setCreating(false);
+  const handleCompanyCreated = useCallback(async (created: ICompany) => {
+    const createdId = getEntityId(created);
+    if (!createdId) {
+      setError(t.companyIdMissing);
+      return;
     }
-  }, [newCompanyName, companies.length, dispatch, router]);
+
+    setCompanies(current => [
+      ...current.filter(company => getEntityId(company) !== createdId),
+      { id: createdId, name: created.name },
+    ]);
+    setSelectedId(createdId);
+    saveCurrentCompanyId(createdId);
+    dispatch(setSelectedCompany(createdId));
+    setShowCreateCompanyForm(false);
+
+    try {
+      const refreshed = await getSession();
+      if (refreshed?.session) dispatch(setSession(refreshed.session));
+      else setError(t.sessionRefreshError);
+    } catch {
+      setError(t.sessionRefreshError);
+    }
+
+    if (companies.length === 0) router.push('/inicio');
+  }, [companies.length, dispatch, router]);
 
   return (
     <div className="flex flex-1 flex-col justify-center m-4">
@@ -131,39 +132,7 @@ export default function BusinessSelectorForm() {
           <p className="text-white text-sm mt-3 leading-relaxed min-h-[3rem]">{t.subtitle}</p>
         </div>
 
-        {canCreateCompany && !loading && (companies.length === 0 || showCreateCompanyForm) ? (
-          <div className="mb-6 flex gap-2">
-            <Input
-              placeholder={t.companyName}
-              className="auth-input flex-1"
-              value={newCompanyName}
-              onChange={(e) => setNewCompanyName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleCreateCompany()}
-              disabled={creating}
-            />
-            <Button
-              type="button"
-              className="btn-secondary"
-              onClick={handleCreateCompany}
-              disabled={!newCompanyName.trim() || creating}
-            >
-              {creating ? <Spinner className="size-4" /> : <Plus className="size-4" />}
-            </Button>
-            {companies.length > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setShowCreateCompanyForm(false);
-                  setNewCompanyName('');
-                }}
-                disabled={creating}
-              >
-                {t.cancelCreateCompany}
-              </Button>
-            ) : null}
-          </div>
-        ) : canCreateCompany && !loading ? (
+        {canCreateCompany && !loading && !showCreateCompanyForm ? (
           <div className="mb-6">
             <Button
               type="button"
@@ -175,6 +144,11 @@ export default function BusinessSelectorForm() {
             </Button>
           </div>
         ) : null}
+        <CreateCompanyDialog
+          open={showCreateCompanyForm && canCreateCompany && !loading}
+          onOpenChange={setShowCreateCompanyForm}
+          onCreated={handleCompanyCreated}
+        />
 
         {/* Contenido principal */}
         <div className="flex-1">

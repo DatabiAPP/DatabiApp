@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Download, Eye, Trash2 } from 'lucide-react';
 import { ActionButton } from '@/components/ui/action-button';
+import { LoadingState } from '@/components/ui/loading-state';
 import { DataPagination } from '@/components/dataPagination';
 import type { ReportSnapshot } from '@/api/reportServices';
 import ReportFilePreviewDialog, {
@@ -76,7 +77,7 @@ export default function ReportFilesList({
   }, [newestId]);
 
   if (loading && snapshots.length === 0) {
-    return <p className="p-4 text-sm text-muted-foreground">{labels.loading}</p>;
+    return <LoadingState label={labels.loading} className="p-4" />;
   }
   if (snapshots.length === 0) {
     return <p className="p-4 text-sm text-muted-foreground">{labels.empty}</p>;

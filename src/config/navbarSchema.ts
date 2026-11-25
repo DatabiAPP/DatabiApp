@@ -9,6 +9,7 @@ import {
 export const CONFIGURATION_CENTER_BASE_PATH = '/centro-de-ajustes';
 export const REPORTS_PATH = '/reportes';
 export const DATA_VIEWER_PATH = '/visor-datos';
+export const ACCOUNT_PATH = '/cuenta';
 
 export type NavbarLocaleItem = {
   key: string;
@@ -37,7 +38,7 @@ export const navbarSchema = {
   ],
 
   userMenu: [
-    { key: 'account', href: '/', icon: UserPen },
+    { key: 'account', href: ACCOUNT_PATH, icon: UserPen },
     { key: 'logout', href: '/', icon: LogOut },
   ],
 };

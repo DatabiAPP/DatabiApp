@@ -12,69 +12,85 @@ import { getLocaleTexts } from '@/i18n';
 import Link from 'next/link';
 import { Cog } from 'lucide-react';
 import { useAppSelector } from '@/hooks/useStore';
-import { selectCurrentCompanyId } from '@/store/authSlice';
-import { getCompanyPermissions, getPlatformCapabilities } from '@/api/authorizationService';
-import type {
-  CompanyPermissionsResponse,
-  PlatformCapabilitiesResponse,
-} from '@ikxvxn/databi-sharedtypes';
+import { getPlatformCapabilities } from '@/api/authorizationService';
+import type { PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 
 export default function CentroDeAjustesPage() {
   const locale = getLocaleTexts();
   const pageConfig = locale.pages.configurationCenter;
   const cardsConfig = locale.configurationCenter;
-  const companyId = useAppSelector(selectCurrentCompanyId);
-  const [capabilities, setCapabilities] = useState<PlatformCapabilitiesResponse | null>(null);
-  const [permissions, setPermissions] = useState<CompanyPermissionsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const session = useAppSelector(state => state.auth.session);
+  const userId = session?.user.id ?? null;
+  const sessionKey = session?.expiresAt ?? null;
+  const [capabilityState, setCapabilityState] = useState<{
+    sessionKey: string;
+    userId: string;
+    capabilities: PlatformCapabilitiesResponse;
+    error: boolean;
+  } | null>(null);
+  const currentCapabilityState =
+    capabilityState?.sessionKey === sessionKey && capabilityState.userId === userId
+      ? capabilityState
+      : null;
+  const capabilities = currentCapabilityState?.capabilities ?? null;
+  const loading =
+    !userId || currentCapabilityState === null || permissionsStatus === 'loading';
+  const loadError =
+    (currentCapabilityState?.error ?? false) || permissionsStatus === 'error';
 
   useEffect(() => {
+    if (!userId || !sessionKey) {
+      setCapabilityState(null);
+      return;
+    }
     const controller = new AbortController();
-    setLoading(true);
-    setLoadError(false);
-    const companyRequest = companyId
-      ? getCompanyPermissions(companyId, controller.signal).catch(() => null)
-      : Promise.resolve(null);
-    Promise.all([getPlatformCapabilities(controller.signal), companyRequest])
-      .then(([platform, company]) => {
+    getPlatformCapabilities(controller.signal)
+      .then(platform => {
         if (controller.signal.aborted) return;
-        setCapabilities(platform);
-        setPermissions(company);
+        setCapabilityState({
+          sessionKey,
+          userId,
+          capabilities: platform,
+          error: false,
+        });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setLoadError(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setCapabilityState({
+            sessionKey,
+            userId,
+            capabilities: { capabilities: [] },
+            error: true,
+          });
+        }
       });
     return () => controller.abort();
-  }, [companyId]);
+  }, [sessionKey, userId]);
 
   const canShowItem = (key: string) => {
     if (key === 'userManagement') return capabilities?.capabilities.includes('users:manage') ?? false;
     if (key === 'userRoles') {
-      return (
-        (permissions?.permissions.some(
-          permission =>
-            permission.resource === 'company_membership' &&
-            permission.action === 'read'
-        ) ?? false)
-      );
+      return hasPermission('company_membership', 'read');
     }
     if (key === 'permissionMatrix') {
-      return capabilities?.capabilities.includes('policy:manage') ?? false;
+      return (
+        capabilities?.capabilities.includes('policy:manage') === true &&
+        capabilities.capabilities.includes('memberships:manage:any_company')
+      );
+    }
+    if (key === 'companyManagement') {
+      return (
+        hasPermission('company_settings', 'read') ||
+        (capabilities?.capabilities.includes('companies:create') ?? false)
+      );
     }
     if (key === 'dataSources') {
-      return permissions?.permissions.some(
-        permission => permission.resource === 'data_source' && permission.action === 'create'
-      ) ?? false;
+      return hasPermission('data_source', 'create');
     }
     if (key === 'parameters') {
-      return permissions?.permissions.some(
-        permission =>
-          permission.resource === 'virtual_parameter' && permission.action === 'read'
-      ) ?? false;
+      return hasPermission('virtual_parameter', 'read');
     }
     return true;
   };

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   deleteManagedUser,
   getManagedUsersPage,
@@ -12,7 +13,9 @@ import { ApiError } from '@/api/apiClient';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import CreateCompanyUserModal from '@/components/appModals/CreateCompanyUserModal';
 import ManageUserCompaniesModal from '@/components/appModals/ManageUserCompaniesModal';
+import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Button } from '@/components/ui/button';
+import { LoadingState } from '@/components/ui/loading-state';
 import { DataPagination } from '@/components/dataPagination';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -45,7 +48,6 @@ export default function GestionDeUsuariosPage() {
   });
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersLoadError, setUsersLoadError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [targetCompanyId, setTargetCompanyId] = useState<string | null>(null);
   const [userToDelete, setUserToDelete] = useState<ManagedUser | null>(null);
   const [userToManage, setUserToManage] = useState<ManagedUser | null>(null);
@@ -81,7 +83,7 @@ export default function GestionDeUsuariosPage() {
 
   const onCreated = async (created: ManagedUser) => {
     setTargetCompanyId(null);
-    setSuccess(created.emailVerified ? text.userCreated : text.userCreatedPending);
+    toast.success(created.emailVerified ? text.userCreated : text.userCreatedPending);
     try {
       await loadUsers(1);
     } catch {
@@ -102,7 +104,7 @@ export default function GestionDeUsuariosPage() {
     setDeleteError(null);
     try {
       await deleteManagedUser(userToDelete.id);
-      setSuccess(text.userDeleted);
+      toast.success(text.userDeleted);
       await loadUsers(usersPage.pagination.page);
       return true;
     } catch (requestError: unknown) {
@@ -111,7 +113,7 @@ export default function GestionDeUsuariosPage() {
     }
   };
 
-  if (access === 'loading') return <p className="p-6">{text.loading}</p>;
+  if (access === 'loading') return <LoadingState label={text.loading} className="p-6" />;
   if (access === 'denied') return <p role="alert" className="p-6">{text.denied}</p>;
   if (access === 'error') return <p role="alert" className="p-6">{text.loadError}</p>;
 
@@ -125,34 +127,46 @@ export default function GestionDeUsuariosPage() {
           disabled={!activeCompanyId}
           onClick={() => {
             if (!activeCompanyId) return;
-            setSuccess(null);
             setTargetCompanyId(activeCompanyId);
           }}
         >
           {text.createUser}
         </Button>
       </div>
-      {success ? <p role="status" className="text-sm text-green-700">{success}</p> : null}
-
       <section className="grid w-full gap-3">
         <h2 className="text-lg font-semibold">{text.usersList}</h2>
-        {loadingUsers ? <p>{text.loading}</p> : null}
-        {usersLoadError ? <p role="alert" className="text-sm text-destructive">{usersLoadError}</p> : null}
+        {loadingUsers ? <LoadingState label={text.loadingUsers} className="py-2" /> : null}
+        {usersLoadError ? (
+          <DismissibleNotice
+            variant="error"
+            closeLabel={common.close}
+            onDismiss={() => setUsersLoadError(null)}
+          >
+            {usersLoadError}
+          </DismissibleNotice>
+        ) : null}
         {!loadingUsers && usersPage.data.length === 0 ? (
           <p className="text-sm text-muted-foreground">{text.noUsers}</p>
         ) : null}
         {usersPage.data.length > 0 ? (
           <Table
-            containerClassName="w-full overflow-x-auto rounded-lg border bg-card"
-            className="h-auto min-w-[960px] text-sm"
+            containerClassName="min-h-0 max-h-[60vh] w-full overflow-auto rounded-lg border bg-card [scrollbar-gutter:stable]"
+            className="h-auto min-w-[980px] table-fixed text-sm"
           >
-            <TableHeader className="bg-muted/50">
+            <colgroup>
+              <col style={{ width: '150px' }} />
+              <col style={{ width: '210px' }} />
+              <col style={{ width: '260px' }} />
+              <col style={{ width: '140px' }} />
+              <col style={{ width: '220px' }} />
+            </colgroup>
+            <TableHeader className="bg-muted/50 [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
               <TableRow>
-                <TableHead className="h-11 w-[17%] px-4">{text.name}</TableHead>
-                <TableHead className="h-11 w-[25%] px-4">{text.email}</TableHead>
-                <TableHead className="h-11 w-[24%] px-4">{text.userCompanies}</TableHead>
-                <TableHead className="h-11 w-[12%] px-4">{text.userStatus}</TableHead>
-                <TableHead className="h-11 w-[22%] px-4 text-right">
+                <TableHead className="h-11 px-4">{text.name}</TableHead>
+                <TableHead className="h-11 px-4">{text.email}</TableHead>
+                <TableHead className="h-11 px-4">{text.userCompanies}</TableHead>
+                <TableHead className="h-11 px-4">{text.userStatus}</TableHead>
+                <TableHead className="h-11 px-4 text-right">
                   <span className="sr-only">{text.userActions}</span>
                 </TableHead>
               </TableRow>
@@ -188,34 +202,38 @@ export default function GestionDeUsuariosPage() {
                   </TableCell>
                   <TableCell className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="gap-2"
-                        aria-label={`${text.manageUserCompanies}: ${user.name}`}
-                        onClick={() => setUserToManage(user)}
-                      >
-                        <Building2 className="size-4" aria-hidden="true" />
-                        {text.manageUserCompanies}
-                      </Button>
                       {user.id === currentUserId ? (
-                        <span className="text-xs text-muted-foreground">{text.currentUser}</span>
+                        <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                          {text.currentUser}
+                        </span>
                       ) : (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          aria-label={`${text.deleteUser}: ${user.name}`}
-                          title={text.deleteUser}
-                          onClick={() => {
-                            setDeleteError(null);
-                            setUserToDelete(user);
-                          }}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-2"
+                            aria-label={`${text.manageUserCompanies}: ${user.name}`}
+                            onClick={() => setUserToManage(user)}
+                          >
+                            <Building2 className="size-4" aria-hidden="true" />
+                            {text.manageUserCompanies}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            aria-label={`${text.deleteUser}: ${user.name}`}
+                            title={text.deleteUser}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setUserToDelete(user);
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        </>
                       )}
                     </div>
                   </TableCell>
@@ -275,7 +293,15 @@ export default function GestionDeUsuariosPage() {
         cancelText={common.cancel}
         onConfirm={confirmDeleteUser}
       >
-        {deleteError ? <p role="alert" className="text-sm text-destructive">{deleteError}</p> : null}
+        {deleteError ? (
+          <DismissibleNotice
+            variant="error"
+            closeLabel={common.close}
+            onDismiss={() => setDeleteError(null)}
+          >
+            {deleteError}
+          </DismissibleNotice>
+        ) : null}
       </ConfirmModal>
     </div>
   );

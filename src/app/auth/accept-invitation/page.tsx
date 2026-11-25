@@ -6,6 +6,7 @@ import { CheckCircle2, Eye, EyeOff, MailWarning } from 'lucide-react';
 import { acceptInvitation } from '@/api/authService';
 import { ApiError } from '@/api/apiClient';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import PasswordStrengthMeter from '@/components/login/PasswordStrengthMeter';
 import { checkPassword, passwordStrength } from '@/lib/passwordPolicy';
 import { validatePasswordMatch } from '@/app/validators/fieldValidation';
@@ -115,7 +116,13 @@ export default function AcceptInvitationPage() {
             {(mismatch || formError) ? (
               <p className="auth-hint-error-text text-sm" role="alert">{mismatch ?? formError}</p>
             ) : null}
-            <button type="submit" className="btn-primary w-full" disabled={!canSubmit}>
+            <button
+              type="submit"
+              className="btn-primary w-full"
+              disabled={!canSubmit}
+              aria-busy={submitting}
+            >
+              {submitting ? <Spinner aria-hidden="true" /> : null}
               {submitting ? text.submitting : text.submit}
             </button>
           </form>

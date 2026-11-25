@@ -1,4 +1,5 @@
 import {
+  Building2,
   Database,
   Sliders,
   Users,
@@ -18,6 +19,11 @@ export type ConfigurationCenterItem = {
 };
 
 export const configurationCenterSchema: ConfigurationCenterItem[] = [
+  {
+    key: 'companyManagement',
+    icon: Building2,
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/gestion-de-empresas`,
+  },
   {
     key: 'dataSources',
     icon: Database,

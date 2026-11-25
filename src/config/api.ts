@@ -47,6 +47,8 @@ export const AUTH_ACCEPT_INVITATION_PATH = `${AUTH_PATH}/accept-invitation`;
 export const AUTH_RESEND_VERIFICATION_PATH = `${AUTH_PATH}/resend-verification`;
 export const AUTH_FORGOT_PASSWORD_PATH = `${AUTH_PATH}/forgot-password`;
 export const AUTH_RESET_PASSWORD_PATH = `${AUTH_PATH}/reset-password`;
+export const AUTH_ACCOUNT_PATH = `${AUTH_PATH}/account`;
+export const AUTH_CHANGE_PASSWORD_PATH = `${AUTH_PATH}/change-password`;
 export const AUTH_SESSION_PATH = `${AUTH_PATH}/session`;
 export const AUTH_LOGOUT_PATH = `${AUTH_PATH}/logout`;
 

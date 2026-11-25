@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import {
   getAuthorizationPolicy,
   getPlatformCapabilities,
@@ -10,7 +11,10 @@ import {
 import { ApiError } from '@/api/apiClient';
 import { DataPagination } from '@/components/dataPagination';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
+import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Button } from '@/components/ui/button';
+import { LoadingState } from '@/components/ui/loading-state';
+import { Spinner } from '@/components/ui/spinner';
 import {
   Dialog,
   DialogContent,
@@ -25,23 +29,32 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type {
   AuthorizationGrant,
   AuthorizationPolicyResponse,
+  PlatformCapability,
 } from '@ikxvxn/databi-sharedtypes';
 
 const LOCKED_RESOURCES = new Set(['company_settings']);
 const HISTORY_PAGE_SIZE = 5;
+const PLATFORM_CAPABILITY_KEYS = [
+  'users:manage',
+  'policy:manage',
+  'companies:create',
+  'memberships:manage:any_company',
+] satisfies readonly PlatformCapability[];
 
 const grantKey = (grant: AuthorizationGrant) =>
   `${grant.roleKey}:${grant.resourceKey}:${grant.actionKey}`;
 
 export default function MatrizDePermisosPage() {
-  const text = getLocaleTexts().pages.authorizationAdmin;
+  const locale = getLocaleTexts();
+  const text = locale.pages.authorizationAdmin;
+  const accountText = locale.pages.account;
   const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
   const [policy, setPolicy] = useState<AuthorizationPolicyResponse | null>(null);
   const [draft, setDraft] = useState<AuthorizationGrant[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [rolePage, setRolePage] = useState(1);
+  const [editingRoleKey, setEditingRoleKey] = useState<string | null>(null);
+  const [viewingPlatformPermissions, setViewingPlatformPermissions] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [revisionToRestore, setRevisionToRestore] = useState<number | null>(null);
@@ -51,7 +64,10 @@ export default function MatrizDePermisosPage() {
     getPlatformCapabilities(controller.signal)
       .then(async ({ capabilities }) => {
         if (controller.signal.aborted) return;
-        if (!capabilities.includes('policy:manage')) {
+        if (
+          !capabilities.includes('policy:manage') ||
+          !capabilities.includes('memberships:manage:any_company')
+        ) {
           setAccess('denied');
           return;
         }
@@ -77,7 +93,18 @@ export default function MatrizDePermisosPage() {
   const actions = [
     ...new Set(policy?.catalog.flatMap(entry => entry.actions) ?? []),
   ];
-  const currentRole = policy?.roles[rolePage - 1];
+  const currentRole = policy?.roles.find(role => role.key === editingRoleKey);
+  const platformRoleName = accountText.platformOwner;
+  const platformCapabilityLabels: Record<PlatformCapability, string> = {
+    'users:manage': accountText.manageUsers,
+    'policy:manage': accountText.managePolicy,
+    'companies:create': accountText.createCompanies,
+    'memberships:manage:any_company': accountText.manageAnyMemberships,
+  };
+  const platformCapabilities = PLATFORM_CAPABILITY_KEYS.map(key => ({
+    key,
+    label: platformCapabilityLabels[key],
+  }));
   const historyPageCount = Math.max(1, Math.ceil((policy?.history.length ?? 0) / HISTORY_PAGE_SIZE));
   const visibleHistory = policy?.history.slice(
     (historyPage - 1) * HISTORY_PAGE_SIZE,
@@ -108,9 +135,8 @@ export default function MatrizDePermisosPage() {
   };
 
   const toggleGrant = (grant: AuthorizationGrant) => {
-    if (LOCKED_RESOURCES.has(grant.resourceKey)) return;
+    if (LOCKED_RESOURCES.has(grant.resourceKey) || grant.roleKey !== editingRoleKey) return;
     setError(null);
-    setSuccess(null);
     setDraft(current =>
       current.some(item => grantKey(item) === grantKey(grant))
         ? current.filter(item => grantKey(item) !== grantKey(grant))
@@ -118,11 +144,32 @@ export default function MatrizDePermisosPage() {
     );
   };
 
-  const save = async () => {
-    if (!policy || !hasChanges) return;
+  const openRoleEditor = (roleKey: string) => {
+    if (!policy || saving) return;
+    setDraft(policy.grants);
+    setEditingRoleKey(roleKey);
+    setViewingPlatformPermissions(false);
+    setError(null);
+  };
+
+  const openPlatformPermissions = () => {
+    if (saving) return;
+    setEditingRoleKey(null);
+    setViewingPlatformPermissions(true);
+    setError(null);
+  };
+
+  const closeRoleEditor = () => {
+    if (policy) setDraft(policy.grants);
+    setEditingRoleKey(null);
+    setViewingPlatformPermissions(false);
+    setError(null);
+  };
+
+  const saveRolePermissions = async () => {
+    if (!policy || !editingRoleKey || !hasChanges || saving) return;
     setSaving(true);
     setError(null);
-    setSuccess(null);
     try {
       const updated = await updateAuthorizationPolicy({
         expectedRevision: policy.revision,
@@ -130,9 +177,9 @@ export default function MatrizDePermisosPage() {
       });
       setPolicy(updated);
       setDraft(updated.grants);
-      setRolePage(1);
       setHistoryPage(1);
-      setSuccess(text.matrixSaved);
+      setEditingRoleKey(null);
+      toast.success(text.matrixSaved);
     } catch (requestError: unknown) {
       setError(
         requestError instanceof ApiError && requestError.status === 409
@@ -150,13 +197,12 @@ export default function MatrizDePermisosPage() {
     if (!policy) return;
     setSaving(true);
     setError(null);
-    setSuccess(null);
     try {
       const updated = await restoreAuthorizationPolicy(revision, policy.revision);
       setPolicy(updated);
       setDraft(updated.grants);
       setHistoryPage(1);
-      setSuccess(text.matrixSaved);
+      toast.success(text.matrixSaved);
       setHistoryOpen(false);
     } catch (requestError: unknown) {
       setError(
@@ -171,7 +217,7 @@ export default function MatrizDePermisosPage() {
     }
   };
 
-  if (access === 'loading') return <p className="p-6">{text.loading}</p>;
+  if (access === 'loading') return <LoadingState label={text.loading} className="p-6" />;
   if (access === 'denied') return <p role="alert" className="p-6">{text.denied}</p>;
   if (access === 'error' || !policy) return <p role="alert" className="p-6">{text.loadError}</p>;
 
@@ -199,115 +245,241 @@ export default function MatrizDePermisosPage() {
       <p className="rounded-md border border-amber-500/40 bg-amber-50 p-4 text-sm text-amber-950">
         {text.matrixWarning}
       </p>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {success ? <p role="status" className="text-sm text-green-700">{success}</p> : null}
-
-      {currentRole ? (
-        <>
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-semibold">{text.rolePageTitle(currentRole.name)}</h2>
-              <p className="text-sm text-muted-foreground">
-                {text.rolePageIndicator(rolePage, policy.roles.length)}
-              </p>
-            </div>
+      <p className="rounded-md border bg-muted/50 p-3 text-sm text-muted-foreground">
+        {text.matrixPlatformScope}
+      </p>
+      {error && !editingRoleKey && !historyOpen ? (
+        <DismissibleNotice
+          variant="error"
+          closeLabel={locale.common.close}
+          onDismiss={() => setError(null)}
+        >
+          {error}
+        </DismissibleNotice>
+      ) : null}
+      {policy.roles.length > 0 ? (
+        <section className="grid gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{text.companyRoleListTitle}</h2>
+            <p className="text-sm text-muted-foreground">{text.companyRoleListDescription}</p>
           </div>
-          <div className="overflow-x-auto rounded-md border">
+          <div className="overflow-x-auto rounded-md border bg-card">
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <thead>
                 <tr className="bg-muted">
-                  <th className="border p-3 text-left">{text.resource}</th>
-                  {actions.map(action => (
-                    <th key={action} className="border p-3 text-center">{text.actions[action]}</th>
-                  ))}
+                  <th className="border p-3 text-left">{text.roleColumn}</th>
+                  <th className="border p-3 text-left">{text.roleScopeColumn}</th>
+                  <th className="border p-3 text-center">{text.rolePermissionsColumn}</th>
+                  <th className="border p-3 text-right">
+                    <span className="sr-only">{text.userActions}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {policy.catalog.map(entry => (
-                  <tr key={`${currentRole.key}:${entry.resourceKey}`}>
-                    <th className="border p-3 text-left font-medium">
-                      <span className="inline-flex items-center gap-1.5">
-                        {text.resources[entry.resourceKey]}
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <button
-                              type="button"
-                              className="inline-flex rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-label={`${text.resource}: ${text.resources[entry.resourceKey]}`}
-                            >
-                              <Info className="size-3.5" aria-hidden="true" />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent
-                            side="right"
-                            className="max-w-sm whitespace-normal text-left"
-                          >
-                            {text.resourceDescriptions[entry.resourceKey]}
-                          </TooltipContent>
-                        </Tooltip>
+                <tr>
+                  <th scope="row" className="border p-3 text-left font-medium">
+                    <div className="grid gap-1">
+                      <span>{platformRoleName}</span>
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {text.platformRoleDescription}
                       </span>
+                    </div>
+                  </th>
+                  <td className="border p-3">{text.platformRoleScope}</td>
+                  <td className="border p-3 text-center">{platformCapabilities.length}</td>
+                  <td className="border p-3 text-right">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-label={text.viewPermissionsFor(platformRoleName)}
+                      disabled={saving}
+                      onClick={openPlatformPermissions}
+                    >
+                      {text.viewPermissions}
+                    </Button>
+                  </td>
+                </tr>
+                {policy.roles.map(role => (
+                  <tr key={role.key}>
+                    <th scope="row" className="border p-3 text-left font-medium">
+                      {role.name}
                     </th>
-                    {actions.map(action => {
-                      if (!entry.actions.includes(action)) {
-                        return <td key={action} className="border p-3" />;
-                      }
-                      const grant = {
-                        roleKey: currentRole.key,
-                        resourceKey: entry.resourceKey,
-                        actionKey: action,
-                      };
-                      const key = grantKey(grant);
-                      const checked = draftKeys.has(key);
-                      const locked = LOCKED_RESOURCES.has(entry.resourceKey);
-                      return (
-                        <td key={key} className="border p-3 text-center">
-                          <label className="inline-flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={locked || saving}
-                              onChange={() => toggleGrant(grant)}
-                              aria-label={`${currentRole.name}: ${text.resources[entry.resourceKey]} — ${text.actions[action]}`}
-                            />
-                            {locked ? (
-                              <span className="sr-only">{text.protectedPermission}</span>
-                            ) : null}
-                          </label>
-                        </td>
-                      );
-                    })}
+                    <td className="border p-3">{text.companyRoleScope}</td>
+                    <td className="border p-3 text-center">
+                      {policy.grants.filter(grant => grant.roleKey === role.key).length}
+                    </td>
+                    <td className="border p-3 text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={text.editRolePermissionsFor(role.name)}
+                        disabled={saving}
+                        onClick={() => openRoleEditor(role.key)}
+                      >
+                        {text.editRolePermissions}
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {policy.roles.length > 1 ? (
-            <DataPagination
-              currentPage={rolePage}
-              totalPages={policy.roles.length}
-              onPageChange={setRolePage}
-              ariaLabel={text.rolePagination}
-              previousText={getLocaleTexts().common.previous}
-              nextText={getLocaleTexts().common.next}
-              goToPageText={getLocaleTexts().common.ariaLabels.goToPage}
-              disabled={saving}
-            />
-          ) : null}
-        </>
+        </section>
       ) : (
         <p className="text-sm text-muted-foreground">{text.noRoles}</p>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" disabled={!hasChanges || saving} onClick={() => void save()}>
-          {saving ? text.loading : text.saveMatrix}
-        </Button>
-        {hasChanges ? (
-          <Button type="button" variant="outline" disabled={saving} onClick={() => setDraft(policy.grants)}>
-            {getLocaleTexts().common.cancel}
-          </Button>
-        ) : null}
-      </div>
+      <Dialog
+        open={editingRoleKey !== null || viewingPlatformPermissions}
+        onOpenChange={open => {
+          if (!open && !saving) closeRoleEditor();
+        }}
+      >
+        <DialogContent className="general-modal-container max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>
+              {viewingPlatformPermissions
+                ? text.platformRolePermissionsTitle
+                : currentRole
+                ? text.editRolePermissionsTitle(currentRole.name)
+                : text.editRolePermissions}
+            </DialogTitle>
+            {viewingPlatformPermissions ? (
+              <DialogDescription>{text.platformRolePermissionsDescription}</DialogDescription>
+            ) : currentRole ? (
+              <DialogDescription>
+                {text.editRolePermissionsDescription(currentRole.name)}
+              </DialogDescription>
+            ) : null}
+          </DialogHeader>
+          {error && !viewingPlatformPermissions ? (
+            <DismissibleNotice
+              variant="error"
+              closeLabel={locale.common.close}
+              onDismiss={() => setError(null)}
+            >
+              {error}
+            </DismissibleNotice>
+          ) : null}
+          {viewingPlatformPermissions ? (
+            <section className="grid gap-3">
+              <h3 className="text-sm font-semibold">{text.platformCapabilitiesTitle}</h3>
+              <ul className="grid gap-2">
+                {platformCapabilities.map(capability => (
+                  <li
+                    key={capability.key}
+                    className="rounded-md border bg-muted/30 px-3 py-2 text-sm"
+                  >
+                    {capability.label}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {currentRole ? (
+            <div className="overflow-x-auto rounded-md border" aria-busy={saving}>
+              <table className="w-full min-w-[720px] border-collapse text-sm">
+                <thead>
+                  <tr className="bg-muted">
+                    <th className="border p-3 text-left">{text.resource}</th>
+                    {actions.map(action => (
+                      <th key={action} className="border p-3 text-center">
+                        {text.actions[action]}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {policy.catalog.map(entry => (
+                    <tr key={`${currentRole.key}:${entry.resourceKey}`}>
+                      <th className="border p-3 text-left font-medium">
+                        <span className="inline-flex items-center gap-1.5">
+                          {text.resources[entry.resourceKey]}
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                className="inline-flex rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                aria-label={`${text.resource}: ${text.resources[entry.resourceKey]}`}
+                              >
+                                <Info className="size-3.5" aria-hidden="true" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent
+                              side="right"
+                              className="max-w-sm whitespace-normal text-left"
+                            >
+                              {text.resourceDescriptions[entry.resourceKey]}
+                            </TooltipContent>
+                          </Tooltip>
+                        </span>
+                      </th>
+                      {actions.map(action => {
+                        if (!entry.actions.includes(action)) {
+                          return <td key={action} className="border p-3" />;
+                        }
+                        const grant = {
+                          roleKey: currentRole.key,
+                          resourceKey: entry.resourceKey,
+                          actionKey: action,
+                        };
+                        const key = grantKey(grant);
+                        const locked = LOCKED_RESOURCES.has(entry.resourceKey);
+
+                        return (
+                          <td key={key} className="border p-3 text-center">
+                            <label className="inline-flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={draftKeys.has(key)}
+                                disabled={locked || saving}
+                                onChange={() => toggleGrant(grant)}
+                                aria-label={`${currentRole.name}: ${text.resources[entry.resourceKey]} — ${text.actions[action]}`}
+                              />
+                              {locked ? (
+                                <span className="sr-only">{text.protectedPermission}</span>
+                              ) : null}
+                            </label>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {viewingPlatformPermissions ? (
+            <div className="flex justify-end">
+              <Button type="button" onClick={closeRoleEditor}>
+                {locale.common.close}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={closeRoleEditor}
+              >
+                {locale.common.cancel}
+              </Button>
+              <Button
+                type="button"
+                disabled={!hasChanges || saving || !currentRole}
+                aria-busy={saving}
+                onClick={() => void saveRolePermissions()}
+              >
+                {saving ? <Spinner aria-hidden="true" /> : null}
+                {saving ? text.savingMatrix : text.saveRolePermissions}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={historyOpen} onOpenChange={open => setHistoryOpen(open)}>
         <DialogContent className="general-modal-container max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -315,6 +487,15 @@ export default function MatrizDePermisosPage() {
             <DialogTitle>{text.revisionHistory}</DialogTitle>
             <DialogDescription>{text.historyDescription}</DialogDescription>
           </DialogHeader>
+          {error ? (
+            <DismissibleNotice
+              variant="error"
+              closeLabel={locale.common.close}
+              onDismiss={() => setError(null)}
+            >
+              {error}
+            </DismissibleNotice>
+          ) : null}
           <section className="grid gap-3">
             {visibleHistory.map(revision => {
               const revisionIndex = policy.history.indexOf(revision);

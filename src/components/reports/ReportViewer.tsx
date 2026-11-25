@@ -81,9 +81,8 @@ import {
 } from '@/components/reports/ReportAdvancedFiltersModal';
 import ReportResults from '@/components/reports/ReportResults';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
-import { selectCurrentCompanyId, selectSession } from '@/store/authSlice';
-import { getCompanyPermissions } from '@/api/authorizationService';
 import { useAppSelector } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
 import { ApiError } from '@/api/apiClient';
@@ -157,7 +156,6 @@ import { ReportControls } from '@/components/reports/ReportControls';
 import type { getLocaleTexts } from '@/i18n';
 
 const ITEMS_PER_PAGE = 50;
-const EMPTY_PERMISSION_KEYS: ReadonlySet<string> = new Set();
 
 type ReportViewerLabels = ReturnType<typeof getLocaleTexts>['pages']['clientReports'];
 type ReportViewerCommonLabels = Pick<
@@ -230,64 +228,33 @@ function ReportViewerContent({
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
-  const session = useAppSelector(selectSession);
-  const companyId = useAppSelector(selectCurrentCompanyId);
-  const [companyPermissionState, setCompanyPermissionState] = useState<{
-    companyId: string;
-    keys: Set<string>;
-  } | null>(null);
-  const activeCompanyPermissions =
-    companyId && companyPermissionState?.companyId === companyId
-      ? companyPermissionState
-      : null;
-  const permissionsReady = activeCompanyPermissions !== null;
-  const permissionKeys = activeCompanyPermissions?.keys ?? EMPTY_PERMISSION_KEYS;
-  const canReadReports = permissionKeys.has('report:read');
-  const canRunReports = permissionKeys.has('report:run');
-  const canExportReports = permissionKeys.has('report:export');
-  const canReadTemplates = permissionKeys.has('report_template:read');
-  const canCreateTemplates = permissionKeys.has('report_template:create');
-  const canUpdateTemplates = permissionKeys.has('report_template:update');
-  const canDeleteTemplates = permissionKeys.has('report_template:delete');
-  const canReadSnapshots = permissionKeys.has('report_snapshot:read');
-  const canCreateSnapshots = permissionKeys.has('report_snapshot:create');
-  const canDownloadSnapshots = permissionKeys.has('report_snapshot:download');
-  const canDeleteSnapshots = permissionKeys.has('report_snapshot:delete');
-  const templateScope = session && companyId
+  const {
+    companyId,
+    userId,
+    status: permissionsStatus,
+    hasPermission,
+  } = useCompanyPermissions();
+  const permissionsReady = permissionsStatus === 'ready';
+  const canReadReports = hasPermission('report', 'read');
+  const canRunReports = hasPermission('report', 'run');
+  const canExportReports = hasPermission('report', 'export');
+  const canReadTemplates = hasPermission('report_template', 'read');
+  const canCreateTemplates = hasPermission('report_template', 'create');
+  const canUpdateTemplates = hasPermission('report_template', 'update');
+  const canDeleteTemplates = hasPermission('report_template', 'delete');
+  const canReadSnapshots = hasPermission('report_snapshot', 'read');
+  const canCreateSnapshots = hasPermission('report_snapshot', 'create');
+  const canDownloadSnapshots = hasPermission('report_snapshot', 'download');
+  const canDeleteSnapshots = hasPermission('report_snapshot', 'delete');
+  const templateScope = userId && companyId
     ? stableSerialize({
-        userId: session.user.id,
+        userId,
         companyId,
       })
     : null;
   useEffect(() => {
-    if (!companyId) {
-      setCompanyPermissionState(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    setCompanyPermissionState(null);
-    getCompanyPermissions(companyId, controller.signal)
-      .then(response => {
-        if (controller.signal.aborted) return;
-        if (response.companyId !== companyId) {
-          throw new Error(labels.permissionLoadError);
-        }
-        setCompanyPermissionState({
-          companyId,
-          keys: new Set(
-            response.permissions.map(permission => `${permission.resource}:${permission.action}`)
-          ),
-        });
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setCompanyPermissionState({ companyId, keys: new Set() });
-        toast.error(labels.permissionLoadError);
-      });
-
-    return () => controller.abort();
-  }, [companyId, labels.permissionLoadError]);
+    if (permissionsStatus === 'error') toast.error(labels.permissionLoadError);
+  }, [labels.permissionLoadError, permissionsStatus]);
   const { error: requestError, handleError, clearError } = useErrorHandler();
   const {
     error: catalogError,

@@ -5,6 +5,8 @@ import type { ManagedUser } from '@ikxvxn/databi-sharedtypes';
 import { ApiError } from '@/api/apiClient';
 import { createCompanyUser, getCompanyRoles } from '@/api/authorizationService';
 import { getCompanies } from '@/api/companyService';
+import DismissibleNotice from '@/components/feedback/DismissibleNotice';
+import { LoadingState } from '@/components/ui/loading-state';
 import {
   Dialog,
   DialogContent,
@@ -101,8 +103,10 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
               <dd className="break-words font-medium">
                 {companyError ? (
                   <span role="alert" className="text-destructive">{text.accountCompanyLoadError}</span>
+                ) : companyName ? (
+                  <span>{companyName}</span>
                 ) : (
-                  <span role="status">{companyName ?? text.loadingAccountCompany}</span>
+                  <LoadingState label={text.loadingAccountCompany} className="text-sm" />
                 )}
               </dd>
             </div>
@@ -135,8 +139,24 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
             <Input required type="email" autoComplete="email" disabled={saving} value={form.email}
               onChange={event => setForm(current => ({ ...current, email: event.target.value }))} />
           </label>
-          {rolesError ? <p role="alert" className="text-sm text-destructive">{text.rolesLoadError}</p> : null}
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          {rolesError ? (
+            <DismissibleNotice
+              variant="error"
+              closeLabel={common.close}
+              onDismiss={() => setRolesError(false)}
+            >
+              {text.rolesLoadError}
+            </DismissibleNotice>
+          ) : null}
+          {error ? (
+            <DismissibleNotice
+              variant="error"
+              closeLabel={common.close}
+              onDismiss={() => setError(null)}
+            >
+              {error}
+            </DismissibleNotice>
+          ) : null}
         </form>
         <ModalFooter
           primaryText={title}

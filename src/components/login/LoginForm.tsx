@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Spinner } from '@/components/ui/spinner';
 import Image from 'next/image';
 import { SiGoogle } from 'react-icons/si';
 import { loginLocal, resendVerification, startGoogleLogin } from '@/api/authService';
@@ -56,7 +58,7 @@ export default function LoginForm({ onCreateAccount, onForgotPassword }: LoginFo
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Cuenta nueva con la contraseña correcta pero sin confirmar el correo.
-  const [unverified, setUnverified] = useState<'idle' | 'pending' | 'sending' | 'sent' | 'failed'>('idle');
+  const [unverified, setUnverified] = useState<'idle' | 'pending' | 'sending' | 'failed'>('idle');
   const [fieldErrors, setFieldErrors] = useState<Set<string>>(new Set());
   const [fieldErrorMessages, setFieldErrorMessages] = useState<Record<string, string>>({});
 
@@ -94,7 +96,8 @@ export default function LoginForm({ onCreateAccount, onForgotPassword }: LoginFo
     setUnverified('sending');
     try {
       await resendVerification(form.email);
-      setUnverified('sent');
+      setUnverified('pending');
+      toast.success(locale.pages.verifyNotice.resent);
     } catch {
       setUnverified('failed');
     }
@@ -264,31 +267,32 @@ export default function LoginForm({ onCreateAccount, onForgotPassword }: LoginFo
         </div>
 
         {unverified !== 'idle' && (
-          <div className="flex flex-col gap-2" role="alert">
-            <p className="hint-error-text text-sm font-semibold">{t.errors.emailNotVerified}</p>
-            {unverified === 'sent' ? (
-              <p className="text-white/80 text-sm" role="status">
-                {locale.pages.verifyNotice.resent}
-              </p>
-            ) : (
-              <button
-                type="button"
-                className="auth-link text-sm text-left"
-                onClick={handleResendVerification}
-                disabled={unverified === 'sending'}
-              >
-                {unverified === 'sending'
-                  ? locale.pages.verifyNotice.resending
-                  : t.errors.resendVerification}
-              </button>
-            )}
+          <div className="flex flex-col gap-2">
+            <p className="hint-error-text text-sm font-semibold" role="alert">{t.errors.emailNotVerified}</p>
+            <button
+              type="button"
+              className="auth-link text-sm text-left"
+              onClick={handleResendVerification}
+              disabled={unverified === 'sending'}
+            >
+              {unverified === 'sending' ? <Spinner aria-hidden="true" /> : null}
+              {unverified === 'sending'
+                ? locale.pages.verifyNotice.resending
+                : t.errors.resendVerification}
+            </button>
             {unverified === 'failed' && (
-              <p className="hint-error-text text-sm">{locale.pages.verifyNotice.resendFailed}</p>
+              <p className="hint-error-text text-sm" role="alert">{locale.pages.verifyNotice.resendFailed}</p>
             )}
           </div>
         )}
 
-        <Button type="submit" className="btn-primary w-full mt-1 h-10" disabled={isDisabled}>
+        <Button
+          type="submit"
+          className="btn-primary w-full mt-1 h-10"
+          disabled={isDisabled}
+          aria-busy={isLoading}
+        >
+          {isLoading ? <Spinner aria-hidden="true" /> : null}
           {isLoading ? t.submittingButton : t.submitButton}
         </Button>
       </form>
@@ -300,6 +304,7 @@ export default function LoginForm({ onCreateAccount, onForgotPassword }: LoginFo
         disabled={isDisabled}
       >
         <SiGoogle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {isGoogleLoading ? <Spinner aria-hidden="true" /> : null}
         {isGoogleLoading ? t.googleConnecting : t.googleButton}
       </button>
 

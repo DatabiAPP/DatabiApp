@@ -6,6 +6,7 @@ import {
   SelectValue,
   SelectItem,
 } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import { ALL_FILTER_VALUE } from '@/components/filters/filterConstants';
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   value?: number | undefined | null;
   onChange: (v?: number) => void;
   disabled?: boolean;
+  loading?: boolean;
   placeholder?: string;
   allLabel?: string;
   className?: string;
@@ -23,6 +25,7 @@ export function SelectOptions({
   value,
   onChange,
   disabled,
+  loading = false,
   placeholder,
   allLabel,
   className,
@@ -42,10 +45,15 @@ export function SelectOptions({
         const n = Number(v);
         onChange(Number.isNaN(n) ? undefined : n);
       }}
-      disabled={disabled}
+      disabled={disabled || loading}
     >
-      <SelectTrigger className={className || 'w-full'} aria-label={placeholder}>
+      <SelectTrigger
+        className={className || 'w-full'}
+        aria-label={placeholder}
+        aria-busy={loading}
+      >
         <SelectValue placeholder={placeholder} />
+        {loading ? <Spinner aria-hidden="true" /> : null}
       </SelectTrigger>
       <SelectContent>
         {allLabel && <SelectItem value={ALL_FILTER_VALUE}>{allLabel}</SelectItem>}

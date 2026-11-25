@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import {
   getCompanyAssignments,
-  getCompanyPermissions,
   getCompanyRoles,
   type HierarchicalAuthorizationRole,
   removeCompanyAssignment,
@@ -12,7 +12,10 @@ import {
 import { ApiError } from '@/api/apiClient';
 import { getCompanies } from '@/api/companyService';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
+import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Button } from '@/components/ui/button';
+import { LoadingState } from '@/components/ui/loading-state';
+import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
@@ -24,6 +27,7 @@ import {
 } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { useAppSelector } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { getLocaleTexts } from '@/i18n';
 import { getEntityId } from '@/lib/utils';
 import { selectCurrentCompanyId } from '@/store/authSlice';
@@ -33,13 +37,19 @@ import type { CompanyRoleAssignment } from '@ikxvxn/databi-sharedtypes';
 export default function RolesDeUsuarioPage() {
   const companyId = useAppSelector(selectCurrentCompanyId);
   const currentUserId = useAppSelector(state => state.auth.session?.user.id);
+  const sessionKey = useAppSelector(state => state.auth.session?.expiresAt);
   if (!companyId) return <p className="p-6">{getLocaleTexts().pages.authorizationAdmin.companyRequired}</p>;
-  return <CompanyRoles key={`${currentUserId}:${companyId}`} companyId={companyId} currentUserId={currentUserId} />;
+  return <CompanyRoles key={`${currentUserId}:${companyId}:${sessionKey}`} companyId={companyId} currentUserId={currentUserId} />;
 }
 
 function CompanyRoles({ companyId, currentUserId }: { companyId: string; currentUserId?: string }) {
-  const text = getLocaleTexts().pages.authorizationAdmin;
+  const locale = getLocaleTexts();
+  const text = locale.pages.authorizationAdmin;
   const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
+  const {
+    status: permissionsStatus,
+    hasPermission,
+  } = useCompanyPermissions();
   const [roles, setRoles] = useState<HierarchicalAuthorizationRole[]>([]);
   const [companyName, setCompanyName] = useState<string | null>(null);
   const [companyNameError, setCompanyNameError] = useState(false);
@@ -48,10 +58,10 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
   const [assignmentToRemove, setAssignmentToRemove] = useState<CompanyRoleAssignment | null>(null);
   const [roleKey, setRoleKey] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
-  const [canUpdateUsers, setCanUpdateUsers] = useState(false);
-  const [canDeleteUsers, setCanDeleteUsers] = useState(false);
+  const canReadUsers = hasPermission('company_membership', 'read');
+  const canUpdateUsers = hasPermission('company_membership', 'update');
+  const canDeleteUsers = hasPermission('company_membership', 'delete');
   const actorRoleKey = assignments.find(assignment => assignment.userId === currentUserId)?.roleKey;
   const actorRole = roles.find(role => role.key === actorRoleKey);
   const highestRoleLevel = Math.max(...roles.map(role => role.hierarchyLevel), 0);
@@ -70,34 +80,31 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
     const controller = new AbortController();
     setError(null);
     setAccess('loading');
-    getCompanyPermissions(companyId, controller.signal)
-      .then(async effective => {
-        if (controller.signal.aborted) return;
-        const permissions = new Set(
-          effective.permissions.map(permission => `${permission.resource}:${permission.action}`)
-        );
-        const canRead = permissions.has('company_membership:read');
-        const canDelete = permissions.has('company_membership:delete');
-        if (!canRead) {
-          setAccess('denied');
-          return;
-        }
-        const [availableRoles, currentAssignments] = await Promise.all([
-          getCompanyRoles(companyId, controller.signal),
-          getCompanyAssignments(companyId, controller.signal),
-        ]);
+    if (permissionsStatus === 'loading') return () => controller.abort();
+    if (permissionsStatus === 'error') {
+      setAccess('error');
+      return () => controller.abort();
+    }
+    if (permissionsStatus === 'idle' || !canReadUsers) {
+      setAccess('denied');
+      return () => controller.abort();
+    }
+
+    Promise.all([
+      getCompanyRoles(companyId, controller.signal),
+      getCompanyAssignments(companyId, controller.signal),
+    ])
+      .then(([availableRoles, currentAssignments]) => {
         if (controller.signal.aborted) return;
         setRoles(availableRoles);
         setAssignments(currentAssignments);
-        setCanUpdateUsers(permissions.has('company_membership:update'));
-        setCanDeleteUsers(canDelete);
         setAccess('allowed');
       })
       .catch(() => {
         if (!controller.signal.aborted) setAccess('error');
       });
     return () => controller.abort();
-  }, [companyId, currentUserId]);
+  }, [canReadUsers, companyId, currentUserId, permissionsStatus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -118,12 +125,11 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
     event.preventDefault();
     if (!editing || !roleKey || savingUserId !== null || !canUpdateUsers) return;
     setError(null);
-    setSuccess(null);
     setSavingUserId(editing.userId);
     try {
       await setCompanyAssignment({ companyId, userId: editing.userId, roleKey });
       setEditing(null);
-      setSuccess(text.roleUpdated);
+      toast.success(text.roleUpdated);
       try {
         await loadAssignments();
       } catch {
@@ -139,11 +145,10 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
   const confirmRemoveAssignment = async () => {
     if (!companyId || !assignmentToRemove || !canDeleteUsers) return false;
     setError(null);
-    setSuccess(null);
     setSavingUserId(assignmentToRemove.userId);
     try {
       await removeCompanyAssignment(companyId, assignmentToRemove.userId);
-      setSuccess(text.companyMemberAccessRemoved(
+      toast.success(text.companyMemberAccessRemoved(
         assignmentToRemove.name ?? assignmentToRemove.email ?? '',
         companyName ?? companyId
       ));
@@ -166,7 +171,7 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
     roles.find(role => role.key === assignment.roleKey)?.hierarchyLevel === highestRoleLevel
   ).length;
 
-  if (access === 'loading') return <p className="p-6">{text.loading}</p>;
+  if (access === 'loading') return <LoadingState label={text.loading} className="p-6" />;
   if (access === 'denied') return <p role="alert" className="p-6">{text.denied}</p>;
   if (access === 'error') return <p role="alert" className="p-6">{text.loadError}</p>;
 
@@ -178,8 +183,15 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
         balancedSpacing
       />
       {companyNameError ? <p role="alert" className="text-sm text-destructive">{text.rolesCompanyNameError}</p> : null}
-      {!editing && !assignmentToRemove && error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {success ? <p role="status" className="text-sm text-green-700">{success}</p> : null}
+      {!editing && !assignmentToRemove && error ? (
+        <DismissibleNotice
+          variant="error"
+          closeLabel={locale.common.close}
+          onDismiss={() => setError(null)}
+        >
+          {error}
+        </DismissibleNotice>
+      ) : null}
       <section className="grid w-full gap-3">
         <h2 className="text-lg font-semibold">{text.assignedUsers}</h2>
         {assignments.length === 0 ? <p className="text-sm text-muted-foreground">{text.noAssignments}</p> : null}
@@ -229,7 +241,6 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
                                   disabled={savingUserId !== null}
                                   onClick={() => {
                                     setError(null);
-                                    setSuccess(null);
                                     setRoleKey('');
                                     setEditing(assignment);
                                   }}
@@ -252,7 +263,6 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
                                   disabled={savingUserId !== null}
                                   onClick={() => {
                                     setError(null);
-                                    setSuccess(null);
                                     setAssignmentToRemove(assignment);
                                   }}
                                 >
@@ -302,8 +312,21 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
                 ).map(role => <option key={role.key} value={role.key}>{role.name}</option>)}
               </select>
             </label>
-            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-            <Button type="submit" disabled={!roleKey || savingUserId !== null}>
+            {error ? (
+              <DismissibleNotice
+                variant="error"
+                closeLabel={locale.common.close}
+                onDismiss={() => setError(null)}
+              >
+                {error}
+              </DismissibleNotice>
+            ) : null}
+            <Button
+              type="submit"
+              disabled={!roleKey || savingUserId !== null}
+              aria-busy={savingUserId !== null}
+            >
+              {savingUserId !== null ? <Spinner aria-hidden="true" /> : null}
               {text.changeRole}
             </Button>
           </form>

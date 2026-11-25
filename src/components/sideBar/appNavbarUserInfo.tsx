@@ -21,6 +21,8 @@ import {
 import { navbarSchema } from '@/config/navbarSchema';
 import { logout } from '@/api/authService';
 import { clearStoredCurrentCompanyId } from '@/lib/utils';
+import { useAppSelector } from '@/hooks/useStore';
+import { selectCurrentUser } from '@/store/authSlice';
 
 const UserAvatar = ({ user }: { user: User }) => (
   <Avatar className="h-8 w-8 rounded-lg">
@@ -48,8 +50,16 @@ export function AppNavbarUserInfo({
   const { isMobile } = useSidebar();
   const router = useRouter();
   const configItems = navbarSchema.userMenu;
+  const sessionUser = useAppSelector(selectCurrentUser);
+  const displayUser = sessionUser
+    ? {
+        name: sessionUser.name,
+        email: sessionUser.email,
+        avatar: sessionUser.avatarUrl,
+      }
+    : user;
 
-  async function handleItemClick(key: string) {
+  async function handleItemClick(key: string, href?: string) {
     if (key === 'logout') {
       try {
         await logout();
@@ -58,6 +68,8 @@ export function AppNavbarUserInfo({
       }
       clearStoredCurrentCompanyId();
       router.push('/login');
+    } else if (href) {
+      router.push(href);
     }
   }
 
@@ -70,8 +82,8 @@ export function AppNavbarUserInfo({
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <UserAvatar user={user} />
-              <UserInfo user={user} />
+              <UserAvatar user={displayUser} />
+              <UserInfo user={displayUser} />
               <EllipsisVertical className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
@@ -90,7 +102,7 @@ export function AppNavbarUserInfo({
                 if (!localeItem) return null;
 
                 return (
-                  <DropdownMenuItem key={item.key} onClick={() => handleItemClick(item.key)}>
+                  <DropdownMenuItem key={item.key} onClick={() => handleItemClick(item.key, item.href)}>
                     {item.icon && <item.icon />} {localeItem.label}
                   </DropdownMenuItem>
                 );

@@ -7,10 +7,11 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
+    "test:authorization": "node --test tests/createCompanyUser.test.cjs",
     "test:report-filters": "node --test tests/reportAdvancedFiltersModal.test.cjs"
   },
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.113",
+    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@^0.0.117",
     "@radix-ui/react-avatar": "^1.1.10",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",

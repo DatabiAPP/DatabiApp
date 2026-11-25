@@ -8,6 +8,7 @@ interface PasswordStrengthMeterProps {
   password: string;
   check: PasswordCheck;
   strength: PasswordStrength;
+  tone?: 'dark' | 'light';
 }
 
 const SEGMENTS: Record<PasswordStrength, { filled: number; color: string }> = {
@@ -16,11 +17,19 @@ const SEGMENTS: Record<PasswordStrength, { filled: number; color: string }> = {
   strong: { filled: 3, color: 'bg-green-500' },
 };
 
-export default function PasswordStrengthMeter({ password, check, strength }: PasswordStrengthMeterProps) {
+export default function PasswordStrengthMeter({
+  password,
+  check,
+  strength,
+  tone = 'dark',
+}: PasswordStrengthMeterProps) {
   const t = getLocaleTexts().pages.register.step3;
+  const mutedTextClass = tone === 'light' ? 'text-muted-foreground' : 'text-gray-400';
+  const labelTextClass = tone === 'light' ? 'text-foreground' : 'text-gray-300';
+  const trackClass = tone === 'light' ? 'bg-muted' : 'bg-white/15';
 
   if (!password) {
-    return <p className="text-xs text-gray-400">{t.passwordHint}</p>;
+    return <p className={`text-xs ${mutedTextClass}`}>{t.passwordHint}</p>;
   }
 
   const { filled, color } = SEGMENTS[strength];
@@ -32,16 +41,16 @@ export default function PasswordStrengthMeter({ password, check, strength }: Pas
           {[1, 2, 3].map((segment) => (
             <div
               key={segment}
-              className={cn('h-1.5 flex-1 rounded-full bg-white/15', segment <= filled && color)}
+              className={cn('h-1.5 flex-1 rounded-full', trackClass, segment <= filled && color)}
             />
           ))}
         </div>
-        <span className="text-xs text-gray-300">
+        <span className={`text-xs ${labelTextClass}`}>
           {t.passwordStrength.label}: {t.passwordStrength[strength]}
         </span>
       </div>
       {check.failed.length > 0 && (
-        <ul className="list-disc pl-4 text-xs text-gray-400">
+        <ul className={`list-disc pl-4 text-xs ${mutedTextClass}`}>
           {check.failed.map((rule) => (
             <li key={rule}>{t.passwordRules[rule]}</li>
           ))}

@@ -1,6 +1,8 @@
 import type {
   GetSessionResponse,
   GoogleAuthStartResponse,
+  AccountOverviewResponse,
+  ChangePasswordPayload,
   LocalLoginPayload,
   LoginResponse,
   LogoutResponse,
@@ -13,6 +15,8 @@ import {
   AUTH_ACCEPT_INVITATION_PATH,
   AUTH_LOGIN_PATH,
   AUTH_FORGOT_PASSWORD_PATH,
+  AUTH_ACCOUNT_PATH,
+  AUTH_CHANGE_PASSWORD_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_REGISTER_PATH,
   AUTH_RESET_PASSWORD_PATH,
@@ -27,6 +31,24 @@ import {
  */
 export async function getSession(): Promise<GetSessionResponse | null> {
   return apiFetch<GetSessionResponse>(AUTH_SESSION_PATH);
+}
+
+export function getAccountOverview(signal?: AbortSignal) {
+  return apiFetch<AccountOverviewResponse>(AUTH_ACCOUNT_PATH, { signal });
+}
+
+export function updateAccountName(name: string) {
+  return apiFetch<AccountOverviewResponse>(AUTH_ACCOUNT_PATH, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function changePassword(payload: ChangePasswordPayload) {
+  return apiFetch<{ ok: boolean }>(AUTH_CHANGE_PASSWORD_PATH, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 /**

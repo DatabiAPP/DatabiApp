@@ -189,6 +189,10 @@ export const es = {
   AUTH_RESET_REQUESTED:
     'Si existe una cuenta con ese correo, enviamos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada.',
   AUTH_PASSWORD_REUSED: 'La contraseña nueva no puede ser igual a la actual.',
+  AUTH_CURRENT_PASSWORD_INCORRECT: 'La contraseña actual es incorrecta.',
+  AUTH_PASSWORD_CHANGE_UNAVAILABLE: 'Esta cuenta no tiene una contraseña local para cambiar.',
+  AUTH_PASSWORD_CHANGE_CONFLICT:
+    'La contraseña cambió mientras procesábamos la solicitud. Inicia sesión e inténtalo de nuevo.',
   AUTH_MAIL_UNAVAILABLE:
     'El envío de correos no está disponible en este momento. Intenta más tarde.',
   AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION:
@@ -225,7 +229,7 @@ export const es = {
     repeated_run: 'no repitas el mismo carácter más de 3 veces seguidas',
     sequence: 'evita secuencias como 12345, abcde o qwerty',
     common_password: 'es una contraseña común o predecible',
-    personal_info: 'no puede contener tu correo ni el nombre de tu negocio',
+    personal_info: 'no puede contener tu correo ni información personal de tu cuenta',
   },
 
   // Reports

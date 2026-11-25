@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type reportTemplateSchemas } from '../schemas/report.js';
 import { pickDefined } from '../schemas/common.js';
+import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
 
 // Los datos llegan validados (schemas/report.ts); cada handler arma explícitamente lo que se escribe.
 
@@ -19,12 +20,14 @@ function sessionOrThrow(req: Request, res: Response) {
 }
 
 export const listTemplates = asyncHandler(async (req, res) => {
-  const { query } = getValidated<typeof reportTemplateSchemas.list>(req);
-  res.json(await service.listTemplates(sessionOrThrow(req, res), query.companyId));
+  getValidated<typeof reportTemplateSchemas.list>(req);
+  const companyId = getAuthorizedCompanyId(res);
+  res.json(await service.listTemplates(companyId));
 });
 
 export const createTemplate = asyncHandler(async (req, res) => {
   const { body } = getValidated<typeof reportTemplateSchemas.create>(req);
+  const companyId = getAuthorizedCompanyId(res);
   const template = await service.createTemplate(
     pickDefined({
       name: body.name,
@@ -33,7 +36,8 @@ export const createTemplate = asyncHandler(async (req, res) => {
       externalDbId: body.externalDbId,
       filters: body.filters,
     }),
-    sessionOrThrow(req, res),
+    sessionOrThrow(req, res).user.id,
+    companyId,
     res.locals.lang
   );
   res.status(201).json(template);
@@ -41,11 +45,18 @@ export const createTemplate = asyncHandler(async (req, res) => {
 
 export const getTemplate = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
-  res.json(await service.getTemplate(params.id, sessionOrThrow(req, res), res.locals.lang));
+  res.json(
+    await service.getTemplate(
+      params.id,
+      getAuthorizedCompanyId(res),
+      res.locals.lang
+    )
+  );
 });
 
 export const updateTemplate = asyncHandler(async (req, res) => {
   const { params, body } = getValidated<typeof reportTemplateSchemas.update>(req);
+  const companyId = getAuthorizedCompanyId(res);
   res.json(
     await service.updateTemplate(
       params.id,
@@ -56,7 +67,7 @@ export const updateTemplate = asyncHandler(async (req, res) => {
         externalDbId: body.externalDbId,
         filters: body.filters,
       }),
-      sessionOrThrow(req, res),
+      companyId,
       res.locals.lang
     )
   );
@@ -64,17 +75,23 @@ export const updateTemplate = asyncHandler(async (req, res) => {
 
 export const deleteTemplate = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
-  await service.deleteTemplate(params.id, sessionOrThrow(req, res), res.locals.lang);
+  await service.deleteTemplate(
+    params.id,
+    getAuthorizedCompanyId(res),
+    res.locals.lang
+  );
   res.status(204).send();
 });
 
 export const listSnapshots = asyncHandler(async (req, res) => {
-  const { query } = getValidated<typeof reportTemplateSchemas.listSnapshots>(req);
-  res.json(await service.listSnapshots(sessionOrThrow(req, res), query.companyId));
+  getValidated<typeof reportTemplateSchemas.listSnapshots>(req);
+  const companyId = getAuthorizedCompanyId(res);
+  res.json(await service.listSnapshots(companyId));
 });
 
 export const createSnapshot = asyncHandler(async (req, res) => {
   const { params, body } = getValidated<typeof reportTemplateSchemas.createSnapshot>(req);
+  const companyId = getAuthorizedCompanyId(res);
   const snapshot = await service.createSnapshot(
     {
       templateId: params.templateId,
@@ -88,7 +105,8 @@ export const createSnapshot = asyncHandler(async (req, res) => {
       exportSections: body.sections,
     },
     body.format,
-    sessionOrThrow(req, res),
+    sessionOrThrow(req, res).user.id,
+    companyId,
     res.locals.lang
   );
   waitUntil(service.processSnapshot(String(snapshot._id), res.locals.lang));
@@ -97,7 +115,11 @@ export const createSnapshot = asyncHandler(async (req, res) => {
 
 export const downloadSnapshot = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
-  const file = await service.getSnapshotFile(params.id, sessionOrThrow(req, res), res.locals.lang);
+  const file = await service.getSnapshotFile(
+    params.id,
+    getAuthorizedCompanyId(res),
+    res.locals.lang
+  );
   res.attachment(file.fileName);
   res.setHeader('Content-Type', file.contentType);
   await pipeline(Readable.fromWeb(file.stream), res);
@@ -105,12 +127,20 @@ export const downloadSnapshot = asyncHandler(async (req, res) => {
 
 export const getSnapshot = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
-  const snapshot = await service.getSnapshot(params.id, sessionOrThrow(req, res), res.locals.lang);
+  const snapshot = await service.getSnapshot(
+    params.id,
+    getAuthorizedCompanyId(res),
+    res.locals.lang
+  );
   res.json(service.snapshotResponse(snapshot));
 });
 
 export const deleteSnapshot = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
-  await service.deleteSnapshot(params.id, sessionOrThrow(req, res), res.locals.lang);
+  await service.deleteSnapshot(
+    params.id,
+    getAuthorizedCompanyId(res),
+    res.locals.lang
+  );
   res.status(204).send();
 });

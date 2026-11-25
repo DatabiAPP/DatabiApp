@@ -229,10 +229,17 @@ export async function syncSingleDB(db: IExternalDb) {
   }
 }
 
+export async function getStartupSyncDatabases(): Promise<IExternalDb[]> {
+  // Las fuentes inactivas no deben consultar su origen durante el arranque.
+  return ExternalDb.find({
+    syncMode: { $ne: SyncModeEnum.inactive },
+  }).exec();
+}
+
 export async function syncAllDatabases() {
   console.log('DATABI MAIN - sincronización global de BDs:', new Date().toISOString());
 
-  const allDbs: IExternalDb[] = await ExternalDb.find();
+  const allDbs = await getStartupSyncDatabases();
 
   //esto permite actualizar los orígenes de múltiples empresas en paralelo
   const dbTasks = allDbs.map(db => limit(() => syncSingleDB(db)));

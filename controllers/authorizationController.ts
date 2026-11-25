@@ -5,6 +5,7 @@ import { getValidated } from '../middlewares/validateRequest.js';
 import { type authorizationSchemas } from '../schemas/authorization.js';
 import { issueVerificationEmail } from '../services/emailVerificationService.js';
 import * as authorizationService from '../services/authorizationService.js';
+import { companyAuthorizationFacade } from '../services/companyAuthorizationFacade.js';
 import * as userService from '../services/userService.js';
 import { isMailConfigured } from '../utils/mailer.js';
 
@@ -22,11 +23,11 @@ export const getCompanyPermissions = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
   res.json(
-    await authorizationService.getEffectivePermissions(
-      actorId(req, res),
-      query.companyId,
-      res.locals?.lang
-    )
+    await companyAuthorizationFacade.getEffectivePermissions({
+      actorId: actorId(req, res),
+      companyId: query.companyId,
+      lang: res.locals?.lang,
+    })
   );
 });
 
@@ -87,13 +88,15 @@ export const listRoles = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.assignments>(req);
   const id = actorId(req, res);
-  await authorizationService.requireCompanyPermission(
-    id,
-    query.companyId,
-    'company_membership',
-    'read',
-    res.locals?.lang
-  );
+  await companyAuthorizationFacade.authorize({
+    actorId: id,
+    target: { kind: 'company', companyId: query.companyId },
+    requirement: {
+      kind: 'one',
+      permission: { resource: 'company_membership', action: 'read' },
+    },
+    lang: res.locals?.lang,
+  });
   const policy = await authorizationService.getPolicyResponse();
   res.json(policy.roles);
 });
@@ -102,14 +105,21 @@ export const listAssignments = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.assignments>(req);
   const id = actorId(req, res);
-  await authorizationService.requireCompanyPermission(
-    id,
-    query.companyId,
-    'company_membership',
-    'read',
-    res.locals?.lang
+  const authorizedCompany = await companyAuthorizationFacade.authorize({
+    actorId: id,
+    target: { kind: 'company', companyId: query.companyId },
+    requirement: {
+      kind: 'one',
+      permission: { resource: 'company_membership', action: 'read' },
+    },
+    lang: res.locals?.lang,
+  });
+  res.json(
+    await authorizationService.listCompanyAssignments(
+      authorizedCompany.companyId,
+      res.locals?.lang
+    )
   );
-  res.json(await authorizationService.listCompanyAssignments(query.companyId, res.locals?.lang));
 });
 
 export const setAssignment = asyncHandler(async (req, res) => {

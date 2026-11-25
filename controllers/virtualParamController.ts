@@ -13,7 +13,6 @@ import {
   startExcelUpload,
   processAllParamsUpload,
 } from '../services/virtualParamService.js';
-import { assertUserOwnsExternalDb, getRequestSession } from '../utils/authorizationUtils.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type virtualParamSchemas } from '../schemas/virtualParam.js';
 import { pickDefined } from '../schemas/common.js';
@@ -28,7 +27,6 @@ import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
  */
 export const createParam = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof virtualParamSchemas.create>(req);
-  await assertUserOwnsExternalDb(getRequestSession(req), body.externalDbId, res.locals.lang);
 
   const virtualParam = await createVirtualParam(
     pickDefined({
@@ -64,15 +62,6 @@ export const getParam = asyncHandler(async (req: Request, res: Response) => {
 export const listParams = asyncHandler(async (req: Request, res: Response) => {
   const t = getServerTexts(res.locals.lang);
   const { query } = getValidated<typeof virtualParamSchemas.list>(req);
-
-  // Toda conexión consultada debe ser del usuario (el filtro viene del query, no de la URL).
-  const session = getRequestSession(req);
-  const requested = query.externalDbIds?.length
-    ? query.externalDbIds
-    : query.externalDbId
-      ? [query.externalDbId]
-      : [];
-  for (const id of requested) await assertUserOwnsExternalDb(session, id, res.locals.lang);
 
   let virtualParams;
 

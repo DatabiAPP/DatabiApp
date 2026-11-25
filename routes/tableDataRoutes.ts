@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import * as tableDataController from '../controllers/tableDataController.js';
-import { externalDbParamGuard } from '../middlewares/authorize.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { tableDataSchemas } from '../schemas/tableData.js';
 import {
@@ -9,9 +8,6 @@ import {
 } from '../middlewares/authorization.js';
 
 const router = Router();
-
-// Todas las rutas llevan :externalDbId: la conexión debe pertenecer al usuario.
-router.param('externalDbId', externalDbParamGuard);
 
 // GET /table-data/:externalDbId/:tableName?page=1&limit=20&sortBy=field&sortOrder=asc&search=query
 router.get(

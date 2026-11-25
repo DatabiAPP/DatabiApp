@@ -1,4 +1,4 @@
-import { type Request } from 'express';
+import { type Request, type Response } from 'express';
 import mongoose from 'mongoose';
 import { type AuthSession } from '@ikxvxn/databi-sharedtypes';
 import ExternalDb from '../models/externalDbModel.js';
@@ -15,6 +15,12 @@ import { getServerTexts } from '../i18n/index.js';
 export function getRequestSession(req: Request): AuthSession {
   assertOrThrow(req.authSession, 401, getServerTexts().AUTH_SESSION_REQUIRED);
   return req.authSession;
+}
+
+export function getAuthorizedCompanyId(res: Response): string {
+  const companyId = res.locals.authorizedCompany?.companyId;
+  assertOrThrow(companyId, 403, getServerTexts(res.locals?.lang).ERR_COMPANY_ACCESS_DENIED);
+  return companyId;
 }
 
 export function assertUserOwnsCompany(session: AuthSession, companyId: string, lang?: string) {

@@ -1,6 +1,5 @@
 import express, { Router } from 'express';
 import * as virtualParamController from '../controllers/virtualParamController.js';
-import { externalDbParamGuard, virtualParamParamGuard } from '../middlewares/authorize.js';
 import { heavyLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { virtualParamSchemas } from '../schemas/virtualParam.js';
@@ -10,9 +9,6 @@ import {
 } from '../middlewares/authorization.js';
 
 const router = Router();
-
-router.param('id', virtualParamParamGuard);
-router.param('externalDbId', externalDbParamGuard);
 
 // POST /virtual-params — crear un VirtualParam
 router.post('/', validateRequest(virtualParamSchemas.create), requireCompanyPermission('virtual_parameter', 'create', resolveVirtualParamCompany), virtualParamController.createParam);

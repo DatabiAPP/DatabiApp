@@ -4,7 +4,15 @@ import {
   AuthorizationAssignmentAudit,
 } from '../models/authorizationModels.js';
 import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.js';
-import { type ICompany, type IBusiness, type IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import {
+  type CompanyBusinessProfileInput,
+  type CompanyProfileInput,
+  type CompanySummary,
+  CompanyTypeEnum,
+  type ICompany,
+  type IBusiness,
+  type IExternalDbClient,
+} from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import mongoose, { Types, type ClientSession, type FilterQuery, type UpdateQuery } from 'mongoose';
@@ -15,6 +23,21 @@ import ExternalDb from '../models/externalDbModel.js';
 // Payload type aliases
 export type CompanyPayload = Partial<ICompany>;
 export type BusinessPayload = Partial<IBusiness>;
+
+function createBusinessRecord(profile: CompanyBusinessProfileInput): IBusiness {
+  return {
+    _id: new Types.ObjectId(),
+    name: profile.name,
+    phone: profile.phone,
+    idNumber: profile.idNumber,
+    economicActivity: profile.economicActivity,
+    geo: profile.geo,
+    roles: [],
+    accessibleTables: [],
+    recipes: [],
+    createdAt: new Date(),
+  };
+}
 
 // Utilidades
 const oid = (id: string) => new Types.ObjectId(id);
@@ -42,16 +65,13 @@ async function atomicBusinessUpdate(
 
 // CRUD Company --------------------------------------------------
 export const getCompanyById = async (id: string) => {
-  const company = await Company.findById(id).populate('externalDbs').exec();
+  const company = await Company.findById(id)
+    .select(
+      'name businesses._id businesses.name businesses.companyType businesses.phone businesses.idNumber businesses.economicActivity businesses.geo'
+    )
+    .exec();
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
-  const externalDbs = (company.externalDbs || []).map((db: any) => ({
-    ...db.toObject(),
-    status: getExternalDbStatusText(db),
-  }));
-  return {
-    ...company.toObject(),
-    externalDbs,
-  };
+  return company;
 };
 
 export const getExternalDbsByCompanyId = async (companyId: string) => {
@@ -91,13 +111,25 @@ export const createCompany = async (payload: CompanyPayload, session?: ClientSes
   return await company.save({ session });
 };
 
-export async function createCompanyForOperator(name: string, userId: string, lang?: string) {
+export async function createCompanyForOperator(
+  payload: CompanyProfileInput,
+  userId: string,
+  lang?: string
+) {
   await authorizationService.requirePlatformCapability(userId, 'companies:create', lang);
   const session = await mongoose.startSession();
   let created: Awaited<ReturnType<typeof createCompany>> | undefined;
   try {
     await session.withTransaction(async () => {
-      created = await createCompany({ name }, session);
+      created = await createCompany({
+        name: payload.name,
+        businesses: [createBusinessRecord(payload.business)],
+      }, session);
+      created.set(
+        'businesses.0.companyType',
+        CompanyTypeEnum[payload.business.companyType]
+      );
+      await created.save({ session });
       await authorizationService.assignInitialCompanyAdmin(
         userId,
         String(created._id),
@@ -112,6 +144,40 @@ export async function createCompanyForOperator(name: string, userId: string, lan
   return created;
 }
 
+export async function updateCompanyProfile(
+  companyId: string,
+  payload: CompanyProfileInput,
+  lang?: string
+) {
+  const t = getServerTexts(lang);
+  const company = await Company.findById(companyId).exec();
+  assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
+  assertOrThrow(
+    !company.businesses.some(
+      (business, index) => index > 0 && business.name === payload.business.name
+    ),
+    409,
+    t.ERR_DUPLICATE_ENTITY
+  );
+
+  company.name = payload.name;
+  if (company.businesses.length === 0) {
+    company.businesses.push(createBusinessRecord(payload.business));
+  } else {
+    company.set('businesses.0.name', payload.business.name);
+    company.set('businesses.0.phone', payload.business.phone);
+    company.set('businesses.0.idNumber', payload.business.idNumber);
+    company.set('businesses.0.economicActivity', payload.business.economicActivity);
+    company.set('businesses.0.geo', payload.business.geo);
+  }
+  company.set(
+    'businesses.0.companyType',
+    CompanyTypeEnum[payload.business.companyType]
+  );
+  await company.save();
+  return getCompanyById(companyId);
+}
+
 export const updateCompany = async (id: string, updates: CompanyPayload) => {
   const updated = await Company.findByIdAndUpdate(id, updates, {
     new: true,
@@ -123,13 +189,6 @@ export const updateCompany = async (id: string, updates: CompanyPayload) => {
 };
 
 export const deleteCompany = async (id: string, actorId: string, lang?: string) => {
-  await authorizationService.requireCompanyPermission(
-    actorId,
-    id,
-    'company_settings',
-    'delete',
-    lang
-  );
   const session = await mongoose.startSession();
   let deleted: ICompany | null = null;
   try {
@@ -159,9 +218,13 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
   return deleted;
 };
 
-export const getCompaniesByIds = async (ids: string[]) => {
+export const getCompaniesByIds = async (ids: string[]): Promise<CompanySummary[]> => {
   if (!ids.length) return [];
-  return await Company.find({ _id: { $in: ids.map(oid) } }).exec();
+  const companies = await Company.find({ _id: { $in: ids.map(oid) } })
+    .select('name')
+    .lean()
+    .exec();
+  return companies.map(company => ({ id: String(company._id), name: company.name }));
 };
 
 export const getBusinessesByCompanyId = async (companyId: string) => {

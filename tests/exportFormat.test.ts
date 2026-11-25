@@ -4,7 +4,6 @@ import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
 import express from 'express';
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
-import type { AuthSession } from '@ikxvxn/databi-sharedtypes';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -351,10 +350,11 @@ function snapshotFixture() {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
-  const session = {
-    user: { id: String(snapshot.requestedBy), companyIds: [String(snapshot.companyId)] },
-  } as AuthSession;
-  return { snapshot, session };
+  return {
+    snapshot,
+    actorId: String(snapshot.requestedBy),
+    companyId: String(snapshot.companyId),
+  };
 }
 
 function useBlobToken(context: TestContext, token: string | null = 'vercel_blob_rw_teststore_secret') {
@@ -388,7 +388,7 @@ test('la ausencia de datos exportados no se convierte en arreglos vacíos al hid
 
 test('la creación persiste una sola representación del contenido y responde solo con metadatos', async context => {
   useBlobToken(context);
-  const { snapshot, session } = snapshotFixture();
+  const { snapshot, actorId, companyId } = snapshotFixture();
   const template = new ReportTemplate({
     companyId: snapshot.companyId,
     externalDbId: snapshot.externalDbId,
@@ -418,7 +418,8 @@ test('la creación persiste una sola representación del contenido y responde so
       exportSections: snapshot.exportSections,
     },
     'xlsx',
-    session
+    actorId,
+    companyId
   );
   assert.equal(created.exportRows, undefined);
   assert.equal(created.exportColumns, undefined);
@@ -438,7 +439,7 @@ test('la creación persiste una sola representación del contenido y responde so
 });
 
 test('sin almacenamiento configurado no crea trabajos y la descarga informa la causa', async context => {
-  const { snapshot, session } = snapshotFixture();
+  const { snapshot, actorId, companyId } = snapshotFixture();
   const template = new ReportTemplate({
     companyId: snapshot.companyId,
     externalDbId: snapshot.externalDbId,
@@ -459,12 +460,15 @@ test('sin almacenamiento configurado no crea trabajos y la descarga informa la c
   const expected = { status: 503, message: getServerTexts().REPORT_STORAGE_NOT_CONFIGURED };
   for (const token of [null, '', '   ']) {
     useBlobToken(context, token);
-    await assert.rejects(createSnapshot({ templateId: String(template._id) }, 'xlsx', session), expected);
-    await assert.rejects(getSnapshotFile(String(snapshot._id), session), expected);
+    await assert.rejects(
+      createSnapshot({ templateId: String(template._id) }, 'xlsx', actorId, companyId),
+      expected
+    );
+    await assert.rejects(getSnapshotFile(String(snapshot._id), companyId), expected);
   }
   assert.equal(create.mock.callCount(), 0);
   await assert.rejects(
-    getSnapshotFile(String(snapshot._id), { user: { companyIds: [] } } as unknown as AuthSession),
+    getSnapshotFile(String(snapshot._id), String(new mongoose.Types.ObjectId())),
     { status: 403 }
   );
 });
@@ -483,7 +487,7 @@ test('el worker conserva el diagnóstico de configuración al procesar un trabaj
 
 test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso privado', async context => {
   useBlobToken(context);
-  const { snapshot, session } = snapshotFixture();
+  const { snapshot, companyId } = snapshotFixture();
   const externalDb = {
     _id: snapshot.externalDbId,
     companyId: snapshot.companyId,
@@ -544,7 +548,7 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
     const result = await processSnapshot(String(current._id));
     assert.equal(result.status, 'completed', result.errorMessage);
     assert.equal(result.exportSections, undefined);
-    const file = await getSnapshotFile(String(result._id), session);
+    const file = await getSnapshotFile(String(result._id), companyId);
     const bytes = Buffer.from(await new Response(file.stream).arrayBuffer());
     assert.equal(bytes.length, result.fileSize);
     if (format === 'pdf') assert.ok(bytes.toString('latin1').startsWith('%PDF'));
@@ -578,19 +582,19 @@ test('validaciones del worker terminan el trabajo fallido en lugar de dejarlo pe
 });
 
 test('la descarga rechaza trabajos pendientes y empresas no autorizadas sin consultar almacenamiento', async context => {
-  const { snapshot, session } = snapshotFixture();
+  const { snapshot, companyId } = snapshotFixture();
   context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
   mockBlobRequests(context);
-  await assert.rejects(getSnapshotFile(String(snapshot._id), session), { status: 409 });
+  await assert.rejects(getSnapshotFile(String(snapshot._id), companyId), { status: 409 });
   await assert.rejects(
-    getSnapshotFile(String(snapshot._id), { user: { companyIds: [] } } as unknown as AuthSession),
+    getSnapshotFile(String(snapshot._id), String(new mongoose.Types.ObjectId())),
     { status: 403 }
   );
 });
 
 test('archivos privados ausentes no provocan un segundo intento público de descarga', async context => {
   useBlobToken(context);
-  const { snapshot, session } = snapshotFixture();
+  const { snapshot, companyId } = snapshotFixture();
   snapshot.status = 'completed';
   snapshot.blobPathname = 'report-snapshots/missing.xlsx';
   context.mock.method(ReportSnapshot, 'findById', async () => snapshot);
@@ -603,7 +607,7 @@ test('archivos privados ausentes no provocan un segundo intento público de desc
       requests += 1;
       return { statusCode: 404 };
     });
-  await assert.rejects(getSnapshotFile(String(snapshot._id), session), { status: 502 });
+  await assert.rejects(getSnapshotFile(String(snapshot._id), companyId), { status: 502 });
   assert.equal(requests, 1);
 });
 

@@ -28,7 +28,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.113",
+    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@^0.0.117",
     "@types/cookie-parser": "^1.4.10",
     "@types/pdfkit": "^0.17.6",
     "@vercel/blob": "^2.8.1",

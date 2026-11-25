@@ -181,6 +181,34 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response) =>
   res.json({ ok: true });
 });
 
+export const getAccount = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.authSession?.user.id;
+  assertOrThrow(userId, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
+  res.json(await authService.getAccountOverview(userId, res.locals?.lang));
+});
+
+export const updateAccountName = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.authSession?.user.id;
+  assertOrThrow(userId, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
+  const { body } = getValidated<typeof authSchemas.updateAccountName>(req);
+  await authService.updateAccountName(userId, body.name, res.locals?.lang);
+  res.json(await authService.getAccountOverview(userId, res.locals?.lang));
+});
+
+export const changePassword = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.authSession?.user.id;
+  assertOrThrow(userId, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
+  const { body } = getValidated<typeof authSchemas.changePassword>(req);
+  await passwordResetService.changePassword(
+    userId,
+    body.currentPassword,
+    body.newPassword,
+    res.locals?.lang
+  );
+  clearSessionCookie(res, req);
+  res.json({ ok: true });
+});
+
 // GET /auth/session
 export const getSession = asyncHandler(async (req: Request, res: Response) => {
   let session = getAuthSessionFromCookie(req);

@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import * as companyController from '../controllers/companyController.js';
-import { companyParamGuard } from '../middlewares/authorize.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { companySchemas } from '../schemas/company.js';
 import {
@@ -12,10 +11,6 @@ import {
 
 const router = Router();
 
-// Cualquier ruta con :id o :companyId exige que la empresa pertenezca al usuario.
-router.param('id', companyParamGuard);
-router.param('companyId', companyParamGuard);
-
 // CRUD principal
 router.post('/by-ids', validateRequest(companySchemas.byIds), companyController.getCompaniesByIds);
 router.get(
@@ -26,6 +21,12 @@ router.get(
 );
 router.post('/', requirePlatformCapability('companies:create'), validateRequest(companySchemas.create), companyController.createCompany);
 router.put('/:id', validateRequest(companySchemas.update), requireCompanyPermission('company_settings', 'update', resolveCompanyPath), companyController.updateCompany);
+router.put(
+  '/:id/profile',
+  validateRequest(companySchemas.updateProfile),
+  requireCompanyPermission('company_settings', 'update', resolveCompanyPath),
+  companyController.updateCompanyProfile
+);
 router.delete('/:id', validateRequest(companySchemas.byId), requireCompanyPermission('company_settings', 'delete', resolveCompanyPath), companyController.deleteCompany);
 
 // Operaciones con negocios dentro de la compañía

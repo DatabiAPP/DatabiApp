@@ -33,7 +33,12 @@ async function main() {
       );
     }
 
-    const capabilities = ['users:manage', 'policy:manage', 'companies:create'];
+    const capabilities = [
+      'users:manage',
+      'policy:manage',
+      'companies:create',
+      'memberships:manage:any_company',
+    ];
     if (!confirm) {
       console.log(`DRY RUN: se otorgarán ${capabilities.length} capacidades al usuario ${String(user._id)}.`);
       if (user.emailVerified !== true) {

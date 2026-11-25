@@ -9,12 +9,16 @@ import {
   resendVerification,
   forgotPassword,
   resetPassword,
+  getAccount,
+  updateAccountName,
+  changePassword,
   getSession,
   logout,
 } from '../controllers/authController.js';
 
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { authSchemas } from '../schemas/auth.js';
+import { requireAuth } from '../middlewares/requireAuth.js';
 
 const router = express.Router();
 
@@ -40,5 +44,8 @@ router.post('/accept-invitation', validateRequest(authSchemas.acceptInvitation),
 router.post('/resend-verification', validateRequest(authSchemas.resendVerification), resendVerification);
 router.post('/forgot-password', validateRequest(authSchemas.forgotPassword), forgotPassword);
 router.post('/reset-password', validateRequest(authSchemas.resetPassword), resetPassword);
+router.get('/account', requireAuth, getAccount);
+router.patch('/account', requireAuth, validateRequest(authSchemas.updateAccountName), updateAccountName);
+router.post('/change-password', requireAuth, validateRequest(authSchemas.changePassword), changePassword);
 
 export default router;

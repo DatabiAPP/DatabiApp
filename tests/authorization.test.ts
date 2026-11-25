@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import type { Request } from 'express';
+import express, { type Request } from 'express';
+import { once } from 'node:events';
 import mongoose from 'mongoose';
+import type { AddressInfo } from 'node:net';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
@@ -10,12 +12,23 @@ process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 const replicaSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 await mongoose.connect(replicaSet.getUri(), { dbName: 'authorization' });
 
-const { AuthorizationAssignment, AuthorizationAssignmentAudit, PlatformAdmin } = await import(
-  '../models/authorizationModels.js'
-);
+const {
+  AuthorizationAssignment,
+  AuthorizationAssignmentAudit,
+  AuthorizationPolicy,
+  PlatformAdmin,
+} = await import('../models/authorizationModels.js');
+const ExternalDb = (await import('../models/externalDbModel.js')).default;
+const { ReportTemplate } = await import('../models/reportTemplateModel.js');
+const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
+const { UserViewPreference } = await import('../models/userViewPreferenceModel.js');
 const { Company } = await import('../models/companyModel.js');
 const { User } = await import('../models/userModel.js');
 const authorization = await import('../services/authorizationService.js');
+const authentication = await import('../services/authService.js');
+const companyService = await import('../services/companyService.js');
+const { companyAuthorizationFacade } = await import('../services/companyAuthorizationFacade.js');
+const reportTemplateService = await import('../services/reportTemplateService.js');
 const userService = await import('../services/userService.js');
 
 const actor = await User.create({
@@ -79,7 +92,6 @@ after(async () => {
 });
 
 test('parameter list resolves multiple sources only when they belong to the same company', async () => {
-  const { default: ExternalDb } = await import('../models/externalDbModel.js');
   const { resolveVirtualParamListCompany } = await import('../middlewares/authorization.js');
   const [first, second, unrelated, missing] = Array.from({ length: 4 }, () => new mongoose.Types.ObjectId());
   await ExternalDb.collection.insertMany([
@@ -87,13 +99,41 @@ test('parameter list resolves multiple sources only when they belong to the same
     { _id: second, companyId: company._id },
     { _id: unrelated, companyId: new mongoose.Types.ObjectId() },
   ]);
-  const resolve = (query: { externalDbIds?: string[]; externalDbId?: string }) =>
-    resolveVirtualParamListCompany({ query, validated: { query }, params: {}, baseUrl: '/virtual-params' } as Request);
+  const authorize = async (query: { externalDbIds?: string[]; externalDbId?: string }) => {
+    const target = await resolveVirtualParamListCompany({
+      query,
+      validated: { query },
+      params: {},
+      baseUrl: '/virtual-params',
+    } as Request);
+    assert.ok(target);
+    return companyAuthorizationFacade.authorize({
+      actorId: String(actor._id),
+      target,
+      requirement: {
+        kind: 'one',
+        permission: { resource: 'virtual_parameter', action: 'read' },
+      },
+    });
+  };
 
-  assert.equal(await resolve({ externalDbIds: [String(first), String(second), String(first).toUpperCase()] }), String(company._id));
-  assert.equal(await resolve({ externalDbId: String(first) }), String(company._id));
-  await assert.rejects(resolve({ externalDbIds: [String(first), String(unrelated)] }), { status: 403 });
-  await assert.rejects(resolve({ externalDbIds: [String(first), String(missing)] }), { status: 404 });
+  assert.deepEqual(
+    await authorize({
+      externalDbIds: [String(first), String(second), String(first).toUpperCase()],
+    }),
+    { companyId: String(company._id) }
+  );
+  assert.deepEqual(await authorize({ externalDbId: String(first) }), {
+    companyId: String(company._id),
+  });
+  await assert.rejects(
+    authorize({ externalDbIds: [String(first), String(unrelated)] }),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    authorize({ externalDbIds: [String(first), String(missing)] }),
+    (error: { status?: number }) => error.status === 404
+  );
 });
 
 test('company-scoped permissions are deny-by-default and matrix revisions take effect immediately', async () => {
@@ -142,6 +182,24 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
   ), false);
   assert.equal(await authorization.hasCompanyPermission(
     String(analyst._id), String(company._id), 'data_source', 'sync'
+  ), false);
+  assert.equal(await authorization.hasCompanyPermission(
+    String(actor._id), String(company._id), 'company_settings', 'update'
+  ), true);
+  assert.equal(await authorization.hasCompanyPermission(
+    String(client._id), String(company._id), 'company_settings', 'read'
+  ), true);
+  assert.equal(await authorization.hasCompanyPermission(
+    String(client._id), String(company._id), 'company_settings', 'update'
+  ), true);
+  assert.equal(await authorization.hasCompanyPermission(
+    String(employee._id), String(company._id), 'company_settings', 'read'
+  ), true);
+  assert.equal(await authorization.hasCompanyPermission(
+    String(employee._id), String(company._id), 'company_settings', 'update'
+  ), false);
+  assert.equal(await authorization.hasCompanyPermission(
+    String(analyst._id), String(company._id), 'company_settings', 'read'
   ), false);
 
   const analystCapabilities = [
@@ -286,6 +344,7 @@ test('managed user listing supports server-side pagination', async () => {
 
 test('managed user deletion is authorized and protects the last company admin', async () => {
   const removableCompany = await Company.create({ name: 'Removable User Company' });
+  const secondRemovableCompany = await Company.create({ name: 'Second Removable User Company' });
   const removableUser = await User.create({
     name: 'Removable User',
     email: 'removable-user@example.com',
@@ -307,7 +366,25 @@ test('managed user deletion is authorized and protects the last company admin', 
       roleKey: 'employee',
       actorId: actor._id,
     },
+    {
+      userId: removableUser._id,
+      companyId: secondRemovableCompany._id,
+      roleKey: 'analyst',
+      actorId: actor._id,
+    },
   ]);
+  const removableSource = await ExternalDb.create({
+    name: 'Removable User Preference Source',
+    endpointUrl: 'https://removable-user-source.example.com',
+    companyId: removableCompany._id,
+  });
+  await UserViewPreference.create({
+    userId: removableUser._id,
+    externalDbId: removableSource._id,
+    viewType: 'report',
+    viewKey: 'sales',
+    hiddenColumnKeys: ['total'],
+  });
 
   await authorization.deleteManagedUser(String(actor._id), String(removableUser._id));
   assert.equal(await User.exists({ _id: removableUser._id }), null);
@@ -315,10 +392,31 @@ test('managed user deletion is authorized and protects the last company admin', 
     await AuthorizationAssignment.exists({ userId: removableUser._id }),
     null
   );
+  assert.equal(
+    await UserViewPreference.exists({ userId: removableUser._id }),
+    null
+  );
+  const companyAssignments = await authorization.listCompanyAssignments(
+    String(removableCompany._id)
+  );
+  assert.ok(
+    companyAssignments.every(assignment => assignment.userId !== String(removableUser._id))
+  );
+  assert.deepEqual(
+    await authorization.listCompanyAssignments(String(secondRemovableCompany._id)),
+    []
+  );
   assert.ok(
     await AuthorizationAssignmentAudit.exists({
       targetUserId: removableUser._id,
       companyId: removableCompany._id,
+      action: 'revoke',
+    })
+  );
+  assert.ok(
+    await AuthorizationAssignmentAudit.exists({
+      targetUserId: removableUser._id,
+      companyId: secondRemovableCompany._id,
       action: 'revoke',
     })
   );
@@ -557,4 +655,550 @@ test('company assignments are independent, audited, and cannot remove the last a
     ),
     (error: { status?: number }) => error.status === 403
   );
+});
+
+test('company authorization facade resolves owned targets and evaluates permission requirements', async () => {
+  const secondCompany = await Company.create({ name: 'Facade Company B' });
+  const analyst = await User.create({
+    name: 'Facade Analyst',
+    email: 'facade-analyst@example.com',
+    passwordHash: 'test',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  await AuthorizationAssignment.create({
+    userId: analyst._id,
+    companyId: company._id,
+    roleKey: 'analyst',
+    actorId: actor._id,
+  });
+  const [sourceA, sourceB] = await ExternalDb.create([
+    {
+      name: 'Facade Source A',
+      endpointUrl: 'https://source-a.example.com',
+      companyId: company._id,
+    },
+    {
+      name: 'Facade Source B',
+      endpointUrl: 'https://source-b.example.com',
+      companyId: secondCompany._id,
+    },
+  ]);
+  const templateA = await ReportTemplate.create({
+    companyId: company._id,
+    name: 'Facade Template A',
+    module: 'reports',
+    reportKey: 'sales',
+    externalDbId: sourceA._id,
+    filters: {},
+    createdBy: actor._id,
+  });
+  const templateB = await ReportTemplate.create({
+    companyId: secondCompany._id,
+    name: 'Facade Template B',
+    module: 'reports',
+    reportKey: 'sales',
+    externalDbId: sourceB._id,
+    filters: {},
+    createdBy: actor._id,
+  });
+  const actorId = String(analyst._id);
+  const companyId = String(company._id);
+
+  assert.equal(
+    String(
+      await reportTemplateService
+        .getTemplate(String(templateA._id), companyId)
+        .then(template => template._id)
+    ),
+    String(templateA._id)
+  );
+  await assert.rejects(
+    reportTemplateService.getTemplate(String(templateA._id), String(secondCompany._id)),
+    (error: { status?: number }) => error.status === 403
+  );
+  assert.deepEqual(
+    await companyAuthorizationFacade.authorize({
+      actorId,
+      target: {
+        kind: 'ownedResources',
+        references: [{ kind: 'externalDb', id: String(sourceA._id) }],
+        requestedCompanyId: companyId,
+      },
+      requirement: {
+        kind: 'anyOf',
+        permissions: [
+          { resource: 'report', action: 'export' },
+          { resource: 'report', action: 'run' },
+        ],
+      },
+    }),
+    { companyId }
+  );
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId,
+      target: { kind: 'company', companyId },
+      requirement: {
+        kind: 'allOf',
+        permissions: [
+          { resource: 'report', action: 'export' },
+          { resource: 'report', action: 'run' },
+        ],
+      },
+    }),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId: 'not-an-object-id',
+      target: {
+        kind: 'ownedResources',
+        references: [
+          { kind: 'externalDb', id: String(sourceA._id) },
+          { kind: 'reportTemplate', id: String(templateB._id) },
+        ],
+      },
+      requirement: { kind: 'one', permission: { resource: 'report', action: 'run' } },
+    }),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId: 'not-an-object-id',
+      target: {
+        kind: 'ownedResources',
+        references: [{ kind: 'externalDb', id: String(sourceA._id) }],
+        requestedCompanyId: String(secondCompany._id),
+      },
+      requirement: { kind: 'one', permission: { resource: 'report', action: 'run' } },
+    }),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId: 'not-an-object-id',
+      target: {
+        kind: 'ownedResources',
+        references: [{ kind: 'externalDb', id: new mongoose.Types.ObjectId().toString() }],
+      },
+      requirement: { kind: 'one', permission: { resource: 'report', action: 'run' } },
+    }),
+    (error: { status?: number }) => error.status === 404
+  );
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId,
+      target: { kind: 'company', companyId },
+      requirement: { kind: 'one', permission: { resource: 'report', action: 'create' } },
+    }),
+    (error: { status?: number }) => error.status === 400
+  );
+
+  const snapshot = await ReportSnapshot.create({
+    companyId: company._id,
+    requestedBy: analyst._id,
+    reportKey: 'sales',
+    externalDbId: sourceA._id,
+    reportName: 'Sales',
+    filters: {},
+    visibleColumns: [],
+    format: 'xlsx',
+    status: 'completed',
+  });
+  const crossCompanySnapshot = await ReportSnapshot.create({
+    companyId: secondCompany._id,
+    requestedBy: actor._id,
+    reportKey: 'sales',
+    externalDbId: sourceB._id,
+    reportName: 'Sales B',
+    filters: {},
+    visibleColumns: [],
+    format: 'xlsx',
+    status: 'completed',
+  });
+  const multiTenantUser = await User.create({
+    name: 'Multi-tenant user',
+    email: 'multi-tenant@example.com',
+    passwordHash: 'test',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  await AuthorizationAssignment.create([
+    {
+      userId: multiTenantUser._id,
+      companyId: company._id,
+      roleKey: 'employee',
+      actorId: actor._id,
+    },
+    {
+      userId: multiTenantUser._id,
+      companyId: secondCompany._id,
+      roleKey: 'analyst',
+      actorId: actor._id,
+    },
+  ]);
+  let routeSession = {
+    user: {
+      id: actorId,
+      email: analyst.email,
+      name: analyst.name,
+      companyIds: [],
+      provider: 'local',
+    },
+    expiresAt: new Date().toISOString(),
+    provider: 'local',
+  };
+  const app = express();
+  app.use(express.json());
+  app.use((_req, _res, next) => {
+    Object.assign(_req, { authSession: routeSession });
+    next();
+  });
+  const { default: reportTemplateRoutes } = await import('../routes/reportTemplateRoutes.js');
+  const { default: reportRoutes } = await import('../routes/reportRoutes.js');
+  const { getCompanyPermissions } = await import('../controllers/authorizationController.js');
+  const { validateRequest } = await import('../middlewares/validateRequest.js');
+  const { authorizationSchemas } = await import('../schemas/authorization.js');
+  app.use('/report-templates', reportTemplateRoutes);
+  app.use('/reports/templates', reportTemplateRoutes);
+  app.use('/reports', reportRoutes);
+  app.get(
+    '/authorization/permissions',
+    validateRequest(authorizationSchemas.companyId),
+    getCompanyPermissions
+  );
+  app.use((error, _req, res, _next) => {
+    const status =
+      typeof error === 'object' &&
+      error !== null &&
+      'status' in error &&
+      typeof error.status === 'number'
+        ? error.status
+        : 500;
+    res.status(status).json({ error: 'request failed' });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port');
+  const baseUrl = `http://127.0.0.1:${(address as AddressInfo).port}`;
+
+  try {
+    for (const route of [
+      `/report-templates/${templateA._id}`,
+      `/reports/templates/${templateA._id}`,
+    ]) {
+      const response = await fetch(`${baseUrl}${route}`);
+      assert.equal(response.status, 200);
+    }
+
+    const conflictingCompany = await fetch(
+      `${baseUrl}/report-templates/${templateA._id}?companyId=${secondCompany._id}`
+    );
+    assert.equal(conflictingCompany.status, 403);
+
+    const snapshotMetadata = await fetch(
+      `${baseUrl}/report-templates/snapshots/${snapshot._id}`
+    );
+    assert.equal(snapshotMetadata.status, 200);
+    const snapshotDownload = await fetch(
+      `${baseUrl}/report-templates/snapshots/${snapshot._id}/download`
+    );
+    assert.equal(snapshotDownload.status, 403);
+    const crossCompanySnapshotRead = await fetch(
+      `${baseUrl}/report-templates/snapshots/${crossCompanySnapshot._id}`
+    );
+    assert.equal(crossCompanySnapshotRead.status, 403);
+    const crossCompanySnapshotDownload = await fetch(
+      `${baseUrl}/report-templates/snapshots/${crossCompanySnapshot._id}/download`
+    );
+    assert.equal(crossCompanySnapshotDownload.status, 403);
+
+    const snapshotsBeforeDeniedCreate = await ReportSnapshot.countDocuments({
+      companyId: company._id,
+    });
+    const snapshotCreate = await fetch(`${baseUrl}/report-templates/snapshots`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        format: 'xlsx',
+        reportKey: 'sales',
+        externalDbId: String(sourceA._id),
+      }),
+    });
+    assert.equal(snapshotCreate.status, 403);
+    assert.equal(
+      await ReportSnapshot.countDocuments({ companyId: company._id }),
+      snapshotsBeforeDeniedCreate
+    );
+
+    const reportExport = await fetch(`${baseUrl}/reports/sales/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ externalDbId: String(sourceA._id) }),
+    });
+    assert.equal(reportExport.status, 403);
+
+    routeSession = {
+      user: {
+        id: String(multiTenantUser._id),
+        email: multiTenantUser.email,
+        name: multiTenantUser.name,
+        companyIds: [String(company._id), String(secondCompany._id)],
+        provider: 'local',
+      },
+      expiresAt: new Date().toISOString(),
+      provider: 'local',
+    };
+    const permissionsAResponse = await fetch(
+      `${baseUrl}/authorization/permissions?companyId=${company._id}`
+    );
+    const permissionsBResponse = await fetch(
+      `${baseUrl}/authorization/permissions?companyId=${secondCompany._id}`
+    );
+    assert.equal(permissionsAResponse.status, 200);
+    assert.equal(permissionsBResponse.status, 200);
+    const permissionsA = await permissionsAResponse.json();
+    const permissionsB = await permissionsBResponse.json();
+    assert.equal(permissionsA.companyId, String(company._id));
+    assert.equal(permissionsB.companyId, String(secondCompany._id));
+    assert.ok(
+      permissionsA.permissions.some(
+        (permission: { resource: string; action: string }) =>
+          permission.resource === 'report' && permission.action === 'export'
+      )
+    );
+    assert.ok(
+      !permissionsB.permissions.some(
+        (permission: { resource: string; action: string }) =>
+          permission.resource === 'report' && permission.action === 'export'
+      )
+    );
+    assert.match(permissionsAResponse.headers.get('cache-control') ?? '', /no-store/);
+  } finally {
+    const closed = once(server, 'close');
+    server.close();
+    await closed;
+  }
+});
+
+test('company authorization facade fails closed when active policy storage is unavailable', async context => {
+  const policyError = new Error('injected active-policy failure');
+  context.mock.method(AuthorizationPolicy, 'findById', () => ({
+    lean: () => ({ exec: async () => { throw policyError; } }),
+  }));
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId: String(client._id),
+      target: { kind: 'company', companyId: String(company._id) },
+      requirement: { kind: 'one', permission: { resource: 'report', action: 'run' } },
+    }),
+    error => error === policyError
+  );
+});
+
+test('platform membership manager assigns company roles globally without tenant role inheritance', async () => {
+  const [companyA, companyB] = await Company.create([
+    { name: 'Platform Membership Company A' },
+    { name: 'Platform Membership Company B' },
+  ]);
+  const platformOwner = await User.create({
+    name: 'Platform Owner',
+    email: 'platform-owner-membership@example.com',
+    passwordHash: 'test',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const targetUser = await User.create({
+    name: 'Cross-company Member',
+    email: 'cross-company-member@example.com',
+    passwordHash: 'test',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  await PlatformAdmin.create({
+    userId: platformOwner._id,
+    capabilities: ['users:manage', 'memberships:manage:any_company'],
+    createdBy: actor._id,
+  });
+  await AuthorizationAssignment.create({
+    userId: actor._id,
+    companyId: companyA._id,
+    roleKey: 'admin',
+    actorId: actor._id,
+  });
+
+  const platformOwnerId = String(platformOwner._id);
+  const targetUserId = String(targetUser._id);
+  const companyAId = String(companyA._id);
+  const companyBId = String(companyB._id);
+  const membershipOptions = await authorization.listUserMembershipOptions(
+    platformOwnerId,
+    targetUserId
+  );
+  const optionByCompany = new Map(membershipOptions.map(option => [option.companyId, option]));
+  for (const companyId of [companyAId, companyBId]) {
+    const option = optionByCompany.get(companyId);
+    assert.ok(option?.canAdd);
+    assert.ok(option.assignableRoles.some(role => role.key === 'admin'));
+  }
+  assert.deepEqual(
+    await authorization.getPlatformCapabilities(platformOwnerId),
+    ['users:manage', 'memberships:manage:any_company']
+  );
+
+  await authorization.assignCompanyUsers(platformOwnerId, companyAId, [targetUserId], 'admin');
+  await authorization.assignCompanyUsers(platformOwnerId, companyBId, [targetUserId], 'employee');
+  const [permissionsA, permissionsB] = await Promise.all([
+    authorization.getEffectivePermissions(targetUserId, companyAId),
+    authorization.getEffectivePermissions(targetUserId, companyBId),
+  ]);
+  assert.ok(
+    permissionsA.permissions.some(
+      permission =>
+        permission.resource === 'company_settings' && permission.action === 'delete'
+    )
+  );
+  assert.ok(
+    !permissionsB.permissions.some(
+      permission =>
+        permission.resource === 'company_settings' && permission.action === 'delete'
+    )
+  );
+
+  await authorization.setCompanyAssignment(
+    platformOwnerId,
+    companyBId,
+    targetUserId,
+    'analyst'
+  );
+  const analystPermissions = await authorization.getEffectivePermissions(targetUserId, companyBId);
+  assert.ok(
+    analystPermissions.permissions.some(
+      permission => permission.resource === 'report' && permission.action === 'run'
+    )
+  );
+  assert.ok(
+    !analystPermissions.permissions.some(
+      permission => permission.resource === 'report' && permission.action === 'export'
+    )
+  );
+  await authorization.removeCompanyAssignment(platformOwnerId, companyBId, targetUserId);
+  await authorization.removeCompanyAssignment(platformOwnerId, companyAId, targetUserId);
+  await assert.rejects(
+    authorization.removeCompanyAssignment(platformOwnerId, companyAId, String(actor._id)),
+    (error: { status?: number }) => error.status === 409
+  );
+  assert.equal(
+    await AuthorizationAssignment.exists({ userId: targetUser._id, companyId: { $in: [companyA._id, companyB._id] } }),
+    null
+  );
+});
+
+test('account overview reports one role per company and keeps platform access separate', async () => {
+  const [companyA, companyB] = await Company.create([
+    { name: 'Account Overview Company A' },
+    { name: 'Account Overview Company B' },
+  ]);
+  const accountUser = await User.create({
+    name: 'Account Overview User',
+    email: 'account-overview@example.com',
+    passwordHash: 'test',
+    provider: 'google',
+    emailVerified: true,
+    companyIds: [],
+  });
+  await AuthorizationAssignment.create([
+    {
+      userId: accountUser._id,
+      companyId: companyA._id,
+      roleKey: 'employee',
+      actorId: actor._id,
+    },
+    {
+      userId: accountUser._id,
+      companyId: companyB._id,
+      roleKey: 'analyst',
+      actorId: actor._id,
+    },
+  ]);
+  await PlatformAdmin.create({
+    userId: accountUser._id,
+    capabilities: ['users:manage', 'memberships:manage:any_company'],
+    createdBy: actor._id,
+  });
+
+  const overview = await authentication.getAccountOverview(String(accountUser._id));
+  assert.deepEqual(overview.user, {
+    id: String(accountUser._id),
+    name: 'Account Overview User',
+    email: 'account-overview@example.com',
+    provider: 'google',
+    emailVerified: true,
+    hasPassword: true,
+  });
+  assert.deepEqual(overview.memberships, [
+    {
+      companyId: String(companyA._id),
+      companyName: 'Account Overview Company A',
+      roleKey: 'employee',
+      roleName: 'Empleado',
+    },
+    {
+      companyId: String(companyB._id),
+      companyName: 'Account Overview Company B',
+      roleKey: 'analyst',
+      roleName: 'Analista',
+    },
+  ]);
+  assert.deepEqual(new Set(overview.platformCapabilities), new Set([
+    'users:manage',
+    'memberships:manage:any_company',
+  ]));
+});
+
+test('company creation and profile updates persist the first business and keep company lists minimal', async () => {
+  const business = {
+    name: 'Profile Business',
+    companyType: 'juridica' as const,
+    phone: '22223333',
+    idNumber: '31011234',
+    economicActivity: 'Comercio',
+    geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+  };
+  const created = await companyService.createCompanyForOperator(
+    { name: 'Profile Group', business },
+    String(actor._id)
+  );
+  const createdId = String(created._id);
+  const stored = await Company.findById(createdId).lean();
+  assert.equal(stored?.businesses[0].name, business.name);
+  assert.equal(stored?.businesses[0].companyType, 1);
+  assert.equal(stored?.businesses[0].phone, business.phone);
+  assert.equal(stored?.businesses[0].idNumber, business.idNumber);
+  assert.deepEqual(stored?.businesses[0].geo, business.geo);
+  assert.ok(await AuthorizationAssignment.exists({
+    userId: actor._id,
+    companyId: created._id,
+    roleKey: 'admin',
+  }));
+
+  await companyService.updateCompanyProfile(createdId, {
+    name: 'Updated Profile Group',
+    business: { ...business, name: 'Updated Profile Business', companyType: 'fisica' },
+  });
+  const updated = await Company.findById(createdId).lean();
+  assert.equal(updated?.name, 'Updated Profile Group');
+  assert.equal(updated?.businesses[0].name, 'Updated Profile Business');
+  assert.equal(updated?.businesses[0].companyType, 0);
+
+  assert.deepEqual(await companyService.getCompaniesByIds([createdId]), [{
+    id: createdId,
+    name: 'Updated Profile Group',
+  }]);
 });

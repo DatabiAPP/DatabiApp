@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { OAuth2Client } from 'google-auth-library';
 
@@ -9,7 +10,7 @@ process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 process.env.GOOGLE_CLIENT_ID = 'test-google-client';
 process.env.GOOGLE_ALLOWED_DOMAIN = 'example.com';
 
-const { User } = await import('../models/userModel.js');
+const { User, SALT_ROUNDS } = await import('../models/userModel.js');
 const {
   acceptAccountInvitation,
   issueVerificationEmail,
@@ -18,8 +19,13 @@ const {
   '../services/emailVerificationService.js'
 );
 const userService = await import('../services/userService.js');
-const { requestPasswordReset } = await import('../services/passwordResetService.js');
-const { handleGoogleCallback, loginWithPassword } = await import('../services/authService.js');
+const { requestPasswordReset, changePassword } = await import('../services/passwordResetService.js');
+const {
+  getAccountOverview,
+  updateAccountName,
+  handleGoogleCallback,
+  loginWithPassword,
+} = await import('../services/authService.js');
 const { hashVerificationToken, RESEND_COOLDOWN_MS } = await import('../utils/emailVerification.js');
 const { setMailTransport } = await import('../utils/mailer.js');
 const { getServerTexts } = await import('../i18n/index.js');
@@ -208,6 +214,88 @@ test('recuperación: no envía a cuentas inexistentes ni OAuth-only y conserva u
     } finally {
       setMailTransport(null);
     }
+  });
+});
+
+test('cambio autenticado: verifica la contraseña actual, actualiza el hash y revoca sesiones anteriores', async () => {
+  await withDatabase('authenticated_password_change', async () => {
+    const sent: string[] = [];
+    setMailTransport(async message => {
+      sent.push(message.to);
+    });
+    try {
+      const currentPassword = 'temporary-password';
+      const newPassword = 'Q7!river-Lamp-84';
+      const user = await User.create({
+        name: 'Usuario de cambio',
+        email: 'password-change@example.com',
+        passwordHash: await bcrypt.hash(currentPassword, SALT_ROUNDS),
+        provider: 'local',
+        companyIds: [],
+        emailVerified: true,
+        loginTries: 3,
+      });
+
+      await assert.rejects(
+        changePassword(String(user._id), 'incorrecta', newPassword),
+        error => (error as { code?: string }).code === 'AUTH_CURRENT_PASSWORD_INCORRECT'
+      );
+      assert.equal(sent.length, 0);
+
+      const originalHash = (await User.findById(user._id).lean())?.passwordHash;
+      await assert.rejects(
+        changePassword(String(user._id), currentPassword, '123'),
+        error => (error as { status?: number }).status === 400
+      );
+      assert.equal((await User.findById(user._id).lean())?.passwordHash, originalHash);
+      assert.equal(sent.length, 0);
+
+      await changePassword(String(user._id), currentPassword, newPassword);
+      await assert.rejects(
+        changePassword(String(user._id), newPassword, newPassword),
+        error => (error as { code?: string }).code === 'AUTH_PASSWORD_REUSED'
+      );
+      const changed = await User.findById(user._id).lean();
+      assert.ok(changed?.passwordHash);
+      assert.ok(await bcrypt.compare(newPassword, changed.passwordHash));
+      assert.ok(changed?.passwordChangedAt);
+      assert.ok(changed?.sessionsValidAfter);
+      assert.equal(changed?.loginTries, 0);
+      assert.deepEqual(sent, ['password-change@example.com']);
+
+      const oauthOnly = await User.create({
+        name: 'Usuario Google',
+        email: 'oauth-password-change@example.com',
+        passwordHash: null,
+        provider: 'google',
+        companyIds: [],
+        emailVerified: true,
+      });
+      await assert.rejects(
+        changePassword(String(oauthOnly._id), 'cualquiera', newPassword),
+        error => (error as { code?: string }).code === 'AUTH_PASSWORD_CHANGE_UNAVAILABLE'
+      );
+    } finally {
+      setMailTransport(null);
+    }
+  });
+});
+
+test('cuenta: actualiza el nombre propio y lo devuelve en el resumen de cuenta', async () => {
+  await withDatabase('account_name_update', async () => {
+    const user = await User.create({
+      name: 'Nombre anterior',
+      email: 'account-name@example.com',
+      passwordHash: null,
+      provider: 'google',
+      companyIds: [],
+      emailVerified: true,
+    });
+
+    await updateAccountName(String(user._id), '  Nombre actualizado  ');
+    const overview = await getAccountOverview(String(user._id));
+    assert.equal(overview.user.name, 'Nombre actualizado');
+    assert.equal(overview.user.email, 'account-name@example.com');
   });
 });
 

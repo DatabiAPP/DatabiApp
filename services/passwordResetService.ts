@@ -80,6 +80,67 @@ export async function requestPasswordReset(email: string): Promise<void> {
   }
 }
 
+export async function changePassword(
+  userId: string,
+  currentPassword: unknown,
+  newPassword: unknown,
+  lang?: string
+): Promise<void> {
+  const t = getServerTexts(lang);
+  const user = await User.findById(userId);
+  if (!user) {
+    throw { status: 401, message: t.AUTH_SESSION_REQUIRED };
+  }
+  if (!user.passwordHash) {
+    throw {
+      status: 400,
+      message: t.AUTH_PASSWORD_CHANGE_UNAVAILABLE,
+      code: 'AUTH_PASSWORD_CHANGE_UNAVAILABLE',
+    };
+  }
+  if (
+    typeof currentPassword !== 'string' ||
+    !(await bcrypt.compare(currentPassword, user.passwordHash))
+  ) {
+    throw {
+      status: 400,
+      message: t.AUTH_CURRENT_PASSWORD_INCORRECT,
+      code: 'AUTH_CURRENT_PASSWORD_INCORRECT',
+    };
+  }
+
+  assertPasswordPolicy(newPassword, { email: user.email, names: [user.name] }, t);
+  if (await bcrypt.compare(newPassword, user.passwordHash)) {
+    throw { status: 400, message: t.AUTH_PASSWORD_REUSED, code: 'AUTH_PASSWORD_REUSED' };
+  }
+
+  const now = new Date();
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, passwordHash: user.passwordHash },
+    {
+      $set: {
+        passwordHash: await bcrypt.hash(newPassword, SALT_ROUNDS),
+        passwordChangedAt: now,
+        sessionsValidAfter: now,
+        loginTries: 0,
+      },
+    }
+  );
+  if (!updated) {
+    throw {
+      status: 409,
+      message: t.AUTH_PASSWORD_CHANGE_CONFLICT,
+      code: 'AUTH_PASSWORD_CHANGE_CONFLICT',
+    };
+  }
+
+  try {
+    await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }) });
+  } catch (error) {
+    console.error('[password-change] No se pudo enviar el aviso de cambio de contraseña:', error);
+  }
+}
+
 /**
  * Cambia la contraseña con el token del correo. Orden deliberado:
  *  1. Se localiza la cuenta por el hash del token (sin consumirlo).

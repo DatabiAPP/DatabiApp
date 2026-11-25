@@ -11,9 +11,14 @@ import {
 } from '../models/authorizationModels.js';
 import { Company } from '../models/companyModel.js';
 import { User } from '../models/userModel.js';
+import { UserViewPreference } from '../models/userViewPreferenceModel.js';
 import * as userService from './userService.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import type {
+  AccountMembershipSummary,
+  CompanyPermissionsResponse,
+} from '@ikxvxn/databi-sharedtypes';
 
 export const AUTHORIZATION_CATALOG = {
   report: ['read', 'run', 'export'],
@@ -28,6 +33,12 @@ export const AUTHORIZATION_CATALOG = {
 
 type AuthorizationResource = keyof typeof AUTHORIZATION_CATALOG;
 type AuthorizationAction = (typeof AUTHORIZATION_CATALOG)[AuthorizationResource][number];
+type CatalogPermission = {
+  [Resource in AuthorizationResource]: {
+    resource: Resource;
+    action: (typeof AUTHORIZATION_CATALOG)[Resource][number];
+  };
+}[AuthorizationResource];
 
 const INITIAL_ROLES = [
   { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
@@ -54,6 +65,7 @@ const allTemplates = (role: string) => [
 const readOnlyGrants = (role: string) =>
   (Object.keys(AUTHORIZATION_CATALOG) as AuthorizationResource[])
     .filter(resource =>
+      resource !== 'company_settings' &&
       (AUTHORIZATION_CATALOG[resource] as readonly string[]).includes('read')
     )
     .map(resource => grant(role, resource, 'read'));
@@ -69,6 +81,18 @@ function canManageRoleLevel(actorLevel: number | undefined, targetLevel: number 
     (actorLevel > targetLevel || (actorLevel === highestLevel && targetLevel === highestLevel));
 }
 
+function isCatalogPermission(permission: {
+  resource: string;
+  action: string;
+}): permission is CatalogPermission {
+  if (!Object.prototype.hasOwnProperty.call(AUTHORIZATION_CATALOG, permission.resource)) {
+    return false;
+  }
+  const actions =
+    AUTHORIZATION_CATALOG[permission.resource as AuthorizationResource] as readonly string[];
+  return actions.includes(permission.action);
+}
+
 const INITIAL_GRANTS: AuthorizationGrantRecord[] = [
   ...readRunExport('admin', 'report'),
   ...allTemplates('admin'),
@@ -81,10 +105,13 @@ const INITIAL_GRANTS: AuthorizationGrantRecord[] = [
   grant('client', 'virtual_parameter', 'read'),
   grant('client', 'virtual_parameter', 'create'),
   ...all('client', 'data_source'),
+  grant('client', 'company_settings', 'read'),
+  grant('client', 'company_settings', 'update'),
   grant('client', 'company_membership', 'read'),
   grant('client', 'company_membership', 'update'),
   ...readRunExport('employee', 'report'),
   ...allTemplates('employee'),
+  grant('employee', 'company_settings', 'read'),
   ...readOnlyGrants('analyst'),
   grant('analyst', 'report', 'run'),
 ];
@@ -94,6 +121,7 @@ const MAX_POLICY_HISTORY = 50;
 const LOCKED_RESOURCES = new Set(['company_settings']);
 const COMPANY_USER_PERMISSIONS_V1 = 'system:company-user-permissions-v1';
 const COMPANY_MEMBER_ROLES_MIGRATION = 'system:company-member-roles-v2';
+const COMPANY_PROFILE_ACCESS_MIGRATION = 'system:company-profile-access-v1';
 
 let seededDatabase: string | undefined;
 
@@ -127,6 +155,7 @@ async function ensureAuthorizationData(): Promise<void> {
         revision: 1,
         companyMemberRolesMigrated: true,
         analystRoleMigrated: true,
+        companyProfileAccessMigrated: true,
         grants: INITIAL_GRANTS,
         history: [initialRevision],
         updatedAt: initialRevision.createdAt,
@@ -202,6 +231,52 @@ async function ensureAuthorizationData(): Promise<void> {
     ).exec();
     if (result.modifiedCount) break;
   }
+  for (;;) {
+    const policy = await AuthorizationPolicy.findById(POLICY_ID).lean().exec();
+    if (!policy || policy.companyProfileAccessMigrated) break;
+    const managedRoles = new Set(['client', 'employee', 'analyst']);
+    const grants = policy.grants.filter(item =>
+      item.resourceKey !== 'company_settings' || !managedRoles.has(item.roleKey)
+    );
+    for (const item of INITIAL_GRANTS) {
+      if (
+        item.resourceKey !== 'company_settings' ||
+        !managedRoles.has(item.roleKey) ||
+        grants.some(existing =>
+          existing.roleKey === item.roleKey &&
+          existing.resourceKey === item.resourceKey &&
+          existing.actionKey === item.actionKey
+        )
+      ) continue;
+      grants.push(item);
+    }
+    const revision = policy.revision + 1;
+    const now = new Date();
+    const result = await AuthorizationPolicy.updateOne(
+      { _id: POLICY_ID, revision: policy.revision, companyProfileAccessMigrated: { $ne: true } },
+      {
+        $set: {
+          grants,
+          revision,
+          companyProfileAccessMigrated: true,
+          updatedAt: now,
+          updatedBy: COMPANY_PROFILE_ACCESS_MIGRATION,
+        },
+        $push: {
+          history: {
+            $each: [{
+              revision,
+              grants,
+              actorId: COMPANY_PROFILE_ACCESS_MIGRATION,
+              createdAt: now,
+            }],
+            $slice: -MAX_POLICY_HISTORY,
+          },
+        },
+      }
+    ).exec();
+    if (result.modifiedCount) break;
+  }
   seededDatabase = database;
 }
 
@@ -245,7 +320,11 @@ export async function getPolicyResponse() {
   };
 }
 
-export async function getEffectivePermissions(userId: string, companyId: string, lang?: string) {
+export async function getEffectivePermissions(
+  userId: string,
+  companyId: string,
+  lang?: string
+): Promise<CompanyPermissionsResponse> {
   assertObjectId(userId, lang);
   assertObjectId(companyId, lang);
   const t = getServerTexts(lang);
@@ -258,11 +337,16 @@ export async function getEffectivePermissions(userId: string, companyId: string,
   assertOrThrow(companyExists, 404, t.ERR_COMPANY_NOT_FOUND);
   const role = await AuthorizationRole.findOne({ key: assignment.roleKey, active: true }).lean().exec();
   assertOrThrow(role, 403, t.ERR_COMPANY_ACCESS_DENIED);
+  const permissions = policy.grants
+    .filter(item => item.roleKey === assignment.roleKey)
+    .map(item => {
+      const permission = { resource: item.resourceKey, action: item.actionKey };
+      assertOrThrow(isCatalogPermission(permission), 503, t.AUTHORIZATION_POLICY_UNAVAILABLE);
+      return permission;
+    });
   return {
     companyId,
-    permissions: policy.grants
-      .filter(item => item.roleKey === assignment.roleKey)
-      .map(({ resourceKey, actionKey }) => ({ resource: resourceKey, action: actionKey })),
+    permissions,
   };
 }
 
@@ -313,6 +397,40 @@ export async function getCompanyIdsForUser(userId: string): Promise<string[]> {
   return companies.map(company => String(company._id));
 }
 
+export async function listAccountMemberships(userId: string): Promise<AccountMembershipSummary[]> {
+  assertObjectId(userId);
+  const assignments = await AuthorizationAssignment.find({ userId })
+    .select('companyId roleKey')
+    .lean()
+    .exec();
+  if (!assignments.length) return [];
+
+  const [companies, roles] = await Promise.all([
+    Company.find({ _id: { $in: assignments.map(item => item.companyId) } })
+      .select('name')
+      .lean()
+      .exec(),
+    AuthorizationRole.find({ key: { $in: assignments.map(item => item.roleKey) } })
+      .select('key name')
+      .lean()
+      .exec(),
+  ]);
+  const companyNames = new Map(companies.map(company => [String(company._id), company.name]));
+  const roleNames = new Map(roles.map(role => [role.key, role.name]));
+
+  return assignments.flatMap(assignment => {
+    const companyId = String(assignment.companyId);
+    const companyName = companyNames.get(companyId);
+    if (!companyName) return [];
+    return [{
+      companyId,
+      companyName,
+      roleKey: assignment.roleKey,
+      roleName: roleNames.get(assignment.roleKey) ?? assignment.roleKey,
+    }];
+  }).sort((left, right) => left.companyName.localeCompare(right.companyName));
+}
+
 export async function listManagedUserMemberships(userIds: string[]) {
   const membershipsByUser = new Map<string, { companyId: string; companyName: string; roleKey: string }[]>();
   if (!userIds.length) return membershipsByUser;
@@ -344,20 +462,35 @@ export async function listUserMembershipOptions(actorId: string, userId: string,
   await requirePlatformCapability(actorId, 'users:manage', lang);
   assertOrThrow(await User.exists({ _id: userId }), 404, t.AUTHORIZATION_USER_NOT_FOUND);
 
-  const [actorAssignments, targetAssignments, policy, roles] = await Promise.all([
+  const [
+    actorAssignments,
+    targetAssignments,
+    policy,
+    roles,
+    platformCapabilities,
+    targetPlatformAdmin,
+  ] = await Promise.all([
     AuthorizationAssignment.find({ userId: actorId }).select('companyId roleKey').lean().exec(),
     AuthorizationAssignment.find({ userId }).select('companyId roleKey').lean().exec(),
     getActivePolicy(),
-    AuthorizationRole.find({ active: true }).select('key hierarchyLevel').lean().exec(),
+    AuthorizationRole.find({ active: true }).select('key name hierarchyLevel').lean().exec(),
+    getPlatformCapabilities(actorId),
+    PlatformAdmin.exists({
+      userId,
+      capabilities: { $in: ['users:manage', 'companies:create'] },
+    }),
   ]);
+  const canManageAnyCompany = platformCapabilities.includes('memberships:manage:any_company');
   const actorRoles = new Map(actorAssignments.map(item => [String(item.companyId), item.roleKey]));
   const targetRoles = new Map(targetAssignments.map(item => [String(item.companyId), item.roleKey]));
   const roleLevels = new Map(roles.map(role => [role.key, role.hierarchyLevel]));
   const highestLevel = getHighestRoleLevel(roles);
   const rootRoleKeys = new Set(roles.filter(role => role.hierarchyLevel === highestLevel).map(role => role.key));
-  const companies = await Company.find({
-    _id: { $in: [...new Set([...actorRoles.keys(), ...targetRoles.keys()])] },
-  }).select('name').sort({ name: 1, _id: 1 }).lean().exec();
+  const companies = await Company.find(
+    canManageAnyCompany
+      ? {}
+      : { _id: { $in: [...new Set([...actorRoles.keys(), ...targetRoles.keys()])] } }
+  ).select('name').sort({ name: 1, _id: 1 }).lean().exec();
 
   const protectedCompanies = await AuthorizationAssignment.aggregate<{ _id: Types.ObjectId }>([
     { $match: { roleKey: { $in: [...rootRoleKeys] }, companyId: { $in: targetAssignments.filter(item => rootRoleKeys.has(item.roleKey)).map(item => item.companyId) } } },
@@ -370,20 +503,54 @@ export async function listUserMembershipOptions(actorId: string, userId: string,
     const companyId = String(company._id);
     const actorRole = actorRoles.get(companyId);
     const roleKey = targetRoles.get(companyId) ?? null;
-    const hasPermission = (action: 'assign' | 'delete') =>
-      actorRole !== undefined && roleLevels.has(actorRole) && policy.grants.some(grant =>
-        grant.roleKey === actorRole && grant.resourceKey === 'company_membership' && grant.actionKey === action
+    const hasPermission = (action: 'assign' | 'update' | 'delete') =>
+      actorRole !== undefined &&
+      roleLevels.has(actorRole) &&
+      policy.grants.some(grant =>
+        grant.roleKey === actorRole &&
+        grant.resourceKey === 'company_membership' &&
+        grant.actionKey === action
       );
     const actorLevel = actorRole === undefined ? undefined : roleLevels.get(actorRole);
     const targetLevel = roleKey === null ? undefined : roleLevels.get(roleKey);
-    const canAdd = roleKey === null && actorLevel === highestLevel &&
-      roleLevels.has('employee') && hasPermission('assign');
+    const assignableRoles = roles
+      .filter(role =>
+        canManageAnyCompany ||
+        (actorLevel !== undefined &&
+          (role.hierarchyLevel < actorLevel ||
+            (role.hierarchyLevel === highestLevel &&
+              actorLevel === highestLevel &&
+              Boolean(targetPlatformAdmin))))
+      )
+      .map(({ key, name, hierarchyLevel }) => ({ key, name, hierarchyLevel }));
+    const canAdd = roleKey === null &&
+      userId !== actorId &&
+      assignableRoles.length > 0 &&
+      (canManageAnyCompany || (actorLevel === highestLevel && hasPermission('assign')));
     const protectedLastAdmin = lastAdminCompanies.has(companyId) && roleKey !== null && rootRoleKeys.has(roleKey);
+    const canUpdate = roleKey !== null &&
+      userId !== actorId &&
+      !protectedLastAdmin &&
+      (canManageAnyCompany ||
+        (canManageRoleLevel(actorLevel, targetLevel, highestLevel) &&
+          hasPermission('update')));
     const canRemove = roleKey !== null &&
-      canManageRoleLevel(actorLevel, targetLevel, highestLevel) &&
-      !protectedLastAdmin && hasPermission('delete');
+      userId !== actorId &&
+      !protectedLastAdmin &&
+      (canManageAnyCompany ||
+        (canManageRoleLevel(actorLevel, targetLevel, highestLevel) &&
+          hasPermission('delete')));
     if (roleKey === null && !canAdd) return [];
-    return [{ companyId, companyName: company.name, roleKey, canAdd, canRemove, protectedLastAdmin }];
+    return [{
+      companyId,
+      companyName: company.name,
+      roleKey,
+      assignableRoles,
+      canAdd,
+      canUpdate,
+      canRemove,
+      protectedLastAdmin,
+    }];
   });
 }
 
@@ -517,8 +684,16 @@ export async function createCompanyUser(
   const t = getServerTexts(lang);
   assertObjectId(actorId, lang);
   assertObjectId(companyId, lang);
-  await requirePlatformCapability(actorId, 'users:manage', lang);
-  await requireCompanyPermission(actorId, companyId, 'company_membership', 'create', lang);
+  const platformCapabilities = await getPlatformCapabilities(actorId);
+  assertOrThrow(
+    platformCapabilities.includes('users:manage'),
+    403,
+    t.ERR_COMPANY_ACCESS_DENIED
+  );
+  const canManageAnyCompany = platformCapabilities.includes('memberships:manage:any_company');
+  if (!canManageAnyCompany) {
+    await requireCompanyPermission(actorId, companyId, 'company_membership', 'create', lang);
+  }
 
   const session = await mongoose.startSession();
   try {
@@ -529,17 +704,28 @@ export async function createCompanyUser(
         { session }
       ).exec();
       assertOrThrow(company.matchedCount, 404, t.AUTHORIZATION_INVALID_INPUT);
-      const [actor, roles] = await Promise.all([
+      const [actor, roles, globalCapability] = await Promise.all([
         AuthorizationAssignment.findOne({ userId: actorId, companyId }).session(session).lean(),
         AuthorizationRole.find({ active: true }).select('key hierarchyLevel').session(session).lean().exec(),
+        PlatformAdmin.findOne({
+          userId: actorId,
+          capabilities: 'memberships:manage:any_company',
+        }).select('_id').session(session).lean().exec(),
       ]);
+      const hasGlobalCapability = Boolean(globalCapability);
       const highestLevel = getHighestRoleLevel(roles);
       const roleLevels = new Map(roles.map(role => [role.key, role.hierarchyLevel]));
       const actorLevel = actor ? roleLevels.get(actor.roleKey) : undefined;
       const targetLevel = roleLevels.get(roleKey);
-      assertOrThrow(actorLevel === highestLevel, 403, t.ERR_COMPANY_ACCESS_DENIED);
       assertOrThrow(
-        actorLevel !== undefined && targetLevel !== undefined && targetLevel < actorLevel,
+        hasGlobalCapability || actorLevel === highestLevel,
+        403,
+        t.ERR_COMPANY_ACCESS_DENIED
+      );
+      assertOrThrow(
+        targetLevel !== undefined &&
+          (hasGlobalCapability ||
+            (actorLevel !== undefined && targetLevel < actorLevel)),
         403,
         t.AUTHORIZATION_ADMIN_ROLE_RESTRICTED
       );
@@ -613,8 +799,17 @@ async function writeCompanyAssignments(
   for (const userId of userIds) assertObjectId(userId, lang);
   const ids = userIds.map(id => new Types.ObjectId(id).toHexString());
   assertOrThrow(ids.length > 0 && new Set(ids).size === ids.length, 400, t.AUTHORIZATION_INVALID_INPUT);
-  if (mode === 'assign') await requireCompanyAssignmentAccess(actorId, companyId, lang);
-  else await requireCompanyPermission(actorId, companyId, 'company_membership', 'update', lang);
+  assertOrThrow(
+    ids.every(userId => userId !== actorId),
+    403,
+    t.AUTHORIZATION_ADMIN_ROLE_MANAGE_RESTRICTED
+  );
+  const globalMembershipAccess =
+    (await getPlatformCapabilities(actorId)).includes('memberships:manage:any_company');
+  if (!globalMembershipAccess) {
+    if (mode === 'assign') await requireCompanyAssignmentAccess(actorId, companyId, lang);
+    else await requireCompanyPermission(actorId, companyId, 'company_membership', 'update', lang);
+  }
 
   const session = await mongoose.startSession();
   try {
@@ -625,19 +820,37 @@ async function writeCompanyAssignments(
         { session }
       ).exec();
       assertOrThrow(company.matchedCount, 404, t.AUTHORIZATION_INVALID_INPUT);
-      const actor = await AuthorizationAssignment.findOne({ userId: actorId, companyId }).session(session).lean();
-      const policy = await AuthorizationPolicy.findById(POLICY_ID).session(session).lean();
-      assertOrThrow(actor && policy?.grants.some(item =>
-        item.roleKey === actor.roleKey && item.resourceKey === 'company_membership' && item.actionKey === mode
-      ), 403, t.ERR_COMPANY_ACCESS_DENIED);
+      const [actor, policy, globalCapability] = await Promise.all([
+        AuthorizationAssignment.findOne({ userId: actorId, companyId }).session(session).lean(),
+        AuthorizationPolicy.findById(POLICY_ID).session(session).lean(),
+        PlatformAdmin.findOne({
+          userId: actorId,
+          capabilities: 'memberships:manage:any_company',
+        }).select('_id').session(session).lean().exec(),
+      ]);
+      const hasGlobalCapability = Boolean(globalCapability);
+      assertOrThrow(
+        hasGlobalCapability ||
+          Boolean(actor && policy?.grants.some(item =>
+            item.roleKey === actor.roleKey &&
+            item.resourceKey === 'company_membership' &&
+            item.actionKey === mode
+          )),
+        403,
+        t.ERR_COMPANY_ACCESS_DENIED
+      );
       const roles = await AuthorizationRole.find({ active: true })
         .select('key hierarchyLevel').session(session).lean().exec();
       const roleLevels = new Map(roles.map(item => [item.key, item.hierarchyLevel]));
       const highestLevel = getHighestRoleLevel(roles);
-      const actorLevel = roleLevels.get(actor.roleKey);
+      const actorLevel = actor ? roleLevels.get(actor.roleKey) : undefined;
       const targetLevel = roleLevels.get(roleKey);
       assertOrThrow(targetLevel !== undefined, 404, t.AUTHORIZATION_INVALID_INPUT);
-      assertOrThrow(mode !== 'assign' || actorLevel === highestLevel, 403, t.ERR_COMPANY_ACCESS_DENIED);
+      assertOrThrow(
+        mode !== 'assign' || hasGlobalCapability || actorLevel === highestLevel,
+        403,
+        t.ERR_COMPANY_ACCESS_DENIED
+      );
       const current = await AuthorizationAssignment.find({ userId: { $in: ids }, companyId }).session(session).lean();
       if (mode === 'assign') {
         assertOrThrow(current.length === 0, 409, t.AUTHORIZATION_ALREADY_ASSIGNED);
@@ -645,7 +858,8 @@ async function writeCompanyAssignments(
         assertOrThrow(current.length === ids.length, 404, t.AUTHORIZATION_ASSIGNMENT_NOT_FOUND);
         assertOrThrow(
           current.every(item =>
-            canManageRoleLevel(actorLevel, roleLevels.get(item.roleKey), highestLevel) &&
+            (hasGlobalCapability ||
+              canManageRoleLevel(actorLevel, roleLevels.get(item.roleKey), highestLevel)) &&
             !item.userId.equals(actorId)
           ),
           403,
@@ -654,7 +868,8 @@ async function writeCompanyAssignments(
       }
       const assigningRootRole = targetLevel === highestLevel;
       assertOrThrow(
-        actorLevel !== undefined && (targetLevel < actorLevel || assigningRootRole),
+        hasGlobalCapability ||
+          (actorLevel !== undefined && (targetLevel < actorLevel || assigningRootRole)),
         403,
         t.AUTHORIZATION_ADMIN_ROLE_RESTRICTED
       );
@@ -663,7 +878,7 @@ async function writeCompanyAssignments(
         404,
         t.AUTHORIZATION_INVALID_INPUT
       );
-      if (assigningRootRole) {
+      if (assigningRootRole && !hasGlobalCapability) {
         const operatorCount = await PlatformAdmin.countDocuments({
           userId: { $in: ids },
           capabilities: { $in: ['users:manage', 'companies:create'] },
@@ -726,7 +941,11 @@ export async function removeCompanyAssignment(
   assertObjectId(actorId, lang);
   assertObjectId(companyId, lang);
   assertObjectId(userId, lang);
-  await requireCompanyPermission(actorId, companyId, 'company_membership', 'delete', lang);
+  const globalMembershipAccess =
+    (await getPlatformCapabilities(actorId)).includes('memberships:manage:any_company');
+  if (!globalMembershipAccess) {
+    await requireCompanyPermission(actorId, companyId, 'company_membership', 'delete', lang);
+  }
 
   const session = await mongoose.startSession();
   try {
@@ -736,19 +955,43 @@ export async function removeCompanyAssignment(
         { $inc: { authorizationRevision: 1 } },
         { session }
       ).exec();
-      const actor = await AuthorizationAssignment.findOne({ userId: actorId, companyId }).session(session).lean();
-      const current = await AuthorizationAssignment.findOne({ userId, companyId }).session(session).exec();
-      assertOrThrow(actor, 403, t.ERR_COMPANY_ACCESS_DENIED);
+      const [actor, current, policy, globalCapability] = await Promise.all([
+        AuthorizationAssignment.findOne({ userId: actorId, companyId }).session(session).lean(),
+        AuthorizationAssignment.findOne({ userId, companyId }).session(session).exec(),
+        AuthorizationPolicy.findById(POLICY_ID).session(session).lean(),
+        PlatformAdmin.findOne({
+          userId: actorId,
+          capabilities: 'memberships:manage:any_company',
+        }).select('_id').session(session).lean().exec(),
+      ]);
+      const hasGlobalCapability = Boolean(globalCapability);
       assertOrThrow(current, 404, t.AUTHORIZATION_ASSIGNMENT_NOT_FOUND);
+      assertOrThrow(
+        hasGlobalCapability ||
+          Boolean(actor && policy?.grants.some(item =>
+            item.roleKey === actor.roleKey &&
+            item.resourceKey === 'company_membership' &&
+            item.actionKey === 'delete'
+          )),
+        403,
+        t.ERR_COMPANY_ACCESS_DENIED
+      );
       const roles = await AuthorizationRole.find({ active: true })
         .select('key hierarchyLevel').session(session).lean().exec();
       const roleLevels = new Map(roles.map(item => [item.key, item.hierarchyLevel]));
       const highestLevel = getHighestRoleLevel(roles);
-      assertOrThrow(
-        canManageRoleLevel(roleLevels.get(actor.roleKey), roleLevels.get(current.roleKey), highestLevel),
-        403,
-        t.AUTHORIZATION_ADMIN_ROLE_MANAGE_RESTRICTED
-      );
+      if (!hasGlobalCapability) {
+        assertOrThrow(
+          actor &&
+            canManageRoleLevel(
+              roleLevels.get(actor.roleKey),
+              roleLevels.get(current.roleKey),
+              highestLevel
+            ),
+          403,
+          t.AUTHORIZATION_ADMIN_ROLE_MANAGE_RESTRICTED
+        );
+      }
       const rootRoleKeys = roles.filter(role => role.hierarchyLevel === highestLevel).map(role => role.key);
       if (rootRoleKeys.includes(current.roleKey)) {
         const adminCount = await AuthorizationAssignment.countDocuments({
@@ -823,6 +1066,8 @@ export async function deleteManagedUser(actorId: string, userId: string, lang?: 
       }
 
       await PlatformAdmin.deleteOne({ userId }, { session }).exec();
+      // Preferences are private; company-owned content and audit history are retained.
+      await UserViewPreference.deleteMany({ userId }, { session }).exec();
       const deleted = await User.findByIdAndDelete(userId, { session }).exec();
       assertOrThrow(deleted, 404, t.AUTHORIZATION_USER_NOT_FOUND);
     });

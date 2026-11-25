@@ -8,11 +8,7 @@ import {
   overwriteSpecificTables,
 } from '../externalDbHelpers/externalDbGenericMaster.js';
 import SyncProgressTracker from '../utils/syncProgressTracker.js';
-import {
-  assertUserOwnsCompany,
-  assertUserOwnsExternalDb,
-  getRequestSession,
-} from '../utils/authorizationUtils.js';
+import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type externalDbSchemas } from '../schemas/externalDb.js';
 import { pickDefined } from '../schemas/common.js';
@@ -27,7 +23,7 @@ export const getExternalDbById = asyncHandler(async (req: Request, res: Response
 
 export const createExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof externalDbSchemas.create>(req);
-  assertUserOwnsCompany(getRequestSession(req), body.companyId, res.locals.lang);
+  const companyId = getAuthorizedCompanyId(res);
 
   const created = await externalDbService.createExternalDb(
     pickDefined({
@@ -38,7 +34,7 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
       status: body.status,
       syncMode: body.syncMode,
       automaticSyncMode: body.automaticSyncMode,
-      companyId: body.companyId,
+      companyId,
     }) as Partial<IExternalDb>
   );
   res.status(201).json(created);
@@ -46,7 +42,7 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
 
 export const createExternalDbWithTables = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof externalDbSchemas.createFull>(req);
-  assertUserOwnsCompany(getRequestSession(req), body.companyId, res.locals.lang);
+  const companyId = getAuthorizedCompanyId(res);
 
   const created = await externalDbService.createExternalDbWithTables(
     pickDefined({
@@ -59,7 +55,7 @@ export const createExternalDbWithTables = asyncHandler(async (req: Request, res:
       automaticSyncMode: body.automaticSyncMode,
       tables: body.tables,
     }) as Partial<IExternalDb>,
-    body.companyId
+    companyId
   );
   res.status(201).json(created);
 });
@@ -96,10 +92,8 @@ export const runScheduledFullOverwriteSync = asyncHandler(async (req: Request, r
  */
 export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof externalDbSchemas.manualSync>(req);
-
-  await assertUserOwnsExternalDb(getRequestSession(req), body.externalDbId, res.locals.lang);
-
-  const result = await overwriteSpecificTables(body.externalDbId, body.companyId, body.tables);
+  const companyId = getAuthorizedCompanyId(res);
+  const result = await overwriteSpecificTables(body.externalDbId, companyId, body.tables);
   res.json({ ok: true, ...result });
 });
 

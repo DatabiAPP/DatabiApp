@@ -74,6 +74,7 @@ export interface IAuthorizationPolicy extends Document {
   revision: number;
   companyMemberRolesMigrated?: boolean;
   analystRoleMigrated?: boolean;
+  companyProfileAccessMigrated?: boolean;
   grants: AuthorizationGrantRecord[];
   history: AuthorizationPolicyRevisionRecord[];
   updatedAt: Date;
@@ -106,11 +107,16 @@ const AuthorizationPolicySchema = new Schema<IAuthorizationPolicy>({
   history: { type: [PolicyRevisionSchema], default: [] },
   companyMemberRolesMigrated: Boolean,
   analystRoleMigrated: Boolean,
+  companyProfileAccessMigrated: Boolean,
   updatedAt: { type: Date, required: true },
   updatedBy: { type: String, required: true },
 });
 
-export type PlatformCapability = 'users:manage' | 'policy:manage' | 'companies:create';
+export type PlatformCapability =
+  | 'users:manage'
+  | 'policy:manage'
+  | 'companies:create'
+  | 'memberships:manage:any_company';
 
 export interface IPlatformAdmin extends Document {
   userId: Types.ObjectId;
@@ -123,7 +129,12 @@ const PlatformAdminSchema = new Schema<IPlatformAdmin>({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
   capabilities: {
     type: [String],
-    enum: ['users:manage', 'policy:manage', 'companies:create'],
+    enum: [
+      'users:manage',
+      'policy:manage',
+      'companies:create',
+      'memberships:manage:any_company',
+    ],
     required: true,
   },
   createdAt: { type: Date, default: Date.now, required: true },

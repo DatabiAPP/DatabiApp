@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { OAuth2Client } from 'google-auth-library';
 import {
+  type AccountOverviewResponse,
   type AuthenticatedUser,
   type AuthSession,
   type LocalLoginPayload,
@@ -18,7 +19,11 @@ import * as userService from './userService.js';
 import { issueVerificationEmail } from './emailVerificationService.js';
 import { isMailConfigured } from '../utils/mailer.js';
 import { isSessionRevoked, SESSION_TTL_MS } from '../utils/sessionRevocation.js';
-import { getCompanyIdsForUser } from './authorizationService.js';
+import {
+  getCompanyIdsForUser,
+  getPlatformCapabilities,
+  listAccountMemberships,
+} from './authorizationService.js';
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
@@ -43,6 +48,42 @@ async function buildSession(user: InstanceType<typeof User>): Promise<AuthSessio
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
     provider: user.provider,
   };
+}
+
+export async function getAccountOverview(userId: string, lang?: string): Promise<AccountOverviewResponse> {
+  const t = getServerTexts(lang);
+  const user = await User.findById(userId)
+    .select('name email avatarUrl provider emailVerified passwordHash')
+    .exec();
+  assertOrThrow(user, 401, t.AUTH_SESSION_REQUIRED);
+  const [memberships, platformCapabilities] = await Promise.all([
+    listAccountMemberships(userId),
+    getPlatformCapabilities(userId),
+  ]);
+
+  return {
+    user: {
+      id: String(user._id),
+      name: user.name,
+      email: user.email,
+      ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+      provider: user.provider,
+      emailVerified: user.emailVerified !== false,
+      hasPassword: Boolean(user.passwordHash),
+    },
+    memberships,
+    platformCapabilities,
+  };
+}
+
+export async function updateAccountName(userId: string, name: string, lang?: string): Promise<void> {
+  const t = getServerTexts(lang);
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: { name: name.trim() } },
+    { runValidators: true }
+  ).select('_id').exec();
+  assertOrThrow(user, 401, t.AUTH_SESSION_REQUIRED);
 }
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────

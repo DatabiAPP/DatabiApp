@@ -55,7 +55,7 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   const { Company } = await import('../models/companyModel.js');
   const { default: ExternalDb } = await import('../models/externalDbModel.js');
   const { default: VirtualParam } = await import('../models/virtualParamModel.js');
-  const { overwriteSpecificTables, syncSingleDB } = await import(
+  const { getStartupSyncDatabases, overwriteSpecificTables, syncSingleDB } = await import(
     '../externalDbHelpers/externalDbGenericMaster.js'
   );
   const { addTableToExternalDb, createExternalDb } = await import('../services/externalDbService.js');
@@ -73,6 +73,8 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
     tables: [definition],
   });
   const dbId = String(external._id);
+  const startupSources = await getStartupSyncDatabases();
+  assert.equal(startupSources.some(source => String(source._id) === dbId), false);
   const connection = await getTenantConnection('items_import_tenant').asPromise();
   const collection = (name: string) =>
     connection.db!.collection(DynamicModelRegistry.getInstance().getCollectionName(name, dbId));

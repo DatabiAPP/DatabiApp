@@ -2,7 +2,6 @@ import { Router } from 'express';
 import * as externalDbController from '../controllers/externalDbController.js';
 import { requireAuth } from '../middlewares/requireAuth.js';
 import { exportLimiter, heavyLimiter } from '../middlewares/rateLimiters.js';
-import { externalDbParamGuard } from '../middlewares/authorize.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { externalDbSchemas } from '../schemas/externalDb.js';
 import {
@@ -16,11 +15,8 @@ const router = Router();
 // Es la única ruta pública de este router: se protege con CRON_SECRET, no con sesión.
 router.get('/cron/full-sync', externalDbController.runScheduledFullOverwriteSync);
 
-// Todo lo que sigue exige sesión, y las rutas con :id / :externalDbId exigen además que la
-// conexión pertenezca a una empresa del usuario.
+// Todo lo que sigue exige sesión; la autorización por recurso la realiza la fachada.
 router.use(requireAuth);
-router.param('id', externalDbParamGuard);
-router.param('externalDbId', externalDbParamGuard);
 
 // Utils
 router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.pingExternalDbByDbURL);

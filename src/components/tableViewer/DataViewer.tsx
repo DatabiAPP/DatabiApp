@@ -2,28 +2,25 @@
 
 import type { ComponentProps, ReactNode } from 'react';
 import { DataPagination } from '@/components/dataPagination';
-import { cn } from '@/lib/utils';
 import DataTable from './DataTable';
 import { useColumnSizing } from './DataViewerContext';
 
 type DataViewerProps = ComponentProps<typeof DataTable> & {
   pagination: Omit<ComponentProps<typeof DataPagination>, 'disabled'>;
   stateContent?: ReactNode;
-  tableClassName?: string;
 };
 
 export default function DataViewer({
   pagination,
   stateContent,
-  tableClassName,
   ...tableProps
 }: DataViewerProps) {
   const columnSizing = useColumnSizing();
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" aria-busy={tableProps.loading}>
+    <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border" aria-busy={tableProps.loading}>
       {stateContent ?? (
-        <div className={cn('min-h-0 min-w-0 flex-1 overflow-auto', tableClassName)}>
+        <div className="min-h-0 min-w-0 flex-1 overflow-auto">
           <DataTable
             fitContent
             contentSized

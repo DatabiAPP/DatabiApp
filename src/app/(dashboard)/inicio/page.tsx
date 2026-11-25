@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import {
   RefreshCw,
   Table2,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ActionButton } from '@/components/ui/action-button';
 
@@ -53,6 +54,7 @@ import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 const ITEMS_PER_PAGE = 50;
 
 function DataViewerPageContent() {
+  const searchId = useId();
   const dispatch = useAppDispatch();
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
@@ -401,7 +403,7 @@ function DataViewerPageContent() {
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup
         title={pageTexts.title}
         description={pageTexts.description}
@@ -430,7 +432,7 @@ function DataViewerPageContent() {
         }
       />
 
-      <Card className="relative flex flex-1 flex-col gap-4 p-4 min-h-0">
+      <Card className="relative flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
         {canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync) && (
           <div className="absolute right-4 top-4 z-10 flex flex-row gap-6">
             {viewerResult.totalItems > 0 && (
@@ -464,13 +466,15 @@ function DataViewerPageContent() {
         {canLoadData && (
           <div>
             <SubseccionTitleGroup title={pageTexts.selectFilters} ordinal={3} />
-            <div className="flex items-center gap-4">
-              <div className="flex-1">
+            <div className="flex items-end gap-4">
+              <div className="min-w-0 flex-1 space-y-1">
+                <Label htmlFor={searchId}>{common.search}</Label>
                 <SearchInput
+                  id={searchId}
                   value={searchInput}
                   onChange={handleSearchChange}
                   placeholder={pageTexts.searchPlaceholder}
-                  ariaLabel={pageTexts.searchPlaceholder}
+                  ariaLabel={common.search}
                   clearAriaLabel={common.ariaLabels.clearSearch}
                 />
               </div>
@@ -527,7 +531,6 @@ function DataViewerPageContent() {
 
         {canLoadData ? (
           <DataViewer
-            tableClassName="rounded-lg border"
             columns={visibleColumns}
             data={viewerResult.data}
             pageSize={ITEMS_PER_PAGE}

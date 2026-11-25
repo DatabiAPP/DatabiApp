@@ -161,33 +161,36 @@ test('controls animate locally without rendering their screen or children again'
   assert.equal(childRenders, 1);
 });
 
-for (const tableClassName of [undefined, 'rounded-lg border']) {
-  test(`shared viewer preserves pagination, loading and layouts (${tableClassName ?? 'report'})`, () => {
-    const locale = getLocaleTexts();
-    const pagination = {
-      currentPage: 1, totalPages: 0, onPageChange: () => {},
-      ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
-      nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage,
-    };
-    const initial = { ...props({ data: [], loading: true, totalItems: 0 }), pagination, tableClassName };
-    const view = render(React.createElement(DataViewer, initial));
-    assert.equal(view.queryByRole('table'), null);
-    assert.ok(view.getByRole('navigation', { name: pagination.ariaLabel }));
-    assert.ok(view.getByRole('link', { name: `${pagination.goToPageText} 1` }));
-    assert.ok(view.getByText(texts.loadingText));
-    const loaded = { ...initial, loading: false, data: [{ customer: 'Ana', amount: 10 }], totalItems: 120,
-      pagination: { ...pagination, totalPages: 3 } };
-    view.rerender(React.createElement(DataViewer, loaded));
-    const initialWidths = widths(view);
-    view.rerender(React.createElement(DataViewer, { ...loaded, loading: true, data: [],
-      pagination: { ...loaded.pagination, currentPage: 2 } }));
-    assert.deepEqual(widths(view), initialWidths);
-    assert.equal(view.getAllByRole('columnheader').length, 2);
-    assert.equal(view.container.querySelectorAll('tbody tr').length, 50);
-    assert.equal(view.getByRole('link', { name: `${pagination.goToPageText} 2` }).getAttribute('aria-current'), 'page');
-    assert.equal(view.getByRole('link', { name: pagination.nextText }).getAttribute('aria-disabled'), 'true');
-  });
-}
+test('shared viewer keeps pagination inside the border and outside the scrolling area', () => {
+  const locale = getLocaleTexts();
+  const pagination = {
+    currentPage: 1, totalPages: 0, onPageChange: () => {},
+    ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+    nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage,
+  };
+  const initial = { ...props({ data: [], loading: true, totalItems: 0 }), pagination };
+  const view = render(React.createElement(DataViewer, initial));
+  assert.equal(view.queryByRole('table'), null);
+  assert.ok(view.getByRole('link', { name: `${pagination.goToPageText} 1` }));
+  assert.ok(view.getByText(texts.loadingText));
+  const loaded = { ...initial, loading: false, data: [{ customer: 'Ana', amount: 10 }], totalItems: 120,
+    pagination: { ...pagination, totalPages: 3 } };
+  view.rerender(React.createElement(DataViewer, loaded));
+  const navigation = view.getByRole('navigation', { name: pagination.ariaLabel });
+  const scrollArea = view.getByRole('table').closest('.overflow-auto');
+  assert.ok(scrollArea);
+  assert.equal(navigation.closest('.border'), scrollArea.parentElement);
+  assert.equal(scrollArea.contains(navigation), false);
+
+  const initialWidths = widths(view);
+  view.rerender(React.createElement(DataViewer, { ...loaded, loading: true, data: [],
+    pagination: { ...loaded.pagination, currentPage: 2 } }));
+  assert.deepEqual(widths(view), initialWidths);
+  assert.equal(view.getAllByRole('columnheader').length, 2);
+  assert.equal(view.container.querySelectorAll('tbody tr').length, 50);
+  assert.equal(view.getByRole('link', { name: `${pagination.goToPageText} 2` }).getAttribute('aria-current'), 'page');
+  assert.equal(view.getByRole('link', { name: pagination.nextText }).getAttribute('aria-disabled'), 'true');
+});
 
 test('initial loads have no mock columns, including known schemas and empty results', () => {
   const initial = props({ data: [], loading: true, totalItems: 0 });

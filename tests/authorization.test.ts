@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
+import type { Request } from 'express';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
@@ -75,6 +76,24 @@ before(async () => {
 after(async () => {
   await mongoose.disconnect();
   await replicaSet.stop();
+});
+
+test('parameter list resolves multiple sources only when they belong to the same company', async () => {
+  const { default: ExternalDb } = await import('../models/externalDbModel.js');
+  const { resolveVirtualParamListCompany } = await import('../middlewares/authorization.js');
+  const [first, second, unrelated, missing] = Array.from({ length: 4 }, () => new mongoose.Types.ObjectId());
+  await ExternalDb.collection.insertMany([
+    { _id: first, companyId: company._id },
+    { _id: second, companyId: company._id },
+    { _id: unrelated, companyId: new mongoose.Types.ObjectId() },
+  ]);
+  const resolve = (query: { externalDbIds?: string[]; externalDbId?: string }) =>
+    resolveVirtualParamListCompany({ query, validated: { query }, params: {}, baseUrl: '/virtual-params' } as Request);
+
+  assert.equal(await resolve({ externalDbIds: [String(first), String(second), String(first).toUpperCase()] }), String(company._id));
+  assert.equal(await resolve({ externalDbId: String(first) }), String(company._id));
+  await assert.rejects(resolve({ externalDbIds: [String(first), String(unrelated)] }), { status: 403 });
+  await assert.rejects(resolve({ externalDbIds: [String(first), String(missing)] }), { status: 404 });
 });
 
 test('company-scoped permissions are deny-by-default and matrix revisions take effect immediately', async () => {

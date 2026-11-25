@@ -11,6 +11,8 @@ import {
 } from '../services/authorizationService.js';
 import { getServerTexts } from '../i18n/index.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getValidated } from './validateRequest.js';
+import type { virtualParamSchemas } from '../schemas/virtualParam.js';
 import type { PlatformCapability } from '../models/authorizationModels.js';
 
 type AuthorizationResource = keyof typeof AUTHORIZATION_CATALOG;
@@ -66,6 +68,19 @@ export const resolveVirtualParamCompany: CompanyResolver = async req => {
     return companyFromExternalDbId(String(parameter.externalDbId), lang);
   }
   return resolveExternalDbCompany(req);
+};
+
+export const resolveVirtualParamListCompany: CompanyResolver = async req => {
+  const { query } = getValidated<typeof virtualParamSchemas.list>(req);
+  if (!query.externalDbIds?.length) return resolveExternalDbCompany(req);
+
+  const texts = getServerTexts(req.res?.locals?.lang);
+  const ids = [...new Set(query.externalDbIds.map(id => id.toLowerCase()))];
+  const sources = await ExternalDb.find({ _id: { $in: ids } }).select('companyId').lean();
+  assertOrThrow(sources.length === ids.length, 404, texts.ERR_EXTERNAL_DB_NOT_FOUND);
+  const companyIds = new Set(sources.map(source => String(source.companyId)));
+  assertOrThrow(companyIds.size === 1, 403, texts.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
+  return String(sources[0].companyId);
 };
 
 export const resolveReportTemplateCompany: CompanyResolver = async req => {

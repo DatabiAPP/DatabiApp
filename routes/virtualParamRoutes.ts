@@ -6,6 +6,7 @@ import { virtualParamSchemas } from '../schemas/virtualParam.js';
 import {
   requireCompanyPermission,
   resolveVirtualParamCompany,
+  resolveVirtualParamListCompany,
 } from '../middlewares/authorization.js';
 
 const router = Router();
@@ -14,7 +15,7 @@ const router = Router();
 router.post('/', validateRequest(virtualParamSchemas.create), requireCompanyPermission('virtual_parameter', 'create', resolveVirtualParamCompany), virtualParamController.createParam);
 
 // GET /virtual-params?externalDbId=...&tableName=... — listar con filtros
-router.get('/', validateRequest(virtualParamSchemas.list), requireCompanyPermission('virtual_parameter', 'read', resolveVirtualParamCompany), virtualParamController.listParams);
+router.get('/', validateRequest(virtualParamSchemas.list), requireCompanyPermission('virtual_parameter', 'read', resolveVirtualParamListCompany), virtualParamController.listParams);
 
 // GET /virtual-params/:id — obtener uno
 router.get('/:id', validateRequest(virtualParamSchemas.byId), requireCompanyPermission('virtual_parameter', 'read', resolveVirtualParamCompany), virtualParamController.getParam);

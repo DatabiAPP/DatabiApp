@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import express from 'express';
+import express, { type Request } from 'express';
 import { once } from 'node:events';
 import mongoose from 'mongoose';
 import type { AddressInfo } from 'node:net';
@@ -89,6 +89,51 @@ before(async () => {
 after(async () => {
   await mongoose.disconnect();
   await replicaSet.stop();
+});
+
+test('parameter list resolves multiple sources only when they belong to the same company', async () => {
+  const { resolveVirtualParamListCompany } = await import('../middlewares/authorization.js');
+  const [first, second, unrelated, missing] = Array.from({ length: 4 }, () => new mongoose.Types.ObjectId());
+  await ExternalDb.collection.insertMany([
+    { _id: first, companyId: company._id },
+    { _id: second, companyId: company._id },
+    { _id: unrelated, companyId: new mongoose.Types.ObjectId() },
+  ]);
+  const authorize = async (query: { externalDbIds?: string[]; externalDbId?: string }) => {
+    const target = await resolveVirtualParamListCompany({
+      query,
+      validated: { query },
+      params: {},
+      baseUrl: '/virtual-params',
+    } as Request);
+    assert.ok(target);
+    return companyAuthorizationFacade.authorize({
+      actorId: String(actor._id),
+      target,
+      requirement: {
+        kind: 'one',
+        permission: { resource: 'virtual_parameter', action: 'read' },
+      },
+    });
+  };
+
+  assert.deepEqual(
+    await authorize({
+      externalDbIds: [String(first), String(second), String(first).toUpperCase()],
+    }),
+    { companyId: String(company._id) }
+  );
+  assert.deepEqual(await authorize({ externalDbId: String(first) }), {
+    companyId: String(company._id),
+  });
+  await assert.rejects(
+    authorize({ externalDbIds: [String(first), String(unrelated)] }),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    authorize({ externalDbIds: [String(first), String(missing)] }),
+    (error: { status?: number }) => error.status === 404
+  );
 });
 
 test('company-scoped permissions are deny-by-default and matrix revisions take effect immediately', async () => {

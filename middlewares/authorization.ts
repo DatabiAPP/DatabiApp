@@ -10,6 +10,8 @@ import {
 } from '../services/companyAuthorizationFacade.js';
 import { getServerTexts } from '../i18n/index.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getValidated } from './validateRequest.js';
+import type { virtualParamSchemas } from '../schemas/virtualParam.js';
 import type { PlatformCapability } from '../models/authorizationModels.js';
 
 type AuthorizationResource = keyof typeof AUTHORIZATION_CATALOG;
@@ -103,6 +105,18 @@ export const resolveVirtualParamCompany: AuthorizationTargetResolver = async req
   for (const id of externalDbIds ?? []) {
     references.push({ kind: 'externalDb', id });
   }
+  return ownedResourcesTarget(references, requestedCompanyId(req));
+};
+
+export const resolveVirtualParamListCompany: AuthorizationTargetResolver = async req => {
+  const { query } = getValidated<typeof virtualParamSchemas.list>(req);
+  const sourceIds = [query.externalDbId, ...(query.externalDbIds ?? [])].filter(
+    (id): id is string => id !== undefined
+  );
+  const uniqueIds = [...new Set(sourceIds.map(id => id.toLowerCase()))];
+  if (uniqueIds.length === 0) return resolveExternalDbCompany(req);
+
+  const references = uniqueIds.map(id => ({ kind: 'externalDb' as const, id }));
   return ownedResourcesTarget(references, requestedCompanyId(req));
 };
 

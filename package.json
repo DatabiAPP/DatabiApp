@@ -1,6 +1,6 @@
 {
   "name": "@dyland.blue/databi-sharedtypes",
-  "version": "0.0.117",
+  "version": "0.0.123",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/passwordPolicy.test.mjs tests/costaRicanIdNumber.test.mjs",
     "release": "npm install && npm run build && npm version patch && npm publish --access public"
   },
   "devDependencies": {

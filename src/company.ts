@@ -1,12 +1,14 @@
 import { Types, Document } from 'mongoose';
+import type { CompanyType } from './companyContracts';
 import type { IGeoRef } from './geographic';
 
-export enum CompanyTypeEnum {
-  fisica = 0,
-  juridica = 1,
-}
-
-export type CompanyType = keyof typeof CompanyTypeEnum;
+export { CompanyTypeEnum } from './companyContracts';
+export type {
+  CompanyType,
+  CompanySummary,
+  CompanyBusinessProfileInput,
+  CompanyProfileInput,
+} from './companyContracts';
 
 export interface IPermission {
   name: string; 
@@ -36,25 +38,6 @@ export interface IBusiness {
   accessibleTables: Types.ObjectId[]; // referencias a ExternalDb
   recipes: IRecipe[];
   createdAt: Date;
-}
-
-export interface CompanySummary {
-  id: string;
-  name: string;
-}
-
-export interface CompanyBusinessProfileInput {
-  name: string;
-  companyType: CompanyType;
-  phone: string;
-  idNumber: string;
-  economicActivity: string;
-  geo: IGeoRef;
-}
-
-export interface CompanyProfileInput {
-  name: string;
-  business: CompanyBusinessProfileInput;
 }
 
 export interface ICompany extends Document {

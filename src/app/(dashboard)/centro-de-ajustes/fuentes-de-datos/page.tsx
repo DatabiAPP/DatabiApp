@@ -1,6 +1,6 @@
 'use client';
 import { Database, DatabaseZap } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useAppSelector } from '@/hooks/useStore';
+import { selectCurrentCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources, type NormalizedDataSource } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
@@ -27,7 +28,7 @@ export default function DataSourcesPage() {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
-  const selectedCompanyId = useAppSelector((state) => state.auth.selectedCompanyId);
+  const selectedCompanyId = useAppSelector(selectCurrentCompanyId);
   const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
   const dataSourcesLoadedAt = useAppSelector((state) => state.dataSources.loadedAt);
   // Locale y textos
@@ -45,6 +46,7 @@ export default function DataSourcesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<DataSourceModalMode>(DataSourceModalMode.Create);
   const [selectedDataSourceId, setSelectedDataSourceId] = useState<string | undefined>(undefined);
+  const [initialSyncRunId, setInitialSyncRunId] = useState<string | undefined>(undefined);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [toDeleteId, setToDeleteId] = useState<string | undefined>(undefined);
 
@@ -88,14 +90,38 @@ export default function DataSourcesPage() {
   const handleAddDataSource = () => {
     setModalMode(DataSourceModalMode.Create);
     setSelectedDataSourceId(undefined);
+    setInitialSyncRunId(undefined);
     setIsModalOpen(true);
   };
 
   const handleEditDataSource = (dataSourceId: string) => {
     setModalMode(DataSourceModalMode.Edit);
     setSelectedDataSourceId(dataSourceId);
+    setInitialSyncRunId(undefined);
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!dataSourcesLoadedAt || !selectedCompanyId) return;
+
+    const url = new URL(window.location.href);
+    const dataSourceId = url.searchParams.get('dataSourceId');
+    const syncRunId = url.searchParams.get('syncRunId');
+    if (!dataSourceId || !dataSources.some(source => source.id === dataSourceId)) return;
+
+    setModalMode(DataSourceModalMode.Edit);
+    setSelectedDataSourceId(dataSourceId);
+    setInitialSyncRunId(syncRunId ?? undefined);
+    setIsModalOpen(true);
+
+    url.searchParams.delete('dataSourceId');
+    url.searchParams.delete('syncRunId');
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  }, [dataSources, dataSourcesLoadedAt, selectedCompanyId]);
 
   const handleDeleteClick = (dataSourceId: string) => {
     setToDeleteId(dataSourceId);
@@ -194,9 +220,10 @@ export default function DataSourcesPage() {
 
       <Suspense fallback={null}>
         <DataSourceModal
-          key={`${modalMode}-${selectedDataSourceId ?? 'new'}`}
+          key={`${modalMode}-${selectedDataSourceId ?? 'new'}-${initialSyncRunId ?? 'current'}`}
           mode={modalMode}
           dataSourceId={selectedDataSourceId}
+          initialSyncRunId={initialSyncRunId}
           open={isModalOpen}
           onOpenChange={setIsModalOpen}
         />

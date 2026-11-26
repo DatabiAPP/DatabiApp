@@ -1,7 +1,20 @@
 import { apiFetch } from './apiClient';
-import { EXTERNAL_DBS_PATH } from '@/config/api';
+import { COMPANY_PATH, EXTERNAL_DBS_PATH } from '@/config/api';
 import { TIMING } from '@/config/timing';
-import type { IExternalDbClient, ITable } from '@ikxvxn/databi-sharedtypes';
+import type {
+  DataSourceDetailResponse,
+  DataSourceListItem,
+  ITable,
+  SyncRetryResponse,
+  SyncRunDetail,
+  SyncRunHistoryPage,
+  SyncRunSummary,
+} from '@ikxvxn/databi-sharedtypes';
+import type { DataSourceActivityPage } from '@/types/dataSourceModal';
+
+export function getCompanyDataSources(companyId: string): Promise<DataSourceListItem[]> {
+  return apiFetch(`${COMPANY_PATH}/${companyId}${EXTERNAL_DBS_PATH}`);
+}
 
 export interface CreateExternalDbPayload {
   name: string;
@@ -13,12 +26,17 @@ export interface CreateExternalDbPayload {
   companyId: string;
 }
 
+export type CreateExternalDbFullResponse = DataSourceDetailResponse & {
+  sync: SyncRunSummary;
+  syncRunId: string;
+};
+
 /**
  * Crea una base de datos externa con todas sus tablas en una sola operación atómica.
  */
 export async function createExternalDbFull(
   payload: CreateExternalDbPayload
-): Promise<IExternalDbClient> {
+): Promise<CreateExternalDbFullResponse> {
   const endpoint = `${EXTERNAL_DBS_PATH}/full`;
   return apiFetch(endpoint, {
     method: 'POST',
@@ -59,7 +77,7 @@ export interface UpdateExternalDbPayload {
 export async function updateExternalDb(
   id: string,
   payload: UpdateExternalDbPayload
-): Promise<IExternalDbClient> {
+): Promise<DataSourceDetailResponse> {
   const endpoint = `${EXTERNAL_DBS_PATH}/${id}`;
   return apiFetch(endpoint, {
     method: 'PUT',
@@ -69,13 +87,15 @@ export async function updateExternalDb(
 }
 
 /**
- * Elimina una base de datos externa por id.
+ * Elimina una fuente o la deja en cola si está sincronizando.
  */
-export async function deleteExternalDb(id: string): Promise<{ ok: boolean } | null> {
+export async function deleteExternalDb(
+  id: string
+): Promise<DataSourceDetailResponse | { queued: true; message: string } | null> {
   const endpoint = `${EXTERNAL_DBS_PATH}/${id}`;
   try {
     return apiFetch(endpoint, { method: 'DELETE' });
-  } catch (err) {
+  } catch {
     // Let the caller handle errors; return null on failure
     return null;
   }
@@ -89,10 +109,13 @@ export interface ManualSyncPayload {
 
 export interface ManualSyncResponse {
   ok: true;
+  runId: string;
   /** Nombres de tabla sobrescritas con éxito */
   processed: string[];
   /** Nombres pedidos que no existían en esa conexión (no es error) */
   skipped: string[];
+  /** Errores de tablas que terminaron con éxito parcial. */
+  failed: Record<string, string>;
 }
 
 /**
@@ -110,28 +133,45 @@ export async function manualSyncExternalDbTables(
   });
 }
 
-export type ManualSyncTableState = 'pending' | 'processing' | 'done' | 'error';
-
-export interface ManualSyncTableProgress {
-  name: string;
-  state: ManualSyncTableState;
-  error?: string;
-}
-
-export interface ManualSyncProgress {
-  dbId: string;
-  totalTables: number;
-  tables: ManualSyncTableProgress[];
-  startedAt: number | null;
-  finishedAt?: number;
-}
-
-/**
- * Progreso en vivo (tabla por tabla) de una actualización manual en curso.
- * Pensado para consultarse por polling mientras `manualSyncExternalDbTables`
- * está en proceso.
- */
-export async function getManualSyncProgress(externalDbId: string): Promise<ManualSyncProgress> {
-  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/manual-sync-progress`;
+export async function getCurrentSyncRun(externalDbId: string): Promise<SyncRunDetail | null> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/sync-runs/current`;
   return apiFetch(endpoint, { method: 'GET' });
+}
+
+export async function getSyncRun(
+  externalDbId: string,
+  runId: string
+): Promise<SyncRunDetail> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/sync-runs/${runId}`;
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+export async function getSyncHistory(
+  externalDbId: string,
+  page = 1,
+  pageSize = 20
+): Promise<SyncRunHistoryPage> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/sync-runs/history?page=${page}&pageSize=${pageSize}`;
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+export async function getDataSourceActivityHistory(
+  externalDbId: string,
+  page = 1,
+  pageSize = 20
+): Promise<DataSourceActivityPage> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/activity-history?page=${page}&pageSize=${pageSize}`;
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+export async function retrySyncTable(
+  externalDbId: string,
+  runId: string,
+  tableName: string
+): Promise<SyncRetryResponse> {
+  const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/sync-runs/${runId}/tables/${encodeURIComponent(tableName)}/retry`;
+  return apiFetch(endpoint, {
+    method: 'POST',
+    timeoutMs: TIMING.MANUAL_TABLE_SYNC_TIMEOUT_MS,
+  });
 }

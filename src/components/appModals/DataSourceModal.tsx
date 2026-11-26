@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Database } from 'lucide-react';
+import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -10,19 +11,19 @@ import StepTables from '@/components/appModals/dataSourceModalComponents/StepTab
 import StepMapping from '@/components/appModals/dataSourceModalComponents/StepMapping';
 import StepSync from '@/components/appModals/dataSourceModalComponents/StepSync';
 import StepLog from '@/components/appModals/dataSourceModalComponents/StepLog';
-import { ManualSyncProgressList } from '@/components/appModals/dataSourceModalComponents/ManualSyncProgressList';
 import ModalFooter from '@/components/appModals/ModalFooter';
+import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useTablesFromShared } from '@/hooks/useTablesFromShared';
 import { originTypeMap } from '@/config/origins';
-import { useAppSelector } from '@/hooks/useStore';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectCurrentCompanyId } from '@/store/authSlice';
+import { setActiveDataSourceModal } from '@/store/dataSourceSlice';
 import { useModalFormState } from '@/hooks/useModalFormState';
 
 import { DataSourceStatusEnum, SyncModeEnum, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
 import { toEnumValue, toEnumKey, getStoredCurrentCompanyId } from '@/lib/utils';
 import { useMappings } from '@/hooks/useMappings';
 import { useStepActivation } from '@/hooks/useStepActivation';
@@ -32,22 +33,68 @@ import { useSaveDataSource } from '@/hooks/useSaveDataSource';
 import { useUpdateDataSource } from '@/hooks/useUpdateDataSource';
 import { useHasChanges } from '@/hooks/useHasChanges';
 import { useManualSyncTables, ManualSyncStatusEnum } from '@/hooks/useManualSyncTables';
+import { useSyncRunPolling, isSyncRunTerminal } from '@/hooks/useSyncRunPolling';
+import { TIMING } from '@/config/timing';
+import {
+  retryFailedTablesSequentially,
+  retryTableWithReconciliation,
+} from '@/utils/retryFailedTablesSequentially';
+import {
+  getDataSourceActivityHistory,
+  getSyncRun,
+  retrySyncTable,
+} from '@/api/externalDbService';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
+import type { SyncRunDetail } from '@ikxvxn/databi-sharedtypes';
 
 import { DataSourceModalMode } from '@/types/dataSourceModal';
-import type { DataSourceModalProps } from '@/types/dataSourceModal';
+import type {
+  DataSourceActivityPage,
+  DataSourceModalProps,
+} from '@/types/dataSourceModal';
 
 const INVALID_CONNECTION_STATES: DataSourceStatusEnum[] = [
   DataSourceStatusEnum.error,
   DataSourceStatusEnum.inactive,
 ];
 
+const waitForRetryReconciliation = () =>
+  new Promise<void>(resolve => setTimeout(resolve, TIMING.SYNC_PROGRESS_RETRY_INTERVAL_MS));
+
+async function retryTableAndReconcile(
+  externalDbId: string,
+  run: SyncRunDetail,
+  tableName: string,
+  onRunUpdate: (run: SyncRunDetail) => void,
+  messages: { tableNotFound: string; unconfirmed: string }
+): Promise<'completed' | 'failed'> {
+  const maxPolls = Math.ceil(
+    TIMING.MANUAL_TABLE_SYNC_TIMEOUT_MS / TIMING.SYNC_PROGRESS_RETRY_INTERVAL_MS
+  );
+  return retryTableWithReconciliation({
+    run,
+    tableName,
+    retryRequest: async () => {
+      const result = await retrySyncTable(externalDbId, run.id, tableName);
+      return result.status === 'completed' ? 'completed' : 'failed';
+    },
+    fetchRun: () => getSyncRun(externalDbId, run.id),
+    waitForNextPoll: waitForRetryReconciliation,
+    maxPolls,
+    tableNotFoundMessage: messages.tableNotFound,
+    unconfirmedMessage: messages.unconfirmed,
+    onRunUpdate,
+  });
+}
+
 function DataSourceModal({
   mode: initialMode,
   dataSourceId: initialDataSourceId,
+  initialSyncRunId,
   open,
   onOpenChange,
 }: DataSourceModalProps) {
+  const dispatch = useAppDispatch();
   const locale = getLocaleTexts();
   const common = locale.common;
   const pageDataSources = locale.pages.dataSources;
@@ -75,7 +122,7 @@ function DataSourceModal({
   // Obtener datos existentes si estamos en modo Edit
   const existingDataSource = useAppSelector((state) =>
     isEditMode && dataSourceId
-      ? state.dataSources.items.find((ds: IExternalDbClient) => ds.id === dataSourceId)
+      ? state.dataSources.items.find((ds) => ds.id === dataSourceId)
       : undefined
   );
 
@@ -135,10 +182,113 @@ function DataSourceModal({
   // Actualización manual de tablas (ej: refrescar tablas de QuickBooks)
   const {
     status: manualSyncStatus,
-    progress: manualSyncProgress,
     sync: manualSyncTables,
     reset: resetManualSync,
   } = useManualSyncTables();
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [retryingTable, setRetryingTable] = useState<string | null>(null);
+  const [retryingAllTables, setRetryingAllTables] = useState(false);
+  const [historyPage, setHistoryPage] = useState<DataSourceActivityPage | null>(null);
+  const [historyPageNumber, setHistoryPageNumber] = useState(1);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyDetailLoading, setHistoryDetailLoading] = useState(false);
+  const [historyDetailRunId, setHistoryDetailRunId] = useState<string | null>(null);
+  const [syncDetailsOpen, setSyncDetailsOpen] = useState(false);
+  const [selectedHistoryRun, setSelectedHistoryRun] = useState<SyncRunDetail | null>(null);
+  const historyRefreshRunIdRef = useRef<string | null>(null);
+  const discoveredRunIdRef = useRef<string | null>(null);
+  const sourceSyncIsActive = Boolean(
+    existingDataSource?.sync && !isSyncRunTerminal(existingDataSource.sync.status)
+  );
+  const trackedDetailsRunId = syncDetailsOpen && selectedHistoryRun &&
+    (retryingTable !== null || retryingAllTables || !isSyncRunTerminal(selectedHistoryRun.status))
+    ? selectedHistoryRun.id
+    : undefined;
+  const shouldPollSyncRun =
+    open &&
+    isEditMode &&
+    (sourceSyncIsActive ||
+      manualSyncStatus === ManualSyncStatusEnum.syncing ||
+      Boolean(trackedDetailsRunId));
+  const {
+    run: polledRun,
+    error: syncRunError,
+  } = useSyncRunPolling(
+    dataSourceId,
+    shouldPollSyncRun,
+    trackedDetailsRunId,
+    retryingTable !== null ||
+      retryingAllTables ||
+      (!trackedDetailsRunId && manualSyncStatus === ManualSyncStatusEnum.syncing)
+  );
+  const syncRun = polledRun?.externalDbId === dataSourceId ? polledRun : null;
+  const activePolledSyncRunId = syncRun && !isSyncRunTerminal(syncRun.status) ? syncRun.id : null;
+  const displayedSyncRun =
+    selectedHistoryRun &&
+    syncRun?.id === selectedHistoryRun.id &&
+    syncRun.lastUpdatedAt > selectedHistoryRun.lastUpdatedAt
+      ? syncRun
+      : selectedHistoryRun ?? syncRun;
+  const terminalSyncRunId =
+    syncRun && isSyncRunTerminal(syncRun.status) ? syncRun.id : null;
+
+  useEffect(() => {
+    dispatch(setActiveDataSourceModal(open && isEditMode ? dataSourceId ?? null : null));
+    return () => {
+      dispatch(setActiveDataSourceModal(null));
+    };
+  }, [dataSourceId, dispatch, isEditMode, open]);
+
+  useEffect(() => {
+    setHistoryPage(null);
+    setHistoryPageNumber(1);
+    setSyncDetailsOpen(false);
+    setHistoryDetailRunId(null);
+    setHistoryDetailLoading(false);
+    setSelectedHistoryRun(null);
+    historyRefreshRunIdRef.current = null;
+    discoveredRunIdRef.current = null;
+  }, [dataSourceId, initialSyncRunId, open]);
+
+  useEffect(() => {
+    if (!open || !isEditMode || !dataSourceId) return;
+    let cancelled = false;
+    setHistoryLoading(true);
+    setHistoryError(false);
+    getDataSourceActivityHistory(dataSourceId, historyPageNumber, 20)
+      .then((page) => {
+        if (!cancelled) setHistoryPage(page);
+      })
+      .catch(() => {
+        if (!cancelled) setHistoryError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceId, historyPageNumber, historyRefreshKey, isEditMode, open]);
+
+  useEffect(() => {
+    if (!open || !isEditMode || !dataSourceId || !historyPage || !activePolledSyncRunId) return;
+    if (discoveredRunIdRef.current === activePolledSyncRunId) return;
+    discoveredRunIdRef.current = activePolledSyncRunId;
+    if (!historyPage?.items.some(
+      item => item.kind === 'sync' && item.syncRunId === activePolledSyncRunId
+    )) {
+      setHistoryRefreshKey(value => value + 1);
+    }
+  }, [activePolledSyncRunId, dataSourceId, historyPage, isEditMode, open]);
+
+  useEffect(() => {
+    if (!open || !isEditMode || !terminalSyncRunId) return;
+    if (historyRefreshRunIdRef.current === terminalSyncRunId) return;
+    historyRefreshRunIdRef.current = terminalSyncRunId;
+    setHistoryRefreshKey(value => value + 1);
+  }, [isEditMode, open, terminalSyncRunId]);
 
   // Estado editable para detectar cambios
   const editableState = useMemo(
@@ -187,7 +337,7 @@ function DataSourceModal({
   );
 
   // Reset completo al cerrar el modal
-  const handleClose = useCallback(() => {
+  const finishClose = useCallback(() => {
     resetFormState();
     resetMappings();
     resetSave();
@@ -204,6 +354,14 @@ function DataSourceModal({
     resetOriginal,
     onOpenChange,
   ]);
+
+  const handleClose = useCallback(() => {
+    if (syncRun && !isSyncRunTerminal(syncRun.status)) {
+      setCloseConfirmOpen(true);
+      return;
+    }
+    finishClose();
+  }, [finishClose, syncRun]);
 
   // Reset al abrir en modo Create (no Edit)
   useEffect(() => {
@@ -235,7 +393,7 @@ function DataSourceModal({
       }, 100);
       return () => clearTimeout(timeoutId);
     }
-  }, [isEditMode, editDataPrefilledRef.current, open, setOriginalState, editableState]);
+  }, [isEditMode, editDataPrefilledRef, open, setOriginalState, editableState]);
 
   // Mappings para la tabla seleccionada
   const fieldMappings = useMemo(
@@ -435,7 +593,7 @@ function DataSourceModal({
         params,
         initiallySynced:
           existingDataSource?.tables?.find((t) => t.name === tableKey)?.initiallySynced ?? false,
-        progressiveSyncField: tableInfo?.progressiveSyncField,
+        progressiveSyncField: tableInfo?.progressiveSyncField ?? undefined,
       };
     });
 
@@ -452,6 +610,7 @@ function DataSourceModal({
       if (result) {
         // Actualizar el estado original después de guardar exitosamente
         setOriginalState(editableState);
+        setHistoryRefreshKey(value => value + 1);
       }
       return;
     }
@@ -503,12 +662,138 @@ function DataSourceModal({
   const handleManualSyncTables = useCallback(async () => {
     if (!dataSourceId || selectedTables.length === 0 || !selectedCompanyId) return;
 
-    await manualSyncTables({
+    setSelectedHistoryRun(null);
+    const result = await manualSyncTables({
       companyId: selectedCompanyId,
       externalDbId: dataSourceId,
       tables: selectedTables,
     });
+    if (result?.runId) {
+      historyRefreshRunIdRef.current = result.runId;
+      setHistoryRefreshKey(value => value + 1);
+    }
   }, [dataSourceId, selectedTables, selectedCompanyId, manualSyncTables]);
+
+  const handleRetryTable = useCallback(
+    async (tableName: string) => {
+      if (!dataSourceId || !displayedSyncRun) return;
+      const { id: runId } = displayedSyncRun;
+      setRetryingTable(tableName);
+      try {
+        const outcome = await retryTableAndReconcile(
+          dataSourceId,
+          displayedSyncRun,
+          tableName,
+          updatedRun => setSelectedHistoryRun(current => current?.id === runId ? updatedRun : current),
+          {
+            tableNotFound: modal.saveMessages?.syncRetryTableNotFound ?? 'No se encontró la tabla en la sincronización.',
+            unconfirmed: modal.saveMessages?.syncRetryUnconfirmed ?? 'No se pudo confirmar el resultado del reintento.',
+          }
+        );
+        if (outcome === 'failed') {
+          toast.error(modal.saveMessages?.syncRetryError ?? 'No se pudo reintentar la tabla.');
+        }
+        historyRefreshRunIdRef.current = runId;
+        setHistoryRefreshKey(value => value + 1);
+        const refreshedRun = await getSyncRun(dataSourceId, runId);
+        setSelectedHistoryRun(current => current?.id === runId ? refreshedRun : current);
+      } catch (error: unknown) {
+        toast.error(error instanceof Error ? error.message : modal.saveMessages?.syncRetryError);
+      } finally {
+        setRetryingTable(null);
+      }
+    },
+    [dataSourceId, displayedSyncRun, modal.saveMessages]
+  );
+
+  const handleRetryAllTables = useCallback(async () => {
+    if (!dataSourceId || !displayedSyncRun || retryingAllTables) return;
+    const run = displayedSyncRun;
+    const failedTables = run.tables.filter(table => table.status === 'failed');
+    if (failedTables.length < 2) return;
+
+    setRetryingAllTables(true);
+    const result = await retryFailedTablesSequentially(
+      failedTables.map(table => table.name),
+      tableName => retryTableAndReconcile(
+        dataSourceId,
+        run,
+        tableName,
+        updatedRun => setSelectedHistoryRun(current => current?.id === run.id ? updatedRun : current),
+        {
+          tableNotFound: modal.saveMessages?.syncRetryTableNotFound ?? 'No se encontró la tabla en la sincronización.',
+          unconfirmed: modal.saveMessages?.syncRetryUnconfirmed ?? 'No se pudo confirmar el resultado del reintento.',
+        }
+      ),
+      setRetryingTable
+    );
+    setRetryingTable(null);
+    historyRefreshRunIdRef.current = run.id;
+    setHistoryRefreshKey(value => value + 1);
+
+    try {
+      const refreshedRun = await getSyncRun(dataSourceId, run.id);
+      setSelectedHistoryRun(current => current?.id === run.id ? refreshedRun : current);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : modal.saveMessages?.syncHistoryError);
+    }
+
+    const summary = (modal.saveMessages?.syncRetryAllSummary ??
+      'Reintento terminado: {completed} completadas y {failed} fallidas.')
+      .replace('{completed}', String(result.completed.length))
+      .replace('{failed}', String(result.failed.length));
+    if (result.error) {
+      const errorMessage = result.error instanceof Error
+        ? result.error.message
+        : modal.saveMessages?.syncRetryError ?? 'No se pudo reintentar la tabla.';
+      const stoppedSummary = (modal.saveMessages?.syncRetryAllStopped ??
+        'Reintento detenido tras {completed} completadas y {failed} fallidas: {error}')
+        .replace('{completed}', String(result.completed.length))
+        .replace('{failed}', String(result.failed.length))
+        .replace('{error}', errorMessage);
+      toast.error(stoppedSummary);
+    } else if (result.failed.length > 0) {
+      toast.error(summary);
+    } else {
+      toast.success(summary);
+    }
+    setRetryingAllTables(false);
+  }, [dataSourceId, displayedSyncRun, modal.saveMessages, retryingAllTables]);
+
+  const handleOpenSyncDetails = useCallback(
+    async (runId: string) => {
+      if (!dataSourceId) return;
+      setHistoryDetailRunId(runId);
+      setHistoryDetailLoading(true);
+      setSelectedHistoryRun(null);
+      try {
+        const run = await getSyncRun(dataSourceId, runId);
+        const historyRun = historyPage?.items.find(
+          item => item.kind === 'sync' && item.syncRunId === runId
+        );
+        if (historyRun?.kind === 'sync' && historyRun.status !== run.status) {
+          setHistoryRefreshKey(value => value + 1);
+        }
+        setSelectedHistoryRun(run);
+        setSyncDetailsOpen(true);
+      } catch (error: unknown) {
+        setSyncDetailsOpen(false);
+        toast.error(error instanceof Error ? error.message : modal.saveMessages?.syncHistoryError);
+      } finally {
+        setHistoryDetailLoading(false);
+        setHistoryDetailRunId(null);
+      }
+    },
+    [dataSourceId, historyPage, modal.saveMessages]
+  );
+
+  const handleSyncDetailsOpenChange = useCallback((nextOpen: boolean) => {
+    setSyncDetailsOpen(nextOpen);
+    if (!nextOpen) {
+      setSelectedHistoryRun(null);
+      setHistoryDetailRunId(null);
+    }
+  }, []);
 
   // Textos
   const modalTitle = isEditMode ? modal.editTitle : modal.title;
@@ -518,19 +803,28 @@ function DataSourceModal({
   const manualSyncButtonText = modal.saveMessages?.manualSyncButton ?? 'Actualizar tablas';
   const manualSyncingButtonText =
     modal.saveMessages?.manualSyncingButton ?? 'Actualizando tablas...';
-  const manualSyncProgressTitle =
-    modal.saveMessages?.manualSyncProgressTitle ?? 'Progreso de la actualización';
-  const manualSyncStateLabels = {
-    pending: modal.saveMessages?.manualSyncStatePending ?? 'En espera',
-    processing: modal.saveMessages?.manualSyncStateProcessing ?? 'Actualizando...',
-    done: modal.saveMessages?.manualSyncStateDone ?? 'Actualizada',
-    error: modal.saveMessages?.manualSyncStateError ?? 'Error',
-  } as const;
+  const manualSyncStateLabels: Record<string, string> = {
+    pending: modal.saveMessages?.syncRunStatusPending ?? 'Pendiente',
+    loading: modal.saveMessages?.syncTableLoading ?? 'Cargando',
+    writing: modal.saveMessages?.syncTableWriting ?? 'Guardando',
+    completed: modal.saveMessages?.syncTableCompleted ?? 'Completada',
+    failed: modal.saveMessages?.syncTableFailed ?? 'Fallida',
+    retrying: modal.saveMessages?.syncTableRetrying ?? 'Reintentando',
+  };
+  const syncRunStatusLabels: Record<string, string> = {
+    pending: modal.saveMessages?.syncRunStatusPending ?? 'Pendiente',
+    syncing: modal.saveMessages?.syncRunStatusSyncing ?? 'Sincronizando',
+    completed: modal.saveMessages?.syncRunStatusCompleted ?? 'Completada',
+    partially_completed:
+      modal.saveMessages?.syncRunStatusPartiallyCompleted ?? 'Completada parcialmente',
+    failed: modal.saveMessages?.syncRunStatusFailed ?? 'Fallida',
+  };
 
   // Estado combinado de guardado/actualización
   const isSaving = saveStatus === 'saving' || updateStatus === 'saving';
-  const isManualSyncing = manualSyncStatus === ManualSyncStatusEnum.syncing;
-
+  const isManualSyncing =
+    manualSyncStatus === ManualSyncStatusEnum.syncing ||
+    (syncRun !== null && !isSyncRunTerminal(syncRun.status));
   const primaryButtonText = useMemo(() => {
     if (isSaving) {
       return isEditMode ? updatingText : savingText;
@@ -603,17 +897,51 @@ function DataSourceModal({
               onSyncTypeChange={setSyncType}
               onSyncFrequencyChange={setSyncFrequency}
             />
-            {isEditMode && <StepLog isActive={stepActive[4] ?? true} />}
+            {isEditMode && (
+              <StepLog
+                isActive={stepActive[4] ?? true}
+                items={historyPage?.items ?? []}
+                page={historyPage?.page ?? historyPageNumber}
+                totalPages={historyPage?.totalPages ?? 0}
+                loading={historyLoading}
+                historyError={historyError}
+                previousLabel={common.previous}
+                nextLabel={common.next}
+                emptyLabel={modal.saveMessages?.syncHistoryEmpty ?? 'No hay sincronizaciones.'}
+                selectLabel={modal.saveMessages?.syncHistorySelect ?? 'Ver detalle'}
+                loadingLabel={modal.saveMessages?.syncHistoryLoading ?? 'Cargando...'}
+                detailsRunId={historyDetailRunId}
+                polledRun={syncRun}
+                detailsOpen={syncDetailsOpen}
+                detailsLoading={historyDetailLoading}
+                selectedRun={displayedSyncRun ?? null}
+                pollingError={Boolean(trackedDetailsRunId && syncRunError)}
+                targetSyncRunId={initialSyncRunId}
+                statusLabels={syncRunStatusLabels}
+                stateLabels={manualSyncStateLabels}
+                triggerLabels={modal.syncTriggers}
+                rowsLabel={modal.saveMessages?.syncRows ?? 'filas escritas'}
+                errorLabel={modal.saveMessages?.syncError ?? 'Error'}
+                retryLabel={modal.saveMessages?.syncRetry ?? 'Reintentar'}
+                retryingLabel={modal.saveMessages?.syncRetrying ?? 'Reintentando...'}
+                retryAllLabel={modal.saveMessages?.syncRetryAll ?? 'Reintentar todas las fallidas'}
+                retryAllProgressLabel={modal.saveMessages?.syncRetryAllProgress ?? 'Reintentando todas las fallidas...'}
+                retryingAll={retryingAllTables}
+                retryingTable={retryingTable}
+                onPageChange={setHistoryPageNumber}
+                onOpenDetails={handleOpenSyncDetails}
+                onDetailsOpenChange={handleSyncDetailsOpenChange}
+                onRetry={handleRetryTable}
+                onRetryAll={handleRetryAllTables}
+              />
+            )}
           </div>
 
-          {manualSyncProgress && (
-            <ManualSyncProgressList
-              title={manualSyncProgressTitle}
-              progress={manualSyncProgress}
-              stateLabels={manualSyncStateLabels}
-            />
+          {syncRunError && !trackedDetailsRunId && (
+            <p className="mt-2 text-sm text-[var(--color-error)]" role="status">
+              {modal.saveMessages?.syncPollingError ?? 'No se pudo consultar el progreso. Reintentando...'}
+            </p>
           )}
-
           <ModalFooter
             secondaryText={common.cancel}
             primaryText={primaryButtonText}
@@ -643,6 +971,19 @@ function DataSourceModal({
           />
         </div>
       </DialogContent>
+      <ConfirmModal
+        open={closeConfirmOpen}
+        onOpenChange={setCloseConfirmOpen}
+        intent={ConfirmModalIntent.Action}
+        title={modal.saveMessages?.closeActiveSyncTitle ?? 'La sincronización sigue activa'}
+        description={
+          modal.saveMessages?.closeActiveSyncDescription ??
+          'La sincronización continuará en segundo plano.'
+        }
+        confirmText={modal.saveMessages?.closeActiveSyncConfirm ?? 'Cerrar y continuar'}
+        cancelText={common.cancel}
+        onConfirm={finishClose}
+      />
     </Dialog>
   );
 }

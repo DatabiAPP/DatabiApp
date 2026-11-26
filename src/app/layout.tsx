@@ -32,7 +32,7 @@ export default async function RootLayout({
     <html lang="en" style={fontCssVars}>
       <body className={`antialiased databi-default`}>
         <ReduxProvider>{children}</ReduxProvider>
-        <Toaster position="top-center" theme="light" />
+        <Toaster position="top-center" theme="light" closeButton />
       </body>
     </html>
   );

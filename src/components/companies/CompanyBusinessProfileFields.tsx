@@ -2,7 +2,10 @@
 
 import { useId } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import type { CompanyBusinessProfileInput } from '@ikxvxn/databi-sharedtypes';
+import {
+  hasCostaRicanIdNumberFormat,
+  type CompanyBusinessProfileInput,
+} from '@ikxvxn/databi-sharedtypes';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -80,7 +83,7 @@ export function validateCompanyBusinessProfile(
   else if (!/^\d{8}$/.test(phone)) errors.phone = text.phoneInvalid;
 
   if (!idNumber) errors.idNumber = text.idNumberRequired;
-  else if (!/^\d{8}$/.test(idNumber)) errors.idNumber = text.idNumberInvalid;
+  else if (!hasCostaRicanIdNumberFormat(idNumber)) errors.idNumber = text.idNumberInvalid;
 
   if (!value.economicActivity.trim()) {
     errors.economicActivity = text.economicActivityRequired;
@@ -108,7 +111,7 @@ export function toCompanyBusinessProfileInput(
     !value.name.trim() ||
     (value.companyType !== 'fisica' && value.companyType !== 'juridica') ||
     !/^\d{8}$/.test(value.phone) ||
-    !/^\d{8}$/.test(value.idNumber) ||
+    !hasCostaRicanIdNumberFormat(value.idNumber) ||
     !value.economicActivity.trim() ||
     !Number.isInteger(provinceId) ||
     provinceId <= 0 ||

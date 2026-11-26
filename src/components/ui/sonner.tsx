@@ -34,8 +34,21 @@ const Toaster = ({ closeButton = false, ...props }: ToasterProps) => {
           "--success-bg": "var(--popover)",
           "--success-text": "var(--color-ok)",
           "--success-border": "var(--color-ok)",
+          "--toast-close-button-start": "unset",
+          "--toast-close-button-end": "0",
+          "--toast-close-button-transform": "translate(35%, -35%)",
         } as React.CSSProperties
       }
+      toastOptions={{
+        actionButtonStyle: {
+          backgroundColor: "var(--databi-primary)",
+          border: "1px solid var(--databi-primary)",
+          borderRadius: "var(--radius)",
+          color: "#ffffff",
+          fontWeight: 600,
+          marginRight: "20px",
+        },
+      }}
       {...props}
     />
   )

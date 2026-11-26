@@ -6,7 +6,7 @@ import {
   TypeOfOriginEnum,
   AutomaticSyncModeEnum,
 } from '@ikxvxn/databi-sharedtypes';
-import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import type { DataSourceListItem } from '@ikxvxn/databi-sharedtypes';
 import { toEnumValue } from '@/lib/utils';
 import { DataSourceModalMode } from '@/types/dataSourceModal';
 import { useEntityEditPrefill } from '@/hooks/useEntityEditPrefill';
@@ -29,7 +29,7 @@ interface PrefillSetters {
 }
 
 function applyDataSourcePrefill(
-  existingDataSource: IExternalDbClient,
+  existingDataSource: DataSourceListItem,
   setters: PrefillSetters
 ): boolean {
   const {
@@ -99,7 +99,7 @@ function applyDataSourcePrefill(
  */
 export function useEditDataPrefill(
   mode: DataSourceModalMode,
-  existingDataSource: IExternalDbClient | undefined,
+  existingDataSource: DataSourceListItem | undefined,
   open: boolean,
   setters: PrefillSetters
 ) {

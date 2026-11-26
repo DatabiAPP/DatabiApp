@@ -1,7 +1,7 @@
 'use client';
 
 import { updateExternalDb, type UpdateExternalDbPayload } from '@/api/externalDbService';
-import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import type { DataSourceDetailResponse } from '@ikxvxn/databi-sharedtypes';
 import { updateDataSource } from '@/store/dataSourceSlice';
 import { useAppDispatch } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
@@ -12,7 +12,7 @@ export type UpdateStatusEnum = EntityMutationStatusEnum;
 
 export interface UseUpdateDataSourceResult {
   status: UpdateStatusEnum;
-  update: (id: string, payload: UpdateExternalDbPayload) => Promise<IExternalDbClient | null>;
+  update: (id: string, payload: UpdateExternalDbPayload) => Promise<DataSourceDetailResponse | null>;
   reset: () => void;
 }
 
@@ -22,7 +22,7 @@ export function useUpdateDataSource(): UseUpdateDataSourceResult {
 
   const { status, mutate, reset } = useEntityMutation<
     [string, UpdateExternalDbPayload],
-    IExternalDbClient
+    DataSourceDetailResponse
   >({
     mutationFn: updateExternalDb,
     onSuccess: (updated) => dispatch(updateDataSource(updated)),

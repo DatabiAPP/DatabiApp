@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { ManagedUser } from '@ikxvxn/databi-sharedtypes';
 import { ApiError } from '@/api/apiClient';
 import { createCompanyUser, getCompanyRoles } from '@/api/authorizationService';
 import { getCompanies } from '@/api/companyService';
@@ -23,7 +22,7 @@ type Props = {
   companyId: string;
   title: string;
   onClose: () => void;
-  onCreated: (user: ManagedUser) => void;
+  onCreated: () => void;
 };
 
 export default function CreateCompanyUserModal({ companyId, title, onClose, onCreated }: Props) {
@@ -74,9 +73,8 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
     if (!companyName || saving) return;
     setError(null);
     setSaving(true);
-    let created: ManagedUser;
     try {
-      created = await createCompanyUser({ companyId, ...form });
+      await createCompanyUser({ companyId, ...form });
     } catch (requestError: unknown) {
       setError(
         requestError instanceof ApiError
@@ -86,7 +84,7 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
       setSaving(false);
       return;
     }
-    onCreated(created);
+    onCreated();
   };
 
   return (

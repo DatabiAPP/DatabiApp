@@ -1,12 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { checkPassword, passwordStrength } from '@ikxvxn/databi-sharedtypes';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import PasswordStrengthMeter from '@/components/login/PasswordStrengthMeter';
 import VerifyEmailNotice from '@/components/login/VerifyEmailNotice';
 import { register as registerAccount } from '@/api/authService';
-import { checkPassword, passwordStrength } from '@/lib/passwordPolicy';
 import { getLocaleTexts } from '@/i18n';
 
 interface RegisterFormProps {

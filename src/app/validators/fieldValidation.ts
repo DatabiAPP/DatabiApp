@@ -1,3 +1,4 @@
+import { hasCostaRicanIdNumberFormat } from '@ikxvxn/databi-sharedtypes';
 import { z } from '@/lib/zod';
 import { getLocaleTexts } from '@/i18n';
 
@@ -25,10 +26,7 @@ const emailSchema = z.string().email();
  * @returns mensaje de error localizado o null si es válido
  */
 export function validateIDNumber(value: string): string | null {
-  if (!value) return null;
-  const idSchema = z.string().regex(/^\d{8}$/);
-  const result = idSchema.safeParse(value);
-  if (result.success) return null;
+  if (!value || (typeof value === 'string' && hasCostaRicanIdNumberFormat(value))) return null;
   const locale = getLocaleTexts();
   return locale.pages.register.errors.idNumberInvalid;
 }

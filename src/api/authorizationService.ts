@@ -22,6 +22,7 @@ export type ManagedUserMembership = Pick<CompanyRoleAssignment, 'companyId' | 'r
 };
 
 export type ManagedUserWithMemberships = ManagedUser & { memberships: ManagedUserMembership[] };
+export type CompanyUserInvitationResponse = { email: string; expiresAt: string };
 
 export type UserMembershipOption = Omit<ManagedUserMembership, 'roleKey'> & {
   roleKey: ManagedUserMembership['roleKey'] | null;
@@ -116,7 +117,7 @@ export function createManagedUser(payload: CreateManagedUserPayload) {
 }
 
 export function createCompanyUser(payload: Pick<CreateManagedUserPayload, 'email' | 'name'> & { companyId: string; roleKey: string }) {
-  return apiFetch<ManagedUser>(`${BASE_PATH}/company-users`, {
+  return apiFetch<CompanyUserInvitationResponse>(`${BASE_PATH}/company-users`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });

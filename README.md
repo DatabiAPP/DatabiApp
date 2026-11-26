@@ -1,18 +1,26 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## SharedTypes local
+## Contratos compartidos
 
-La dependencia `@ikxvxn/databi-sharedtypes` usa [DATABI-SharedTypes](../../DATABI-SharedTypes) mediante una ruta local. Mantén los repositorios en la estructura actual del proyecto.
-
-Desde esta carpeta, para preparar una instalación nueva:
+Client consume `@ikxvxn/databi-sharedtypes` desde una versión npm fija. Para una
+instalación nueva:
 
 ```powershell
-npm --prefix ../../DATABI-SharedTypes ci
 npm ci
 npm run dev
 ```
 
-`predev` y `prebuild` compilan SharedTypes antes de iniciar el cliente o construirlo. Si modificas SharedTypes con el cliente abierto, reinicia `npm run dev` para recompilar y cargar los cambios.
+Los cambios al contrato se hacen y compilan en
+[DATABI-SharedTypes](https://github.com/IKxvxn/databi-sharedtypes), luego se
+publica una versión explícita y se actualizan Client y Server junto con sus
+lockfiles. Los builds normales no publican ni actualizan SharedTypes
+implícitamente.
+
+## Estándares y especificaciones full-stack
+
+El estándar de ingeniería y los specs compartidos se mantienen en
+[DATABI-Server/docs](https://github.com/IKxvxn/DATABI-Server/tree/main/docs), incluida la carpeta
+[docs/specs](https://github.com/IKxvxn/DATABI-Server/tree/main/docs/specs).
 
 ##  Getting Started
 

@@ -5,14 +5,14 @@ import { addDataSource, removeDataSource } from '@/store/dataSourceSlice';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
 import { useDeleteEntity } from '@/hooks/useDeleteEntity';
-import type { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import type { DataSourceListItem } from '@ikxvxn/databi-sharedtypes';
 
 export function useDeleteDataSource() {
   const dispatch = useAppDispatch();
   const items = useAppSelector((state) => state.dataSources.items);
   const messages = getLocaleTexts().pages?.dataSources?.modal?.saveMessages;
 
-  return useDeleteEntity<IExternalDbClient>({
+  return useDeleteEntity<DataSourceListItem>({
     items,
     getId: (item) => item.id,
     deleteFn: deleteExternalDb,

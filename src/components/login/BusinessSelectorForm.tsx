@@ -8,7 +8,7 @@ import { getSession } from '@/api/authService';
 import { getCompanies } from '@/api/companyService';
 import { getPlatformCapabilities } from '@/api/authorizationService';
 import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
-import type { CompanySummary, ICompany } from '@ikxvxn/databi-sharedtypes';
+import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn, getEntityId, saveCurrentCompanyId } from '@/lib/utils';
@@ -96,7 +96,7 @@ export default function BusinessSelectorForm() {
     router.push('/inicio');
   }, [selectedId, dispatch, router]);
 
-  const handleCompanyCreated = useCallback(async (created: ICompany) => {
+  const handleCompanyCreated = useCallback(async (created: CompanySummary) => {
     const createdId = getEntityId(created);
     if (!createdId) {
       setError(t.companyIdMissing);

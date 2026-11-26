@@ -1,14 +1,12 @@
-import { apiFetch } from './apiClient';
+import { apiFetch, apiFetchBlob } from './apiClient';
 import {
   TABLE_DATA_PATH,
   TABLE_PARAMETER_TEMPLATE_PATH,
   TABLE_ALL_PARAMS_TEMPLATE_PATH,
   TABLE_ROW_PARAMS_PATH,
   TABLE_PARAM_SUGGESTIONS_PATH,
-  API_BASE_URL,
 } from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
-import { getLocaleTexts } from '@/i18n';
 import { downloadBlobAsFile } from '@/lib/downloadFile';
 import type { ITable, IPaginatedResponse, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
 
@@ -102,15 +100,10 @@ export async function fetchTableColumns(
 
 /**
  * Descarga la plantilla Excel para un parámetro dado.
- * Usa fetch directo (no apiFetch) porque la respuesta es un blob binario.
  */
 export async function downloadTemplateFileForParamters(
   params: ParameterTemplateRequest
 ): Promise<void> {
-  const locale = getLocaleTexts();
-  const errorMessage =
-    locale.pages.parameters.modal.ui?.downloadTemplateError ?? 'Error al descargar la plantilla';
-
   const { externalDbId, tableName, parameterName, parameterType, categories, discreteCount } =
     params;
   const query = buildQueryString({
@@ -121,13 +114,7 @@ export async function downloadTemplateFileForParamters(
   });
 
   const url = `${TABLE_PARAMETER_TEMPLATE_PATH(externalDbId, tableName)}${query ? `?${query}` : ''}`;
-  const response = await fetch(`${API_BASE_URL}${url}`, { credentials: 'include' });
-
-  if (!response.ok) {
-    throw new Error(errorMessage);
-  }
-
-  const blob = await response.blob();
+  const blob = await apiFetchBlob(url);
   downloadBlobAsFile(blob, `${parameterName}_template.xlsx`);
 }
 
@@ -139,15 +126,6 @@ export async function downloadAllParamsTemplate(
   tableName: string
 ): Promise<void> {
   const url = TABLE_ALL_PARAMS_TEMPLATE_PATH(externalDbId, tableName);
-  const response = await fetch(`${API_BASE_URL}${url}`, { credentials: 'include' });
-
-  if (!response.ok) {
-    const locale = getLocaleTexts();
-    const errorMessage =
-      locale.pages.parameters.modal.ui.downloadTemplateError ?? 'Error al descargar la plantilla';
-    throw new Error(errorMessage);
-  }
-
-  const blob = await response.blob();
+  const blob = await apiFetchBlob(url);
   downloadBlobAsFile(blob, `${tableName}_params_template.xlsx`);
 }

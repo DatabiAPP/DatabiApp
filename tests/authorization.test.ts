@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import express, { type Request } from 'express';
 import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import mongoose from 'mongoose';
 import type { AddressInfo } from 'node:net';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
+process.env.SESSION_SECRET ??= randomBytes(32).toString('hex');
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
@@ -525,6 +528,78 @@ test('company admins can choose a non-admin initial role and entrepreneurs can c
     assert.equal(await User.exists({ email: 'denied@example.com' }), null);
   } finally {
     await authorization.restorePolicyRevision(actorId, policy.revision, changed.revision);
+  }
+});
+
+test('company invitations continue when DNS is unavailable and defer account creation until acceptance', async () => {
+  const { issueCompanyUserInvitation, acceptAccountInvitation } = await import(
+    '../services/emailVerificationService.js'
+  );
+  const { PendingCompanyInvitation } = await import('../models/pendingCompanyInvitationModel.js');
+  const { setMailTransport } = await import('../utils/mailer.js');
+  const messages: Array<{ to: string; text: string }> = [];
+  setMailTransport(async message => {
+    messages.push({ to: message.to, text: message.text });
+  });
+
+  const email = 'verified-company-user@example.com';
+  const invitationInput = {
+    actorId: String(actor._id),
+    companyId: String(company._id),
+    email,
+    name: 'Verified Company User',
+    roleKey: 'analyst',
+  };
+  const membershipCount = await AuthorizationAssignment.countDocuments({
+    companyId: company._id,
+  }).exec();
+  try {
+    const invitation = await issueCompanyUserInvitation(invitationInput, async () => 'unavailable');
+    assert.equal(invitation.email, email);
+    assert.equal(await User.exists({ email }), null);
+    assert.ok(await PendingCompanyInvitation.exists({ email }));
+    assert.equal(
+      await AuthorizationAssignment.countDocuments({ companyId: company._id }).exec(),
+      membershipCount
+    );
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].to, email);
+    await assert.rejects(
+      userService.createUnassignedUser(email, 'Verified Company User', 'Q7!river-Lamp-84'),
+      (error: { status?: number; message?: string }) =>
+        error.status === 409 && error.message?.includes('invitación pendiente')
+    );
+
+    await assert.rejects(
+      issueCompanyUserInvitation(invitationInput, async () => 'available'),
+      (error: { status?: number; message?: string }) =>
+        error.status === 409 && error.message?.includes('invitación pendiente')
+    );
+    await assert.rejects(
+      issueCompanyUserInvitation(
+        { ...invitationInput, email: String(actor.email) },
+        async () => { throw new Error('DNS check should not run for a registered account'); }
+      ),
+      (error: { status?: number; message?: string }) =>
+        error.status === 409 && error.message?.includes('ya está registrado')
+    );
+
+    const token = messages[0].text.match(/#token=([A-Za-z0-9_-]{43})/)?.[1];
+    assert.ok(token);
+    await acceptAccountInvitation(token, 'Q7!river-Lamp-84');
+
+    const created = await User.findOne({ email }).orFail();
+    assert.equal(created.emailVerified, true);
+    assert.ok(created.passwordHash);
+    assert.ok(created.emailVerifiedAt instanceof Date);
+    assert.equal(
+      await AuthorizationAssignment.findOne({ userId: created._id, companyId: company._id })
+        .then(assignment => assignment?.roleKey),
+      'analyst'
+    );
+    assert.equal(await PendingCompanyInvitation.exists({ email }), null);
+  } finally {
+    setMailTransport(null);
   }
 });
 
@@ -1188,9 +1263,30 @@ test('company creation and profile updates persist the first business and keep c
     roleKey: 'admin',
   }));
 
-  await companyService.updateCompanyProfile(createdId, {
+  const businessId = String(stored?.businesses[0]._id);
+  const profile = {
+    id: createdId,
+    name: 'Profile Group',
+    businesses: [{
+      _id: businessId,
+      name: business.name,
+      companyType: 1,
+      phone: business.phone,
+      idNumber: business.idNumber,
+      economicActivity: business.economicActivity,
+      geo: business.geo,
+    }],
+  };
+  assert.deepEqual(await companyService.getCompanyById(createdId), profile);
+
+  const profileAfterUpdate = await companyService.updateCompanyProfile(createdId, {
     name: 'Updated Profile Group',
     business: { ...business, name: 'Updated Profile Business', companyType: 'fisica' },
+  });
+  assert.deepEqual(profileAfterUpdate, {
+    ...profile,
+    name: 'Updated Profile Group',
+    businesses: [{ ...profile.businesses[0], name: 'Updated Profile Business', companyType: 0 }],
   });
   const updated = await Company.findById(createdId).lean();
   assert.equal(updated?.name, 'Updated Profile Group');
@@ -1201,4 +1297,411 @@ test('company creation and profile updates persist the first business and keep c
     id: createdId,
     name: 'Updated Profile Group',
   }]);
+});
+
+test('company source listing preserves sync metadata and redacts connection values by permission', async () => {
+  const { SyncRun } = await import('../models/syncRunModel.js');
+  const listingCompany = await Company.create({ name: 'Source Listing Company' });
+  const companyId = String(listingCompany._id);
+  await AuthorizationAssignment.create([
+    { userId: client._id, companyId, roleKey: 'client', actorId: actor._id },
+    { userId: employee._id, companyId, roleKey: 'employee', actorId: actor._id },
+  ]);
+  const timestamp = new Date('2026-01-02T03:04:05.000Z');
+  const endpointUrl = 'https://source.example.com/';
+  const auth = { type: 'basic', credentials: { username: 'test-user' } };
+  const source = await ExternalDb.create({
+    companyId,
+    name: 'Source Listing',
+    endpointUrl,
+    auth,
+    createdAt: timestamp,
+    syncMode: 1,
+    tables: [{
+      name: 'Customer',
+      initiallySynced: true,
+      lastSync: timestamp,
+      importCheckpoints: { sample: timestamp },
+      params: [{ name: 'Name', alias: 'Name', type: 'string', sourceRef: 'source-name' }],
+    }],
+  });
+  await Company.updateOne({ _id: listingCompany._id }, { $push: { externalDbs: source._id } });
+  const run = await SyncRun.create({
+    externalDbId: source._id,
+    companyId,
+    trigger: 'manual',
+    status: 'completed',
+    startedAt: timestamp,
+    lastUpdatedAt: timestamp,
+    completedAt: timestamp,
+    totalTables: 1,
+    completedTableCount: 1,
+    totalProcessedRows: 12,
+  });
+
+  const managed = await companyService.getExternalDbSourcesForCompany(companyId, String(client._id));
+  const reduced = await companyService.getExternalDbSourcesForCompany(companyId, String(employee._id));
+  assert.equal(managed.length, 1);
+  const [item] = managed;
+  assert.equal(item.id, String(source._id));
+  assert.equal(item.companyId, companyId);
+  assert.equal(item.createdAt, timestamp.toISOString());
+  assert.equal(item.status, 'active');
+  assert.equal(item.syncMode, 'manual');
+  assert.equal(item.endpointUrl, endpointUrl);
+  assert.deepEqual(item.auth, auth);
+  assert.deepEqual(item.tables, [{
+    name: 'Customer',
+    initiallySynced: true,
+    lastSync: timestamp.toISOString(),
+    virtualParamIds: [],
+    params: [{ name: 'Name', type: 'string', sourceRef: 'source-name', isKey: false }],
+  }]);
+  assert.equal(item.sync?.id, String(run._id));
+  assert.equal(item.sync?.totalProcessedRows, 12);
+  assert.deepEqual(reduced, [{ ...item, endpointUrl: '', auth: {} }]);
+});
+
+test('data source detail, editing and creation preserve JSON and company permissions', async () => {
+  const { default: externalDbRoutes } = await import('../routes/externalDbRoutes.js');
+  const { default: cookieParser } = await import('cookie-parser');
+  const { signSession } = await import('../utils/sessionToken.js');
+  const { SESSION_COOKIE_NAME } = await import('../utils/sessionUtils.js');
+  const { AppError } = await import('../utils/appError.js');
+  const { getExternalDbById } = await import('../services/externalDbService.js');
+  const { DataSourceActivity } = await import('../models/dataSourceActivityModel.js');
+  const { SyncRun } = await import('../models/syncRunModel.js');
+  const { default: SyncLockManager } = await import('../utils/syncLockManager.js');
+  const { defaultTablesByExternalDb, TypeOfOriginEnum } = await import('@ikxvxn/databi-sharedtypes');
+  const detailCompany = await Company.create({ name: 'Source Detail Company' });
+  const companyId = String(detailCompany._id);
+  await AuthorizationAssignment.create([
+    { userId: client._id, companyId, roleKey: 'client', actorId: actor._id },
+    { userId: employee._id, companyId, roleKey: 'employee', actorId: actor._id },
+  ]);
+  const timestamp = new Date('2026-01-02T03:04:05.000Z');
+  const endpointUrl = 'https://detail.example.com/';
+  const auth = { type: 'basic', credentials: { username: 'test-user' } };
+  const source = await ExternalDb.create({
+    companyId,
+    name: 'Source Detail',
+    endpointUrl,
+    auth,
+    createdAt: timestamp,
+    status: 0,
+    syncMode: 2,
+    automaticSyncMode: 0,
+    tables: [{
+      name: 'Customer',
+      lastSync: timestamp,
+      importCheckpoints: { sample: timestamp },
+      params: [{ name: 'Name', alias: 'Name', type: 'string' }],
+    }, { name: 'Uninitialized' }],
+  });
+  const id = String(source._id);
+  const expected = {
+    id,
+    companyId,
+    name: 'Source Detail',
+    typeOfOrigin: 'quickbooks_desktop',
+    endpointUrl,
+    auth,
+    createdAt: timestamp.toISOString(),
+    status: 'inactive',
+    syncMode: 'automatic',
+    automaticSyncMode: 'daily',
+    tables: [{
+      name: 'Customer',
+      lastSync: timestamp.toISOString(),
+      initiallySynced: false,
+      virtualParamIds: [],
+      params: [{ name: 'Name', type: 'string', isKey: false }],
+    }, {
+      name: 'Uninitialized',
+      initiallySynced: false,
+      virtualParamIds: [],
+      params: [],
+    }],
+  };
+  assert.deepEqual(await getExternalDbById(id), expected, 'service returns plain JSON data');
+
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  app.use('/external-dbs', externalDbRoutes);
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof AppError ? error.status : 500).json({ error: 'request failed' });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const requestSource = (
+      user?: typeof client,
+      sourceId = id,
+      request?: { method: 'PUT' | 'POST'; body: object }
+    ) => {
+      const cookie = user ? `${SESSION_COOKIE_NAME}=${signSession({
+        user: { id: String(user._id), name: user.name, email: user.email, companyIds: [], provider: 'local' },
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        provider: 'local',
+      })}` : undefined;
+      const path = sourceId ? `/external-dbs/${sourceId}` : '/external-dbs';
+      return fetch(`http://127.0.0.1:${address.port}${path}`, {
+        ...(request && { method: request.method, body: JSON.stringify(request.body) }),
+        headers: {
+          ...(cookie && { Cookie: cookie }),
+          ...(request && { 'Content-Type': 'application/json' }),
+        },
+      });
+    };
+
+    const response = await requestSource(client);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), expected);
+    assert.equal((await requestSource(employee)).status, 403, 'membership without data_source:read');
+    assert.equal((await requestSource(actor)).status, 403, 'platform access without membership');
+    assert.equal((await requestSource()).status, 401);
+    assert.equal((await requestSource(client, String(new mongoose.Types.ObjectId()))).status, 404);
+
+    const update = { name: 'Updated Source Detail' };
+    const updateRequest = { method: 'PUT' as const, body: update };
+    assert.equal((await requestSource(employee, id, updateRequest)).status, 403);
+    assert.equal((await requestSource(undefined, id, updateRequest)).status, 401);
+    assert.equal((await ExternalDb.findById(id).lean())?.name, expected.name);
+
+    const updated = await requestSource(client, id, updateRequest);
+    assert.equal(updated.status, 200);
+    assert.deepEqual(await updated.json(), { ...expected, ...update });
+    assert.equal((await ExternalDb.findById(id).lean())?.name, update.name);
+    const activity = await DataSourceActivity.find({ externalDbId: id }).lean();
+    assert.equal(activity.length, 1);
+    assert.equal(activity[0].eventType, 'configUpdated');
+    assert.equal(activity[0].executedBy, client.email);
+    assert.deepEqual(activity[0].changedFields, ['name']);
+
+    const createBody = { companyId, name: 'Simple Source', endpointUrl, auth, syncMode: 1 };
+    const created = await requestSource(client, '', { method: 'POST', body: createBody });
+    assert.equal(created.status, 201);
+    const createdSource = await created.json();
+    const { id: simpleId, createdAt: simpleCreatedAt, ...simpleFields } = createdSource;
+    assert.match(simpleId, /^[0-9a-f]{24}$/);
+    assert.equal(new Date(simpleCreatedAt).toISOString(), simpleCreatedAt);
+    assert.deepEqual(simpleFields, {
+      ...createBody,
+      typeOfOrigin: 'quickbooks_desktop',
+      status: 'active',
+      syncMode: 'manual',
+      tables: [],
+    });
+
+    const fullBody = {
+      ...createBody,
+      name: 'Full Source',
+      tables: [{
+        name: 'SourceRows',
+        params: [{ name: 'RowId', alias: 'RowId', type: 'string', isKey: true }],
+      }],
+    };
+    const fullRequest = { method: 'POST' as const, body: fullBody };
+    assert.equal((await requestSource(employee, 'full', fullRequest)).status, 403);
+    assert.equal(await ExternalDb.exists({ companyId, name: fullBody.name }), null);
+
+    // Keep virtual parameter provisioning out of this HTTP contract test.
+    const origin = TypeOfOriginEnum.quickbooks_desktop;
+    const defaults = defaultTablesByExternalDb[origin];
+    defaultTablesByExternalDb[origin] = defaults.map(table => ({ ...table, defaultParams: [] }));
+    let full: Awaited<ReturnType<typeof requestSource>>;
+    try {
+      full = await requestSource(client, 'full', fullRequest);
+    } finally {
+      defaultTablesByExternalDb[origin] = defaults;
+    }
+    assert.equal(full.status, 201);
+    const { id: fullId, createdAt: fullCreatedAt, sync, syncRunId, ...fullFields } = await full.json();
+    assert.match(fullId, /^[0-9a-f]{24}$/);
+    assert.equal(new Date(fullCreatedAt).toISOString(), fullCreatedAt);
+    assert.deepEqual(fullFields, {
+      ...simpleFields,
+      name: fullBody.name,
+      status: 'syncing',
+      tables: [{
+        name: 'SourceRows',
+        initiallySynced: false,
+        virtualParamIds: [],
+        params: [{ name: 'RowId', type: 'string', isKey: true }],
+      }],
+    });
+    assert.equal(sync.id, syncRunId);
+    assert.equal(sync.trigger, 'initial');
+    assert.equal(sync.totalTables, 1);
+    assert.ok(await Company.exists({ _id: companyId, externalDbs: fullId }));
+    assert.ok(await SyncRun.exists({
+      _id: syncRunId, externalDbId: fullId, companyId, requestedBy: client._id,
+    }));
+
+    // The test company has no tenant DB, so background sync stops before reaching the provider.
+    const lockManager = SyncLockManager.getInstance();
+    for (let attempt = 0; attempt < 100 && lockManager.isLocked(fullId); attempt++) {
+      await delay(20);
+    }
+    assert.equal(lockManager.isLocked(fullId), false);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+    });
+  }
+});
+
+test('company profile preserves projected legacy businesses with incomplete fields', async () => {
+  const legacyCompany = await Company.create({
+    name: 'Legacy Profile Group',
+    businesses: [{ name: 'Legacy Business', phone: null, geo: { provinceId: 1 } }],
+  });
+  const id = String(legacyCompany._id);
+  const partialProfile = await companyService.getCompanyById(id);
+  assert.deepEqual(partialProfile, {
+    id,
+    name: 'Legacy Profile Group',
+    businesses: [{
+      _id: String(legacyCompany.businesses[0]._id),
+      name: 'Legacy Business',
+      phone: null,
+      geo: { provinceId: 1 },
+    }],
+  });
+});
+
+test('company profile routes return the projected JSON and enforce company permissions', async () => {
+  const { default: companyRoutes } = await import('../routes/companyRoutes.js');
+  const { AppError } = await import('../utils/appError.js');
+  const tableId = new mongoose.Types.ObjectId();
+  const roleId = new mongoose.Types.ObjectId();
+  const recipeId = new mongoose.Types.ObjectId();
+  const createdAt = new Date('2026-01-02T03:04:05.000Z');
+  const profileCompany = await Company.create({
+    name: 'HTTP Profile Group',
+    dataDbName: 'http_profile_private',
+    businesses: [{
+      name: 'Legacy Business',
+      phone: null,
+      geo: { provinceId: 1 },
+      roles: [{ _id: roleId, name: 'Legacy role', permissions: [{ name: 'read_reports' }] }],
+      accessibleTables: [tableId],
+      recipes: [{ _id: recipeId, name: 'Legacy recipe', queryTemplate: { filter: 'active' } }],
+      createdAt,
+    }],
+  });
+  const companyId = String(profileCompany._id);
+  const businessId = String(profileCompany.businesses[0]._id);
+  await AuthorizationAssignment.create([
+    { userId: client._id, companyId, roleKey: 'client', actorId: actor._id },
+    { userId: employee._id, companyId, roleKey: 'employee', actorId: actor._id },
+  ]);
+  const originalProfile = {
+    id: companyId,
+    name: 'HTTP Profile Group',
+    businesses: [{
+      _id: businessId,
+      name: 'Legacy Business',
+      phone: null,
+      geo: { provinceId: 1 },
+    }],
+  };
+  const update = {
+    name: 'Updated HTTP Profile Group',
+    business: {
+      name: 'Updated Business',
+      companyType: 'juridica',
+      phone: '22223333',
+      idNumber: '31011234',
+      economicActivity: 'Comercio',
+      geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+    },
+  };
+  let sessionUser: typeof employee | null = employee;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    if (sessionUser) {
+      req.authSession = {
+        user: {
+          id: String(sessionUser._id),
+          email: sessionUser.email,
+          name: sessionUser.name,
+          companyIds: [],
+          provider: 'local',
+        },
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        provider: 'local',
+      };
+    }
+    next();
+  });
+  app.use('/companies', companyRoutes);
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof AppError ? error.status : 500).json({ error: 'request failed' });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const companyUrl = `http://127.0.0.1:${address.port}/companies/${companyId}`;
+    const businessUrl = `${companyUrl}/businesses`;
+    const putProfile = () => fetch(`${companyUrl}/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update),
+    });
+
+    const employeeRead = await fetch(companyUrl);
+    assert.equal(employeeRead.status, 200);
+    assert.deepEqual(await employeeRead.json(), originalProfile);
+    const expectedBusinesses = [{
+      ...originalProfile.businesses[0],
+      roles: [{ _id: String(roleId), name: 'Legacy role', permissions: [{ name: 'read_reports' }] }],
+      accessibleTables: [String(tableId)],
+      recipes: [{ _id: String(recipeId), name: 'Legacy recipe', queryTemplate: { filter: 'active' } }],
+      createdAt: createdAt.toISOString(),
+    }];
+    assert.deepEqual(await companyService.getBusinessesByCompanyId(companyId), expectedBusinesses);
+    const businessList = await fetch(businessUrl);
+    assert.equal(businessList.status, 200);
+    assert.deepEqual(await businessList.json(), expectedBusinesses);
+    assert.equal((await putProfile()).status, 403, 'employee cannot edit the profile');
+
+    sessionUser = actor;
+    assert.equal((await fetch(companyUrl)).status, 403, 'platform access does not grant membership');
+    assert.equal((await fetch(businessUrl)).status, 403);
+    assert.equal((await putProfile()).status, 403, 'non-members cannot edit the profile');
+
+    sessionUser = null;
+    assert.equal((await fetch(companyUrl)).status, 401);
+    assert.equal((await fetch(businessUrl)).status, 401);
+    assert.equal((await putProfile()).status, 401);
+
+    sessionUser = client;
+    const beforeUpdate = await fetch(companyUrl);
+    assert.equal(beforeUpdate.status, 200);
+    assert.deepEqual(await beforeUpdate.json(), originalProfile, 'denied writes leave the profile unchanged');
+
+    const updated = await putProfile();
+    assert.equal(updated.status, 200);
+    const expectedUpdate = {
+      id: companyId,
+      name: update.name,
+      businesses: [{ ...update.business, _id: businessId, companyType: 1 }],
+    };
+    assert.deepEqual(await updated.json(), expectedUpdate);
+
+    const readAfterUpdate = await fetch(companyUrl);
+    assert.equal(readAfterUpdate.status, 200);
+    assert.deepEqual(await readAfterUpdate.json(), expectedUpdate);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+    });
+  }
 });

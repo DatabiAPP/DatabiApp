@@ -14,6 +14,7 @@ const {
   isWellFormedToken,
 } = await import('../utils/emailVerification.js');
 const { escapeHtml, verificationEmail } = await import('../utils/emailTemplates.js');
+const { checkEmailDomainMailSupport } = await import('../utils/emailDomainValidation.js');
 const { isMailConfigured, sendMail, setMailTransport } = await import('../utils/mailer.js');
 const { signSession } = await import('../utils/sessionToken.js');
 const { SESSION_COOKIE_NAME } = await import('../utils/sessionUtils.js');
@@ -43,6 +44,55 @@ test('los tokens son aleatorios, de 256 bits y solo se guarda su hash', () => {
   assert.equal(a.tokenHash, hashVerificationToken(a.token));
   assert.notEqual(a.tokenHash, a.token);
   assert.match(a.tokenHash, /^[0-9a-f]{64}$/);
+});
+
+test('MX confirma dominios con correo, incluyendo MX implícito por A/AAAA', async () => {
+  const noRecords = () => Object.assign(new Error('no records'), { code: 'ENODATA' });
+  assert.equal(await checkEmailDomainMailSupport('user@example.com', 'es', {
+    resolveMx: async () => [{ priority: 10, exchange: 'mx.example.com' }],
+    resolve4: async () => [],
+    resolve6: async () => [],
+  }), 'available');
+  assert.equal(await checkEmailDomainMailSupport('user@example.com', 'es', {
+    resolveMx: async () => { throw noRecords(); },
+    resolve4: async () => ['192.0.2.1'],
+    resolve6: async () => { throw noRecords(); },
+  }), 'available');
+});
+
+test('MX rechaza dominios sin correo y distingue errores DNS temporales', async () => {
+  const noRecords = () => Object.assign(new Error('no records'), { code: 'ENODATA' });
+  await assert.rejects(
+    checkEmailDomainMailSupport('user@example.invalid', 'es', {
+      resolveMx: async () => { throw noRecords(); },
+      resolve4: async () => { throw noRecords(); },
+      resolve6: async () => { throw noRecords(); },
+    }),
+    (error: { status?: number; message?: string }) =>
+      error.status === 400 && error.message?.includes('dominio del correo')
+  );
+  assert.equal(await checkEmailDomainMailSupport('user@gmail.com', 'es', {
+    resolveMx: async () => {
+      throw Object.assign(new Error('DNS resolver unavailable'), { code: 'ECONNREFUSED' });
+    },
+    resolve4: async () => [],
+    resolve6: async () => [],
+  }), 'unavailable');
+  assert.equal(await checkEmailDomainMailSupport('user@example.com', 'es', {
+    resolveMx: async () => {
+      throw Object.assign(new Error('temporary DNS failure'), { code: 'ETIMEOUT' });
+    },
+    resolve4: async () => [],
+    resolve6: async () => [],
+  }), 'unavailable');
+  await assert.rejects(
+    checkEmailDomainMailSupport('user@example.com', 'es', {
+      resolveMx: async () => [{ priority: 0, exchange: '.' }],
+      resolve4: async () => { throw noRecords(); },
+      resolve6: async () => { throw noRecords(); },
+    }),
+    (error: { status?: number }) => error.status === 400
+  );
 });
 
 test('isWellFormedToken rechaza todo lo que no sea un token exacto (objetos, operadores Mongo, texto)', () => {

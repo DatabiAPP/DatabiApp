@@ -7,6 +7,21 @@ El servidor consume `@dyland.blue/databi-sharedtypes` mediante el alias público
 versión de `../databi-sharedtypes`; después actualiza e instala la versión en Server y Client.
 No ejecutes el flujo de publicación como parte de un build normal.
 
+## Estándares de ingeniería
+
+Las reglas de reutilización y refactorización para Client, Server y SharedTypes
+están en [docs/DATABI-ENGINEERING-STANDARDS.md](./docs/DATABI-ENGINEERING-STANDARDS.md).
+
+## Especificaciones full-stack
+
+Las especificaciones transversales viven en
+[`docs/specs/`](./docs/specs/): observabilidad de sincronización, autorización
+multi-tenant y la fachada RBAC.
+
+- [Observabilidad de sincronización de fuentes de datos](./docs/specs/DATA-SOURCE-SYNC-OBSERVABILITY-SPEC.md)
+- [Autorización multi-tenant](./docs/specs/MULTI-TENANT-AUTHORIZATION-SPEC.md)
+- [Fachada RBAC multi-tenant](./docs/specs/MULTI-TENANT-RBAC-FACADE-SPEC.md)
+
 Cambiar una concesión existente (por ejemplo, quitar `report:export` a `employee`) se hace en
 **Matriz de permisos** y no requiere un despliegue. Una acción nueva no se activa con solo agregarla
 a MongoDB: primero registra el recurso/acción en SharedTypes y en `AUTHORIZATION_CATALOG`,

@@ -13,6 +13,8 @@ import {
   type RegisterResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import { User } from '../models/userModel.js';
+import { getGoogleAuthConfig } from '../config/runtimeConfig.js';
+import { AppError } from '../utils/appError.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import * as userService from './userService.js';
@@ -25,13 +27,12 @@ import {
   listAccountMemberships,
 } from './authorizationService.js';
 
+const googleConfig = getGoogleAuthConfig();
 const googleClient = new OAuth2Client(
-  process.env.GOOGLE_CLIENT_ID,
-  process.env.GOOGLE_CLIENT_SECRET,
-  process.env.GOOGLE_REDIRECT_URI
+  googleConfig.clientId,
+  googleConfig.clientSecret,
+  googleConfig.redirectUri
 );
-
-const ALLOWED_DOMAIN = process.env.GOOGLE_ALLOWED_DOMAIN ?? '';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -107,7 +108,7 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
 
   // Verificar y decodificar el id_token
   const idToken = tokens.id_token!;
-  const audience = process.env.GOOGLE_CLIENT_ID;
+  const audience = googleConfig.clientId;
   assertOrThrow(audience, 500, 'GOOGLE_CLIENT_ID no configurado');
   const loginTicket = await googleClient.verifyIdToken({ idToken, audience });
   const payload = loginTicket.getPayload();
@@ -119,7 +120,7 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
 
   // Validar dominio corporativo único
   const domain = email.split('@')[1];
-  assertOrThrow(domain === ALLOWED_DOMAIN, 403, t.AUTH_DOMAIN_NOT_ALLOWED);
+  assertOrThrow(domain === googleConfig.allowedDomain, 403, t.AUTH_DOMAIN_NOT_ALLOWED);
 
   // Buscar o crear usuario
   let user = await User.findOne({ email });
@@ -168,7 +169,7 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   // Solo se revela que falta verificar a quien demostró conocer la contraseña: así este mensaje
   // no sirve para averiguar qué correos están registrados.
   if (user.emailVerified === false) {
-    throw { status: 403, message: t.AUTH_EMAIL_NOT_VERIFIED, code: 'AUTH_EMAIL_NOT_VERIFIED' };
+    throw new AppError(t.AUTH_EMAIL_NOT_VERIFIED, 403, { code: 'AUTH_EMAIL_NOT_VERIFIED' });
   }
 
   user.lastLogin = new Date();
@@ -179,9 +180,10 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
 }
 
 export async function registerUserAccount(
-  payload: RegisterPayload
+  payload: RegisterPayload,
+  lang?: string
 ): Promise<RegisterResponse> {
-  const t = getServerTexts();
+  const t = getServerTexts(lang);
 
   assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
   await userService.releaseUnverifiedEmail(payload.email);
@@ -190,7 +192,7 @@ export async function registerUserAccount(
     payload.name,
     payload.password
   );
-  await issueVerificationEmail(String(user._id));
+  await issueVerificationEmail(String(user._id), lang);
   return { ok: true, verificationRequired: true, email: user.email };
 }
 

@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
 import { getServerTexts } from '../i18n/index.js';
+import { AppError } from '../utils/appError.js';
 import {
   RESEND_COOLDOWN_MS,
   buildFrontendTokenUrl,
@@ -20,7 +21,7 @@ export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
  * otro hace menos de RESEND_COOLDOWN_MS. La condición va en la propia actualización: dos peticiones
  * simultáneas no pueden emitir dos correos.
  */
-export async function issuePasswordReset(userId: string): Promise<boolean> {
+export async function issuePasswordReset(userId: string, lang?: string): Promise<boolean> {
   const now = new Date();
   const { token, tokenHash } = generateVerificationToken();
 
@@ -49,7 +50,7 @@ export async function issuePasswordReset(userId: string): Promise<boolean> {
     name: user.name,
     url: buildFrontendTokenUrl('/auth/reset-password', token),
     ttlMinutes: PASSWORD_RESET_TTL_MS / 60_000,
-  });
+  }, lang);
   try {
     await sendMail({ to: user.email, ...message });
   } catch (error) {
@@ -67,14 +68,14 @@ export async function issuePasswordReset(userId: string): Promise<boolean> {
  * lanza nada por "cuenta inexistente" y los fallos de envío solo se registran. Las cuentas sin
  * contraseña (solo Google) no reciben enlace.
  */
-export async function requestPasswordReset(email: string): Promise<void> {
+export async function requestPasswordReset(email: string, lang?: string): Promise<void> {
   const user = await User.findOne({
     email: email.trim().toLowerCase(),
     passwordHash: { $ne: null },
   }).select('_id');
   if (!user) return;
   try {
-    await issuePasswordReset(String(user._id));
+    await issuePasswordReset(String(user._id), lang);
   } catch (error) {
     console.error('[password-reset] No se pudo enviar el correo:', error);
   }
@@ -89,29 +90,25 @@ export async function changePassword(
   const t = getServerTexts(lang);
   const user = await User.findById(userId);
   if (!user) {
-    throw { status: 401, message: t.AUTH_SESSION_REQUIRED };
+    throw new AppError(t.AUTH_SESSION_REQUIRED, 401);
   }
   if (!user.passwordHash) {
-    throw {
-      status: 400,
-      message: t.AUTH_PASSWORD_CHANGE_UNAVAILABLE,
+    throw new AppError(t.AUTH_PASSWORD_CHANGE_UNAVAILABLE, 400, {
       code: 'AUTH_PASSWORD_CHANGE_UNAVAILABLE',
-    };
+    });
   }
   if (
     typeof currentPassword !== 'string' ||
     !(await bcrypt.compare(currentPassword, user.passwordHash))
   ) {
-    throw {
-      status: 400,
-      message: t.AUTH_CURRENT_PASSWORD_INCORRECT,
+    throw new AppError(t.AUTH_CURRENT_PASSWORD_INCORRECT, 400, {
       code: 'AUTH_CURRENT_PASSWORD_INCORRECT',
-    };
+    });
   }
 
   assertPasswordPolicy(newPassword, { email: user.email, names: [user.name] }, t);
   if (await bcrypt.compare(newPassword, user.passwordHash)) {
-    throw { status: 400, message: t.AUTH_PASSWORD_REUSED, code: 'AUTH_PASSWORD_REUSED' };
+    throw new AppError(t.AUTH_PASSWORD_REUSED, 400, { code: 'AUTH_PASSWORD_REUSED' });
   }
 
   const now = new Date();
@@ -127,15 +124,13 @@ export async function changePassword(
     }
   );
   if (!updated) {
-    throw {
-      status: 409,
-      message: t.AUTH_PASSWORD_CHANGE_CONFLICT,
+    throw new AppError(t.AUTH_PASSWORD_CHANGE_CONFLICT, 409, {
       code: 'AUTH_PASSWORD_CHANGE_CONFLICT',
-    };
+    });
   }
 
   try {
-    await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }) });
+    await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }, lang) });
   } catch (error) {
     console.error('[password-change] No se pudo enviar el aviso de cambio de contraseña:', error);
   }
@@ -151,7 +146,7 @@ export async function changePassword(
 export async function resetPassword(token: unknown, password: unknown, lang?: string): Promise<void> {
   const t = getServerTexts(lang);
   const invalid = (): never => {
-    throw { status: 400, message: t.AUTH_RESET_TOKEN_INVALID, code: 'AUTH_RESET_TOKEN_INVALID' };
+    throw new AppError(t.AUTH_RESET_TOKEN_INVALID, 400, { code: 'AUTH_RESET_TOKEN_INVALID' });
   };
   if (!isWellFormedToken(token)) return invalid();
 
@@ -163,7 +158,7 @@ export async function resetPassword(token: unknown, password: unknown, lang?: st
 
   assertPasswordPolicy(password, { email: user.email, names: [user.name] }, t);
   if (user.passwordHash && (await bcrypt.compare(password, user.passwordHash))) {
-    throw { status: 400, message: t.AUTH_PASSWORD_REUSED, code: 'AUTH_PASSWORD_REUSED' };
+    throw new AppError(t.AUTH_PASSWORD_REUSED, 400, { code: 'AUTH_PASSWORD_REUSED' });
   }
 
   const now = new Date();
@@ -186,7 +181,7 @@ export async function resetPassword(token: unknown, password: unknown, lang?: st
   if (!updated) return invalid();
 
   try {
-    await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }) });
+    await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }, lang) });
   } catch (error) {
     console.error('[password-reset] No se pudo enviar el aviso de cambio de contraseña:', error);
   }

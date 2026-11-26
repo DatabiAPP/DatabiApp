@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction } from 'express';
+import { AppError } from './appError.js';
 
 // Handler asíncrono para capturar errores en controladores
 export const asyncHandler = (
@@ -17,6 +18,7 @@ export function assertOrThrow(
   createError?: (message: string) => Error
 ): asserts condition {
   if (!condition) {
-    throw createError ? Object.assign(createError(message), { status }) : { status, message };
+    if (createError) throw Object.assign(createError(message), { status });
+    throw new AppError(message, status);
   }
 }

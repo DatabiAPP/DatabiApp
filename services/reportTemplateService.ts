@@ -3,8 +3,10 @@ import { Types } from 'mongoose';
 import { ReportTemplate } from '../models/reportTemplateModel.js';
 import { ReportSnapshot, type IReportSnapshot } from '../models/reportSnapshotModel.js';
 import ExternalDb from '../models/externalDbModel.js';
+import { getBlobReadWriteToken } from '../config/runtimeConfig.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { AppError } from '../utils/appError.js';
 import { executeReport, getAuthorizedReportDefinition } from './reportService.js';
 import { escapeRegex } from '../utils/regexUtils.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
@@ -36,7 +38,7 @@ function assertCompanyScope(
 }
 
 function getBlobToken(lang?: string): string {
-  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  const token = getBlobReadWriteToken();
   assertOrThrow(token, 503, getServerTexts(lang).REPORT_STORAGE_NOT_CONFIGURED);
   return token;
 }
@@ -394,7 +396,7 @@ export async function getSnapshotFile(
     access: 'private',
     token: getBlobToken(lang),
   }).catch(cause => {
-    throw Object.assign(new Error(texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED), { status: 502, cause });
+    throw new AppError(texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED, 502, { cause });
   });
   assertOrThrow(blob?.statusCode === 200, 502, texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED);
   return {

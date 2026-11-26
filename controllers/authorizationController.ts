@@ -3,7 +3,10 @@ import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type authorizationSchemas } from '../schemas/authorization.js';
-import { issueVerificationEmail } from '../services/emailVerificationService.js';
+import {
+  issueCompanyUserInvitation,
+  issueVerificationEmail,
+} from '../services/emailVerificationService.js';
 import * as authorizationService from '../services/authorizationService.js';
 import { companyAuthorizationFacade } from '../services/companyAuthorizationFacade.js';
 import * as userService from '../services/userService.js';
@@ -203,7 +206,7 @@ export const createUser = asyncHandler(async (req, res) => {
     body.password,
     { emailVerified: !requireVerification }
   );
-  if (requireVerification) await issueVerificationEmail(String(user._id));
+  if (requireVerification) await issueVerificationEmail(String(user._id), res.locals?.lang);
   res.status(201).json({
     id: String(user._id),
     email: user.email,
@@ -219,21 +222,15 @@ export const createCompanyUser = asyncHandler(async (req, res) => {
   const requireVerification = process.env.ADMIN_USER_EMAIL_VERIFICATION_REQUIRED === 'true';
   assertOrThrow(requireVerification, 503, t.AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION);
   assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
-  const user = await authorizationService.createCompanyUser(
-    actorId(req, res),
-    body.companyId,
-    body.email,
-    body.name,
-    body.roleKey,
-    res.locals?.lang
-  );
-  await issueVerificationEmail(String(user._id));
-  res.status(201).json({
-    id: String(user._id),
-    email: user.email,
-    name: user.name,
-    emailVerified: false,
+  const invitation = await issueCompanyUserInvitation({
+    actorId: actorId(req, res),
+    companyId: body.companyId,
+    email: body.email,
+    name: body.name,
+    roleKey: body.roleKey,
+    lang: res.locals?.lang,
   });
+  res.status(202).json(invitation);
 });
 
 export const deleteUser = asyncHandler(async (req, res) => {

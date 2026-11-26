@@ -673,11 +673,51 @@ export async function listCompanyAssignments(companyId: string, lang?: string) {
   });
 }
 
-export async function createCompanyUser(
+async function assertAssignableCompanyUserRole(
   actorId: string,
   companyId: string,
-  email: string,
-  name: string,
+  roleKey: string,
+  lang?: string,
+  session?: ClientSession
+) {
+  const actorQuery = AuthorizationAssignment.findOne({ userId: actorId, companyId });
+  const rolesQuery = AuthorizationRole.find({ active: true }).select('key hierarchyLevel');
+  const globalCapabilityQuery = PlatformAdmin.findOne({
+    userId: actorId,
+    capabilities: 'memberships:manage:any_company',
+  }).select('_id');
+  if (session) {
+    actorQuery.session(session);
+    rolesQuery.session(session);
+    globalCapabilityQuery.session(session);
+  }
+  const [actor, roles, globalCapability] = await Promise.all([
+    actorQuery.lean().exec(),
+    rolesQuery.lean().exec(),
+    globalCapabilityQuery.lean().exec(),
+  ]);
+  const hasGlobalCapability = Boolean(globalCapability);
+  const highestLevel = getHighestRoleLevel(roles);
+  const roleLevels = new Map(roles.map(role => [role.key, role.hierarchyLevel]));
+  const actorLevel = actor ? roleLevels.get(actor.roleKey) : undefined;
+  const targetLevel = roleLevels.get(roleKey);
+  const t = getServerTexts(lang);
+  assertOrThrow(
+    hasGlobalCapability || actorLevel === highestLevel,
+    403,
+    t.ERR_COMPANY_ACCESS_DENIED
+  );
+  assertOrThrow(
+    targetLevel !== undefined &&
+      (hasGlobalCapability || (actorLevel !== undefined && targetLevel < actorLevel)),
+    403,
+    t.AUTHORIZATION_ADMIN_ROLE_RESTRICTED
+  );
+}
+
+export async function assertCanCreateCompanyUserInvitation(
+  actorId: string,
+  companyId: string,
   roleKey: string,
   lang?: string
 ) {
@@ -694,44 +734,34 @@ export async function createCompanyUser(
   if (!canManageAnyCompany) {
     await requireCompanyPermission(actorId, companyId, 'company_membership', 'create', lang);
   }
+  await assertAssignableCompanyUserRole(actorId, companyId, roleKey, lang);
+}
 
-  const session = await mongoose.startSession();
-  try {
-    const user = await session.withTransaction(async () => {
+async function persistCompanyUser(
+  actorId: string,
+  companyId: string,
+  email: string,
+  name: string,
+  roleKey: string,
+  lang: string | undefined,
+  options: { session?: ClientSession; passwordHash?: string }
+) {
+  const t = getServerTexts(lang);
+  assertObjectId(actorId, lang);
+  assertObjectId(companyId, lang);
+  await assertCanCreateCompanyUserInvitation(actorId, companyId, roleKey, lang);
+
+  const createInSession = async (session: ClientSession) => {
       const company = await Company.updateOne(
         { _id: companyId },
         { $inc: { authorizationRevision: 1 } },
         { session }
       ).exec();
       assertOrThrow(company.matchedCount, 404, t.AUTHORIZATION_INVALID_INPUT);
-      const [actor, roles, globalCapability] = await Promise.all([
-        AuthorizationAssignment.findOne({ userId: actorId, companyId }).session(session).lean(),
-        AuthorizationRole.find({ active: true }).select('key hierarchyLevel').session(session).lean().exec(),
-        PlatformAdmin.findOne({
-          userId: actorId,
-          capabilities: 'memberships:manage:any_company',
-        }).select('_id').session(session).lean().exec(),
-      ]);
-      const hasGlobalCapability = Boolean(globalCapability);
-      const highestLevel = getHighestRoleLevel(roles);
-      const roleLevels = new Map(roles.map(role => [role.key, role.hierarchyLevel]));
-      const actorLevel = actor ? roleLevels.get(actor.roleKey) : undefined;
-      const targetLevel = roleLevels.get(roleKey);
-      assertOrThrow(
-        hasGlobalCapability || actorLevel === highestLevel,
-        403,
-        t.ERR_COMPANY_ACCESS_DENIED
-      );
-      assertOrThrow(
-        targetLevel !== undefined &&
-          (hasGlobalCapability ||
-            (actorLevel !== undefined && targetLevel < actorLevel)),
-        403,
-        t.AUTHORIZATION_ADMIN_ROLE_RESTRICTED
-      );
-      const createdUser = await userService.createInvitedUser(email, name, {
-        session,
-      });
+      await assertAssignableCompanyUserRole(actorId, companyId, roleKey, lang, session);
+      const createdUser = options.passwordHash
+        ? await userService.createVerifiedInvitedUser(email, name, options.passwordHash, { session })
+        : await userService.createInvitedUser(email, name, { session });
       await AuthorizationAssignment.create(
         [{ userId: createdUser._id, companyId, roleKey, actorId }],
         { session }
@@ -741,11 +771,42 @@ export async function createCompanyUser(
         { session }
       );
       return createdUser;
-    });
-    return user;
+  };
+
+  if (options.session) return createInSession(options.session);
+  const session = await mongoose.startSession();
+  try {
+    return await session.withTransaction(() => createInSession(session));
   } finally {
     await session.endSession();
   }
+}
+
+export async function createCompanyUser(
+  actorId: string,
+  companyId: string,
+  email: string,
+  name: string,
+  roleKey: string,
+  lang?: string
+) {
+  return persistCompanyUser(actorId, companyId, email, name, roleKey, lang, {});
+}
+
+export async function createVerifiedCompanyUser(
+  actorId: string,
+  companyId: string,
+  email: string,
+  name: string,
+  roleKey: string,
+  passwordHash: string,
+  session: ClientSession,
+  lang?: string
+) {
+  return persistCompanyUser(actorId, companyId, email, name, roleKey, lang, {
+    session,
+    passwordHash,
+  });
 }
 
 export async function setCompanyAssignment(

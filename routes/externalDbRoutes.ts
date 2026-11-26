@@ -25,6 +25,13 @@ router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping
 router.post('/manual-sync', heavyLimiter, validateRequest(externalDbSchemas.manualSync), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.runManualTableOverwriteSync);
 router.get('/:id/manual-sync-progress', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.getManualSyncProgress);
 
+// Estado e historial persistente de sincronizaciones
+router.get('/:id/sync-runs/current', validateRequest(externalDbSchemas.syncCurrent), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getCurrentSyncRun);
+router.get('/:id/sync-runs/history', validateRequest(externalDbSchemas.syncHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncHistory);
+router.get('/:id/sync-runs/:runId', validateRequest(externalDbSchemas.syncRun), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncRun);
+router.post('/:id/sync-runs/:runId/tables/:tableName/retry', heavyLimiter, validateRequest(externalDbSchemas.syncRetry), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.retrySyncTable);
+router.get('/:id/activity-history', validateRequest(externalDbSchemas.activityHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getActivityHistory);
+
 // CRUD principal
 router.get('/:id', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getExternalDbById);
 router.post('/', validateRequest(externalDbSchemas.create), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.createExternalDb);

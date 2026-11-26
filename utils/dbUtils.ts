@@ -70,7 +70,10 @@ export function computePageMaxTs(
   return millis.length ? new Date(Math.max(...millis)) : undefined;
 }
 
-export function validateAndGetUniqueKey(table: ITable, lang?: string): string {
+export function validateAndGetUniqueKey(
+  table: { name: string; params?: ReadonlyArray<Pick<IParam, 'name' | 'isKey'>> },
+  lang?: string
+): string {
   const t = getServerTexts(lang);
 
   assertOrThrow(table.params?.length, 400, t.ERR_TABLE_NO_PARAMS(table.name));

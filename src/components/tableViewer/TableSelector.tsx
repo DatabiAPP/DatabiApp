@@ -11,15 +11,16 @@ import {
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AlertCircle } from 'lucide-react';
-import type { ITable } from '@ikxvxn/databi-sharedtypes';
+import type { DataSourceListTable } from '@ikxvxn/databi-sharedtypes';
 import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { getTableAliasForSource } from '@/i18n/sourceAliases';
 
-// Interface compatible con NormalizedDataSource
+type TableOption = Pick<DataSourceListTable, 'name' | 'alias' | 'initiallySynced'>;
+
 interface DataSourceItem {
   id: string;
   name: string;
-  tables: ITable[];
+  tables: TableOption[] | null;
   typeOfOrigin?: TypeOfOriginEnum;
 }
 
@@ -57,7 +58,7 @@ function TableSelector({
     [dataSources, selectedDbId]
   );
 
-  const tableOptions = useMemo<ITable[]>(() => {
+  const tableOptions = useMemo<TableOption[]>(() => {
     const tables = selectedDb?.tables ?? [];
     if (tables.length > 0) {
       return tables;

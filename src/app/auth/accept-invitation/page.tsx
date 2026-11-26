@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Eye, EyeOff, MailWarning } from 'lucide-react';
+import { checkPassword, passwordStrength } from '@ikxvxn/databi-sharedtypes';
 import { acceptInvitation } from '@/api/authService';
 import { ApiError } from '@/api/apiClient';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import PasswordStrengthMeter from '@/components/login/PasswordStrengthMeter';
-import { checkPassword, passwordStrength } from '@/lib/passwordPolicy';
 import { validatePasswordMatch } from '@/app/validators/fieldValidation';
 import { getLocaleTexts } from '@/i18n';
 

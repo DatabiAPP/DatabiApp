@@ -99,6 +99,18 @@ function deferredResult() {
   return { promise, resolve, reject };
 }
 
+function mockReportPermissions(context) {
+  const permissions = require('../src/hooks/useCompanyPermissions');
+  context.mock.method(permissions, 'useCompanyPermissions', () => ({
+    companyId: 'company-a',
+    userId: 'user-a',
+    status: 'ready',
+    permissions: [],
+    error: null,
+    hasPermission: () => true,
+  }));
+}
+
 test('source revalidation keeps the report and filter modal stable and local visibility does not refetch', async (context) => {
   const services = require('../src/api/reportServices');
   const storeHooks = require('../src/hooks/useStore');
@@ -107,6 +119,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const response = deferredResult();
+  mockReportPermissions(context);
   const template = {
     id: 'template-a', name: 'Guardada', externalDbId: 'source-a', reportKey: 'customer-list',
     filters: {}, visibleColumns: [], updatedAt: '2026-10-14',
@@ -133,7 +146,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   const element = React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
     labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
     reportAliases: {}, createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
-    exportReport: async () => {
+    runReport: async () => {
       reportRequests += 1;
       return response.promise;
     },
@@ -194,7 +207,9 @@ test('template queries wait for the session and ignore responses from a previous
   const second = deferredResult();
   let calls = 0;
   context.mock.method(services, 'fetchReportTemplates', () => (++calls === 1 ? first.promise : second.promise));
-  const hook = renderHook(({ scope }) => useReportTemplates(scope, false), { initialProps: { scope: null } });
+  const hook = renderHook(({ scope }) => useReportTemplates(scope, false, 'company-a'), {
+    initialProps: { scope: null },
+  });
   assert.equal(calls, 0);
   hook.rerender({ scope: 'user-a' });
   assert.equal(calls, 1);
@@ -211,7 +226,7 @@ test('a slow template list preserves creations, updates and deletions committed 
   const { useReportTemplates } = require('../src/hooks/useReportTemplates');
   const pending = deferredResult();
   context.mock.method(services, 'fetchReportTemplates', () => pending.promise);
-  const hook = renderHook(() => useReportTemplates('user-a', false));
+  const hook = renderHook(() => useReportTemplates('user-a', false, 'company-a'));
   act(() => {
     hook.result.current.upsert({ id: 'created', name: 'Nueva', updatedAt: '2026-10-14' });
     hook.result.current.upsert({ id: 'updated', name: 'Actualizada', updatedAt: '2026-10-14' });
@@ -235,7 +250,10 @@ test('opening templates retries a failed first load and a refresh failure preser
     if (calls !== 2) throw new Error('offline');
     return [{ id: 'existing', updatedAt: '2026-10-14' }];
   });
-  const hook = renderHook(({ open }) => useReportTemplates('user-a', open), { initialProps: { open: false } });
+  const hook = renderHook(
+    ({ open }) => useReportTemplates('user-a', open, 'company-a'),
+    { initialProps: { open: false } }
+  );
   await waitFor(() => assert.equal(hook.result.current.error, texts.templateListError));
   hook.rerender({ open: true });
   await waitFor(() => assert.equal(hook.result.current.templates.length, 1));
@@ -418,6 +436,7 @@ test('snapshot polling never overlaps slow requests and is cancelled on unmount'
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const timers = new Map();
+  mockReportPermissions(context);
   let nextTimer = 100000;
   const originalSetTimeout = window.setTimeout.bind(window);
   const originalClearTimeout = window.clearTimeout.bind(window);
@@ -438,7 +457,7 @@ test('snapshot polling never overlaps slow requests and is cancelled on unmount'
   const snapshot = { id: 'pending', status: 'pending', createdAt: '2026-10-14', format: 'pdf' };
   let calls = 0;
   let signal;
-  context.mock.method(services, 'fetchReportSnapshots', async (requestSignal) => {
+  context.mock.method(services, 'fetchReportSnapshots', async (_companyId, requestSignal) => {
     signal = requestSignal;
     return ++calls === 1 ? [snapshot] : pending.promise;
   });
@@ -446,7 +465,7 @@ test('snapshot polling never overlaps slow requests and is cancelled on unmount'
   const view = render(React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
     labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
     createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
-    exportReport: async () => ({ data: [] }), reportAliases: {},
+    runReport: async () => ({ data: [] }), reportAliases: {},
   })));
   await waitFor(() => assert.equal(timers.size, 1));
   const [timer, callback] = [...timers][0];
@@ -1358,13 +1377,14 @@ test('column totals explains disabled grouping instead of offering incompatible 
   assert.deepEqual(applied.pivot, value.pivot);
 });
 
-test('template preview localizes generated fields, omits unsupported dates and loads without an action confirmation', async () => {
+test('template preview localizes generated fields, omits unsupported dates and loads without an action confirmation', async (context) => {
   const services = require('../src/api/reportServices');
   const storeHooks = require('../src/hooks/useStore');
   const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
   const { selectSession } = require('../src/store/authSlice');
   const { FileText } = require('lucide-react');
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  mockReportPermissions(context);
   const originalSelector = storeHooks.useAppSelector;
   const originalServices = {
     fetchReportTemplates: services.fetchReportTemplates,
@@ -1383,7 +1403,6 @@ test('template preview localizes generated fields, omits unsupported dates and l
       currency: 'ALL',
       groupBy: [{ key: 'route', direction: 'asc' }],
     },
-    visibleColumns: ['currency', getGroupColumnKey(0), 'name', 'balance'],
   };
   const report = {
     key: 'customer-list',
@@ -1421,7 +1440,7 @@ test('template preview localizes generated fields, omits unsupported dates and l
             },
           },
           createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
-          exportReport: async (_report, request) => {
+          runReport: async (_report, request) => {
             requests.push(request);
             return {
               report: 'customer-list',
@@ -1438,8 +1457,7 @@ test('template preview localizes generated fields, omits unsupported dates and l
       assert.ok(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }))
     );
     expandSection(view, template.name);
-    await waitFor(() => assert.ok(view.getByText('Moneda, Ruta, Nombre, Saldo')));
-    assert.ok(view.getByText('1. Ruta (\u2191)'));
+    await waitFor(() => assert.ok(view.getByText('1. Ruta (↑)')));
     assert.equal(view.queryByText(texts.savedDateRange), null);
     fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }));
     const preview = view.getByRole('dialog');

@@ -54,7 +54,7 @@ export default function ParametrosPage() {
     [dataSources]
   );
   const dataSourceCreatedAt = useMemo(
-    () => Object.fromEntries(dataSources.map((ds) => [ds.id, ds.createdAt])),
+    () => Object.fromEntries(dataSources.map((ds) => [ds.id, ds.createdAt ?? undefined])),
     [dataSources]
   );
   const dataSourceOrigins = useMemo(

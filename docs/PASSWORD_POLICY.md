@@ -24,11 +24,11 @@ composición rígidas; por eso una frase larga en minúsculas es válida).
 
 ## Dónde se aplica
 
-- **Server (autoridad)**: `POST /auth/register` en `controllers/authController.ts` valida tipos
-  (un objeto en lugar de string da 400, evita inyección de operadores), formato de correo y política con
-  `utils/passwordGuard.ts`. `userService.createOwner` la vuelve a exigir antes de `bcrypt.hash`
-  (defensa en profundidad). Responde 400 con un mensaje en español que lista las reglas incumplidas.
-- **Client (guía)**: `RegisterForm` evalúa en vivo con `src/lib/passwordPolicy.ts`, muestra un medidor
+- **Server (autoridad)**: `POST /auth/register` valida tipos (un objeto en lugar de string da 400,
+  evita inyección de operadores), formato de correo y política con `utils/passwordGuard.ts`.
+  `userService.createUnassignedUser` vuelve a exigirla antes de `bcrypt.hash` (defensa en profundidad).
+  Responde 400 con un mensaje en español que lista las reglas incumplidas.
+- **Client (guía)**: `RegisterForm` evalúa en vivo con `@ikxvxn/databi-sharedtypes`, muestra un medidor
   (Débil / Aceptable / Fuerte) y la lista de reglas pendientes, y no habilita *Finalizar* hasta cumplirla.
   El campo usa `autoComplete="new-password"` para que los gestores de contraseñas sugieran una fuerte.
 - **Login**: **no** aplica la política (solo valida que correo y contraseña sean strings): así nadie queda
@@ -36,13 +36,14 @@ composición rígidas; por eso una frase larga en minúsculas es válida).
 
 ## Archivos
 
-- `DATABI-Server/utils/passwordPolicy.ts` y `DATABI-Client/src/lib/passwordPolicy.ts`: módulo sin
-  dependencias, **idéntico** en ambos repos. Si se cambia uno, copiar al otro (comparar con
-  `Get-FileHash`). Cuando se publique `@ikxvxn/databi-sharedtypes` debe moverse allí.
+- `databi-sharedtypes/src/passwordPolicy.ts`: única implementación de la política, importada por
+  Client y Server desde `@ikxvxn/databi-sharedtypes`. Si cambia, prueba y publica una nueva versión
+  antes de actualizar ambos consumidores.
 - `DATABI-Server/utils/passwordGuard.ts`: `assertString`, `assertEmail`, `assertPasswordPolicy`.
 - Textos: `i18n/es.ts` del Server (`PASSWORD_RULES`, `AUTH_PASSWORD_WEAK`) y del Client
   (`pages.register.step3.passwordRules`).
-- Pruebas: `DATABI-Server/tests/passwordPolicy.test.ts` (14 pruebas, en `npm test`).
+- Pruebas puras: `databi-sharedtypes/tests/passwordPolicy.test.mjs`; integración del Server:
+  `DATABI-Server/tests/passwordPolicy.test.ts`.
 
 ## Límites conocidos
 

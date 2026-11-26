@@ -1,9 +1,9 @@
-import { createSlice, createAsyncThunk, createSelector } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, createSelector, type PayloadAction } from '@reduxjs/toolkit';
 import type { RootState } from './store';
-import { apiFetch, ApiError } from '@/api/apiClient';
-import { IExternalDbClient } from '@ikxvxn/databi-sharedtypes';
+import { ApiError } from '@/api/apiClient';
+import { getCompanyDataSources } from '@/api/externalDbService';
+import type { DataSourceDetailResponse, DataSourceListItem } from '@ikxvxn/databi-sharedtypes';
 import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import { COMPANY_PATH, EXTERNAL_DBS_PATH } from '@/config/api';
 import { getLocaleTexts } from '@/i18n';
 import { formatOrigin } from '@/utils/formatOrigin';
 import { toEnumValue, toEnumKey, getStoredCurrentCompanyId } from '@/lib/utils';
@@ -12,16 +12,25 @@ import { selectCurrentCompanyId } from './authSlice';
 export const DATA_SOURCE_TTL_MS = 60_000;
 const ACTIVE_REQUEST_TIMEOUT_MS = 30_000;
 type DataSourceFetchError = { message: string; status?: number };
+type FetchDataSourcesArg = string | { companyId?: string; force?: boolean } | undefined;
+
+function getRequestedCompanyId(arg: FetchDataSourcesArg): string | undefined {
+  return typeof arg === 'string' ? arg : arg?.companyId;
+}
+
+function shouldForceFetch(arg: FetchDataSourcesArg): boolean {
+  return typeof arg !== 'string' && arg?.force === true;
+}
 
 // Tipo normalizado con typeOfOrigin siempre como número
-export type NormalizedDataSource = Omit<IExternalDbClient, 'typeOfOrigin'> & {
+export type NormalizedDataSource = Omit<DataSourceListItem, 'typeOfOrigin'> & {
   typeOfOrigin: number;
 };
 
 // Selector: items con typeOfOrigin normalizado a número
 export const selectNormalizedDataSources = createSelector(
   [(state: RootState) => state.dataSources.items],
-  (items: IExternalDbClient[]): NormalizedDataSource[] =>
+  (items: DataSourceListItem[]): NormalizedDataSource[] =>
     items.map((ds) => ({
       ...ds,
       typeOfOrigin: toEnumValue(TypeOfOriginEnum, ds.typeOfOrigin, -1),
@@ -48,15 +57,17 @@ export const selectOriginTypeMap = createSelector(
 // Async thunk
 // TODO: Con notificaciones de cambios, invalidar/refrescar desde ese evento.
 export const fetchDataSources = createAsyncThunk<
-  { companyId: string; items: IExternalDbClient[] },
-  string | undefined,
+  { companyId: string; items: DataSourceListItem[] },
+  FetchDataSourcesArg,
   { rejectValue: DataSourceFetchError }
 >(
   'dataSources/fetchDataSources',
-  async (companyId: string | undefined, { getState, rejectWithValue }) => {
+  async (request: FetchDataSourcesArg, { getState, rejectWithValue }) => {
     try {
       const companyIdFromStore = selectCurrentCompanyId(getState() as RootState);
-      const resolvedCompanyId = companyId ?? companyIdFromStore ?? getStoredCurrentCompanyId();
+      const requestedCompanyId = getRequestedCompanyId(request);
+      const resolvedCompanyId =
+        requestedCompanyId ?? companyIdFromStore ?? getStoredCurrentCompanyId();
 
       if (!resolvedCompanyId) {
         return rejectWithValue({
@@ -64,8 +75,7 @@ export const fetchDataSources = createAsyncThunk<
         });
       }
 
-      const endpoint = `${COMPANY_PATH}/${resolvedCompanyId}${EXTERNAL_DBS_PATH}`;
-      const data = await apiFetch<IExternalDbClient[]>(endpoint);
+      const data = await getCompanyDataSources(resolvedCompanyId);
       return {
         companyId: resolvedCompanyId,
         items: data,
@@ -80,9 +90,10 @@ export const fetchDataSources = createAsyncThunk<
     }
   },
   {
-    condition: (companyId, { getState }) => {
+    condition: (request, { getState }) => {
       const state = getState() as RootState;
-      const resolvedCompanyId = companyId ?? selectCurrentCompanyId(state);
+      const resolvedCompanyId =
+        getRequestedCompanyId(request) ?? selectCurrentCompanyId(state);
       const {
         loadedAt,
         loadedCompanyId,
@@ -101,6 +112,8 @@ export const fetchDataSources = createAsyncThunk<
         return false;
       }
 
+      if (shouldForceFetch(request)) return true;
+
       return !(
         loadedCompanyId === resolvedCompanyId &&
         loadedAt !== null &&
@@ -114,7 +127,7 @@ export const fetchDataSources = createAsyncThunk<
 const dataSourceSlice = createSlice({
   name: 'dataSources',
   initialState: {
-    items: [] as IExternalDbClient[],
+    items: [] as DataSourceListItem[],
     loading: false,
     error: null as string | null,
     loadedAt: null as number | null,
@@ -122,12 +135,16 @@ const dataSourceSlice = createSlice({
     activeRequestId: null as string | null,
     activeRequestCompanyId: null as string | null,
     activeRequestStartedAt: undefined as number | undefined,
+    activeModalDataSourceId: null as string | null,
   },
   reducers: {
-    addDataSource(state, action) {
+    setActiveDataSourceModal(state, action: PayloadAction<string | null>) {
+      state.activeModalDataSourceId = action.payload;
+    },
+    addDataSource(state, action: PayloadAction<DataSourceListItem>) {
       state.items.push(action.payload);
     },
-    updateDataSource(state, action) {
+    updateDataSource(state, action: PayloadAction<DataSourceDetailResponse>) {
       const index = state.items.findIndex((ds) => ds.id === action.payload.id);
       if (index !== -1) {
         state.items[index] = { ...state.items[index], ...action.payload };
@@ -145,7 +162,8 @@ const dataSourceSlice = createSlice({
         state.loading = state.items.length === 0;
         state.error = null;
         state.activeRequestId = action.meta.requestId;
-        state.activeRequestCompanyId = action.meta.arg ?? null;
+        state.activeRequestCompanyId =
+          getRequestedCompanyId(action.meta.arg) ?? state.activeRequestCompanyId;
         state.activeRequestStartedAt = Date.now();
       })
       .addCase(fetchDataSources.fulfilled, (state, action) => {
@@ -172,6 +190,7 @@ const dataSourceSlice = createSlice({
   },
 });
 
-export const { addDataSource, updateDataSource } = dataSourceSlice.actions;
+export const { addDataSource, updateDataSource, setActiveDataSourceModal } =
+  dataSourceSlice.actions;
 export default dataSourceSlice.reducer;
 export const { removeDataSource } = dataSourceSlice.actions;

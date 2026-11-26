@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Building2, KeyRound, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AccountOverviewResponse, PlatformCapability } from '@ikxvxn/databi-sharedtypes';
+import { checkPassword, passwordStrength } from '@ikxvxn/databi-sharedtypes';
 import { ApiError } from '@/api/apiClient';
 import { changePassword, getAccountOverview, updateAccountName } from '@/api/authService';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,6 @@ import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { clearSession, selectCurrentCompanyId, selectSession, setSession } from '@/store/authSlice';
 import { clearStoredCurrentCompanyId } from '@/lib/utils';
-import { checkPassword, passwordStrength } from '@/lib/passwordPolicy';
 
 export default function AccountPage() {
   const locale = getLocaleTexts();

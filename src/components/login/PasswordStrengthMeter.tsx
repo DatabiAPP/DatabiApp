@@ -1,6 +1,6 @@
 'use client';
 
-import type { PasswordCheck, PasswordStrength } from '@/lib/passwordPolicy';
+import type { PasswordCheck, PasswordStrength } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 import { cn } from '@/lib/utils';
 

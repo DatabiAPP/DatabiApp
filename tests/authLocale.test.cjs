@@ -6,7 +6,7 @@ require('ts-node').register({
 });
 
 const { getLocaleTexts } = require('../src/i18n');
-const { checkPassword } = require('../src/lib/passwordPolicy');
+const { checkPassword } = require('@ikxvxn/databi-sharedtypes');
 
 test('authentication flows have non-empty localized text', () => {
   const { pages, common } = getLocaleTexts();

@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Building2, LoaderCircle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ICompany, PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
+import type { CompanyProfileResponse, CompanySummary, PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
 import { ApiError } from '@/api/apiClient';
 import { getSession } from '@/api/authService';
 import { getPlatformCapabilities } from '@/api/authorizationService';
@@ -60,7 +60,7 @@ function CompanyManagementLoading() {
   );
 }
 
-function getProfileValues(company: ICompany): CompanyBusinessProfileValues {
+function getProfileValues(company: CompanyProfileResponse): CompanyBusinessProfileValues {
   const business = company.businesses?.[0];
   const companyType = String(business?.companyType ?? '');
   return {
@@ -108,7 +108,7 @@ export default function GestionDeEmpresasPage() {
   const capabilityError = currentCapabilityState?.error ?? false;
   const capabilitiesLoading = Boolean(userId && sessionKey && currentCapabilityState === null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [company, setCompany] = useState<ICompany | null>(null);
+  const [company, setCompany] = useState<CompanyProfileResponse | null>(null);
   const [business, setBusiness] = useState<CompanyBusinessProfileValues>(EMPTY_COMPANY_BUSINESS_PROFILE);
   const [fieldErrors, setFieldErrors] = useState<CompanyBusinessProfileFieldErrors>({});
   const [validationAttempted, setValidationAttempted] = useState(false);
@@ -217,7 +217,7 @@ export default function GestionDeEmpresasPage() {
     }
   };
 
-  const handleCompanyCreated = async (created: ICompany) => {
+  const handleCompanyCreated = async (created: CompanySummary) => {
     const createdId = getEntityId(created);
     if (!createdId) {
       setLoadError(companySwitcherText.companyIdMissing);

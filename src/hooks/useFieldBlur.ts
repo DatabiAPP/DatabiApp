@@ -38,7 +38,6 @@ export function useFieldBlur(
         return next;
       });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [field, validator, setError, setErrorFields]
   );
 

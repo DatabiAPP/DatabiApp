@@ -13,6 +13,9 @@ export const TIMING = {
   // origen (QuickBooks/Skyvia, ~30s+ por tabla en casos grandes), así que
   // necesita mucho más margen que el resto de operaciones de fuentes de datos.
   MANUAL_TABLE_SYNC_TIMEOUT_MS: 300000,
+  SYNC_PROGRESS_POLL_INTERVAL_MS: 5000,
+  SYNC_PROGRESS_RETRY_INTERVAL_MS: 10000,
+  SYNC_MONITOR_DISCOVERY_INTERVAL_MS: 30000,
 
   // Delays mínimos para UX (evitar flicker de spinners)
   MIN_SPINNER_MS: 1500,

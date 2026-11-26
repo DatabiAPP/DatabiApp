@@ -81,14 +81,9 @@ export default function GestionDeUsuariosPage() {
     return () => controller.abort();
   }, [currentUserId, loadUsers]);
 
-  const onCreated = async (created: ManagedUser) => {
+  const onCreated = () => {
     setTargetCompanyId(null);
-    toast.success(created.emailVerified ? text.userCreated : text.userCreatedPending);
-    try {
-      await loadUsers(1);
-    } catch {
-      setUsersLoadError(text.loadError);
-    }
+    toast.success(text.userCreatedPending);
   };
 
   const handlePageChange = async (page: number) => {
@@ -262,7 +257,7 @@ export default function GestionDeUsuariosPage() {
           companyId={targetCompanyId}
           title={text.createUser}
           onClose={() => setTargetCompanyId(null)}
-          onCreated={created => void onCreated(created)}
+          onCreated={onCreated}
         />
       ) : null}
 

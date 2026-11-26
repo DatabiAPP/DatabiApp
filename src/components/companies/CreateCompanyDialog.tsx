@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import type { ICompany } from '@ikxvxn/databi-sharedtypes';
+import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
 import { LoaderCircle } from 'lucide-react';
 import { ApiError } from '@/api/apiClient';
 import { addCompany } from '@/api/companyService';
@@ -27,7 +27,7 @@ import CompanyBusinessProfileFields, {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (company: ICompany) => Promise<void> | void;
+  onCreated: (company: CompanySummary) => Promise<void> | void;
 }
 
 export default function CreateCompanyDialog({ open, onOpenChange, onCreated }: Props) {

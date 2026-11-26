@@ -1,10 +1,22 @@
 export * from "@ikxvxn/databi-sharedtypes-base";
+export type { IExternalDbClient } from "./externalDb";
+export type {
+  DataSourceDetailResponse,
+  DataSourceListItem,
+  DataSourceListTable,
+  ManagedDataSourceListItem,
+  ReducedDataSourceListItem,
+} from "./dataSourceList";
 export type {
   CompanySummary,
   CompanyBusinessProfileInput,
   CompanyProfileInput,
-} from "./company";
+  CompanyProfileResponse,
+} from "./companyContracts";
 export * from "./authorization";
+export * from "./passwordPolicy";
+export { COSTA_RICAN_ID_NUMBER_PATTERN, hasCostaRicanIdNumberFormat } from "./costaRicanIdNumber";
+export * from "./sync";
 export { AuthProviderEnum } from "./auth";
 export type {
   AuthProvider,

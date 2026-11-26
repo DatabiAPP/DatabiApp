@@ -16,6 +16,29 @@ export const es = {
   ERR_EXTERNAL_DB_UPDATE_REQUIRED: 'Datos de actualización requeridos',
   ERR_EXTERNAL_DB_COMPANY_MISMATCH: 'La conexión no pertenece a la compañía indicada',
   ERR_EXTERNAL_DB_CREATE_FAILED: 'Error al crear la base externa',
+  DATA_SOURCE_ACTIVITY_CONNECTION_CREATED: 'Conexión inicial establecida',
+  DATA_SOURCE_ACTIVITY_TRIGGER_INITIAL: 'inicial',
+  DATA_SOURCE_ACTIVITY_TRIGGER_MANUAL: 'manual',
+  DATA_SOURCE_ACTIVITY_TRIGGER_AUTOMATIC: 'automática',
+  DATA_SOURCE_ACTIVITY_TRIGGER_RETRY: 'reintento',
+  DATA_SOURCE_ACTIVITY_SYNC_STARTED: (trigger: string, tableCount: number) =>
+    `Ejecución ${trigger} · ${tableCount} ${tableCount === 1 ? 'tabla' : 'tablas'}`,
+  DATA_SOURCE_ACTIVITY_SYNC_COMPLETED: (
+    completed: number,
+    total: number,
+    rows: number
+  ) => `${completed}/${total} tablas · ${rows} filas escritas`,
+  DATA_SOURCE_ACTIVITY_SYNC_FAILED: (tables: string, summary: string | undefined, rows: number) =>
+    [
+      tables ? `Tablas fallidas: ${tables}` : undefined,
+      `Total de filas escritas: ${rows}`,
+      summary,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  DATA_SOURCE_ACTIVITY_USER: 'Usuario',
+  DATA_SOURCE_ACTIVITY_SYSTEM: 'Sistema',
+  DATA_SOURCE_ACTIVITY_UNKNOWN_ACTOR: 'No registrado',
   ERR_TABLE_NOT_FOUND: (tableName: string) =>
     `Tabla "${tableName}" no encontrada en la base de datos`,
   ERR_TABLE_NOT_FOUND_GENERIC: 'Tabla no encontrada',
@@ -120,6 +143,15 @@ export const es = {
 
   // Sync
   ERR_SYNC_IN_PROGRESS: (dbName: string) => `${dbName} - Sincronización ya en progreso`,
+  ERR_SYNC_RUN_NOT_FOUND: 'Ejecución de sincronización no encontrada',
+  SYNC_FAILED_TABLE_COUNT: (count: number) =>
+    count === 1 ? 'Falló 1 tabla' : `Fallaron ${count} tablas`,
+  ERR_SYNC_RUN_INTERRUPTED:
+    'La sincronización se interrumpió porque el servidor dejó de reportar progreso',
+  ERR_SYNC_TABLE_NOT_FOUND: (tableName: string) =>
+    `La tabla "${tableName}" no pertenece a esta ejecución de sincronización`,
+  ERR_SYNC_TABLE_NOT_FAILED: (tableName: string) =>
+    `La tabla "${tableName}" no está disponible para reintento`,
   ERR_ITEM_IMPORT_INVALID: (field: string) => `El artículo de origen contiene un campo inválido: ${field}.`,
   ERR_TABLE_IMPORT_IDENTITY_CONFLICT: 'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',
@@ -159,11 +191,76 @@ export const es = {
   GEO_INVALID_CODIGO_POSTAL: 'Código postal inválido',
   GEO_CODIGO_POSTAL_NOT_FOUND: 'Código postal no encontrado',
 
+  EMAIL_TEMPLATES: {
+    htmlLang: 'es',
+    verification: {
+      subject: 'Confirma tu correo en Databi',
+      heading: 'Confirma tu correo',
+      textGreeting: (name: string) => `Hola, ${name}.`,
+      textIntro:
+        'Para activar tu cuenta de Databi confirma tu correo electrónico abriendo este enlace:',
+      htmlIntro: (name: string) =>
+        `Hola, ${name}. Para activar tu cuenta de Databi confirma tu correo electrónico.`,
+      action: 'Confirmar mi correo',
+      copyLink: 'Si el botón no funciona, copia este enlace en tu navegador:',
+      expiresIn: (hours: number) =>
+        `El enlace vence en ${hours} horas y solo puede usarse una vez.`,
+      footer: 'Si no creaste esta cuenta, ignora este mensaje: no se activará nada.',
+    },
+    companyInvitation: {
+      subject: 'Activa tu cuenta de Databi y crea tu contraseña',
+      heading: 'Activa tu cuenta',
+      textGreeting: (name: string) => `Hola, ${name}.`,
+      textIntro:
+        'Un administrador te invitó a Databi para acceder a una empresa. Abre este enlace para verificar tu correo y crear tu contraseña; al completar este paso se activará tu cuenta y el acceso a la empresa:',
+      htmlIntro: (name: string) =>
+        `Hola, ${name}. Un administrador te invitó a Databi para acceder a una empresa. Verifica tu correo y crea tu contraseña para activar el acceso.`,
+      action: 'Crear contraseña y activar cuenta',
+      copyLink: 'Si el botón no funciona, copia este enlace en tu navegador:',
+      expiresIn: (hours: number) =>
+        `El enlace vence en ${hours} horas y solo puede usarse una vez.`,
+      footer: 'Si no esperabas esta invitación, ignora este mensaje.',
+    },
+    passwordReset: {
+      subject: 'Restablece tu contraseña de Databi',
+      heading: 'Restablece tu contraseña',
+      textGreeting: (name: string) => `Hola, ${name}.`,
+      textIntro:
+        'Recibimos una solicitud para restablecer la contraseña de tu cuenta de Databi. Abre este enlace para elegir una nueva:',
+      htmlIntro: (name: string) =>
+        `Hola, ${name}. Recibimos una solicitud para restablecer la contraseña de tu cuenta de Databi.`,
+      action: 'Elegir una contraseña nueva',
+      copyLink: 'Si el botón no funciona, copia este enlace en tu navegador:',
+      expiresIn: (minutes: number) =>
+        `El enlace vence en ${minutes} minutos y solo puede usarse una vez.`,
+      footer: 'Si no lo solicitaste, ignora este mensaje: tu contraseña no cambiará.',
+    },
+    passwordChanged: {
+      subject: 'Tu contraseña de Databi fue cambiada',
+      heading: 'Tu contraseña fue cambiada',
+      textBody: (name: string) =>
+        [
+          `Hola, ${name}.`,
+          '',
+          'La contraseña de tu cuenta de Databi acaba de cambiar y se cerraron todas tus sesiones abiertas.',
+          'Si fuiste tú, no tienes que hacer nada. Si no reconoces este cambio, restablece tu contraseña de inmediato desde la pantalla de inicio de sesión y avisa al administrador.',
+        ].join('\n'),
+      htmlBody: (name: string) =>
+        `Hola, ${name}. La contraseña de tu cuenta de Databi acaba de cambiar y se cerraron todas tus sesiones abiertas.`,
+      securityNotice:
+        'Si fuiste tú, no tienes que hacer nada. Si no reconoces este cambio, restablece tu contraseña de inmediato desde la pantalla de inicio de sesión y avisa al administrador.',
+    },
+  },
+
   // Auth
   AUTH_INVALID_TOKEN: 'Token de autenticación inválido o expirado',
   AUTH_SESSION_REQUIRED: 'Sesión requerida. Inicia sesión para continuar.',
   AUTH_INVALID_CREDENTIALS: 'Email o contraseña incorrectos',
   AUTH_EMAIL_ALREADY_EXISTS: 'El correo electrónico ya está registrado',
+  AUTH_EMAIL_DOMAIN_NO_MAIL:
+    'El dominio del correo no tiene un servidor de correo configurado. Revisa la dirección.',
+  AUTH_COMPANY_INVITATION_PENDING:
+    'Ya hay una invitación pendiente para este correo. Revisa la bandeja de entrada o espera a que venza.',
   AUTH_REGISTER_FAILED: 'Error al crear la cuenta',
   AUTH_BUSINESS_NAME_REQUIRED: 'El nombre del negocio es requerido',
   AUTH_COMPANY_NAME_REQUIRED: 'El nombre de la compañía es requerido',

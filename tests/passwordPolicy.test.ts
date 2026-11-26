@@ -5,7 +5,7 @@ import {
   checkPassword,
   passwordStrength,
   type PasswordRule,
-} from '../utils/passwordPolicy.js';
+} from '@ikxvxn/databi-sharedtypes';
 
 const failed = (password: string, context = {}) => checkPassword(password, context).failed;
 const assertFails = (password: string, rule: PasswordRule, context = {}) =>

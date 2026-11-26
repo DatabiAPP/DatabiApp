@@ -13,6 +13,7 @@ import {
   httpUrlSchema,
   objectIdSchema,
   optionalTextSchema,
+  queryIntSchema,
   safeJsonSchema,
   tableNameSchema,
   textSchema,
@@ -127,5 +128,30 @@ export const externalDbSchemas = {
   upsertTables: {
     params: idParams,
     body: z.object({ tables: z.array(tableSchema).min(1).max(500) }),
+  },
+  syncCurrent: { params: idParams },
+  syncRun: {
+    params: z.object({ id: objectIdSchema, runId: objectIdSchema }),
+  },
+  syncHistory: {
+    params: idParams,
+    query: z.object({
+      page: queryIntSchema(1, 1_000_000).optional(),
+      pageSize: queryIntSchema(1, 100).optional(),
+    }),
+  },
+  activityHistory: {
+    params: idParams,
+    query: z.object({
+      page: queryIntSchema(1, 1_000_000).optional(),
+      pageSize: queryIntSchema(1, 100).optional(),
+    }),
+  },
+  syncRetry: {
+    params: z.object({
+      id: objectIdSchema,
+      runId: objectIdSchema,
+      tableName: tableNameSchema,
+    }),
   },
 };

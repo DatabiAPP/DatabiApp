@@ -117,7 +117,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof authSchemas.register>(req);
 
   // Sin cookie de sesión: la cuenta queda pendiente hasta confirmar el correo.
-  const result = await authService.registerUserAccount(body);
+  const result = await authService.registerUserAccount(body, res.locals?.lang);
   res.status(201).json(result);
 });
 
@@ -157,7 +157,7 @@ export const resendVerification = asyncHandler(async (req: Request, res: Respons
   const t = getServerTexts(res.locals?.lang);
   const { body } = getValidated<typeof authSchemas.resendVerification>(req);
   const startedAt = Date.now();
-  await emailVerificationService.resendVerificationEmail(body.email);
+  await emailVerificationService.resendVerificationEmail(body.email, res.locals?.lang);
   await padResponseTime(startedAt);
   res.json({ ok: true, message: t.AUTH_VERIFICATION_RESENT });
 });
@@ -168,7 +168,7 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response) =
   const t = getServerTexts(res.locals?.lang);
   const { body } = getValidated<typeof authSchemas.forgotPassword>(req);
   const startedAt = Date.now();
-  await passwordResetService.requestPasswordReset(body.email);
+  await passwordResetService.requestPasswordReset(body.email, res.locals?.lang);
   await padResponseTime(startedAt);
   res.json({ ok: true, message: t.AUTH_RESET_REQUESTED });
 });

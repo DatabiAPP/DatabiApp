@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { AppError } from '../utils/appError.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 
 test('assertOrThrow no lanza cuando la condición es verdadera', () => {
   assert.doesNotThrow(() => assertOrThrow(true, 400, 'no debería lanzar'));
 });
 
-test('assertOrThrow lanza un objeto con status y message cuando la condición es falsa', () => {
+test('assertOrThrow lanza AppError con status y message cuando la condición es falsa', () => {
   assert.throws(
     () => assertOrThrow(false, 404, 'no encontrado'),
     (error: unknown) => {
-      assert.deepEqual(error, { status: 404, message: 'no encontrado' });
+      assert.ok(error instanceof AppError);
+      assert.equal(error.status, 404);
+      assert.equal(error.message, 'no encontrado');
+      assert.equal(error.isOperational, true);
       return true;
     }
   );

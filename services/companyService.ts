@@ -7,11 +7,14 @@ import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.js';
 import {
   type CompanyBusinessProfileInput,
   type CompanyProfileInput,
+  type CompanyProfileResponse,
   type CompanySummary,
   CompanyTypeEnum,
   type ICompany,
   type IBusiness,
-  type IExternalDbClient,
+  type DataSourceListItem,
+  type ManagedDataSourceListItem,
+  type ReducedDataSourceListItem,
 } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -19,6 +22,8 @@ import mongoose, { Types, type ClientSession, type FilterQuery, type UpdateQuery
 import { defaultTenantDbName } from '../utils/tenantConnection.js';
 import * as authorizationService from './authorizationService.js';
 import ExternalDb from '../models/externalDbModel.js';
+import { getLatestSyncSummary } from './syncRunService.js';
+import { serializeExternalDb } from '../utils/externalDbResponse.js';
 
 // Payload type aliases
 export type CompanyPayload = Partial<ICompany>;
@@ -64,26 +69,38 @@ async function atomicBusinessUpdate(
 }
 
 // CRUD Company --------------------------------------------------
-export const getCompanyById = async (id: string) => {
+export const getCompanyById = async (id: string): Promise<CompanyProfileResponse> => {
   const company = await Company.findById(id)
     .select(
       'name businesses._id businesses.name businesses.companyType businesses.phone businesses.idNumber businesses.economicActivity businesses.geo'
     )
     .exec();
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
-  return company;
+  // Keep the existing transform and serialize embedded IDs as strings before returning the DTO.
+  return company.toJSON<CompanyProfileResponse>({ flattenObjectIds: true });
 };
 
-export const getExternalDbsByCompanyId = async (companyId: string) => {
-  const company = await Company.findById(companyId).populate('externalDbs').exec();
+type SourceListDocument = Parameters<typeof getExternalDbStatusText>[0] &
+  Pick<mongoose.Document, 'toJSON'>;
+export const getExternalDbsByCompanyId = async (
+  companyId: string
+): Promise<ManagedDataSourceListItem[]> => {
+  const company = await Company.findById(companyId)
+    .populate<{ externalDbs: SourceListDocument[] }>('externalDbs')
+    .exec();
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
-  return (company.externalDbs || []).map((db: any) => ({
-    ...db.toJSON(),
-    status: getExternalDbStatusText(db),
-  }));
+  return Promise.all(
+    (company.externalDbs || []).map(async db => ({
+      ...serializeExternalDb(db),
+      status: getExternalDbStatusText(db),
+      sync: await getLatestSyncSummary(String(db._id), companyId),
+    }))
+  );
 };
 
-export async function getExternalDbSourcesForCompany(companyId: string, userId: string) {
+export async function getExternalDbSourcesForCompany(
+  companyId: string, userId: string
+): Promise<DataSourceListItem[]> {
   const canManageSources = await authorizationService.hasCompanyPermission(
     userId,
     companyId,
@@ -93,13 +110,15 @@ export async function getExternalDbSourcesForCompany(companyId: string, userId: 
   if (canManageSources) return getExternalDbsByCompanyId(companyId);
 
   const sources = await ExternalDb.find({ companyId }).select('-endpointUrl -auth').exec();
-  return sources.map(
-    source =>
+  return Promise.all(
+    sources.map(async (source): Promise<ReducedDataSourceListItem> =>
       ({
-        ...source.toJSON(),
+        ...serializeExternalDb(source),
         endpointUrl: '',
         auth: {},
-      }) satisfies IExternalDbClient
+        sync: await getLatestSyncSummary(String(source._id), companyId),
+      })
+    )
   );
 }
 
@@ -227,10 +246,32 @@ export const getCompaniesByIds = async (ids: string[]): Promise<CompanySummary[]
   return companies.map(company => ({ id: String(company._id), name: company.name }));
 };
 
+type StoredBusinessForList = Omit<IBusiness, 'recipes'> & {
+  recipes?: Array<{ _id?: Types.ObjectId; name: string; description?: string; queryTemplate: unknown }> | null;
+};
+
 export const getBusinessesByCompanyId = async (companyId: string) => {
-  const company = await Company.findById(oid(companyId)).select('businesses').lean().exec();
+  const company = await Company.findById(oid(companyId))
+    .select('businesses')
+    .lean<{ businesses?: StoredBusinessForList[] | null } | null>()
+    .exec();
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
-  return company.businesses ?? [];
+  return (company.businesses ?? []).map(business => ({
+    ...business,
+    _id: business._id == null ? business._id : String(business._id),
+    createdAt: business.createdAt instanceof Date ? business.createdAt.toJSON() : business.createdAt,
+    roles: business.roles == null ? business.roles : business.roles.map(role => role == null ? role : ({
+      ...role,
+      _id: role._id == null ? role._id : String(role._id),
+    })),
+    recipes: business.recipes == null ? business.recipes : business.recipes.map(recipe => recipe == null ? recipe : ({
+      ...recipe,
+      ...(recipe._id != null && { _id: String(recipe._id) }),
+    })),
+    accessibleTables: business.accessibleTables == null
+      ? business.accessibleTables
+      : business.accessibleTables.map(id => id == null ? id : String(id)),
+  }));
 };
 
 // Business ops --------------------------------------------------

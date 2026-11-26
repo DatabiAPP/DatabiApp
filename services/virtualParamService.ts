@@ -23,6 +23,7 @@ import VirtualParamModel from '../models/virtualParamModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
+import { AppError } from '../utils/appError.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
@@ -780,7 +781,7 @@ async function processExcelUpload(
     if (invalidRows.length > 0) {
       const sample = invalidRows.slice(0, 5).join(', ');
       const more = invalidRows.length > 5 ? ` y ${invalidRows.length - 5} más` : '';
-      throw { status: 400, message: t.VIRTUALPARAM_EXCEL_INVALID_VALUES(sample + more) };
+      throw new AppError(t.VIRTUALPARAM_EXCEL_INVALID_VALUES(sample + more), 400);
     }
 
     assertOrThrow(operations.length > 0, 400, t.VIRTUALPARAM_EXCEL_NO_VALID_VALUES);

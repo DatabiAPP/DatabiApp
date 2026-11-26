@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import type { ClientSession } from 'mongoose';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
 import { Company } from '../models/companyModel.js';
+import { PendingCompanyInvitation } from '../models/pendingCompanyInvitationModel.js';
+import { AppError } from '../utils/appError.js';
 import { MAX_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -34,6 +36,14 @@ export async function validateEmailAvailable(email: string): Promise<void> {
   assertOrThrow(!exists, 409, t.AUTH_EMAIL_ALREADY_EXISTS);
 }
 
+async function validateEmailHasNoPendingCompanyInvitation(email: string): Promise<void> {
+  const pending = await PendingCompanyInvitation.exists({
+    email: email.trim().toLowerCase(),
+    expiresAt: { $gt: new Date() },
+  });
+  assertOrThrow(!pending, 409, getServerTexts().AUTH_COMPANY_INVITATION_PENDING);
+}
+
 export async function validateUserExists(email: string) {
   const user = await User.findOne({ email: email.toLowerCase() });
   assertOrThrow(user, 401, t.AUTH_INVALID_CREDENTIALS);
@@ -63,6 +73,7 @@ export async function createUnassignedUser(
   options: { emailVerified?: boolean; session?: ClientSession } = {}
 ) {
   const normalizedEmail = email.trim().toLowerCase();
+  await validateEmailHasNoPendingCompanyInvitation(normalizedEmail);
   await validateEmailAvailable(normalizedEmail);
   const passwordHash = await hashUserPassword(normalizedEmail, name, password);
   const [user] = await User.create(
@@ -85,19 +96,57 @@ export async function createInvitedUser(
   options: { session?: ClientSession } = {}
 ) {
   const normalizedEmail = email.trim().toLowerCase();
+  await validateEmailHasNoPendingCompanyInvitation(normalizedEmail);
   await validateEmailAvailable(normalizedEmail);
-  const [user] = await User.create(
-    [{
-      companyIds: [],
-      name: name.trim(),
-      email: normalizedEmail,
-      passwordHash: null,
-      emailVerified: false,
-      provider: 'local',
-    }],
-    options.session ? { session: options.session } : undefined
-  );
-  return user;
+  try {
+    const [user] = await User.create(
+      [{
+        companyIds: [],
+        name: name.trim(),
+        email: normalizedEmail,
+        passwordHash: null,
+        emailVerified: false,
+        provider: 'local',
+      }],
+      options.session ? { session: options.session } : undefined
+    );
+    return user;
+  } catch (error: unknown) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      throw new AppError(getServerTexts().AUTH_EMAIL_ALREADY_EXISTS, 409);
+    }
+    throw error;
+  }
+}
+
+export async function createVerifiedInvitedUser(
+  email: string,
+  name: string,
+  passwordHash: string,
+  options: { session?: ClientSession } = {}
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  await validateEmailAvailable(normalizedEmail);
+  try {
+    const [user] = await User.create(
+      [{
+        companyIds: [],
+        name: name.trim(),
+        email: normalizedEmail,
+        passwordHash,
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        provider: 'local',
+      }],
+      options.session ? { session: options.session } : undefined
+    );
+    return user;
+  } catch (error: unknown) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      throw new AppError(getServerTexts().AUTH_EMAIL_ALREADY_EXISTS, 409);
+    }
+    throw error;
+  }
 }
 
 export async function listManagedUsers(

@@ -2,16 +2,23 @@ import { type Request, type Response } from 'express';
 import * as externalDbService from '../services/externalDbService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
-import { type IExternalDb, type ITable, type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
+import { type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import {
   runAutomaticFullOverwriteSync,
+  retryFailedTable,
   overwriteSpecificTables,
 } from '../externalDbHelpers/externalDbGenericMaster.js';
-import SyncProgressTracker from '../utils/syncProgressTracker.js';
-import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
+import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizationUtils.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type externalDbSchemas } from '../schemas/externalDb.js';
 import { pickDefined } from '../schemas/common.js';
+import {
+  getActiveSyncRun,
+  getSyncRunDetail,
+  listSyncRuns,
+} from '../services/syncRunService.js';
+import { listDataSourceActivity } from '../services/dataSourceActivityService.js';
+import { serializeExternalDb } from '../utils/externalDbResponse.js';
 
 // Los datos llegan validados (schemas/externalDb.ts) y cada handler arma explícitamente lo que se
 // escribe en MongoDB: el body nunca se pasa tal cual a una consulta o actualización.
@@ -25,37 +32,41 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
   const { body } = getValidated<typeof externalDbSchemas.create>(req);
   const companyId = getAuthorizedCompanyId(res);
 
-  const created = await externalDbService.createExternalDb(
-    pickDefined({
-      name: body.name,
+  const created = await externalDbService.createExternalDb({
+    name: body.name,
+    endpointUrl: body.endpointUrl,
+    ...pickDefined({
       typeOfOrigin: body.typeOfOrigin,
-      endpointUrl: body.endpointUrl,
       auth: body.auth,
       status: body.status,
       syncMode: body.syncMode,
       automaticSyncMode: body.automaticSyncMode,
-      companyId,
-    }) as Partial<IExternalDb>
-  );
-  res.status(201).json(created);
+    }),
+    companyId,
+  });
+  res.status(201).json(serializeExternalDb(created));
 });
 
 export const createExternalDbWithTables = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof externalDbSchemas.createFull>(req);
   const companyId = getAuthorizedCompanyId(res);
+  const requestedBy = getRequestSession(req).user.id;
 
   const created = await externalDbService.createExternalDbWithTables(
-    pickDefined({
+    {
       name: body.name,
-      typeOfOrigin: body.typeOfOrigin,
       endpointUrl: body.endpointUrl,
-      auth: body.auth,
-      status: body.status,
-      syncMode: body.syncMode,
-      automaticSyncMode: body.automaticSyncMode,
-      tables: body.tables,
-    }) as Partial<IExternalDb>,
-    companyId
+      ...pickDefined({
+        typeOfOrigin: body.typeOfOrigin,
+        auth: body.auth,
+        status: body.status,
+        syncMode: body.syncMode,
+        automaticSyncMode: body.automaticSyncMode,
+        tables: body.tables,
+      }),
+    },
+    companyId,
+    requestedBy
   );
   res.status(201).json(created);
 });
@@ -93,7 +104,13 @@ export const runScheduledFullOverwriteSync = asyncHandler(async (req: Request, r
 export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof externalDbSchemas.manualSync>(req);
   const companyId = getAuthorizedCompanyId(res);
-  const result = await overwriteSpecificTables(body.externalDbId, companyId, body.tables);
+  const requestedBy = getRequestSession(req).user.id;
+  const result = await overwriteSpecificTables(
+    body.externalDbId,
+    companyId,
+    body.tables,
+    requestedBy
+  );
   res.json({ ok: true, ...result });
 });
 
@@ -106,16 +123,52 @@ export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res
  */
 export const getManualSyncProgress = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.byId>(req);
+  res.json(await getActiveSyncRun(params.id, getAuthorizedCompanyId(res)));
+});
 
-  const progress = SyncProgressTracker.getInstance().get(params.id);
+export const getCurrentSyncRun = asyncHandler(async (req: Request, res: Response) => {
+  const { params } = getValidated<typeof externalDbSchemas.syncCurrent>(req);
+  res.json(await getActiveSyncRun(params.id, getAuthorizedCompanyId(res)));
+});
+
+export const getSyncRun = asyncHandler(async (req: Request, res: Response) => {
+  const { params } = getValidated<typeof externalDbSchemas.syncRun>(req);
+  res.json(await getSyncRunDetail(params.runId, getAuthorizedCompanyId(res)));
+});
+
+export const getSyncHistory = asyncHandler(async (req: Request, res: Response) => {
+  const { params, query } = getValidated<typeof externalDbSchemas.syncHistory>(req);
   res.json(
-    progress ?? {
-      dbId: params.id,
-      totalTables: 0,
-      tables: [],
-      startedAt: null,
-    }
+    await listSyncRuns(
+      params.id,
+      getAuthorizedCompanyId(res),
+      query.page,
+      query.pageSize
+    )
   );
+});
+
+export const getActivityHistory = asyncHandler(async (req: Request, res: Response) => {
+  const { params, query } = getValidated<typeof externalDbSchemas.activityHistory>(req);
+  res.json(
+    await listDataSourceActivity(
+      params.id,
+      getAuthorizedCompanyId(res),
+      query.page,
+      query.pageSize
+    )
+  );
+});
+
+export const retrySyncTable = asyncHandler(async (req: Request, res: Response) => {
+  const { params } = getValidated<typeof externalDbSchemas.syncRetry>(req);
+  const result = await retryFailedTable(
+    params.id,
+    getAuthorizedCompanyId(res),
+    params.runId,
+    params.tableName
+  );
+  res.status(202).json(result);
 });
 
 export const updateExternalDb = asyncHandler(async (req: Request, res: Response) => {
@@ -133,7 +186,8 @@ export const updateExternalDb = asyncHandler(async (req: Request, res: Response)
       syncMode: body.syncMode,
       automaticSyncMode: body.automaticSyncMode,
       tables: body.tables,
-    }) as Partial<IExternalDb>
+    }),
+    getRequestSession(req).user.email
   );
   res.json(updated);
 });
@@ -153,9 +207,9 @@ export const addTableToExternalDb = asyncHandler(async (req: Request, res: Respo
   const { params, body } = getValidated<typeof externalDbSchemas.addTable>(req);
   const updated = await externalDbService.addTableToExternalDb(
     params.externalDbId,
-    pickDefined(body) as unknown as ITable
+    { ...pickDefined(body), name: body.name }
   );
-  res.json(updated);
+  res.json(serializeExternalDb(updated));
 });
 
 export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Response) => {
@@ -164,15 +218,16 @@ export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Re
   const updated = await externalDbService.updateTableToExternalDb(
     params.externalDbId,
     params.tableName,
-    pickDefined(body) as Partial<ITable>
+    pickDefined(body)
   );
 
-  res.json(updated);
+  res.json(serializeExternalDb(updated));
 });
 
 export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.removeTable>(req);
-  res.json(await externalDbService.removeTableFromExternalDb(params.externalDbId, params.tableName));
+  const updated = await externalDbService.removeTableFromExternalDb(params.externalDbId, params.tableName);
+  res.json(serializeExternalDb(updated));
 });
 
 /**
@@ -185,9 +240,9 @@ export const upsertTablesBatch = asyncHandler(async (req: Request, res: Response
   const { params, body } = getValidated<typeof externalDbSchemas.upsertTables>(req);
   const updated = await externalDbService.upsertTablesBatch(
     params.id,
-    body.tables.map(table => pickDefined(table)) as unknown as ITable[]
+    body.tables.map(table => ({ ...pickDefined(table), name: table.name }))
   );
-  res.json(updated);
+  res.json(updated === null ? null : serializeExternalDb(updated));
 });
 
 export const pingExternalDbByDbURL = asyncHandler(async (req: Request, res: Response) => {

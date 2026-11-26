@@ -33,7 +33,7 @@ volumen mientras tanto. Mantener proveedores y secretos separados entre `dev`,
 | `EMAIL_FROM` | Obligatoria; dominio verificado en Resend (SPF/DKIM). | No se usa; el `from` usa `GMAIL_USER` |
 | `GMAIL_USER` | No se usa | Obligatoria; dirección de la cuenta remitente |
 | `GMAIL_APP_PASSWORD` | No se usa | Obligatoria; contraseña de aplicación, no la contraseña normal |
-| `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED` | `true` envía verificación a cuentas creadas por admin. | Igual |
+| `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED` | Debe ser `true` para invitar usuarios a una empresa. | Igual |
 | `FRONTEND_BASE_URL` | Obligatoria en producción para enlaces HTTPS. | Igual |
 
 No se deben copiar valores de `dev` a `prod`, ni registrar claves en el
@@ -52,8 +52,9 @@ repositorio o en esta documentación.
 
 Gmail personal tiene límites antiabuso y no es una cola transaccional con reintentos.
 Usarlo solo para un volumen pequeño y temporal; Vercel recomienda APIs HTTP para producción.
-La creación de usuarios de empresa usa una invitación: no se pide ni se envía una contraseña
-inicial. El destinatario crea su contraseña y verifica el correo desde un enlace de un solo uso.
+La invitación de usuarios de empresa no pide ni envía una contraseña inicial.
+La cuenta y la membresía no se crean hasta que el destinatario abre el enlace
+de un solo uso y crea su contraseña.
 
 ### Resend con dominio propio
 
@@ -75,6 +76,18 @@ producción.
 ## Comportamiento esperado
 
 - Registro, reenvío y recuperación no revelan si un correo existe.
+- Al invitar a un usuario de empresa, el Server valida el formato y que el
+  dominio tenga MX (o un registro A/AAAA que sirva como MX implícito), y bloquea
+  direcciones ya registradas o con una invitación pendiente.
+- DNS/MX solo valida que el dominio pueda recibir correo; no confirma que exista
+  la bandeja específica. La verificación del enlace confirma el acceso a esa
+  dirección.
+- La cuenta y la asignación a la empresa se crean dentro de la transacción de
+  aceptación, después de verificar el enlace y establecer una contraseña.
+- Si DNS no está disponible temporalmente, se envía la invitación y la interfaz
+  muestra que se espera la confirmación de la persona. La cuenta y la membresía
+  siguen sin crearse hasta que el destinatario confirma el enlace. Una invitación
+  cuyo correo no se pudo enviar se elimina.
 - El autorregistro público sigue requiriendo verificación por correo.
 - Las cuentas creadas por admin no requieren verificación mientras
   `ADMIN_USER_EMAIL_VERIFICATION_REQUIRED=false`; pasan a requerirla cuando se configura `true`.
@@ -86,5 +99,5 @@ producción.
 - Las pruebas automatizadas sustituyen el transporte y no envían correo real:
 
 ```powershell
-node --import tsx --test tests/emailVerification.test.ts tests/passwordReset.test.ts tests/authFlow.test.ts
+node --import tsx --test tests/emailVerification.test.ts tests/authorization.test.ts tests/passwordReset.test.ts tests/authFlow.test.ts
 ```

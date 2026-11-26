@@ -16,11 +16,76 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.js';
+import { buildBulkInsertOnlyOperations } from '../utils/bulkInsertOnlyOperations.js';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import SyncLockManager from '../utils/syncLockManager.js';
 import DeletionQueue from '../utils/deletionQueue.js';
-import SyncProgressTracker from '../utils/syncProgressTracker.js';
 import * as externalDbService from '../services/externalDbService.js';
+import {
+  createSyncRun,
+  failSyncRun,
+  finalizeSyncRun,
+  markRunSyncing,
+  prepareTableRetry,
+  startTableAttempt,
+  updateTableProgress,
+} from '../services/syncRunService.js';
+import type { SyncProcessingPhase, SyncTableStatus, SyncTrigger } from '@ikxvxn/databi-sharedtypes';
+
+export interface SyncExecutionContext {
+  runId?: string;
+  companyId?: string;
+  requestedBy?: string;
+  trigger?: SyncTrigger;
+  retryTableName?: string;
+  retryAttempt?: number;
+  insertOnly?: boolean;
+}
+
+interface TableProgressReporter {
+  runId?: string;
+  companyId?: string;
+  tableName: string;
+  attempt?: number;
+  setStatus(status: SyncTableStatus, phase?: SyncProcessingPhase, errorMessage?: string): Promise<void>;
+  addProcessedRows(rows: number): Promise<void>;
+}
+
+function createTableProgressReporter(
+  context: SyncExecutionContext | undefined,
+  companyId: string,
+  tableName: string,
+  attempt: number | undefined
+): TableProgressReporter {
+  return {
+    runId: context?.runId,
+    companyId,
+    tableName,
+    attempt,
+    async setStatus(status, phase, errorMessage) {
+      if (!context?.runId || attempt === undefined) return;
+      await updateTableProgress({
+        runId: context.runId,
+        companyId,
+        tableName,
+        attempt,
+        status,
+        ...(phase ? { phase } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
+      });
+    },
+    async addProcessedRows(rows) {
+      if (!context?.runId || attempt === undefined || rows <= 0) return;
+      await updateTableProgress({
+        runId: context.runId,
+        companyId,
+        tableName,
+        attempt,
+        incrementRows: rows,
+      });
+    },
+  };
+}
 
 //pLimit define el límite de promesas concurrentes
 const limit = pLimit(process.env.P_LIMIT ? parseInt(process.env.P_LIMIT) : 10);
@@ -44,10 +109,15 @@ async function saveTableSyncState(
   await ExternalDb.updateOne({ _id: dbId, 'tables.name': tableName }, { $set: set });
 }
 
-export async function syncSingleDB(db: IExternalDb) {
+export async function syncSingleDB(
+  db: IExternalDb,
+  context: SyncExecutionContext = {}
+) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
   const deletionQueue = DeletionQueue.getInstance();
+  let runId = context.runId;
+  const companyId = context.companyId ?? String(db.companyId);
 
   assertOrThrow(lockManager.tryLock(dbId), 409, getServerTexts().ERR_SYNC_IN_PROGRESS(db.name));
   //Tengo que revisar todo esto del delete... porque siguen habiendo errores.
@@ -55,6 +125,9 @@ export async function syncSingleDB(db: IExternalDb) {
   if (deletionQueue.isQueued(dbId)) {
     console.log(`${db.name} - Deletion queued, aborting sync and deleting entry`);
     try {
+      if (runId) {
+        await failSyncRun(runId, companyId, 'Deletion requested');
+      }
       await externalDbService.deleteExternalDb(dbId);
       try {
         deletionQueue.remove(dbId);
@@ -74,7 +147,13 @@ export async function syncSingleDB(db: IExternalDb) {
   const company = await Company.findById(db.companyId).select('dataDbName').lean();
   if (!company?.dataDbName) {
     console.error(`${db.name}: ExternalDb sin companyId/dataDbName — se omite el sync`);
-    lockManager.unlock(dbId);
+    try {
+      if (runId) {
+        await failSyncRun(runId, companyId, getServerTexts().ERR_COMPANY_NO_TENANT_DB);
+      }
+    } finally {
+      lockManager.unlock(dbId);
+    }
     return;
   }
   const tenantConn = getTenantConnection(company.dataDbName);
@@ -85,8 +164,22 @@ export async function syncSingleDB(db: IExternalDb) {
     const handler = getOriginHandler(db.typeOfOrigin || '');
     if (!Array.isArray(db.tables) || db.tables.length === 0) {
       console.warn(`${db.name} - Paso [1/3]: no hay tablas que sincronizar`);
+      if (runId) await finalizeSyncRun(runId, companyId);
       return;
     }
+
+    if (!runId) {
+      const run = await createSyncRun({
+        externalDbId: dbId,
+        companyId,
+        tableNames: db.tables.map(table => table.name),
+        trigger: context.trigger ?? 'automatic',
+        ...(context.requestedBy ? { requestedBy: context.requestedBy } : {}),
+      });
+      runId = run.id;
+    }
+    const execution: SyncExecutionContext = { ...context, runId, companyId };
+    await markRunSyncing(runId, companyId);
 
     // La sesión se abre sobre la conexión del tenant para que las escrituras
     // de datos (DynModel) sean transaccionales en esa BD.
@@ -105,11 +198,13 @@ export async function syncSingleDB(db: IExternalDb) {
       db: IExternalDb,
       table: ITable,
       DynModel: mongoose.Model<any>,
-      session: mongoose.ClientSession
+      session: mongoose.ClientSession,
+      reporter: TableProgressReporter
     ) {
       let pageToken: string | undefined = undefined;
 
       do {
+        await reporter.setStatus('loading', 'loading');
         const result = (await handler.syncTable(db, table, pageToken)) as IQueryResult;
         const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
 
@@ -122,6 +217,7 @@ export async function syncSingleDB(db: IExternalDb) {
         }
 
         // Escribir datos del tenant dentro de la transacción del tenant.
+        await reporter.setStatus('writing', 'writing');
         await session.withTransaction(async () => {
           !table.initiallySynced
             ? await DynModel.insertMany(data, { ordered: false, session })
@@ -130,6 +226,7 @@ export async function syncSingleDB(db: IExternalDb) {
                 session,
               });
         });
+        await reporter.addProcessedRows(data.length);
 
         // Actualizar metadata del ExternalDb fuera de la sesión del tenant:
         // ExternalDb vive en la BD central (distinta conexión de Mongoose) y
@@ -184,11 +281,31 @@ export async function syncSingleDB(db: IExternalDb) {
       const DynModel = getDynamicModel(tenantConn, collectionName, table.params);
 
       const session = await startRequiredSession(tenantConn);
+      const attempt = execution.runId
+        ? await startTableAttempt(execution.runId, companyId, table.name)
+        : undefined;
+      const reporter = createTableProgressReporter(execution, companyId, table.name, attempt);
 
       try {
-        if (!(await performRoutedImports(handler, db, table, DynModel, session, deletionQueue, false))) {
-          await performSync(handler, db, table, DynModel, session);
+        if (
+          !(await performRoutedImports(
+            handler,
+            db,
+            table,
+            DynModel,
+            session,
+            deletionQueue,
+            false,
+            reporter
+          ))
+        ) {
+          await performSync(handler, db, table, DynModel, session, reporter);
         }
+        await reporter.setStatus('completed', 'finalizing');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await reporter.setStatus('failed', 'unknown', message);
+        throw error;
       } finally {
         session.endSession();
       }
@@ -217,6 +334,12 @@ export async function syncSingleDB(db: IExternalDb) {
       console.error(`${db.name} - Paso [3/3]: tablas con error:`, failed);
     }
 
+    await finalizeSyncRun(
+      runId,
+      companyId,
+      Object.keys(failed).length > 0 ? `${Object.keys(failed).length} tabla(s) fallaron` : undefined
+    );
+
     console.log(
       `${db.name} - Paso [3/3]: sincronización completa (${
         db.tables.length - Object.keys(failed).length
@@ -224,6 +347,9 @@ export async function syncSingleDB(db: IExternalDb) {
     );
   } catch (err) {
     console.error(`${db.name}: ERROR - sincronización fallida`, (err as Error).message);
+    if (runId) {
+      await failSyncRun(runId, companyId, (err as Error).message);
+    }
   } finally {
     lockManager.unlock(dbId);
   }
@@ -266,13 +392,8 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
 }
 
 // ---------------------------------------------------------------------
-// Actualización de tablas (usada tanto por el cron automático como por el
-// botón manual "Actualizar tablas"). NUNCA se borran filas existentes: se
-// trae el dataset completo actual del origen y se aplica como upsert
-// (bulkWrite updateOne+upsert, igual que el sync incremental) por la clave
-// única de la tabla. Las filas ya existentes se actualizan con los valores
-// nuevos; las que no vienen en la respuesta del origen se conservan tal cual
-// estaban (ya no se borra ni reemplaza la colección completa).
+// El cron lee el dataset completo; la actualización manual usa checkpoints
+// por importación cuando están disponibles.
 // ---------------------------------------------------------------------
 
 async function performRoutedImports(
@@ -282,7 +403,9 @@ async function performRoutedImports(
   model: mongoose.Model<Record<string, unknown>>,
   session: mongoose.ClientSession,
   deletionQueue: DeletionQueue,
-  full: boolean
+  full: boolean,
+  reporter?: TableProgressReporter,
+  insertOnly = false
 ): Promise<boolean> {
   const imports = handler.imports?.filter(route => route.storageTable === table.name);
   if (!imports?.length) return false;
@@ -304,6 +427,7 @@ async function performRoutedImports(
     const seenTokens = new Set<string>();
 
     do {
+      await reporter?.setStatus('loading', 'loading');
       const result = await handler.syncTable(db, source, pageToken);
       const records = result.data.map(record => {
         const normalized = route.normalize(record);
@@ -312,9 +436,12 @@ async function performRoutedImports(
       });
       if (deletionQueue.isQueued(dbId)) throw new Error('Deletion requested');
       if (records.length) {
-        const operations = buildBulkUpsertOperations(table, records, unset);
+        await reporter?.setStatus('writing', 'writing');
+        const operations = insertOnly
+          ? buildBulkInsertOnlyOperations(key, records, unset)
+          : buildBulkUpsertOperations(table, records, unset);
         const discriminator = route.discriminatorField;
-        if (discriminator) {
+        if (discriminator && !insertOnly) {
           for (const [index, operation] of operations.entries()) {
             const revisionField = source.progressiveSyncField;
             const revision = revisionField ? records[index][revisionField] : undefined;
@@ -325,9 +452,11 @@ async function performRoutedImports(
             ];
           }
         }
+        let rowsWritten = records.length;
         try {
           await session.withTransaction(async () => {
-            await model.bulkWrite(operations, { ordered: true, session });
+            const result = await model.bulkWrite(operations, { ordered: true, session });
+            if (insertOnly) rowsWritten = result.upsertedCount;
           });
         } catch (error) {
           if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
@@ -335,6 +464,7 @@ async function performRoutedImports(
           }
           throw error;
         }
+        await reporter?.addProcessedRows(rowsWritten);
       }
       const pageMax = computePageMaxTs(result.data, source.progressiveSyncField);
       if (pageMax && (!checkpoint || pageMax > checkpoint)) checkpoint = pageMax;
@@ -362,20 +492,25 @@ async function performTableMerge(
   table: ITable,
   DynModel: mongoose.Model<any>,
   session: mongoose.ClientSession,
-  deletionQueue: DeletionQueue
+  deletionQueue: DeletionQueue,
+  reporter?: TableProgressReporter,
+  insertOnly = false
 ): Promise<void> {
   const dbId = String(db._id);
   let pageToken: string | undefined = undefined;
 
-  // Se ignora lastSync para traer el dataset completo actual del origen (no
-  // solo lo nuevo desde la última sincronización), pero se aplica como
-  // upsert en vez de borrar y reemplazar la colección.
+  // Se conserva lastSync solo para consultas manuales incrementales que tengan
+  // un campo progresivo configurado y un checkpoint previo.
   const tableForQuery = {
     ...(typeof (table as any).toObject === 'function' ? (table as any).toObject() : table),
-    lastSync: undefined,
+    lastSync:
+      insertOnly && table.progressiveSyncField
+        ? table.lastSync
+        : undefined,
   } as ITable;
 
   do {
+    await reporter?.setStatus('loading', 'loading');
     const result = (await handler.syncTable(db, tableForQuery, pageToken)) as IQueryResult;
     const data: Record<string, unknown>[] = Array.isArray(result.data) ? result.data : [];
 
@@ -385,12 +520,19 @@ async function performTableMerge(
     }
 
     if (data.length > 0) {
+      await reporter?.setStatus('writing', 'writing');
+      let rowsWritten = data.length;
       await session.withTransaction(async () => {
-        await DynModel.bulkWrite(buildBulkUpsertOperations(table, data), {
+        const operations = insertOnly
+          ? buildBulkInsertOnlyOperations(getUniqueKeyField(table), data)
+          : buildBulkUpsertOperations(table, data);
+        const result = await DynModel.bulkWrite(operations, {
           ordered: false,
           session,
         });
+        if (insertOnly) rowsWritten = result.upsertedCount;
       });
+      await reporter?.addProcessedRows(rowsWritten);
     }
 
     const pageMaxTs = computePageMaxTs(data, table.progressiveSyncField);
@@ -427,18 +569,14 @@ async function overwriteTables(
   db: IExternalDb,
   tenantConn: mongoose.Connection,
   tablesToProcess: ITable[],
-  deletionQueue: DeletionQueue
+  deletionQueue: DeletionQueue,
+  context: SyncExecutionContext
 ): Promise<{
   succeeded: string[];
   failed: Record<string, string>;
 }> {
   const dbId = String(db._id);
   const handler = getOriginHandler(db.typeOfOrigin || '');
-  const progressTracker = SyncProgressTracker.getInstance();
-  progressTracker.start(
-    dbId,
-    tablesToProcess.map(table => table.name)
-  );
 
   const succeeded: string[] = [];
   const failed: Record<string, string> = {};
@@ -449,7 +587,18 @@ async function overwriteTables(
         tablesToProcess.length
       })`
     );
-    progressTracker.setTableState(dbId, table.name, 'processing');
+    const attempt =
+      context.retryTableName === table.name && context.retryAttempt !== undefined
+        ? context.retryAttempt
+        : context.runId
+          ? await startTableAttempt(context.runId, context.companyId as string, table.name)
+          : undefined;
+    const reporter = createTableProgressReporter(
+      context,
+      context.companyId as string,
+      table.name,
+      attempt
+    );
 
     const collectionName = DynamicModelRegistry.getInstance().getCollectionName(table.name, dbId);
     const DynModel = getDynamicModel(tenantConn, collectionName, table.params);
@@ -458,16 +607,37 @@ async function overwriteTables(
     assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
 
     try {
-      if (!(await performRoutedImports(handler, db, table, DynModel, session, deletionQueue, true))) {
-        await performTableMerge(handler, db, table, DynModel, session, deletionQueue);
+      if (
+        !(await performRoutedImports(
+          handler,
+          db,
+          table,
+          DynModel,
+          session,
+          deletionQueue,
+          !context.insertOnly,
+          reporter,
+          context.insertOnly
+        ))
+      ) {
+        await performTableMerge(
+          handler,
+          db,
+          table,
+          DynModel,
+          session,
+          deletionQueue,
+          reporter,
+          context.insertOnly
+        );
       }
       succeeded.push(table.name);
-      progressTracker.setTableState(dbId, table.name, 'done');
+      await reporter.setStatus('completed', 'finalizing');
     } catch (err) {
       const message = (err as any)?.response?.data?.message || (err as Error).message;
       console.error(`${db.name} - Overwrite [2/3]: ERROR en ${table.name}:`, message);
       failed[table.name] = message;
-      progressTracker.setTableState(dbId, table.name, 'error', message);
+      await reporter.setStatus('failed', 'unknown', message);
       return;
     } finally {
       session.endSession();
@@ -478,12 +648,14 @@ async function overwriteTables(
 
   const tasks = tablesToProcess.map((table, index) => limit(() => processTable(table, index)));
   await Promise.allSettled(tasks);
-  progressTracker.finish(dbId);
 
   return { succeeded, failed };
 }
 
-export async function fullOverwriteSingleDB(db: IExternalDb) {
+export async function fullOverwriteSingleDB(
+  db: IExternalDb,
+  context: SyncExecutionContext = {}
+) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
   const deletionQueue = DeletionQueue.getInstance();
@@ -513,6 +685,10 @@ export async function fullOverwriteSingleDB(db: IExternalDb) {
     return;
   }
   const tenantConn = getTenantConnection(company.dataDbName);
+  const execution: SyncExecutionContext = {
+    ...context,
+    companyId: context.companyId ?? String(db.companyId),
+  };
 
   try {
     console.log(`${db.name} - Overwrite [1/3]: iniciando actualización completa de tablas...`);
@@ -522,7 +698,25 @@ export async function fullOverwriteSingleDB(db: IExternalDb) {
       return;
     }
 
-    const { succeeded, failed } = await overwriteTables(db, tenantConn, db.tables, deletionQueue);
+    if (!execution.runId) {
+      const run = await createSyncRun({
+        externalDbId: dbId,
+        companyId: execution.companyId as string,
+        tableNames: db.tables.map((table: ITable) => table.name),
+        trigger: execution.trigger ?? 'automatic',
+        ...(execution.requestedBy ? { requestedBy: execution.requestedBy } : {}),
+      });
+      execution.runId = run.id;
+    }
+    await markRunSyncing(execution.runId, execution.companyId as string);
+
+    const { succeeded, failed } = await overwriteTables(
+      db,
+      tenantConn,
+      db.tables,
+      deletionQueue,
+      execution
+    );
     if (Object.keys(failed).length > 0) {
       console.error(`${db.name} - Overwrite [3/3]: tablas con error:`, failed);
     }
@@ -532,8 +726,16 @@ export async function fullOverwriteSingleDB(db: IExternalDb) {
         Object.keys(failed).length
       } con error).`
     );
+    await finalizeSyncRun(
+      execution.runId,
+      execution.companyId as string,
+      Object.keys(failed).length > 0 ? `${Object.keys(failed).length} tabla(s) fallaron` : undefined
+    );
   } catch (err) {
     console.error(`${db.name}: ERROR - actualización completa fallida`, (err as Error).message);
+    if (execution.runId && execution.companyId) {
+      await failSyncRun(execution.runId, execution.companyId, (err as Error).message);
+    }
   } finally {
     lockManager.unlock(dbId);
   }
@@ -548,7 +750,7 @@ export async function runAutomaticFullOverwriteSync() {
 
   const dbs: IExternalDb[] = await ExternalDb.find({ syncMode: SyncModeEnum.automatic });
 
-  const tasks = dbs.map(db => limit(() => fullOverwriteSingleDB(db)));
+  const tasks = dbs.map(db => limit(() => fullOverwriteSingleDB(db, { trigger: 'automatic' })));
   await Promise.allSettled(tasks);
 
   console.log(`DATABI CRON - overwrite completo terminado (${dbs.length} conexiones procesadas)\n`);
@@ -563,16 +765,17 @@ export async function runAutomaticFullOverwriteSync() {
  * actualizar. Las tablas pedidas que no estén configuradas en la conexión se
  * ignoran (best-effort, se reportan en `skipped`).
  *
- * Igual que el cron automático, esto NUNCA borra filas existentes: se trae
- * el dataset actual del origen y se aplica como upsert, preservando
- * cualquier dato local que no venga en la respuesta del origen (p. ej.
- * parámetros enriquecidos ya poblados).
+ * Se consulta el dataset actual de las tablas elegidas y se insertan solo las
+ * filas con una clave nueva. Las filas existentes no se modifican y las que
+ * ya no vienen del origen tampoco se borran.
  */
 export async function overwriteSpecificTables(
   externalDbId: string,
   companyId: string,
-  tableNames: string[]
+  tableNames: string[],
+  requestedBy?: string
 ): Promise<{
+  runId: string;
   processed: string[];
   skipped: string[];
   failed: Record<string, string>;
@@ -613,30 +816,113 @@ export async function overwriteSpecificTables(
 
   if (tablesToProcess.length === 0) {
     lockManager.unlock(dbId);
-    return { processed: [], skipped, failed: {} };
+    return { runId: '', processed: [], skipped, failed: {} };
   }
 
+  let runId: string | undefined;
   let succeeded: string[] = [];
   let failed: Record<string, string> = {};
   try {
+    const run = await createSyncRun({
+      externalDbId,
+      companyId,
+      tableNames: tablesToProcess.map((table: ITable) => table.name),
+      trigger: 'manual',
+      ...(requestedBy ? { requestedBy } : {}),
+    });
+    runId = run.id;
+    const execution: SyncExecutionContext = {
+      runId,
+      companyId,
+      trigger: 'manual',
+      insertOnly: true,
+    };
+    await markRunSyncing(runId, companyId);
+
     console.log(
       `${db.name} - Actualización manual [1/3]: actualizando ${tablesToProcess.length} tabla(s) seleccionadas...`
     );
 
-    ({ succeeded, failed } = await overwriteTables(db, tenantConn, tablesToProcess, deletionQueue));
+    ({ succeeded, failed } = await overwriteTables(
+      db,
+      tenantConn,
+      tablesToProcess,
+      deletionQueue,
+      execution
+    ));
 
     console.log(
       `${db.name} - Actualización manual [3/3]: completado (${succeeded.length} ok, ${
         Object.keys(failed).length
       } con error).`
     );
+    await finalizeSyncRun(
+        runId,
+        companyId,
+        Object.keys(failed).length > 0 ? `${Object.keys(failed).length} tabla(s) fallaron` : undefined
+    );
+  } catch (error) {
+    if (runId) {
+      await failSyncRun(runId, companyId, error instanceof Error ? error.message : String(error));
+    }
+    throw error;
   } finally {
     lockManager.unlock(dbId);
   }
 
+  assertOrThrow(runId, 500, t.ERR_SYNC_RUN_NOT_FOUND);
   return {
+    runId,
     processed: succeeded,
     skipped,
     failed,
   };
+}
+
+export async function retryFailedTable(
+  externalDbId: string,
+  companyId: string,
+  runId: string,
+  tableName: string
+): Promise<{ runId: string; externalDbId: string; tableName: string; status: string }> {
+  const t = getServerTexts();
+  const db = await ExternalDb.findById(externalDbId);
+  assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
+  assertOrThrow(String(db.companyId) === String(companyId), 403, t.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
+
+  const table = db.tables.find((candidate: ITable) => candidate.name === tableName);
+  assertOrThrow(table, 404, t.ERR_TABLE_NOT_FOUND(tableName));
+
+  const lockManager = SyncLockManager.getInstance();
+  const deletionQueue = DeletionQueue.getInstance();
+  assertOrThrow(lockManager.tryLock(externalDbId), 409, t.ERR_SYNC_IN_PROGRESS(db.name));
+
+  try {
+    assertOrThrow(!deletionQueue.isQueued(externalDbId), 409, t.ERR_DELETION_QUEUED);
+    const company = await Company.findById(db.companyId).select('dataDbName').lean();
+    assertOrThrow(company?.dataDbName, 409, t.ERR_COMPANY_NO_TENANT_DB);
+    const tenantConn = getTenantConnection(company.dataDbName);
+    const retry = await prepareTableRetry(runId, companyId, tableName);
+    const execution: SyncExecutionContext = {
+      runId,
+      companyId,
+      trigger: 'retry',
+      retryTableName: tableName,
+      retryAttempt: retry.attempt,
+      insertOnly: retry.originalTrigger === 'manual',
+    };
+    const { failed } = await overwriteTables(db, tenantConn, [table], deletionQueue, execution);
+    await finalizeSyncRun(runId, companyId);
+    return {
+        runId,
+        externalDbId,
+        tableName,
+        status: failed[tableName] ? 'failed' : 'completed',
+    };
+  } catch (error) {
+    await failSyncRun(runId, companyId, error instanceof Error ? error.message : String(error));
+    throw error;
+  } finally {
+    lockManager.unlock(externalDbId);
+  }
 }

@@ -89,6 +89,29 @@ const filterParameters = [
 
 afterEach(cleanup);
 
+function mockReportViewerCompany(context, getSources, permissionKeys) {
+  const authorization = require('../src/api/authorizationService');
+  const storeHooks = require('../src/hooks/useStore');
+  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
+  const companyId = 'company-a';
+  const state = {
+    auth: { session: { expiresAt: '2026-12-01', user: { id: 'user-a', companyIds: [companyId] } } },
+    dataSources: { loading: false },
+  };
+  context.mock.method(storeHooks, 'useAppSelector', (selector) =>
+    selector === selectNormalizedDataSources ? getSources() : selector(state));
+  context.mock.method(authorization, 'getCompanyPermissions', async (requestedCompanyId) => {
+    assert.equal(requestedCompanyId, companyId);
+    return {
+      companyId,
+      permissions: permissionKeys.map((key) => {
+        const [resource, action] = key.split(':');
+        return { resource, action };
+      }),
+    };
+  });
+}
+
 function deferredResult() {
   let resolve;
   let reject;
@@ -99,30 +122,14 @@ function deferredResult() {
   return { promise, resolve, reject };
 }
 
-function mockReportPermissions(context) {
-  const permissions = require('../src/hooks/useCompanyPermissions');
-  context.mock.method(permissions, 'useCompanyPermissions', () => ({
-    companyId: 'company-a',
-    userId: 'user-a',
-    status: 'ready',
-    permissions: [],
-    error: null,
-    hasPermission: () => true,
-  }));
-}
-
 test('source revalidation keeps the report and filter modal stable and local visibility does not refetch', async (context) => {
   const services = require('../src/api/reportServices');
-  const storeHooks = require('../src/hooks/useStore');
-  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
-  const { selectSession } = require('../src/store/authSlice');
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const response = deferredResult();
-  mockReportPermissions(context);
   const template = {
     id: 'template-a', name: 'Guardada', externalDbId: 'source-a', reportKey: 'customer-list',
-    filters: {}, visibleColumns: [], updatedAt: '2026-10-14',
+    filters: {}, updatedAt: '2026-10-14',
   };
   const report = {
     key: 'customer-list', name: 'Clientes', endpoint: '/customer-list/run', filters: [],
@@ -133,9 +140,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   let catalogRequests = 0;
   let reportRequests = 0;
   let catalogReports = [report];
-  context.mock.method(storeHooks, 'useAppSelector', (selector) =>
-    selector === selectNormalizedDataSources ? sources
-      : selector === selectSession ? { user: { id: 'user-a', companyIds: ['company-a'] } } : false);
+  mockReportViewerCompany(context, () => sources, ['report:read', 'report:run', 'report_template:read']);
   context.mock.method(services, 'fetchReportTemplates', async () => [template]);
   context.mock.method(services, 'fetchReportSnapshots', async () => []);
   context.mock.method(services, 'fetchReports', async () => {
@@ -153,7 +158,9 @@ test('source revalidation keeps the report and filter modal stable and local vis
   }));
   const view = render(element);
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
-  fireEvent.click(view.getByRole('menuitem', { name: texts.viewSavedTemplates }));
+  const savedTemplates = view.getByRole('menuitem', { name: texts.viewSavedTemplates });
+  await waitFor(() => assert.equal(savedTemplates.hasAttribute('data-disabled'), false));
+  fireEvent.click(savedTemplates);
   await waitFor(() => assert.ok(view.getByRole('button', { name: `${texts.loadTemplate}: Guardada` })));
   fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: Guardada` }));
   await waitFor(() => assert.equal(view.getByRole('button', { name: texts.confirmLoadTemplate }).disabled, false));
@@ -200,20 +207,21 @@ test('source revalidation keeps the report and filter modal stable and local vis
   await waitFor(() => assert.equal(view.queryByText(texts.loading), null));
 });
 
-test('template queries wait for the session and ignore responses from a previous scope', async (context) => {
+test('template queries wait for the session and company and ignore responses from a previous scope', async (context) => {
   const services = require('../src/api/reportServices');
   const { useReportTemplates } = require('../src/hooks/useReportTemplates');
   const first = deferredResult();
   const second = deferredResult();
-  let calls = 0;
-  context.mock.method(services, 'fetchReportTemplates', () => (++calls === 1 ? first.promise : second.promise));
-  const hook = renderHook(({ scope }) => useReportTemplates(scope, false, 'company-a'), {
-    initialProps: { scope: null },
+  const fetchTemplates = context.mock.method(services, 'fetchReportTemplates', (companyId) =>
+    companyId === 'company-a' ? first.promise : second.promise);
+  const hook = renderHook(({ scope, companyId }) => useReportTemplates(scope, false, companyId), {
+    initialProps: { scope: null, companyId: null },
   });
-  assert.equal(calls, 0);
-  hook.rerender({ scope: 'user-a' });
-  assert.equal(calls, 1);
-  hook.rerender({ scope: 'user-b' });
+  hook.rerender({ scope: 'user-a', companyId: null });
+  assert.equal(fetchTemplates.mock.calls.length, 0);
+  hook.rerender({ scope: 'user-a:company-a', companyId: 'company-a' });
+  hook.rerender({ scope: 'user-a:company-b', companyId: 'company-b' });
+  assert.deepEqual(fetchTemplates.mock.calls.map(({ arguments: [companyId] }) => companyId), ['company-a', 'company-b']);
   await act(async () => {
     second.resolve([{ id: 'new', updatedAt: '2026-10-14' }]);
     first.resolve([{ id: 'old', updatedAt: '2026-10-13' }]);
@@ -226,7 +234,7 @@ test('a slow template list preserves creations, updates and deletions committed 
   const { useReportTemplates } = require('../src/hooks/useReportTemplates');
   const pending = deferredResult();
   context.mock.method(services, 'fetchReportTemplates', () => pending.promise);
-  const hook = renderHook(() => useReportTemplates('user-a', false, 'company-a'));
+  const hook = renderHook(() => useReportTemplates('user-a:company-a', false, 'company-a'));
   act(() => {
     hook.result.current.upsert({ id: 'created', name: 'Nueva', updatedAt: '2026-10-14' });
     hook.result.current.upsert({ id: 'updated', name: 'Actualizada', updatedAt: '2026-10-14' });
@@ -250,10 +258,7 @@ test('opening templates retries a failed first load and a refresh failure preser
     if (calls !== 2) throw new Error('offline');
     return [{ id: 'existing', updatedAt: '2026-10-14' }];
   });
-  const hook = renderHook(
-    ({ open }) => useReportTemplates('user-a', open, 'company-a'),
-    { initialProps: { open: false } }
-  );
+  const hook = renderHook(({ open }) => useReportTemplates('user-a:company-a', open, 'company-a'), { initialProps: { open: false } });
   await waitFor(() => assert.equal(hook.result.current.error, texts.templateListError));
   hook.rerender({ open: true });
   await waitFor(() => assert.equal(hook.result.current.templates.length, 1));
@@ -430,13 +435,9 @@ test('binary download timeout covers reading the body, not just receiving header
 
 test('snapshot polling never overlaps slow requests and is cancelled on unmount', async (context) => {
   const services = require('../src/api/reportServices');
-  const storeHooks = require('../src/hooks/useStore');
-  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
-  const { selectSession } = require('../src/store/authSlice');
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const timers = new Map();
-  mockReportPermissions(context);
   let nextTimer = 100000;
   const originalSetTimeout = window.setTimeout.bind(window);
   const originalClearTimeout = window.clearTimeout.bind(window);
@@ -449,15 +450,14 @@ test('snapshot polling never overlaps slow requests and is cancelled on unmount'
     if (timers.delete(timer)) return;
     originalClearTimeout(timer);
   });
-  context.mock.method(storeHooks, 'useAppSelector', (selector) =>
-    selector === selectNormalizedDataSources ? []
-      : selector === selectSession ? { user: { id: 'user-a', companyIds: ['company-a'] } } : false);
+  mockReportViewerCompany(context, () => [], ['report_snapshot:read']);
   context.mock.method(services, 'fetchReportTemplates', async () => []);
   const pending = deferredResult();
   const snapshot = { id: 'pending', status: 'pending', createdAt: '2026-10-14', format: 'pdf' };
   let calls = 0;
   let signal;
-  context.mock.method(services, 'fetchReportSnapshots', async (_companyId, requestSignal) => {
+  context.mock.method(services, 'fetchReportSnapshots', async (companyId, requestSignal) => {
+    assert.equal(companyId, 'company-a');
     signal = requestSignal;
     return ++calls === 1 ? [snapshot] : pending.promise;
   });
@@ -1379,13 +1379,8 @@ test('column totals explains disabled grouping instead of offering incompatible 
 
 test('template preview localizes generated fields, omits unsupported dates and loads without an action confirmation', async (context) => {
   const services = require('../src/api/reportServices');
-  const storeHooks = require('../src/hooks/useStore');
-  const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
-  const { selectSession } = require('../src/store/authSlice');
   const { FileText } = require('lucide-react');
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
-  mockReportPermissions(context);
-  const originalSelector = storeHooks.useAppSelector;
   const originalServices = {
     fetchReportTemplates: services.fetchReportTemplates,
     fetchReportSnapshots: services.fetchReportSnapshots,
@@ -1416,9 +1411,7 @@ test('template preview localizes generated fields, omits unsupported dates and l
     ],
   };
   const requests = [];
-  storeHooks.useAppSelector = (selector) =>
-    selector === selectNormalizedDataSources ? sources
-      : selector === selectSession ? { user: { id: 'user-a', companyIds: ['company-a'] } } : false;
+  mockReportViewerCompany(context, () => sources, ['report:read', 'report:run', 'report_template:read']);
   services.fetchReportTemplates = async () => [template];
   services.fetchReportSnapshots = async () => [];
   services.fetchReports = async () => ({ reports: [report] });
@@ -1452,12 +1445,14 @@ test('template preview localizes generated fields, omits unsupported dates and l
       )
     );
     fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
-    fireEvent.click(view.getByRole('menuitem', { name: texts.viewSavedTemplates }));
+    const savedTemplates = view.getByRole('menuitem', { name: texts.viewSavedTemplates });
+    await waitFor(() => assert.equal(savedTemplates.hasAttribute('data-disabled'), false));
+    fireEvent.click(savedTemplates);
     await waitFor(() =>
       assert.ok(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }))
     );
     expandSection(view, template.name);
-    await waitFor(() => assert.ok(view.getByText('1. Ruta (↑)')));
+    await waitFor(() => assert.ok(view.getByText('1. Ruta (\u2191)')));
     assert.equal(view.queryByText(texts.savedDateRange), null);
     fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }));
     const preview = view.getByRole('dialog');
@@ -1470,7 +1465,6 @@ test('template preview localizes generated fields, omits unsupported dates and l
     assert.equal(view.queryByText(locale.common.confirmModal.actionTitle), null);
   } finally {
     cleanup();
-    storeHooks.useAppSelector = originalSelector;
     Object.assign(services, originalServices);
   }
 });

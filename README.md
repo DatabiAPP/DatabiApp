@@ -1,26 +1,16 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Contratos compartidos
+## Contrato de producto
 
-Client consume `@ikxvxn/databi-sharedtypes` desde una versión npm fija. Para una
-instalación nueva:
+Consulta la [constitución del cliente](constitución.md) para el alcance, el roadmap y las especificaciones por feature.
 
-```powershell
-npm ci
-npm run dev
-```
+Para preparar el entorno, consulta [instalación](docs/2026-11-28-Entorno-de-desarrollo/requerimientos.md#instalación) y [mapa del proyecto](docs/2026-11-28-Entorno-de-desarrollo/requerimientos.md#mapa-del-proyecto).
 
-Los cambios al contrato se hacen y compilan en
-[DATABI-SharedTypes](https://github.com/IKxvxn/databi-sharedtypes), luego se
-publica una versión explícita y se actualizan Client y Server junto con sus
-lockfiles. Los builds normales no publican ni actualizan SharedTypes
-implícitamente.
+## SharedTypes
 
-## Estándares y especificaciones full-stack
+El [manifiesto](package.json) consume el paquete publicado `@dyland.blue/databi-sharedtypes` mediante el alias `@ikxvxn/databi-sharedtypes`. Instala las dependencias con `npm ci`; una compilación del repositorio hermano no cambia por sí sola el contrato que usa este cliente.
 
-El estándar de ingeniería y los specs compartidos se mantienen en
-[DATABI-Server/docs](https://github.com/IKxvxn/DATABI-Server/tree/main/docs), incluida la carpeta
-[docs/specs](https://github.com/IKxvxn/DATABI-Server/tree/main/docs/specs).
+Consulta también los [estándares y especificaciones transversales del Servidor](https://github.com/IKxvxn/DATABI-Server).
 
 ##  Getting Started
 

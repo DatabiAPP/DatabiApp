@@ -1,18 +1,11 @@
 # Servidor DATABI
 
-Consulta la [constitución del servidor](constitución.md) para el alcance, el roadmap y las especificaciones por feature.
+Consulta la [constitución del servidor](constitución.md) para el alcance, el roadmap y las especificaciones por feature, y la [guía de contribución](CONTRIBUTING.md) para las convenciones de ingeniería.
 
 ## Shared types
 
 El servidor consume `@dyland.blue/databi-sharedtypes` mediante el alias público
-`@ikxvxn/databi-sharedtypes`. Si se modifica el contrato compartido, compílalo y publica una nueva
-versión de `../databi-sharedtypes`; después actualiza e instala la versión en Server y Client.
-No ejecutes el flujo de publicación como parte de un build normal.
-
-## Estándares de ingeniería
-
-Las reglas de reutilización y refactorización para Client, Server y SharedTypes
-están en [docs/DATABI-ENGINEERING-STANDARDS.md](./docs/DATABI-ENGINEERING-STANDARDS.md).
+`@ikxvxn/databi-sharedtypes`. Para cambiar un contrato, sigue la [guía de SharedTypes](../DATABI-SharedTypes/CONTRIBUTING.md) y valida los consumidores. Compilar no publica el paquete.
 
 ## Especificaciones full-stack
 

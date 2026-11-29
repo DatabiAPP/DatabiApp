@@ -3,6 +3,9 @@
 Esta guía documenta las convenciones y patrones establecidos en el proyecto del servidor.
 
 - Usa `getServerTexts()` y el [catálogo vigente](./i18n/es.ts) para errores y validaciones visibles. Reutiliza claves e interpolaciones; no traduzcas identificadores de API ni datos del usuario.
+- Mantén la frontera Express: rutas y middlewares adaptan HTTP; los controladores validan o serializan y delegan a servicios sin acceder directamente a MongoDB. Proyecta los DTO en la frontera HTTP, no desde los componentes consumidores. Reutiliza la [fachada de autorización](./services/companyAuthorizationFacade.ts) y los middlewares existentes; resuelve y verifica el alcance de empresa en el servidor.
+- Inyecta o consume configuración tipada desde `config/`; los servicios de dominio no leen secretos directamente de `process.env`. Conserva una fuente Zod por contrato de entrada y no reutilices una validación de interfaz solo por similitud.
+- Usa [`AppError`](./utils/appError.ts) y `assertOrThrow` donde corresponda. Los errores operacionales son instancias de `Error`, conservan su causa y llevan estado HTTP o código cuando aplique. Mantén el formato HTTP del middleware y no conviertas fallos en éxitos al capturarlos.
 - Antes de una entrega, revisa el [manifiesto](./package.json) y empieza con las pruebas enfocadas. Amplía a verificación de tipos y compilación según el alcance. No uses `dev` para validar ni publiques o despliegues sin autorización. Si cambia un contrato, consulta la [guía de SharedTypes](../DATABI-SharedTypes/CONTRIBUTING.md).
 
 ---

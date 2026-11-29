@@ -2,6 +2,10 @@
 
 Esta guía documenta las convenciones y patrones establecidos en el proyecto.
 
+- En cambios de interfaz, parte de la vista más cercana y reutiliza componentes, variantes y [tokens semánticos](./src/app/globals.css). Conserva estados de carga, vacío, error y deshabilitado, así como foco y teclado. Comprueba los anchos afectados si hay navegador disponible.
+- Centraliza texto visible, nombres accesibles y encabezados de exportación en [el catálogo vigente](./src/i18n/es.ts). Usa `getLocaleTexts()` o props traducidas; reutiliza claves y conserva la interpolación y los formatos locales.
+- Para comprobar una entrega, revisa los scripts del [manifiesto](./package.json) y ejecuta primero los checks afectados. No uses `dev` como sustituto de una prueba ni despliegues sin autorización. Si cambia un contrato compartido, sigue la [guía de SharedTypes](../../DATABI-SharedTypes/CONTRIBUTING.md).
+
 ---
 
 ## 📁 Estructura del Proyecto

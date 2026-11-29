@@ -2,6 +2,9 @@
 
 Esta guía documenta las convenciones y patrones establecidos en el proyecto del servidor.
 
+- Usa `getServerTexts()` y el [catálogo vigente](./i18n/es.ts) para errores y validaciones visibles. Reutiliza claves e interpolaciones; no traduzcas identificadores de API ni datos del usuario.
+- Antes de una entrega, revisa el [manifiesto](./package.json) y empieza con las pruebas enfocadas. Amplía a verificación de tipos y compilación según el alcance. No uses `dev` para validar ni publiques o despliegues sin autorización. Si cambia un contrato, consulta la [guía de SharedTypes](../DATABI-SharedTypes/CONTRIBUTING.md).
+
 ---
 
 ## 📁 Estructura del Proyecto
@@ -375,6 +378,8 @@ function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[
 
 ## 7. Patrón Strategy para Handlers
 
+Para cambios de fuentes externas, consulta el [registro de orígenes](./externalDbHelpers/originStrategyHandlers.ts): extiende `OriginHandler` y reutiliza la [orquestación común](./externalDbHelpers/externalDbGenericMaster.ts). Traza el contrato hasta sus consumidores; conserva la paginación, la identidad de fila, los tipos admitidos y la autorización por empresa. Prueba sincronización, resultados vacíos, paginación y errores de credenciales o del proveedor con datos de prueba o respuestas simuladas. No registres credenciales ni datos sensibles ni sincronices fuentes reales sin autorización.
+
 ### ✅ DO
 
 ```typescript
@@ -713,9 +718,6 @@ Antes de hacer merge, verificar:
 
 #### Mezcla de JavaScript y TypeScript
 
-- [ ] Migrar [models/users.js](models/users.js) a TypeScript
-- [ ] Migrar [controllers/users.js](controllers/users.js) a TypeScript
-- [ ] Migrar [routes/routes.js](routes/routes.js) a TypeScript
 - [ ] Eliminar `@ts-nocheck` de archivos
 
 #### Seguridad

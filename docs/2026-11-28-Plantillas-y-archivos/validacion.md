@@ -1,0 +1,8 @@
+# Validación: Plantillas y archivos de reporte
+
+[plan](plan.md) · [requerimientos](requerimientos.md) · [validación](validacion.md) · [Constitución](../../constitución.md)
+
+## Evidencia y criterios de aceptación
+
+- **Pruebas locales:** `npm test` pasó (203/203), incluidos formatos, estados y permisos en `tests/exportFormat.test.ts` y `tests/authorization.test.ts`. El almacenamiento simulado no acredita disponibilidad remota.
+- **Confirmado en navegador local:** se listó y cargó una plantilla existente y, por separado, apareció un PDF completado en reportes guardados. Se abrió la vista previa, pero un fallo de la pestaña impidió verificar su contenido. No se validaron generación de archivos, descarga ni denegación con otro perfil.

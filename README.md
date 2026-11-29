@@ -1,5 +1,7 @@
 # Servidor DATABI
 
+Consulta la [constitución del servidor](constitución.md) para el alcance, el roadmap y las especificaciones por feature.
+
 ## Shared types
 
 El servidor consume `@dyland.blue/databi-sharedtypes` mediante el alias público

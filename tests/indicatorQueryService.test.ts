@@ -324,7 +324,7 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
   const invoiceRows = await invoiceReportStrategy.execute(filters, reportContext);
   assert.deepEqual(
     invoiceRows.data.map(({ _homeCurrency: _home, ...row }) => row),
-    [{ customerName: 'A', currency: 'CRC', subtotal: 150, iva: 19.5, total: 169.5 }]
+    [{ customerId: null, customerName: 'A', consolidatedCustomer: null, currency: 'CRC', subtotal: 150, iva: 19.5, total: 169.5 }]
   );
   assert.deepEqual(invoiceRows.data[0]._homeCurrency.values, {
     subtotal: '150',

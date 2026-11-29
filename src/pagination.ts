@@ -38,4 +38,5 @@ export interface ITableDataRequest extends IPaginatedRequest {
   externalDbId: string;
   tableName: string;
   searchColumns?: string[]; // Columnas donde buscar (opcional)
+  importDate?: { date: string; timeZone: string };
 }

@@ -29,8 +29,7 @@ export function useManualSyncTables(): UseManualSyncTablesResult {
   const [status, setStatus] = useState<ManualSyncStatusEnum>(ManualSyncStatusEnum.idle);
   const [progress, setProgress] = useState<SyncRunDetail | null>(null);
 
-  const locale = getLocaleTexts();
-  const messages = locale.pages?.dataSources?.modal?.saveMessages;
+  const { manualSyncError } = getLocaleTexts().pages.dataSources.modal.saveMessages;
 
   const sync = useCallback(
     async (payload: ManualSyncPayload): Promise<ManualSyncResponse | null> => {
@@ -44,19 +43,14 @@ export function useManualSyncTables(): UseManualSyncTablesResult {
           : ManualSyncStatusEnum.success);
 
         return result;
-      } catch (error: unknown) {
-        const errorMessage =
-          error instanceof Error
-            ? error.message
-            : (messages?.manualSyncError ?? 'Error al actualizar las tablas');
-
+      } catch {
         setStatus(ManualSyncStatusEnum.error);
-        toast.error(errorMessage, { duration: 5000 });
+        toast.error(manualSyncError, { duration: 5000 });
 
         return null;
       }
     },
-    [messages]
+    [manualSyncError]
   );
 
   const reset = useCallback(() => {

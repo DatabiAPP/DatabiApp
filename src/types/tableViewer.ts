@@ -3,6 +3,16 @@ import type { ReactNode } from 'react';
 
 export type { IPaginationInfo };
 
+export interface IImportDateFilter {
+  date: string;
+  timeZone: string;
+}
+
+export interface RequiredParameterStatus {
+  requiredParameterNames: string[];
+  incompleteRowCount: number;
+}
+
 /**
  * Estado del visor de tablas en Redux.
  */
@@ -62,6 +72,7 @@ export interface UseTableViewerResult {
   error: string | null;
   keyField: string | null;
   searchQuery: string;
+  requiredParameterStatus?: RequiredParameterStatus;
   // Acciones
   goToPage: (page: number) => void;
   nextPage: () => void;

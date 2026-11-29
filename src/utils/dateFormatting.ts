@@ -40,3 +40,26 @@ export function formatDateDDMMYYYY(value: Date | string | number): string {
   const [day, month, year] = parts;
   return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
 }
+
+export function formatDateDDMMYYYYInTimeZone(
+  value: unknown,
+  timeZone: string,
+  unknownLabel: string
+): string {
+  if (
+    value === null ||
+    (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date))
+  ) {
+    return unknownLabel;
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return unknownLabel;
+
+  return new Intl.DateTimeFormat('es-CR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone,
+  }).format(date);
+}

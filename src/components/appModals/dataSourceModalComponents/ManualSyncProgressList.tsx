@@ -3,10 +3,13 @@
 import { CheckCircle2, Circle, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { getTableAliasForSource, type SourceAliasTarget } from '@/i18n/sourceAliases';
+import { getSyncErrorText } from '@/utils/syncErrorPresentation';
 import type { SyncRunDetail, SyncTableStatus } from '@ikxvxn/databi-sharedtypes';
 
 interface ManualSyncProgressListProps {
   title: string;
+  sourceKey: SourceAliasTarget;
   progress: SyncRunDetail;
   stateLabels: Record<string, string>;
   rowsLabel: string;
@@ -43,6 +46,7 @@ function StateIcon({ state }: { state: SyncTableStatus }) {
 
 export function ManualSyncProgressList({
   title,
+  sourceKey,
   progress,
   stateLabels,
   rowsLabel,
@@ -93,7 +97,7 @@ export function ManualSyncProgressList({
             <StateIcon state={table.status} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate">{table.name}</span>
+                <span className="truncate">{getTableAliasForSource(sourceKey, table.name)}</span>
                 <span
                   className={
                     table.status === 'failed'
@@ -108,7 +112,9 @@ export function ManualSyncProgressList({
                 <span>
                   {table.processedRows}
                   {table.totalRows !== undefined ? `/${table.totalRows}` : ''} {rowsLabel}
-                  {table.errorMessage ? ` · ${errorLabel}: ${table.errorMessage}` : ''}
+                  {table.status === 'failed'
+                    ? ` · ${errorLabel}: ${getSyncErrorText(table.errorMessage, 'table', table.errorCode)}`
+                    : ''}
                 </span>
                 {table.status === 'failed' && (
                   <Button

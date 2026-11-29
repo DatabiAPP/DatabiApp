@@ -16,13 +16,8 @@ están en [docs/DATABI-ENGINEERING-STANDARDS.md](./docs/DATABI-ENGINEERING-STAND
 
 ## Especificaciones full-stack
 
-Las especificaciones transversales viven en
-[`docs/specs/`](./docs/specs/): observabilidad de sincronización, autorización
-multi-tenant y la fachada RBAC.
-
-- [Observabilidad de sincronización de fuentes de datos](./docs/specs/DATA-SOURCE-SYNC-OBSERVABILITY-SPEC.md)
-- [Autorización multi-tenant](./docs/specs/MULTI-TENANT-AUTHORIZATION-SPEC.md)
-- [Fachada RBAC multi-tenant](./docs/specs/MULTI-TENANT-RBAC-FACADE-SPEC.md)
+- [Observabilidad de sincronización de fuentes de datos](docs/2026-11-28-Observabilidad-de-sincronizacion/requerimientos.md)
+- [Aislamiento multiempresa: autorización y fachada RBAC](docs/2026-11-28-Aislamiento-multiempresa/requerimientos.md)
 
 Cambiar una concesión existente (por ejemplo, quitar `report:export` a `employee`) se hace en
 **Matriz de permisos** y no requiere un despliegue. Una acción nueva no se activa con solo agregarla

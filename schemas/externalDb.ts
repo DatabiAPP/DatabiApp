@@ -133,6 +133,17 @@ export const externalDbSchemas = {
   syncRun: {
     params: z.object({ id: objectIdSchema, runId: objectIdSchema }),
   },
+  syncRows: {
+    params: z.object({
+      id: objectIdSchema,
+      runId: objectIdSchema,
+      tableName: tableNameSchema,
+    }),
+    query: z.object({
+      page: queryIntSchema(1, 1_000_000).optional(),
+      pageSize: queryIntSchema(1, 100).optional(),
+    }),
+  },
   syncHistory: {
     params: idParams,
     query: z.object({

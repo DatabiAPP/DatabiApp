@@ -28,6 +28,7 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { getServerTexts } from '../i18n/index.js';
+import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
 import { resolveOriginKey, getVisibleFieldNames } from '../utils/modelUtils.js';
 import {
   loadWorkbookFromBuffer,
@@ -254,6 +255,7 @@ export const createVirtualParam = async (
   lang?: string
 ): Promise<VirtualParam> => {
   const t = getServerTexts(lang);
+  assertOrThrow(payload.name !== IMPORTED_AT_FIELD, 400, t.VIRTUALPARAM_RESERVED_IMPORT_DATE);
 
   validateLogicalRule(
     payload.populationMethod as VirtualParam['populationMethod'],
@@ -325,7 +327,11 @@ export const createVirtualParam = async (
 export const getVirtualParamById = async (id: string, lang?: string) => {
   const t = getServerTexts(lang);
   const virtualParam = await VirtualParamModel.findById(id).exec();
-  assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  assertOrThrow(
+    virtualParam && virtualParam.name !== IMPORTED_AT_FIELD,
+    404,
+    t.VIRTUALPARAM_NOT_FOUND
+  );
   return virtualParam;
 };
 
@@ -338,7 +344,7 @@ export const getVirtualParamsByTable = async (
   typeOfOrigin?: string,
   lang?: string
 ) => {
-  const [virtualParams, resolvedTypeOfOrigin] = await Promise.all([
+  const [storedVirtualParams, resolvedTypeOfOrigin] = await Promise.all([
     VirtualParamModel.find({ externalDbId, tableName }).exec(),
     typeOfOrigin === undefined
       ? ExternalDb.findById(externalDbId).select('typeOfOrigin').lean().exec()
@@ -349,6 +355,7 @@ export const getVirtualParamsByTable = async (
     String(
       (resolvedTypeOfOrigin as { typeOfOrigin?: unknown } | null | undefined)?.typeOfOrigin ?? ''
     );
+  const virtualParams = storedVirtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
   if (tableName.trim().toLowerCase() === CUSTOMER_TABLE_NAME_NORMALIZED) {
     const consolidatedParam = await ensureConsolidatedCustomerParam(externalDbId, tableName, lang);
     if (!virtualParams.some(param => param.name === CONSOLIDATED_CUSTOMER_PARAM)) {
@@ -412,14 +419,16 @@ async function ensureConsolidatedCustomerParam(
  * Obtiene todos los VirtualParams de una base de datos externa.
  */
 export const getVirtualParamsByDb = async (externalDbId: string) => {
-  return VirtualParamModel.find({ externalDbId }).exec();
+  const virtualParams = await VirtualParamModel.find({ externalDbId }).exec();
+  return virtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
 };
 
 /**
  * Obtiene los parámetros de varias fuentes en una sola consulta.
  */
 export const getVirtualParamsByDbs = async (externalDbIds: string[]) => {
-  return VirtualParamModel.find({ externalDbId: { $in: externalDbIds } }).exec();
+  const virtualParams = await VirtualParamModel.find({ externalDbId: { $in: externalDbIds } }).exec();
+  return virtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
 };
 
 /**
@@ -644,6 +653,11 @@ export const startExcelUpload = async (
   const t = getServerTexts(lang);
   const virtualParam = await VirtualParamModel.findById(virtualParamId).exec();
   assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  assertOrThrow(
+    virtualParam!.name !== IMPORTED_AT_FIELD,
+    400,
+    t.VIRTUALPARAM_RESERVED_IMPORT_DATE
+  );
 
   return processExcelUpload(virtualParamId, excelBuffer, lang);
 };
@@ -1241,6 +1255,13 @@ export const updateRowParamValues = async (
     const paramName = paramsByName.has(inputParamName)
       ? inputParamName
       : paramNameByAlias.get(inputParamName);
+    if (paramName === IMPORTED_AT_FIELD) {
+      result.errors.push({
+        paramName: IMPORTED_AT_FIELD,
+        message: t.VIRTUALPARAM_RESERVED_IMPORT_DATE,
+      });
+      continue;
+    }
     const vp = paramName ? paramsByName.get(paramName) : undefined;
     if (!vp) {
       result.errors.push({ paramName: inputParamName, message: t.VIRTUALPARAM_NOT_FOUND });

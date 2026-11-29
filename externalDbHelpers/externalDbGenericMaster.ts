@@ -16,7 +16,11 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getDynamicModel, computePageMaxTs, getUniqueKeyField } from '../utils/dbUtils.js';
-import { buildBulkInsertOnlyOperations } from '../utils/bulkInsertOnlyOperations.js';
+import {
+  buildBulkInsertOnlyOperations,
+  buildBulkUpsertOperations as buildUpsertOperations,
+} from '../utils/bulkInsertOnlyOperations.js';
+import { prepareImportRecord } from '../utils/importDateMetadata.js';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import SyncLockManager from '../utils/syncLockManager.js';
 import DeletionQueue from '../utils/deletionQueue.js';
@@ -27,6 +31,7 @@ import {
   finalizeSyncRun,
   markRunSyncing,
   prepareTableRetry,
+  recordInsertedRows,
   startTableAttempt,
   updateTableProgress,
 } from '../services/syncRunService.js';
@@ -47,16 +52,23 @@ interface TableProgressReporter {
   companyId?: string;
   tableName: string;
   attempt?: number;
-  setStatus(status: SyncTableStatus, phase?: SyncProcessingPhase, errorMessage?: string): Promise<void>;
+  setStatus(
+    status: SyncTableStatus,
+    phase?: SyncProcessingPhase,
+    errorMessage?: string
+  ): Promise<void>;
   addProcessedRows(rows: number): Promise<void>;
+  addRowChanges(rows: Record<string, unknown>[], updatedRows: number): Promise<void>;
 }
 
 function createTableProgressReporter(
   context: SyncExecutionContext | undefined,
   companyId: string,
-  tableName: string,
+  externalDbId: string,
+  table: ITable,
   attempt: number | undefined
 ): TableProgressReporter {
+  const tableName = table.name;
   return {
     runId: context?.runId,
     companyId,
@@ -84,6 +96,18 @@ function createTableProgressReporter(
         incrementRows: rows,
       });
     },
+    async addRowChanges(rows, updatedRows) {
+      if (!context?.runId || attempt === undefined) return;
+      await recordInsertedRows({
+        runId: context.runId,
+        companyId,
+        externalDbId,
+        tableName,
+        table,
+        rows,
+        updatedRows,
+      });
+    },
   };
 }
 
@@ -109,10 +133,7 @@ async function saveTableSyncState(
   await ExternalDb.updateOne({ _id: dbId, 'tables.name': tableName }, { $set: set });
 }
 
-export async function syncSingleDB(
-  db: IExternalDb,
-  context: SyncExecutionContext = {}
-) {
+export async function syncSingleDB(db: IExternalDb, context: SyncExecutionContext = {}) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
   const deletionQueue = DeletionQueue.getInstance();
@@ -218,15 +239,29 @@ export async function syncSingleDB(
 
         // Escribir datos del tenant dentro de la transacción del tenant.
         await reporter.setStatus('writing', 'writing');
+        const importedAt = getQuickBooksImportTimestamp(db);
+        const importedData = data.map(record => prepareImportRecord(record, importedAt));
+        let insertedRows = data.map(record => prepareImportRecord(record));
+        let updatedRows = 0;
         await session.withTransaction(async () => {
           !table.initiallySynced
-            ? await DynModel.insertMany(data, { ordered: false, session })
-            : await DynModel.bulkWrite(buildBulkUpsertOperations(table, data), {
-                ordered: false,
-                session,
-              });
+            ? await DynModel.insertMany(importedData, { ordered: false, session })
+            : await (async () => {
+                const result = await DynModel.bulkWrite(
+                  buildBulkUpsertOperations(table, data, undefined, importedAt),
+                  { ordered: false, session }
+                );
+                const insertedIndexes = new Set(
+                  Object.keys(result.upsertedIds ?? {}).map(index => Number(index))
+                );
+                insertedRows = data
+                  .filter((_, index) => insertedIndexes.has(index))
+                  .map(record => prepareImportRecord(record));
+                updatedRows = result.matchedCount;
+              })();
         });
         await reporter.addProcessedRows(data.length);
+        await reporter.addRowChanges(insertedRows, updatedRows);
 
         // Actualizar metadata del ExternalDb fuera de la sesión del tenant:
         // ExternalDb vive en la BD central (distinta conexión de Mongoose) y
@@ -284,7 +319,7 @@ export async function syncSingleDB(
       const attempt = execution.runId
         ? await startTableAttempt(execution.runId, companyId, table.name)
         : undefined;
-      const reporter = createTableProgressReporter(execution, companyId, table.name, attempt);
+      const reporter = createTableProgressReporter(execution, companyId, dbId, table, attempt);
 
       try {
         if (
@@ -374,21 +409,18 @@ export async function syncAllDatabases() {
   console.log('DATABI MAIN - Sincronización global de BDs completa\n');
 }
 
-function buildBulkUpsertOperations(table: ITable, data: Record<string, unknown>[], unset?: Record<string, 1>) {
+function getQuickBooksImportTimestamp(db: IExternalDb): Date | undefined {
+  return String(db.typeOfOrigin) === 'quickbooks_desktop' ? new Date() : undefined;
+}
+
+function buildBulkUpsertOperations(
+  table: ITable,
+  data: Record<string, unknown>[],
+  unset?: Record<string, 1>,
+  importedAt?: Date
+) {
   const key = getUniqueKeyField(table);
-
-  const ops = data.map(record => {
-    const keyValue = record[key];
-    return {
-      updateOne: {
-        filter: { [key]: keyValue },
-        update: { $set: record, ...(unset && { $unset: unset }) },
-        upsert: true,
-      },
-    };
-  });
-
-  return ops;
+  return buildUpsertOperations(key, data, unset, importedAt);
 }
 
 // ---------------------------------------------------------------------
@@ -411,17 +443,26 @@ async function performRoutedImports(
   if (!imports?.length) return false;
 
   const dbId = String(db._id);
-  const checkpoints = (table as ITable & { importCheckpoints?: Map<string, Date> }).importCheckpoints;
-  const parameterNames = await VirtualParam.distinct('name', { externalDbId: dbId, tableName: table.name });
+  const checkpoints = (table as ITable & { importCheckpoints?: Map<string, Date> })
+    .importCheckpoints;
+  const parameterNames = await VirtualParam.distinct('name', {
+    externalDbId: dbId,
+    tableName: table.name,
+  });
   const key = getUniqueKeyField(table);
   if (parameterNames.includes(key)) throw new Error(getServerTexts().ERR_ITEM_IMPORT_INVALID(key));
   await model.init();
 
   for (const route of imports) {
-    const unset = Object.fromEntries((route.inapplicableFields ?? [])
-      .filter(field => !parameterNames.includes(field))
-      .map(field => [field, 1 as const]));
-    const source = { ...route.source, lastSync: full ? undefined : checkpoints?.get(route.source.name) };
+    const unset = Object.fromEntries(
+      (route.inapplicableFields ?? [])
+        .filter(field => !parameterNames.includes(field))
+        .map(field => [field, 1 as const])
+    );
+    const source = {
+      ...route.source,
+      lastSync: full ? undefined : checkpoints?.get(route.source.name),
+    };
     let pageToken: string | undefined;
     let checkpoint = checkpoints?.get(source.name);
     const seenTokens = new Set<string>();
@@ -437,9 +478,10 @@ async function performRoutedImports(
       if (deletionQueue.isQueued(dbId)) throw new Error('Deletion requested');
       if (records.length) {
         await reporter?.setStatus('writing', 'writing');
+        const importedAt = getQuickBooksImportTimestamp(db);
         const operations = insertOnly
-          ? buildBulkInsertOnlyOperations(key, records, unset)
-          : buildBulkUpsertOperations(table, records, unset);
+          ? buildBulkInsertOnlyOperations(key, records, unset, importedAt)
+          : buildBulkUpsertOperations(table, records, unset, importedAt);
         const discriminator = route.discriminatorField;
         if (discriminator && !insertOnly) {
           for (const [index, operation] of operations.entries()) {
@@ -448,15 +490,29 @@ async function performRoutedImports(
             operation.updateOne.filter.$or = [
               { [discriminator]: records[index][discriminator] },
               { [discriminator]: { $exists: false } },
-              ...(revisionField && revision != null ? [{ [revisionField]: { $lt: revision } }] : []),
+              ...(revisionField && revision != null
+                ? [{ [revisionField]: { $lt: revision } }]
+                : []),
             ];
           }
         }
         let rowsWritten = records.length;
+        let insertedRecords = records;
+        let updatedRows = 0;
         try {
           await session.withTransaction(async () => {
             const result = await model.bulkWrite(operations, { ordered: true, session });
-            if (insertOnly) rowsWritten = result.upsertedCount;
+            const insertedIndexes = new Set(
+              Object.keys(result.upsertedIds ?? {}).map(index => Number(index))
+            );
+            insertedRecords = records
+              .filter((_, index) => insertedIndexes.has(index))
+              .map(record => prepareImportRecord(record));
+            if (insertOnly) {
+              rowsWritten = result.upsertedCount;
+            } else {
+              updatedRows = result.matchedCount;
+            }
           });
         } catch (error) {
           if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
@@ -465,20 +521,25 @@ async function performRoutedImports(
           throw error;
         }
         await reporter?.addProcessedRows(rowsWritten);
+        await reporter?.addRowChanges(insertedRecords, updatedRows);
       }
       const pageMax = computePageMaxTs(result.data, source.progressiveSyncField);
       if (pageMax && (!checkpoint || pageMax > checkpoint)) checkpoint = pageMax;
       pageToken = result.nextPageToken;
       if (pageToken) {
-        if (seenTokens.has(pageToken)) throw new Error(getServerTexts().ERR_ITEM_IMPORT_INVALID('nextPageToken'));
+        if (seenTokens.has(pageToken))
+          throw new Error(getServerTexts().ERR_ITEM_IMPORT_INVALID('nextPageToken'));
         seenTokens.add(pageToken);
       }
     } while (pageToken);
 
     if (checkpoint) {
-      await ExternalDb.updateOne({ _id: dbId, 'tables.name': table.name }, {
-        $max: { [`tables.$.importCheckpoints.${source.name}`]: checkpoint },
-      });
+      await ExternalDb.updateOne(
+        { _id: dbId, 'tables.name': table.name },
+        {
+          $max: { [`tables.$.importCheckpoints.${source.name}`]: checkpoint },
+        }
+      );
     }
   }
 
@@ -503,10 +564,7 @@ async function performTableMerge(
   // un campo progresivo configurado y un checkpoint previo.
   const tableForQuery = {
     ...(typeof (table as any).toObject === 'function' ? (table as any).toObject() : table),
-    lastSync:
-      insertOnly && table.progressiveSyncField
-        ? table.lastSync
-        : undefined,
+    lastSync: insertOnly && table.progressiveSyncField ? table.lastSync : undefined,
   } as ITable;
 
   do {
@@ -522,17 +580,31 @@ async function performTableMerge(
     if (data.length > 0) {
       await reporter?.setStatus('writing', 'writing');
       let rowsWritten = data.length;
+      const importedAt = getQuickBooksImportTimestamp(db);
+      let insertedRecords = data.map(record => prepareImportRecord(record));
+      let updatedRows = 0;
       await session.withTransaction(async () => {
         const operations = insertOnly
-          ? buildBulkInsertOnlyOperations(getUniqueKeyField(table), data)
-          : buildBulkUpsertOperations(table, data);
+          ? buildBulkInsertOnlyOperations(getUniqueKeyField(table), data, undefined, importedAt)
+          : buildBulkUpsertOperations(table, data, undefined, importedAt);
         const result = await DynModel.bulkWrite(operations, {
           ordered: false,
           session,
         });
-        if (insertOnly) rowsWritten = result.upsertedCount;
+        const insertedIndexes = new Set(
+          Object.keys(result.upsertedIds ?? {}).map(index => Number(index))
+        );
+        insertedRecords = data
+          .filter((_, index) => insertedIndexes.has(index))
+          .map(record => prepareImportRecord(record));
+        if (insertOnly) {
+          rowsWritten = result.upsertedCount;
+        } else {
+          updatedRows = result.matchedCount;
+        }
       });
       await reporter?.addProcessedRows(rowsWritten);
+      await reporter?.addRowChanges(insertedRecords, updatedRows);
     }
 
     const pageMaxTs = computePageMaxTs(data, table.progressiveSyncField);
@@ -591,12 +663,13 @@ async function overwriteTables(
       context.retryTableName === table.name && context.retryAttempt !== undefined
         ? context.retryAttempt
         : context.runId
-          ? await startTableAttempt(context.runId, context.companyId as string, table.name)
-          : undefined;
+        ? await startTableAttempt(context.runId, context.companyId as string, table.name)
+        : undefined;
     const reporter = createTableProgressReporter(
       context,
       context.companyId as string,
-      table.name,
+      dbId,
+      table,
       attempt
     );
 
@@ -652,10 +725,7 @@ async function overwriteTables(
   return { succeeded, failed };
 }
 
-export async function fullOverwriteSingleDB(
-  db: IExternalDb,
-  context: SyncExecutionContext = {}
-) {
+export async function fullOverwriteSingleDB(db: IExternalDb, context: SyncExecutionContext = {}) {
   const dbId = String(db._id);
   const lockManager = SyncLockManager.getInstance();
   const deletionQueue = DeletionQueue.getInstance();
@@ -857,9 +927,9 @@ export async function overwriteSpecificTables(
       } con error).`
     );
     await finalizeSyncRun(
-        runId,
-        companyId,
-        Object.keys(failed).length > 0 ? `${Object.keys(failed).length} tabla(s) fallaron` : undefined
+      runId,
+      companyId,
+      Object.keys(failed).length > 0 ? `${Object.keys(failed).length} tabla(s) fallaron` : undefined
     );
   } catch (error) {
     if (runId) {
@@ -888,7 +958,11 @@ export async function retryFailedTable(
   const t = getServerTexts();
   const db = await ExternalDb.findById(externalDbId);
   assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
-  assertOrThrow(String(db.companyId) === String(companyId), 403, t.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
+  assertOrThrow(
+    String(db.companyId) === String(companyId),
+    403,
+    t.ERR_EXTERNAL_DB_COMPANY_MISMATCH
+  );
 
   const table = db.tables.find((candidate: ITable) => candidate.name === tableName);
   assertOrThrow(table, 404, t.ERR_TABLE_NOT_FOUND(tableName));
@@ -914,10 +988,10 @@ export async function retryFailedTable(
     const { failed } = await overwriteTables(db, tenantConn, [table], deletionQueue, execution);
     await finalizeSyncRun(runId, companyId);
     return {
-        runId,
-        externalDbId,
-        tableName,
-        status: failed[tableName] ? 'failed' : 'completed',
+      runId,
+      externalDbId,
+      tableName,
+      status: failed[tableName] ? 'failed' : 'completed',
     };
   } catch (error) {
     await failSyncRun(runId, companyId, error instanceof Error ? error.message : String(error));

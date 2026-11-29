@@ -339,10 +339,17 @@ export async function getEffectivePermissions(
   assertOrThrow(role, 403, t.ERR_COMPANY_ACCESS_DENIED);
   const permissions = policy.grants
     .filter(item => item.roleKey === assignment.roleKey)
-    .map(item => {
+    .flatMap(item => {
       const permission = { resource: item.resourceKey, action: item.actionKey };
+      // Other builds may use log grants in the same policy. Leave them stored but inactive here.
+      if (
+        permission.resource === 'log' &&
+        !Object.prototype.hasOwnProperty.call(AUTHORIZATION_CATALOG, 'log')
+      ) {
+        return [];
+      }
       assertOrThrow(isCatalogPermission(permission), 503, t.AUTHORIZATION_POLICY_UNAVAILABLE);
-      return permission;
+      return [permission];
     });
   return {
     companyId,

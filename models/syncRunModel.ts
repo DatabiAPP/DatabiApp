@@ -11,6 +11,8 @@ export interface ISyncRunTable {
   status: SyncTableStatus;
   phase?: SyncProcessingPhase;
   processedRows: number;
+  insertedRows: number;
+  updatedRows: number;
   totalRows?: number;
   progressPercent?: number;
   startedAt?: Date;
@@ -34,6 +36,8 @@ export interface ISyncRun extends mongoose.Document {
   completedTableCount: number;
   failedTableCount: number;
   totalProcessedRows: number;
+  totalInsertedRows: number;
+  totalUpdatedRows: number;
   totalRows?: number;
   progressPercent?: number;
   errorSummary?: string;
@@ -51,6 +55,8 @@ export interface ISyncTableAttempt extends mongoose.Document {
   status: SyncTableStatus;
   phase?: SyncProcessingPhase;
   processedRows: number;
+  insertedRows: number;
+  updatedRows: number;
   totalRows?: number;
   startedAt: Date;
   lastUpdatedAt: Date;
@@ -67,6 +73,8 @@ const SyncRunTableSchema = new Schema<ISyncRunTable>(
     status: { type: String, required: true, default: 'pending' },
     phase: { type: String },
     processedRows: { type: Number, required: true, default: 0, min: 0 },
+    insertedRows: { type: Number, required: true, default: 0, min: 0 },
+    updatedRows: { type: Number, required: true, default: 0, min: 0 },
     totalRows: { type: Number, min: 0 },
     progressPercent: { type: Number, min: 0, max: 100 },
     startedAt: { type: Date },
@@ -93,6 +101,8 @@ const SyncRunSchema = new Schema<ISyncRun>(
     completedTableCount: { type: Number, required: true, default: 0, min: 0 },
     failedTableCount: { type: Number, required: true, default: 0, min: 0 },
     totalProcessedRows: { type: Number, required: true, default: 0, min: 0 },
+    totalInsertedRows: { type: Number, required: true, default: 0, min: 0 },
+    totalUpdatedRows: { type: Number, required: true, default: 0, min: 0 },
     totalRows: { type: Number, min: 0 },
     progressPercent: { type: Number, min: 0, max: 100 },
     errorSummary: { type: String, maxlength: 2000 },
@@ -114,6 +124,8 @@ const SyncTableAttemptSchema = new Schema<ISyncTableAttempt>(
     status: { type: String, required: true },
     phase: { type: String },
     processedRows: { type: Number, required: true, default: 0, min: 0 },
+    insertedRows: { type: Number, required: true, default: 0, min: 0 },
+    updatedRows: { type: Number, required: true, default: 0, min: 0 },
     totalRows: { type: Number, min: 0 },
     startedAt: { type: Date, required: true },
     lastUpdatedAt: { type: Date, required: true },
@@ -134,3 +146,31 @@ export const SyncTableAttempt =
   (mongoose.models.SyncTableAttempt as Model<ISyncTableAttempt> | undefined) ??
   mongoose.model<ISyncTableAttempt>('SyncTableAttempt', SyncTableAttemptSchema);
 
+export interface ISyncTableRowSnapshot extends mongoose.Document {
+  runId: mongoose.Types.ObjectId;
+  externalDbId: mongoose.Types.ObjectId;
+  companyId: mongoose.Types.ObjectId;
+  tableName: string;
+  rowKey: string;
+  values: Record<string, unknown>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SyncTableRowSnapshotSchema = new Schema<ISyncTableRowSnapshot>(
+  {
+    runId: { type: Schema.Types.ObjectId, ref: 'SyncRun', required: true, index: true },
+    externalDbId: { type: Schema.Types.ObjectId, ref: 'ExternalDb', required: true, index: true },
+    companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
+    tableName: { type: String, required: true },
+    rowKey: { type: String, required: true },
+    values: { type: Schema.Types.Mixed, required: true },
+  },
+  { timestamps: true }
+);
+
+SyncTableRowSnapshotSchema.index({ runId: 1, tableName: 1, rowKey: 1 }, { unique: true });
+
+export const SyncTableRowSnapshot =
+  (mongoose.models.SyncTableRowSnapshot as Model<ISyncTableRowSnapshot> | undefined) ??
+  mongoose.model<ISyncTableRowSnapshot>('SyncTableRowSnapshot', SyncTableRowSnapshotSchema);

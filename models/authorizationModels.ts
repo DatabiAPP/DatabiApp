@@ -116,6 +116,7 @@ export type PlatformCapability =
   | 'users:manage'
   | 'policy:manage'
   | 'companies:create'
+  | 'company_required_parameters:manage'
   | 'memberships:manage:any_company';
 
 export interface IPlatformAdmin extends Document {
@@ -133,6 +134,7 @@ const PlatformAdminSchema = new Schema<IPlatformAdmin>({
       'users:manage',
       'policy:manage',
       'companies:create',
+      'company_required_parameters:manage',
       'memberships:manage:any_company',
     ],
     required: true,

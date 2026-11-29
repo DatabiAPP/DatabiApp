@@ -34,6 +34,13 @@ const googleClient = new OAuth2Client(
   googleConfig.redirectUri
 );
 
+type AccountPlatformCapability =
+  | AccountOverviewResponse['platformCapabilities'][number]
+  | 'company_required_parameters:manage';
+type ExtendedAccountOverviewResponse = Omit<AccountOverviewResponse, 'platformCapabilities'> & {
+  platformCapabilities: AccountPlatformCapability[];
+};
+
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 async function buildSession(user: InstanceType<typeof User>): Promise<AuthSession> {
@@ -51,7 +58,10 @@ async function buildSession(user: InstanceType<typeof User>): Promise<AuthSessio
   };
 }
 
-export async function getAccountOverview(userId: string, lang?: string): Promise<AccountOverviewResponse> {
+export async function getAccountOverview(
+  userId: string,
+  lang?: string
+): Promise<ExtendedAccountOverviewResponse> {
   const t = getServerTexts(lang);
   const user = await User.findById(userId)
     .select('name email avatarUrl provider emailVerified passwordHash')

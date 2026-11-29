@@ -13,6 +13,7 @@ import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getValidated } from './validateRequest.js';
 import type { virtualParamSchemas } from '../schemas/virtualParam.js';
 import type { PlatformCapability } from '../models/authorizationModels.js';
+import { authorizeCompanyAdminOrPlatformCapability } from '../services/companyRequiredParameterService.js';
 
 type AuthorizationResource = keyof typeof AUTHORIZATION_CATALOG;
 type AuthorizationAction = (typeof AUTHORIZATION_CATALOG)[AuthorizationResource][number];
@@ -158,6 +159,27 @@ export function requireCompanyPermission(
       requirement: { kind: 'one', permission: { resource, action } },
       lang: res.locals?.lang,
     });
+    next();
+  });
+}
+
+export function requireCompanyAdminOrPlatformCapability(
+  capability: PlatformCapability,
+  resolveTarget: AuthorizationTargetResolver
+) {
+  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const session = req.authSession;
+    const t = getServerTexts(res.locals?.lang);
+    assertOrThrow(session, 401, t.AUTH_SESSION_REQUIRED);
+    const target = await resolveTarget(req);
+    assertOrThrow(target?.kind === 'company', 400, t.AUTHORIZATION_INVALID_INPUT);
+
+    res.locals.authorizedCompany = await authorizeCompanyAdminOrPlatformCapability(
+      session.user.id,
+      target.companyId,
+      capability,
+      res.locals?.lang
+    );
     next();
   });
 }

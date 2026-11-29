@@ -42,16 +42,14 @@ import {
 import {
   getDataSourceActivityHistory,
   getSyncRun,
+  getSyncTableRows,
   retrySyncTable,
 } from '@/api/externalDbService';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
-import type { SyncRunDetail } from '@ikxvxn/databi-sharedtypes';
+import type { SyncRunDetail, SyncTableRowsPage } from '@ikxvxn/databi-sharedtypes';
 
 import { DataSourceModalMode } from '@/types/dataSourceModal';
-import type {
-  DataSourceActivityPage,
-  DataSourceModalProps,
-} from '@/types/dataSourceModal';
+import type { DataSourceActivityPage, DataSourceModalProps } from '@/types/dataSourceModal';
 
 const INVALID_CONNECTION_STATES: DataSourceStatusEnum[] = [
   DataSourceStatusEnum.error,
@@ -59,7 +57,7 @@ const INVALID_CONNECTION_STATES: DataSourceStatusEnum[] = [
 ];
 
 const waitForRetryReconciliation = () =>
-  new Promise<void>(resolve => setTimeout(resolve, TIMING.SYNC_PROGRESS_RETRY_INTERVAL_MS));
+  new Promise<void>((resolve) => setTimeout(resolve, TIMING.SYNC_PROGRESS_RETRY_INTERVAL_MS));
 
 async function retryTableAndReconcile(
   externalDbId: string,
@@ -197,25 +195,31 @@ function DataSourceModal({
   const [historyDetailRunId, setHistoryDetailRunId] = useState<string | null>(null);
   const [syncDetailsOpen, setSyncDetailsOpen] = useState(false);
   const [selectedHistoryRun, setSelectedHistoryRun] = useState<SyncRunDetail | null>(null);
+  const [tableRowsOpen, setTableRowsOpen] = useState(false);
+  const [tableRowsLoading, setTableRowsLoading] = useState(false);
+  const [tableRowsError, setTableRowsError] = useState(false);
+  const [selectedTableRunId, setSelectedTableRunId] = useState<string | null>(null);
+  const [selectedTableName, setSelectedTableName] = useState<string | null>(null);
+  const [selectedTableRows, setSelectedTableRows] = useState<SyncTableRowsPage | null>(null);
+  const tableRowsRequestRef = useRef(0);
   const historyRefreshRunIdRef = useRef<string | null>(null);
   const discoveredRunIdRef = useRef<string | null>(null);
   const sourceSyncIsActive = Boolean(
     existingDataSource?.sync && !isSyncRunTerminal(existingDataSource.sync.status)
   );
-  const trackedDetailsRunId = syncDetailsOpen && selectedHistoryRun &&
+  const trackedDetailsRunId =
+    syncDetailsOpen &&
+    selectedHistoryRun &&
     (retryingTable !== null || retryingAllTables || !isSyncRunTerminal(selectedHistoryRun.status))
-    ? selectedHistoryRun.id
-    : undefined;
+      ? selectedHistoryRun.id
+      : undefined;
   const shouldPollSyncRun =
     open &&
     isEditMode &&
     (sourceSyncIsActive ||
       manualSyncStatus === ManualSyncStatusEnum.syncing ||
       Boolean(trackedDetailsRunId));
-  const {
-    run: polledRun,
-    error: syncRunError,
-  } = useSyncRunPolling(
+  const { run: polledRun, error: syncRunError } = useSyncRunPolling(
     dataSourceId,
     shouldPollSyncRun,
     trackedDetailsRunId,
@@ -230,12 +234,11 @@ function DataSourceModal({
     syncRun?.id === selectedHistoryRun.id &&
     syncRun.lastUpdatedAt > selectedHistoryRun.lastUpdatedAt
       ? syncRun
-      : selectedHistoryRun ?? syncRun;
-  const terminalSyncRunId =
-    syncRun && isSyncRunTerminal(syncRun.status) ? syncRun.id : null;
+      : (selectedHistoryRun ?? syncRun);
+  const terminalSyncRunId = syncRun && isSyncRunTerminal(syncRun.status) ? syncRun.id : null;
 
   useEffect(() => {
-    dispatch(setActiveDataSourceModal(open && isEditMode ? dataSourceId ?? null : null));
+    dispatch(setActiveDataSourceModal(open && isEditMode ? (dataSourceId ?? null) : null));
     return () => {
       dispatch(setActiveDataSourceModal(null));
     };
@@ -245,6 +248,11 @@ function DataSourceModal({
     setHistoryPage(null);
     setHistoryPageNumber(1);
     setSyncDetailsOpen(false);
+    setTableRowsOpen(false);
+    setSelectedTableRunId(null);
+    setSelectedTableName(null);
+    setSelectedTableRows(null);
+    setTableRowsError(false);
     setHistoryDetailRunId(null);
     setHistoryDetailLoading(false);
     setSelectedHistoryRun(null);
@@ -276,10 +284,12 @@ function DataSourceModal({
     if (!open || !isEditMode || !dataSourceId || !historyPage || !activePolledSyncRunId) return;
     if (discoveredRunIdRef.current === activePolledSyncRunId) return;
     discoveredRunIdRef.current = activePolledSyncRunId;
-    if (!historyPage?.items.some(
-      item => item.kind === 'sync' && item.syncRunId === activePolledSyncRunId
-    )) {
-      setHistoryRefreshKey(value => value + 1);
+    if (
+      !historyPage?.items.some(
+        (item) => item.kind === 'sync' && item.syncRunId === activePolledSyncRunId
+      )
+    ) {
+      setHistoryRefreshKey((value) => value + 1);
     }
   }, [activePolledSyncRunId, dataSourceId, historyPage, isEditMode, open]);
 
@@ -287,7 +297,7 @@ function DataSourceModal({
     if (!open || !isEditMode || !terminalSyncRunId) return;
     if (historyRefreshRunIdRef.current === terminalSyncRunId) return;
     historyRefreshRunIdRef.current = terminalSyncRunId;
-    setHistoryRefreshKey(value => value + 1);
+    setHistoryRefreshKey((value) => value + 1);
   }, [isEditMode, open, terminalSyncRunId]);
 
   // Estado editable para detectar cambios
@@ -610,7 +620,7 @@ function DataSourceModal({
       if (result) {
         // Actualizar el estado original después de guardar exitosamente
         setOriginalState(editableState);
-        setHistoryRefreshKey(value => value + 1);
+        setHistoryRefreshKey((value) => value + 1);
       }
       return;
     }
@@ -670,7 +680,7 @@ function DataSourceModal({
     });
     if (result?.runId) {
       historyRefreshRunIdRef.current = result.runId;
-      setHistoryRefreshKey(value => value + 1);
+      setHistoryRefreshKey((value) => value + 1);
     }
   }, [dataSourceId, selectedTables, selectedCompanyId, manualSyncTables]);
 
@@ -684,21 +694,30 @@ function DataSourceModal({
           dataSourceId,
           displayedSyncRun,
           tableName,
-          updatedRun => setSelectedHistoryRun(current => current?.id === runId ? updatedRun : current),
+          (updatedRun) =>
+            setSelectedHistoryRun((current) => (current?.id === runId ? updatedRun : current)),
           {
-            tableNotFound: modal.saveMessages?.syncRetryTableNotFound ?? 'No se encontró la tabla en la sincronización.',
-            unconfirmed: modal.saveMessages?.syncRetryUnconfirmed ?? 'No se pudo confirmar el resultado del reintento.',
+            tableNotFound:
+              modal.saveMessages?.syncRetryTableNotFound ??
+              'No se encontró la tabla en la sincronización.',
+            unconfirmed:
+              modal.saveMessages?.syncRetryUnconfirmed ??
+              'No se pudo confirmar el resultado del reintento.',
           }
         );
         if (outcome === 'failed') {
-          toast.error(modal.saveMessages?.syncRetryError ?? 'No se pudo reintentar la tabla.');
+          toast.error(modal.saveMessages.syncRetryError);
         }
         historyRefreshRunIdRef.current = runId;
-        setHistoryRefreshKey(value => value + 1);
-        const refreshedRun = await getSyncRun(dataSourceId, runId);
-        setSelectedHistoryRun(current => current?.id === runId ? refreshedRun : current);
-      } catch (error: unknown) {
-        toast.error(error instanceof Error ? error.message : modal.saveMessages?.syncRetryError);
+        setHistoryRefreshKey((value) => value + 1);
+        try {
+          const refreshedRun = await getSyncRun(dataSourceId, runId);
+          setSelectedHistoryRun((current) => (current?.id === runId ? refreshedRun : current));
+        } catch {
+          toast.error(modal.saveMessages.syncHistoryError);
+        }
+      } catch {
+        toast.error(modal.saveMessages.syncRetryUnconfirmed);
       } finally {
         setRetryingTable(null);
       }
@@ -709,48 +728,51 @@ function DataSourceModal({
   const handleRetryAllTables = useCallback(async () => {
     if (!dataSourceId || !displayedSyncRun || retryingAllTables) return;
     const run = displayedSyncRun;
-    const failedTables = run.tables.filter(table => table.status === 'failed');
+    const failedTables = run.tables.filter((table) => table.status === 'failed');
     if (failedTables.length < 2) return;
 
     setRetryingAllTables(true);
     const result = await retryFailedTablesSequentially(
-      failedTables.map(table => table.name),
-      tableName => retryTableAndReconcile(
-        dataSourceId,
-        run,
-        tableName,
-        updatedRun => setSelectedHistoryRun(current => current?.id === run.id ? updatedRun : current),
-        {
-          tableNotFound: modal.saveMessages?.syncRetryTableNotFound ?? 'No se encontró la tabla en la sincronización.',
-          unconfirmed: modal.saveMessages?.syncRetryUnconfirmed ?? 'No se pudo confirmar el resultado del reintento.',
-        }
-      ),
+      failedTables.map((table) => table.name),
+      (tableName) =>
+        retryTableAndReconcile(
+          dataSourceId,
+          run,
+          tableName,
+          (updatedRun) =>
+            setSelectedHistoryRun((current) => (current?.id === run.id ? updatedRun : current)),
+          {
+            tableNotFound:
+              modal.saveMessages?.syncRetryTableNotFound ??
+              'No se encontró la tabla en la sincronización.',
+            unconfirmed:
+              modal.saveMessages?.syncRetryUnconfirmed ??
+              'No se pudo confirmar el resultado del reintento.',
+          }
+        ),
       setRetryingTable
     );
     setRetryingTable(null);
     historyRefreshRunIdRef.current = run.id;
-    setHistoryRefreshKey(value => value + 1);
+    setHistoryRefreshKey((value) => value + 1);
 
     try {
       const refreshedRun = await getSyncRun(dataSourceId, run.id);
-      setSelectedHistoryRun(current => current?.id === run.id ? refreshedRun : current);
-    } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : modal.saveMessages?.syncHistoryError);
+      setSelectedHistoryRun((current) => (current?.id === run.id ? refreshedRun : current));
+    } catch {
+      toast.error(modal.saveMessages.syncHistoryError);
     }
 
-    const summary = (modal.saveMessages?.syncRetryAllSummary ??
-      'Reintento terminado: {completed} completadas y {failed} fallidas.')
+    const summary = (
+      modal.saveMessages?.syncRetryAllSummary ??
+      'Reintento terminado: {completed} completadas y {failed} fallidas.'
+    )
       .replace('{completed}', String(result.completed.length))
       .replace('{failed}', String(result.failed.length));
-    if (result.error) {
-      const errorMessage = result.error instanceof Error
-        ? result.error.message
-        : modal.saveMessages?.syncRetryError ?? 'No se pudo reintentar la tabla.';
-      const stoppedSummary = (modal.saveMessages?.syncRetryAllStopped ??
-        'Reintento detenido tras {completed} completadas y {failed} fallidas: {error}')
+    if (result.stoppedAt !== undefined) {
+      const stoppedSummary = modal.saveMessages.syncRetryAllStopped
         .replace('{completed}', String(result.completed.length))
-        .replace('{failed}', String(result.failed.length))
-        .replace('{error}', errorMessage);
+        .replace('{failed}', String(result.failed.length));
       toast.error(stoppedSummary);
     } else if (result.failed.length > 0) {
       toast.error(summary);
@@ -769,16 +791,16 @@ function DataSourceModal({
       try {
         const run = await getSyncRun(dataSourceId, runId);
         const historyRun = historyPage?.items.find(
-          item => item.kind === 'sync' && item.syncRunId === runId
+          (item) => item.kind === 'sync' && item.syncRunId === runId
         );
         if (historyRun?.kind === 'sync' && historyRun.status !== run.status) {
-          setHistoryRefreshKey(value => value + 1);
+          setHistoryRefreshKey((value) => value + 1);
         }
         setSelectedHistoryRun(run);
         setSyncDetailsOpen(true);
-      } catch (error: unknown) {
+      } catch {
         setSyncDetailsOpen(false);
-        toast.error(error instanceof Error ? error.message : modal.saveMessages?.syncHistoryError);
+        toast.error(modal.saveMessages.syncHistoryError);
       } finally {
         setHistoryDetailLoading(false);
         setHistoryDetailRunId(null);
@@ -792,6 +814,62 @@ function DataSourceModal({
     if (!nextOpen) {
       setSelectedHistoryRun(null);
       setHistoryDetailRunId(null);
+      setTableRowsOpen(false);
+      setSelectedTableRunId(null);
+      setSelectedTableName(null);
+      setSelectedTableRows(null);
+      setTableRowsError(false);
+    }
+  }, []);
+
+  const loadSyncTableRows = useCallback(
+    async (runId: string, tableName: string, page: number) => {
+      if (!dataSourceId) return;
+      const requestId = tableRowsRequestRef.current + 1;
+      tableRowsRequestRef.current = requestId;
+      setTableRowsLoading(true);
+      setTableRowsError(false);
+      try {
+        const rows = await getSyncTableRows(dataSourceId, runId, tableName, page, 50);
+        if (tableRowsRequestRef.current === requestId) setSelectedTableRows(rows);
+      } catch {
+        if (tableRowsRequestRef.current === requestId) {
+          setTableRowsError(true);
+          setSelectedTableRows(null);
+        }
+      } finally {
+        if (tableRowsRequestRef.current === requestId) setTableRowsLoading(false);
+      }
+    },
+    [dataSourceId]
+  );
+
+  const handleOpenTableRows = useCallback(
+    (runId: string, tableName: string) => {
+      setSelectedTableRunId(runId);
+      setSelectedTableName(tableName);
+      setSelectedTableRows(null);
+      setTableRowsOpen(true);
+      void loadSyncTableRows(runId, tableName, 1);
+    },
+    [loadSyncTableRows]
+  );
+
+  const handleTableRowsPageChange = useCallback(
+    (page: number) => {
+      if (!selectedTableRunId || !selectedTableName) return;
+      void loadSyncTableRows(selectedTableRunId, selectedTableName, page);
+    },
+    [loadSyncTableRows, selectedTableName, selectedTableRunId]
+  );
+
+  const handleTableRowsOpenChange = useCallback((nextOpen: boolean) => {
+    setTableRowsOpen(nextOpen);
+    if (!nextOpen) {
+      setSelectedTableRunId(null);
+      setSelectedTableName(null);
+      setSelectedTableRows(null);
+      setTableRowsError(false);
     }
   }, []);
 
@@ -900,6 +978,7 @@ function DataSourceModal({
             {isEditMode && (
               <StepLog
                 isActive={stepActive[4] ?? true}
+                sourceKey={existingDataSource?.typeOfOrigin ?? selectedProvider}
                 items={historyPage?.items ?? []}
                 page={historyPage?.page ?? historyPageNumber}
                 totalPages={historyPage?.totalPages ?? 0}
@@ -915,6 +994,11 @@ function DataSourceModal({
                 detailsOpen={syncDetailsOpen}
                 detailsLoading={historyDetailLoading}
                 selectedRun={displayedSyncRun ?? null}
+                tableRowsOpen={tableRowsOpen}
+                tableRowsLoading={tableRowsLoading}
+                tableRowsError={tableRowsError}
+                selectedTableName={selectedTableName}
+                selectedTableRows={selectedTableRows}
                 pollingError={Boolean(trackedDetailsRunId && syncRunError)}
                 targetSyncRunId={initialSyncRunId}
                 statusLabels={syncRunStatusLabels}
@@ -925,12 +1009,17 @@ function DataSourceModal({
                 retryLabel={modal.saveMessages?.syncRetry ?? 'Reintentar'}
                 retryingLabel={modal.saveMessages?.syncRetrying ?? 'Reintentando...'}
                 retryAllLabel={modal.saveMessages?.syncRetryAll ?? 'Reintentar todas las fallidas'}
-                retryAllProgressLabel={modal.saveMessages?.syncRetryAllProgress ?? 'Reintentando todas las fallidas...'}
+                retryAllProgressLabel={
+                  modal.saveMessages?.syncRetryAllProgress ?? 'Reintentando todas las fallidas...'
+                }
                 retryingAll={retryingAllTables}
                 retryingTable={retryingTable}
                 onPageChange={setHistoryPageNumber}
                 onOpenDetails={handleOpenSyncDetails}
                 onDetailsOpenChange={handleSyncDetailsOpenChange}
+                onOpenTableRows={handleOpenTableRows}
+                onTableRowsOpenChange={handleTableRowsOpenChange}
+                onTableRowsPageChange={handleTableRowsPageChange}
                 onRetry={handleRetryTable}
                 onRetryAll={handleRetryAllTables}
               />
@@ -939,7 +1028,8 @@ function DataSourceModal({
 
           {syncRunError && !trackedDetailsRunId && (
             <p className="mt-2 text-sm text-[var(--color-error)]" role="status">
-              {modal.saveMessages?.syncPollingError ?? 'No se pudo consultar el progreso. Reintentando...'}
+              {modal.saveMessages?.syncPollingError ??
+                'No se pudo consultar el progreso. Reintentando...'}
             </p>
           )}
           <ModalFooter

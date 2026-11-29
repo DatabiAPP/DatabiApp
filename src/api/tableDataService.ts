@@ -9,6 +9,17 @@ import {
 import { buildQueryString } from '@/lib/utils';
 import { downloadBlobAsFile } from '@/lib/downloadFile';
 import type { ITable, IPaginatedResponse, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
+import type { IImportDateFilter, RequiredParameterStatus } from '@/types/tableViewer';
+
+export type TableDataRequest = ITableDataRequest & {
+  importDate?: IImportDateFilter;
+  incompleteOnly?: boolean;
+  missingRequiredParameter?: string;
+};
+
+export type TableDataResponse = IPaginatedResponse<Record<string, unknown>> & {
+  requiredParameterStatus?: RequiredParameterStatus;
+};
 
 export interface ParameterTemplateRequest {
   externalDbId: string;
@@ -53,10 +64,15 @@ export async function fetchParamSuggestions(
  * Obtiene los datos paginados de una tabla específica.
  */
 export async function fetchTableData(
-  params: ITableDataRequest
-): Promise<IPaginatedResponse<Record<string, unknown>>> {
-  const { externalDbId, tableName, ...queryParams } = params;
-  const queryString = buildQueryString(queryParams);
+  params: TableDataRequest
+): Promise<TableDataResponse> {
+  const { externalDbId, tableName, importDate, ...queryParams } = params;
+  const query = new URLSearchParams(buildQueryString(queryParams));
+  if (importDate) {
+    query.set('importDate', importDate.date);
+    query.set('timeZone', importDate.timeZone);
+  }
+  const queryString = query.toString();
   const endpoint = `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}${
     queryString ? `?${queryString}` : ''
   }`;

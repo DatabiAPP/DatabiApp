@@ -9,6 +9,7 @@ import type {
   SyncRunDetail,
   SyncRunHistoryPage,
   SyncRunSummary,
+  SyncTableRowsPage,
 } from '@ikxvxn/databi-sharedtypes';
 import type { DataSourceActivityPage } from '@/types/dataSourceModal';
 
@@ -138,11 +139,21 @@ export async function getCurrentSyncRun(externalDbId: string): Promise<SyncRunDe
   return apiFetch(endpoint, { method: 'GET' });
 }
 
-export async function getSyncRun(
-  externalDbId: string,
-  runId: string
-): Promise<SyncRunDetail> {
+export async function getSyncRun(externalDbId: string, runId: string): Promise<SyncRunDetail> {
   const endpoint = `${EXTERNAL_DBS_PATH}/${externalDbId}/sync-runs/${runId}`;
+  return apiFetch(endpoint, { method: 'GET' });
+}
+
+export async function getSyncTableRows(
+  externalDbId: string,
+  runId: string,
+  tableName: string,
+  page = 1,
+  pageSize = 50
+): Promise<SyncTableRowsPage> {
+  const endpoint =
+    `${EXTERNAL_DBS_PATH}/${externalDbId}/sync-runs/${runId}/tables/` +
+    `${encodeURIComponent(tableName)}/rows?page=${page}&pageSize=${pageSize}`;
   return apiFetch(endpoint, { method: 'GET' });
 }
 

@@ -40,6 +40,7 @@ const React = require('react');
 const { toast } = require('sonner');
 const { render, screen, within, fireEvent, cleanup, waitFor, act } = require('@testing-library/react');
 const state = {
+  countries: { items: [], loading: false, loaded: true, error: null },
   auth: {
     selectedCompanyId: null,
     session: {
@@ -73,6 +74,7 @@ const authService = require('../src/api/authService');
 const Page = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-usuarios/page.tsx').default;
 const AccountPage = require('../src/app/(dashboard)/cuenta/page.tsx').default;
 const CompanyManagementPage = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-empresas/page.tsx').default;
+const CompanyRequiredParametersTab = require('../src/components/companies/CompanyRequiredParametersTab').default;
 const CreateCompanyDialog = require('../src/components/companies/CreateCompanyDialog').default;
 const {
   toCompanyBusinessProfileInput,
@@ -103,6 +105,129 @@ afterEach(() => {
   delete state.dataSources;
 });
 after(() => dom.window.close());
+
+test('required parameters show only eligible tables, with independent bulk selection and saves', async t => {
+  t.mock.method(companies, 'getCompanyRequiredParameters', async () => [
+    { tableName: 'Items', parameterNames: ['brand'] },
+  ]);
+  const save = t.mock.method(companies, 'saveCompanyRequiredParameters', async (
+    companyId, tableName, parameterNames
+  ) => ({ companyId, tableName, parameterNames }));
+  const labels = companyText.requiredParameters;
+  const checkedCount = section => section.getAllByRole('checkbox').filter(input => input.checked).length;
+
+  render(React.createElement(CompanyRequiredParametersTab, { companyId: 'company-a' }));
+  const customer = within(await screen.findByRole('region', { name: 'Cliente' }));
+  const items = within(screen.getByRole('region', { name: 'Artículos' }));
+  assert.equal(screen.getAllByRole('region').length, 2);
+  assert.equal(screen.queryByRole('combobox'), null);
+  assert.equal(customer.getAllByRole('checkbox').length, 20);
+  assert.equal(items.getAllByRole('checkbox').length, 9);
+
+  fireEvent.click(customer.getByRole('button', { name: labels.selectAll }));
+  assert.equal(checkedCount(customer), 20);
+  assert.equal(checkedCount(items), 1);
+  fireEvent.click(items.getByRole('button', { name: labels.deselectAll }));
+  fireEvent.click(items.getByRole('button', { name: labels.save }));
+  await waitFor(() => assert.equal(items.getByRole('button', { name: labels.save }).disabled, true));
+
+  assert.deepEqual(save.mock.calls.map(call => call.arguments), [['company-a', 'Items', []]]);
+  assert.equal(checkedCount(customer), 20);
+  assert.equal(customer.getByRole('button', { name: labels.save }).disabled, false);
+});
+
+test('Viewer starts unfiltered and keeps its incomplete notice until a fresh count reaches zero', async t => {
+  const { TypeOfOriginEnum } = require('@ikxvxn/databi-sharedtypes');
+  const viewerHook = require('../src/hooks/useTableViewer');
+  const tableSelector = require('../src/components/tableViewer/TableSelector');
+  const ViewerPage = require('../src/app/(dashboard)/inicio/page').default;
+  const labels = locale.pages.dataViewer;
+  state.auth.selectedCompanyId = 'company-a';
+  state.dataSources = {
+    items: [{
+      id: 'source-1',
+      name: 'QuickBooks',
+      typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop,
+      tables: [{ name: 'Customer', initiallySynced: true }],
+    }],
+    loadedCompanyId: 'company-a',
+    activeRequestId: null,
+    error: null,
+  };
+  t.mock.method(tableSelector.default, 'type', ({ onDbChange }) =>
+    React.createElement('button', { onClick: () => onDbChange('source-1') }, 'QuickBooks')
+  );
+  t.mock.method(require('../src/api/virtualParamService'), 'getVirtualParamsByTable', async () => []);
+  t.mock.method(viewPreferences, 'getViewPreference', async () => ({ hiddenColumnKeys: [] }));
+  const warn = t.mock.method(toast, 'warning', () => {});
+  const result = {
+    columns: [],
+    data: [],
+    page: 1,
+    totalPages: 1,
+    totalItems: 0,
+    searchQuery: '',
+    loading: false,
+    search: () => {},
+    goToPage: () => {},
+    refresh: () => {},
+    requiredParameterStatus: { requiredParameterNames: ['contact'], incompleteRowCount: 3 },
+  };
+  const requests = [];
+  t.mock.method(viewerHook, 'useTableViewer', options => {
+    requests.push(options);
+    return result;
+  });
+  const { container, rerender } = render(React.createElement(ViewerPage));
+  fireEvent.click(screen.getByRole('button', { name: 'QuickBooks' }));
+  const notice = labels.incompleteRowsNotice(3, 'Cliente');
+  assert.ok(await screen.findByText(notice));
+  const incompleteCheckbox = screen.getByRole('checkbox', { name: labels.incompleteOnly });
+  const parameterSelect = screen.getByLabelText(labels.missingRequiredParameter);
+  assert.equal(incompleteCheckbox.checked, false);
+  assert.equal(requests.at(-1).incompleteOnly, false);
+  assert.equal(parameterSelect.value, '');
+  assert.ok(parameterSelect.compareDocumentPosition(incompleteCheckbox) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(screen.getByRole('button', { name: labels.requiredParameterFilterHelpLabel }));
+
+  fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: '2026-01-02' } });
+  assert.equal(requests.at(-1).importDate.date, '2026-01-02');
+  fireEvent.click(screen.getByRole('button', { name: labels.reviewIncompleteRows }));
+  assert.equal(requests.at(-1).incompleteOnly, true);
+  assert.equal(requests.at(-1).importDate, undefined);
+  result.loading = true;
+  result.requiredParameterStatus = undefined;
+  rerender(React.createElement(ViewerPage));
+  assert.ok(screen.getByText(notice));
+  assert.equal(warn.mock.callCount(), 0);
+
+  result.loading = false;
+  result.requiredParameterStatus = { requiredParameterNames: ['contact'], incompleteRowCount: 0 };
+  rerender(React.createElement(ViewerPage));
+  assert.equal(screen.queryByText(notice), null);
+});
+
+test('row details list pending parameters and direct editors to edit the record, not upload a template', () => {
+  const { RowDetailModal } = require('../src/components/appModals/RowDetailModal');
+  const labels = locale.pages.dataViewer;
+  render(React.createElement(RowDetailModal, {
+    open: true,
+    onOpenChange: () => {},
+    row: { missingRequiredParameters: ['personalIdType'] },
+    rowKey: 'customer-1',
+    columns: [],
+    virtualParams: [],
+    externalDbId: 'source-1',
+    sourceKey: 'quickbooks_desktop',
+    tableName: 'Customer',
+    canEditRows: true,
+  }));
+  const dialog = within(screen.getByRole('dialog'));
+  assert.ok(dialog.getByText('Tipo de Identificación del Cliente', { selector: 'li' }));
+  assert.ok(dialog.getByText(labels.incompleteRequiredParametersHint));
+  assert.ok(dialog.getByRole('button', { name: labels.editButton }));
+  assert.equal(dialog.queryByText(/plantilla/i), null);
+});
 
 test('Create user displays and submits the selected company as the destination', async t => {
   const create = t.mock.method(authorization, 'createCompanyUser', async payload => ({
@@ -1107,7 +1232,10 @@ test('report export, template creation and saved report creation are disabled wi
       key: 'customer-list',
       name: 'Clientes',
       endpoint: '/reports/customer-list/run',
-      filters: [],
+      filters: [
+        { key: 'startDate', type: 'date', required: true },
+        { key: 'endDate', type: 'date', required: true },
+      ],
       columns: [{ key: 'customerName', label: 'Cliente', type: 'string' }],
       parameters: [],
     }],
@@ -1154,6 +1282,27 @@ test('report export, template creation and saved report creation are disabled wi
   fireEvent.keyDown(reportTrigger, { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('option', { name: 'Clientes' }));
   await waitFor(() => assert.equal(runReportMock.mock.calls.length, 1));
+
+  for (const label of [reportText.startDate, reportText.endDate]) {
+    const button = screen.getByRole('button', { name: new RegExp(`^${label} `) });
+    const picker = button.parentElement.querySelector('input[type="date"]');
+    const [year, month, day] = picker.value.split('-');
+    assert.equal(button.textContent, `${day}/${month}/${year}`);
+    assert.equal(picker.getAttribute('aria-hidden'), 'true');
+  }
+  const startButton = screen.getByRole('button', { name: new RegExp(`^${reportText.startDate} `) });
+  const startPicker = startButton.parentElement.querySelector('input[type="date"]');
+  const year = Number(startPicker.value.slice(0, 4)) - 1;
+  startPicker.showPicker = t.mock.fn();
+  fireEvent.click(startButton);
+  assert.equal(startPicker.showPicker.mock.callCount(), 1);
+  await act(async () => {
+    fireEvent.change(startPicker, { target: { value: `${year}-02-13` } });
+  });
+  assert.equal(startButton.textContent, `13/02/${year}`);
+  await waitFor(() => {
+    assert.equal(runReportMock.mock.calls.at(-1).arguments[1].filters.startDate, `13-02-${year}`);
+  });
 
   fireEvent.click(screen.getByRole('button', { name: reportText.actionsMenu }));
   assert.equal(

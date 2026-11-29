@@ -91,7 +91,7 @@ const StepMapping = ({
               const table = tables.find((t) => t.key === tableKey);
               return (
                 <SelectItem key={tableKey} value={tableKey}>
-                  {table?.label}
+                  {table?.label ?? tableKey}
                 </SelectItem>
               );
             })}

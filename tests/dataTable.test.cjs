@@ -71,6 +71,23 @@ function resize(height) {
 }
 afterEach(() => { cleanup(); containerHeight = 480; });
 
+test('the incomplete marker stays on the first cell, including in the last row', () => {
+  const view = render(React.createElement(DataTable, props({
+    data: [
+      { customer: 'Ana', amount: 10, missingRequiredParameters: ['contact'] },
+      { customer: 'Berta', amount: 20, missingRequiredParameters: [] },
+      { customer: 'Carmen', amount: 30, missingRequiredParameters: ['contact'] },
+    ],
+  })));
+  const marker = 'inset-shadow-[4px_0_0_var(--color-amber-500)]';
+  const rows = [...view.container.querySelectorAll('tbody tr')];
+  assert.deepEqual(rows.map(row => [...row.cells].map(cell => cell.classList.contains(marker))), [
+    [true, false],
+    [false, false],
+    [true, false],
+  ]);
+});
+
 test('column sizing updates only its consumers without rerendering the screen or formatting cells', () => {
   const locale = getLocaleTexts();
   let screenRenders = 0;

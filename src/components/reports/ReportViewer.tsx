@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Archive,
+  CalendarDays,
   FileDown,
   FileInput,
   FilePlus2,
@@ -193,6 +194,56 @@ function toIsoDate(date: Date): string {
 /** Adapta el formato del control al contrato DD-MM-YYYY del servidor. */
 function toBackendDate(isoDate: string): string {
   return toDisplayDate(isoDate).replaceAll('/', '-');
+}
+
+function ReportDateField({
+  id, label, value, placeholder, disabled, onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <div className="relative min-w-0 space-y-1">
+      <Label id={`${id}-label`} htmlFor={id} className="font-light">{label}</Label>
+      <Button
+        id={id}
+        type="button"
+        variant="outline"
+        className="w-full justify-start gap-2 px-3 font-light"
+        aria-labelledby={`${id}-label ${id}-value`}
+        disabled={disabled}
+        onClick={() => {
+          const picker = pickerRef.current;
+          if (!picker) return;
+          if (typeof picker.showPicker === 'function') {
+            picker.showPicker();
+          } else {
+            picker.focus();
+            picker.click();
+          }
+        }}
+      >
+        <CalendarDays className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span id={`${id}-value`} className="truncate">{toDisplayDate(value) || placeholder}</span>
+      </Button>
+      <input
+        ref={pickerRef}
+        type="date"
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        disabled={disabled}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="sr-only bottom-0 left-0"
+      />
+    </div>
+  );
 }
 
 /** Presenta ambos extremos de una comparacion con el formateador comun. */
@@ -2342,42 +2393,22 @@ function ReportViewerContent({
                           </SelectContent>
                         </Select>
                       </div>
-                      <div className="min-w-0 space-y-1">
-                        <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
-                          {labels.startDate}
-                        </Label>
-                        <Input
-                          id={`${idPrefix}-start-date`}
-                          type="date"
-                          value={startDate}
-                          className="font-light"
-                          onChange={(event) => handleDateInputChange('start', event.target.value)}
-                          disabled={
-                            !selectedSourceId ||
-                            !selectedReportKey ||
-                            loading ||
-                            Boolean(datePreset)
-                          }
-                        />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
-                          {labels.endDate}
-                        </Label>
-                        <Input
-                          id={`${idPrefix}-end-date`}
-                          type="date"
-                          value={endDate}
-                          className="font-light"
-                          onChange={(event) => handleDateInputChange('end', event.target.value)}
-                          disabled={
-                            !selectedSourceId ||
-                            !selectedReportKey ||
-                            loading ||
-                            Boolean(datePreset)
-                          }
-                        />
-                      </div>
+                      <ReportDateField
+                        id={`${idPrefix}-start-date`}
+                        label={labels.startDate}
+                        value={startDate}
+                        placeholder={labels.dateInputPlaceholder}
+                        onChange={value => handleDateInputChange('start', value)}
+                        disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
+                      />
+                      <ReportDateField
+                        id={`${idPrefix}-end-date`}
+                        label={labels.endDate}
+                        value={endDate}
+                        placeholder={labels.dateInputPlaceholder}
+                        onChange={value => handleDateInputChange('end', value)}
+                        disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
+                      />
                     </div>
                   </div>
                 )}
@@ -2559,8 +2590,8 @@ function ReportViewerContent({
             </div>
             <div className="report-print-meta">
               <p>
-                <strong>{labels.startDate}:</strong> {startDate || '-'}{' '}
-                <strong>{labels.endDate}:</strong> {endDate || '-'}
+                <strong>{labels.startDate}:</strong> {toDisplayDate(startDate) || '-'}{' '}
+                <strong>{labels.endDate}:</strong> {toDisplayDate(endDate) || '-'}
               </p>
               <p>
                 <strong>{labels.currency}:</strong>{' '}

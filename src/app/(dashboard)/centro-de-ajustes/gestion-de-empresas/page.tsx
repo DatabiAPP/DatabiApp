@@ -19,6 +19,7 @@ import CompanyBusinessProfileFields, {
   type CompanyBusinessProfileFieldErrors,
   type CompanyBusinessProfileValues,
 } from '@/components/companies/CompanyBusinessProfileFields';
+import CompanyRequiredParametersTab from '@/components/companies/CompanyRequiredParametersTab';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
 import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
@@ -105,6 +106,12 @@ export default function GestionDeEmpresasPage() {
       : null;
   const canCreateCompany =
     currentCapabilityState?.capabilities.capabilities.includes('companies:create') ?? false;
+  const platformCapabilities = new Set(
+    currentCapabilityState?.capabilities.capabilities ?? []
+  );
+  const canManageRequiredParameters =
+    hasPermission('company_settings', 'manage') ||
+    platformCapabilities.has('company_required_parameters:manage');
   const capabilityError = currentCapabilityState?.error ?? false;
   const capabilitiesLoading = Boolean(userId && sessionKey && currentCapabilityState === null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -116,6 +123,11 @@ export default function GestionDeEmpresasPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<'profile' | 'requiredParameters'>('profile');
+
+  useEffect(() => {
+    setActiveTab('profile');
+  }, [companyId]);
 
   useEffect(() => {
     if (!userId || !sessionKey) {
@@ -242,16 +254,27 @@ export default function GestionDeEmpresasPage() {
   if (capabilitiesLoading) {
     return <CompanyManagementLoading />;
   }
-  if (!companyId && !canCreateCompany) {
+  if (!companyId && !canCreateCompany && !canManageRequiredParameters) {
     return <p className="p-6 text-sm text-muted-foreground">{text.companyRequired}</p>;
   }
-  if (companyId && (permissionsStatus === 'loading' || permissionsStatus === 'idle' || (canRead && loading))) {
+  if (
+    companyId &&
+    (permissionsStatus === 'loading' ||
+      permissionsStatus === 'idle' ||
+      (canRead && loading)) &&
+    !canManageRequiredParameters
+  ) {
     return <CompanyManagementLoading />;
   }
-  if (companyId && permissionsStatus === 'error' && !canCreateCompany) {
+  if (
+    companyId &&
+    permissionsStatus === 'error' &&
+    !canCreateCompany &&
+    !canManageRequiredParameters
+  ) {
     return <p role="alert" className="p-6 text-sm text-destructive">{text.loadError}</p>;
   }
-  if (companyId && !canRead && !canCreateCompany) {
+  if (companyId && !canRead && !canCreateCompany && !canManageRequiredParameters) {
     return <p role="alert" className="p-6 text-sm text-destructive">{text.accessDenied}</p>;
   }
 
@@ -276,110 +299,167 @@ export default function GestionDeEmpresasPage() {
           <p role="alert" className="text-sm text-destructive">{companySwitcherText.capabilityLoadError}</p>
         ) : null}
         {loadError ? <p role="alert" className="text-sm text-destructive">{loadError}</p> : null}
-        {!companyId ? (
+        {!companyId && canManageRequiredParameters ? (
+          <CompanyRequiredParametersTab canManageAnyCompany />
+        ) : !companyId ? (
           <p className="text-sm text-muted-foreground">{text.noCompanyYet}</p>
-        ) : !canRead ? (
-          <p role="alert" className="text-sm text-destructive">{text.accessDenied}</p>
-        ) : showCompanyProfile && company ? (
-          !hasBusiness && !canUpdate ? (
-            <p className="text-sm text-muted-foreground">{text.noProfile}</p>
-          ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle>{company.name}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {!canUpdate ? (
-                  <p className="mb-4 text-sm text-muted-foreground">{text.readOnly}</p>
-                ) : null}
-                <form noValidate className="grid gap-6" onSubmit={event => void save(event)}>
-                  <section className="grid gap-3">
-                    <h3 className="text-sm font-semibold">{text.businessProfile}</h3>
-                    <CompanyBusinessProfileFields
-                      value={business}
-                      onChange={handleBusinessChange}
-                      errors={fieldErrors}
-                      disabled={!canUpdate || saving}
-                    />
-                  </section>
-                  {canUpdate ? (
-                    <>
-                      {saveError ? (
-                        <DismissibleNotice
-                          variant="error"
-                          closeLabel={text.closeNotice}
-                          onDismiss={() => setSaveError(null)}
-                        >
-                          {saveError}
-                        </DismissibleNotice>
-                      ) : null}
-                      <div className="flex justify-end">
-                        <Button type="submit" disabled={saving} aria-busy={saving}>
-                          {saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-                          {saving ? text.saving : text.save}
-                        </Button>
-                      </div>
-                    </>
-                  ) : null}
-                </form>
-              </CardContent>
-            </Card>
-          )
-        ) : null}
-        {showCompanyProfile && company && company.businesses.length > 1 ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>{text.additionalBusinesses}</CardTitle>
-              <CardDescription>{text.additionalBusinessesDescription}</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 md:grid-cols-2">
-              {company.businesses.slice(1).map(business => {
-                const companyType = String(business.companyType ?? '');
-                const companyTypeLabel =
-                  companyType === 'fisica' || companyType === '0'
-                    ? text.physicalPerson
-                    : companyType === 'juridica' || companyType === '1'
-                      ? text.legalPerson
-                      : null;
+        ) : (
+          <>
+            {canManageRequiredParameters && canRead ? (
+              <div
+                role="tablist"
+                aria-label={text.title}
+                className="flex flex-wrap gap-2 border-b"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'profile'}
+                  onClick={() => setActiveTab('profile')}
+                  className={`border-b-2 px-3 py-2 text-sm font-medium ${
+                    activeTab === 'profile'
+                      ? 'border-primary text-primary'
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {text.profileTab}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'requiredParameters'}
+                  onClick={() => setActiveTab('requiredParameters')}
+                  className={`border-b-2 px-3 py-2 text-sm font-medium ${
+                    activeTab === 'requiredParameters'
+                      ? 'border-primary text-primary'
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {text.requiredParameters.title}
+                </button>
+              </div>
+            ) : null}
 
-                return (
-                  <article
-                    key={String(business._id)}
-                    className="grid content-start gap-3 rounded-lg border p-4"
-                  >
-                    <h3 className="font-semibold">{business.name}</h3>
-                    <dl className="grid gap-2 text-sm">
-                      {companyTypeLabel ? (
-                        <div>
-                          <dt className="text-muted-foreground">{text.companyType}</dt>
-                          <dd>{companyTypeLabel}</dd>
-                        </div>
-                      ) : null}
-                      {business.phone ? (
-                        <div>
-                          <dt className="text-muted-foreground">{text.phone}</dt>
-                          <dd>{business.phone}</dd>
-                        </div>
-                      ) : null}
-                      {business.idNumber ? (
-                        <div>
-                          <dt className="text-muted-foreground">{text.idNumber}</dt>
-                          <dd>{business.idNumber}</dd>
-                        </div>
-                      ) : null}
-                      {business.economicActivity ? (
-                        <div>
-                          <dt className="text-muted-foreground">{text.economicActivity}</dt>
-                          <dd>{business.economicActivity}</dd>
-                        </div>
-                      ) : null}
-                    </dl>
-                  </article>
-                );
-              })}
-            </CardContent>
-          </Card>
-        ) : null}
+            {canManageRequiredParameters && (!canRead || activeTab === 'requiredParameters') ? (
+              <CompanyRequiredParametersTab
+                key={companyId}
+                companyId={companyId}
+                canManageAnyCompany={platformCapabilities.has(
+                  'company_required_parameters:manage'
+                )}
+              />
+            ) : null}
+
+            {!canRead && !canManageRequiredParameters ? (
+              <p role="alert" className="text-sm text-destructive">{text.accessDenied}</p>
+            ) : null}
+
+            {canRead && activeTab === 'profile' ? (
+              <>
+                {showCompanyProfile && company ? (
+                  !hasBusiness && !canUpdate ? (
+                    <p className="text-sm text-muted-foreground">{text.noProfile}</p>
+                  ) : (
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>{company.name}</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {!canUpdate ? (
+                          <p className="mb-4 text-sm text-muted-foreground">{text.readOnly}</p>
+                        ) : null}
+                        <form noValidate className="grid gap-6" onSubmit={event => void save(event)}>
+                          <section className="grid gap-3">
+                            <h3 className="text-sm font-semibold">{text.businessProfile}</h3>
+                            <CompanyBusinessProfileFields
+                              value={business}
+                              onChange={handleBusinessChange}
+                              errors={fieldErrors}
+                              disabled={!canUpdate || saving}
+                            />
+                          </section>
+                          {canUpdate ? (
+                            <>
+                              {saveError ? (
+                                <DismissibleNotice
+                                  variant="error"
+                                  closeLabel={text.closeNotice}
+                                  onDismiss={() => setSaveError(null)}
+                                >
+                                  {saveError}
+                                </DismissibleNotice>
+                              ) : null}
+                              <div className="flex justify-end">
+                                <Button type="submit" disabled={saving} aria-busy={saving}>
+                                  {saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
+                                  {saving ? text.saving : text.save}
+                                </Button>
+                              </div>
+                            </>
+                          ) : null}
+                        </form>
+                      </CardContent>
+                    </Card>
+                  )
+                ) : null}
+                {showCompanyProfile && company && company.businesses.length > 1 ? (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>{text.additionalBusinesses}</CardTitle>
+                      <CardDescription>{text.additionalBusinessesDescription}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 md:grid-cols-2">
+                      {company.businesses.slice(1).map(business => {
+                        const companyType = String(business.companyType ?? '');
+                        const companyTypeLabel =
+                          companyType === 'fisica' || companyType === '0'
+                            ? text.physicalPerson
+                            : companyType === 'juridica' || companyType === '1'
+                              ? text.legalPerson
+                              : null;
+
+                        return (
+                          <article
+                            key={String(business._id)}
+                            className="grid content-start gap-3 rounded-lg border p-4"
+                          >
+                            <h3 className="font-semibold">{business.name}</h3>
+                            <dl className="grid gap-2 text-sm">
+                              {companyTypeLabel ? (
+                                <div>
+                                  <dt className="text-muted-foreground">{text.companyType}</dt>
+                                  <dd>{companyTypeLabel}</dd>
+                                </div>
+                              ) : null}
+                              {business.phone ? (
+                                <div>
+                                  <dt className="text-muted-foreground">{text.phone}</dt>
+                                  <dd>{business.phone}</dd>
+                                </div>
+                              ) : null}
+                              {business.idNumber ? (
+                                <div>
+                                  <dt className="text-muted-foreground">{text.idNumber}</dt>
+                                  <dd>{business.idNumber}</dd>
+                                </div>
+                              ) : null}
+                              {business.economicActivity ? (
+                                <div>
+                                  <dt className="text-muted-foreground">{text.economicActivity}</dt>
+                                  <dd>{business.economicActivity}</dd>
+                                </div>
+                              ) : null}
+                            </dl>
+                          </article>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                ) : null}
+              </>
+            ) : null}
+          </>
+        )}
       </div>
       <CreateCompanyDialog
         open={createDialogOpen && canCreateCompany}

@@ -83,7 +83,8 @@ export default function CentroDeAjustesPage() {
     if (key === 'companyManagement') {
       return (
         hasPermission('company_settings', 'read') ||
-        (capabilities?.capabilities.includes('companies:create') ?? false)
+        (capabilities?.capabilities.includes('companies:create') ?? false) ||
+        (capabilities?.capabilities.includes('company_required_parameters:manage') ?? false)
       );
     }
     if (key === 'dataSources') {

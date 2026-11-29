@@ -139,6 +139,43 @@ test('parameter list resolves multiple sources only when they belong to the same
   );
 });
 
+test('stored log grants do not block source access on builds without log authorization', async t => {
+  const policy = await authorization.getActivePolicy();
+  const logGrant = { roleKey: 'admin', resourceKey: 'log', actionKey: 'read_detail' };
+  const selector = { _id: policy._id };
+  t.after(async () => {
+    await AuthorizationPolicy.updateOne(selector, { $set: { grants: policy.grants } });
+  });
+  await AuthorizationPolicy.updateOne(selector, { $push: { grants: logGrant } });
+
+  const companyId = String(company._id);
+  const actorId = String(actor._id);
+  const authorizeSourceRead = () => companyAuthorizationFacade.authorize({
+    actorId,
+    target: { kind: 'company', companyId },
+    requirement: {
+      kind: 'anyOf',
+      permissions: [
+        { resource: 'report', action: 'read' },
+        { resource: 'data_viewer', action: 'read' },
+      ],
+    },
+  });
+  assert.deepEqual(await authorizeSourceRead(), { companyId });
+  const effective = await authorization.getEffectivePermissions(actorId, companyId);
+  assert.deepEqual(effective.permissions, policy.grants
+    .filter(grant => grant.roleKey === 'admin')
+    .map(grant => ({ resource: grant.resourceKey, action: grant.actionKey })));
+  const unchanged = await authorization.getActivePolicy();
+  assert.equal(unchanged.revision, policy.revision);
+  assert.deepEqual(unchanged.grants.at(-1), logGrant);
+
+  await AuthorizationPolicy.updateOne(selector, {
+    $push: { grants: { roleKey: 'admin', resourceKey: 'data_source', actionKey: 'typo' } },
+  });
+  await assert.rejects(authorizeSourceRead, (error: { status?: number }) => error.status === 503);
+});
+
 test('company-scoped permissions are deny-by-default and matrix revisions take effect immediately', async () => {
   const policy = await authorization.getPolicyResponse();
   assert.ok(policy.roles.some(role => role.key === 'analyst' && role.name === 'Analista'));
@@ -302,6 +339,62 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
       'export'
     ),
     true
+  );
+});
+
+test('required-parameter settings allow tenant Admin or the dedicated platform owner capability only', async () => {
+  const { authorizeCompanyAdminOrPlatformCapability } = await import(
+    '../services/companyRequiredParameterService.js'
+  );
+  const companyId = String(company._id);
+  const actorId = String(actor._id);
+  const clientId = String(client._id);
+
+  await authorizeCompanyAdminOrPlatformCapability(
+    actorId,
+    companyId,
+    'company_required_parameters:manage'
+  );
+  assert.equal(
+    await authorization.hasCompanyPermission(clientId, companyId, 'company_settings', 'update'),
+    true
+  );
+  await assert.rejects(
+    authorizeCompanyAdminOrPlatformCapability(
+      clientId,
+      companyId,
+      'company_required_parameters:manage'
+    ),
+    (error: { status?: number }) => error.status === 403
+  );
+
+  const owner = await User.create({
+    name: 'Required Parameter Owner',
+    email: 'required-parameter-owner@example.com',
+    passwordHash: 'test',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  await PlatformAdmin.create({
+    userId: owner._id,
+    capabilities: ['company_required_parameters:manage'],
+    createdBy: owner._id,
+  });
+
+  await authorizeCompanyAdminOrPlatformCapability(
+    String(owner._id),
+    companyId,
+    'company_required_parameters:manage'
+  );
+  assert.equal(
+    await authorization.hasCompanyPermission(
+      String(owner._id),
+      companyId,
+      'data_viewer',
+      'read'
+    ),
+    false
   );
 });
 

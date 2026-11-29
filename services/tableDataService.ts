@@ -27,12 +27,31 @@ import {
   getCalculatedLogicalRules,
   getSharedLogicalRuleParams,
 } from '../utils/logicalRuleMetadata.js';
-import { getUtcDayRangeFromDisplayDate } from '../utils/dateUtils.js';
+import { getUtcDayRangeForTimeZone, getUtcDayRangeFromDisplayDate } from '../utils/dateUtils.js';
 import { escapeRegex } from '../utils/regexUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
+import {
+  buildAnyMissingRequiredParameterCondition,
+  buildMissingRequiredParameterCondition,
+  getMissingRequiredParameterNames,
+  REQUIRED_PARAMETER_PROVIDER,
+} from '../utils/requiredParameterUtils.js';
+import { getRequiredParameterNamesForTable } from './companyRequiredParameterService.js';
 
-export interface TableDataQuery extends ITableDataRequest {
+export interface TableDataQuery extends Omit<ITableDataRequest, 'importDate'> {
+  importDate?: string;
+  timeZone?: string;
   filters?: Record<string, unknown>;
+}
+
+export interface RequiredParameterCompleteness {
+  requiredParameterNames: string[];
+  incompleteRowCount: number;
+}
+
+export interface TableDataResponse extends IPaginatedResponse<Record<string, unknown>> {
+  requiredParameterStatus?: RequiredParameterCompleteness;
 }
 
 export async function getParamSuggestions(
@@ -149,7 +168,7 @@ function mergeVirtualParamSchema(
 export async function getTableData(
   query: TableDataQuery,
   lang?: string
-): Promise<IPaginatedResponse<Record<string, unknown>>> {
+): Promise<TableDataResponse> {
   const {
     externalDbId,
     tableName,
@@ -159,8 +178,13 @@ export async function getTableData(
     sortOrder = 'asc',
     search,
     searchColumns,
+    importDate,
+    timeZone,
+    incompleteOnly = false,
+    missingRequiredParameter,
     filters,
   } = query;
+  const t = getServerTexts(lang);
 
   // Validar y limitar parámetros
   const safePage = Math.max(1, page);
@@ -170,6 +194,40 @@ export async function getTableData(
   // Obtener la BD externa y validar
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
+  const isQuickBooks =
+    String(externalDb.typeOfOrigin) === REQUIRED_PARAMETER_PROVIDER;
+  const requiredParameterNames =
+    isQuickBooks && externalDb.companyId
+      ? await getRequiredParameterNamesForTable(String(externalDb.companyId), tableName)
+      : [];
+  assertOrThrow(
+    (!incompleteOnly && missingRequiredParameter === undefined) || isQuickBooks,
+    400,
+    t.ERR_REQUIRED_PARAMETERS_FILTER_QUICKBOOKS_ONLY
+  );
+  assertOrThrow(
+    missingRequiredParameter === undefined ||
+      requiredParameterNames.includes(missingRequiredParameter),
+    400,
+    t.ERR_REQUIRED_PARAMETER_NOT_CONFIGURED
+  );
+  assertOrThrow(
+    (importDate === undefined) === (timeZone === undefined),
+    400,
+    t.ERR_IMPORT_DATE_FILTER_REQUIRED
+  );
+  const importDateRange =
+    importDate !== undefined && timeZone !== undefined
+      ? getUtcDayRangeForTimeZone(importDate, timeZone)
+      : undefined;
+  if (importDate !== undefined && timeZone !== undefined) {
+    assertOrThrow(
+      String(externalDb.typeOfOrigin) === 'quickbooks_desktop',
+      400,
+      t.ERR_IMPORT_DATE_FILTER_QUICKBOOKS_ONLY
+    );
+    assertOrThrow(importDateRange, 400, t.ERR_IMPORT_DATE_FILTER_INVALID);
+  }
 
   // Resolver la conexión del tenant dueño de esta fuente de datos
   const company = await Company.findById(externalDb.companyId).select('dataDbName').lean();
@@ -185,7 +243,9 @@ export async function getTableData(
     tableName,
     String(externalDb.typeOfOrigin)
   );
-  const defaultLogicalRules = getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName);
+  const defaultLogicalRules = getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName).filter(
+    rule => rule.name !== IMPORTED_AT_FIELD
+  );
   const calculatedFields = getCalculatedLogicalRules(
     externalDb.typeOfOrigin,
     tableName,
@@ -200,7 +260,7 @@ export async function getTableData(
   // Construir query de MongoDB
   const mongoQuery: Record<string, unknown> = {};
   const visibleTableParams = filterConfigurationParams(
-    table.params ?? [],
+    (table.params ?? []).filter(param => param.name !== IMPORTED_AT_FIELD),
     externalDb.typeOfOrigin,
     table.name
   );
@@ -219,6 +279,25 @@ export async function getTableData(
   if (filters) {
     Object.assign(mongoQuery, filters);
   }
+  const requiredParameterMatch = missingRequiredParameter
+    ? buildMissingRequiredParameterCondition(missingRequiredParameter)
+    : incompleteOnly
+      ? buildAnyMissingRequiredParameterCondition(requiredParameterNames) ?? {
+          _id: { $exists: false },
+        }
+      : undefined;
+  const resultMatch =
+    requiredParameterMatch && Object.keys(mongoQuery).length > 0
+      ? { $and: [mongoQuery, requiredParameterMatch] }
+      : requiredParameterMatch ?? mongoQuery;
+  const importDateMatch = importDateRange
+    ? {
+        [IMPORTED_AT_FIELD]: {
+          $gte: importDateRange.start,
+          $lt: importDateRange.end,
+        },
+      }
+    : undefined;
 
   // Construir ordenamiento
   const sortOptions: Record<string, 1 | -1> = {};
@@ -227,21 +306,34 @@ export async function getTableData(
   }
 
   const dataPipeline: PipelineStage[] = [];
+  if (importDateMatch) dataPipeline.push({ $match: importDateMatch });
   if (calculatedFieldsStage) dataPipeline.push(calculatedFieldsStage);
-  dataPipeline.push({ $match: mongoQuery });
+  dataPipeline.push({ $match: resultMatch });
   if (Object.keys(sortOptions).length > 0) dataPipeline.push({ $sort: sortOptions });
   dataPipeline.push({ $skip: skip }, { $limit: safeLimit });
 
   const countPipeline: PipelineStage[] = [];
+  if (importDateMatch) countPipeline.push({ $match: importDateMatch });
   if (calculatedFieldsStage) countPipeline.push(calculatedFieldsStage);
-  countPipeline.push({ $match: mongoQuery }, { $count: 'total' });
+  countPipeline.push({ $match: resultMatch }, { $count: 'total' });
+
+  const incompleteCondition = isQuickBooks
+    ? buildAnyMissingRequiredParameterCondition(requiredParameterNames)
+    : undefined;
+  const incompleteCountPipeline: PipelineStage[] = incompleteCondition
+    ? [{ $match: incompleteCondition }, { $count: 'total' }]
+    : [];
 
   // El cálculo ocurre en MongoDB antes de filtrar, ordenar y paginar.
-  const [data, countRows] = await Promise.all([
+  const [data, countRows, incompleteCountRows] = await Promise.all([
     DynModel.aggregate<Record<string, unknown>>(dataPipeline).exec(),
     DynModel.aggregate<{ total: number }>(countPipeline).exec(),
+    incompleteCountPipeline.length > 0
+      ? DynModel.aggregate<{ total: number }>(incompleteCountPipeline).exec()
+      : Promise.resolve([] as { total: number }[]),
   ]);
   const totalItems = countRows[0]?.total ?? 0;
+  const incompleteRowCount = incompleteCountRows[0]?.total ?? 0;
 
   // Mover cada VirtualParam a row.virtualParams[name] (fuera del top-level del row).
   // geolocation se resuelve a { provincia, canton, distrito } (mismo shape que
@@ -257,12 +349,22 @@ export async function getTableData(
     virtualParams.filter(vp => vp.parameterType === 'geolocation').map(vp => vp.name)
   );
 
-  let resolvedData = data as Record<string, unknown>[];
+  let resolvedData = (data as Record<string, unknown>[]).map(row =>
+    isQuickBooks
+      ? {
+          ...row,
+          missingRequiredParameters: getMissingRequiredParameterNames(
+            row,
+            requiredParameterNames
+          ),
+        }
+      : row
+  );
   if (virtualParamNames.length > 0) {
     const geoCache = GeoDataCache.getInstance();
     if (geoParamNames.size > 0) await geoCache.ensureLoaded();
 
-    resolvedData = (data as Record<string, unknown>[]).map(row => {
+    resolvedData = resolvedData.map(row => {
       const transformed: Record<string, unknown> = { ...row };
       const virtualParamValues: Record<string, unknown> = {};
 
@@ -291,9 +393,13 @@ export async function getTableData(
     });
   }
 
-  resolvedData = resolvedData.map(row =>
-    removeConfigurationParamFields(row, externalDb.typeOfOrigin, table.name)
-  );
+  resolvedData = resolvedData.map(row => {
+    const visibleRow = removeConfigurationParamFields(row, externalDb.typeOfOrigin, table.name);
+    if (String(externalDb.typeOfOrigin) === 'quickbooks_desktop') {
+      visibleRow[IMPORTED_AT_FIELD] = visibleRow[IMPORTED_AT_FIELD] ?? null;
+    }
+    return visibleRow;
+  });
 
   const totalPages = Math.ceil(totalItems / safeLimit);
 
@@ -307,6 +413,14 @@ export async function getTableData(
       hasNextPage: safePage < totalPages,
       hasPrevPage: safePage > 1,
     },
+    ...(isQuickBooks
+      ? {
+          requiredParameterStatus: {
+            requiredParameterNames,
+            incompleteRowCount,
+          },
+        }
+      : {}),
   };
 }
 
@@ -324,7 +438,7 @@ export async function getTableSchema(
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
   const allParams = filterConfigurationParams(
-    table.params ?? [],
+    (table.params ?? []).filter(param => param.name !== IMPORTED_AT_FIELD),
     externalDb.typeOfOrigin,
     table.name
   );
@@ -343,7 +457,9 @@ export async function getTableSchema(
   );
   const virtualParamsAsIParam = mergeVirtualParamSchema(
     virtualParams,
-    getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName),
+    getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName).filter(
+      rule => rule.name !== IMPORTED_AT_FIELD
+    ),
     aliasEntry?.paramAliases
   );
 
@@ -386,7 +502,9 @@ export async function getTableFullSchema(
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
   const allParams = filterConfigurationParams(
-    (table.params ?? []) as Array<IParam & { visible?: boolean }>,
+    (table.params ?? []).filter(param => param.name !== IMPORTED_AT_FIELD) as Array<
+      IParam & { visible?: boolean }
+    >,
     externalDb.typeOfOrigin,
     table.name
   );
@@ -406,7 +524,9 @@ export async function getTableFullSchema(
   );
   const virtualParamsAsIParam = mergeVirtualParamSchema(
     virtualParams,
-    getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName),
+    getSharedLogicalRuleParams(externalDb.typeOfOrigin, tableName).filter(
+      rule => rule.name !== IMPORTED_AT_FIELD
+    ),
     aliasEntry?.paramAliases
   );
 

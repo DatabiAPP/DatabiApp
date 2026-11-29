@@ -14,6 +14,12 @@ import {
   safeJsonSchema,
   tableNameSchema,
 } from './common.js';
+import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
+
+const virtualParamNameSchema = fieldNameSchema.refine(
+  name => name !== IMPORTED_AT_FIELD,
+  'Nombre reservado por el sistema'
+);
 
 // El nombre del parámetro se convierte en una CLAVE de los documentos de la tabla (`$set`/`$unset`):
 // `fieldNameSchema` impide `$` y `.`, que la volverían un operador o una ruta anidada.
@@ -34,7 +40,7 @@ export const virtualParamSchemas = {
     body: z.object({
       externalDbId: objectIdSchema,
       tableName: tableNameSchema,
-      name: fieldNameSchema,
+      name: virtualParamNameSchema,
       parameterType: parameterFields.parameterType,
       populationMethod: parameterFields.populationMethod,
       categories: parameterFields.categories.optional(),

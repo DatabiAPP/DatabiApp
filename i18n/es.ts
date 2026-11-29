@@ -23,17 +23,10 @@ export const es = {
   DATA_SOURCE_ACTIVITY_TRIGGER_RETRY: 'reintento',
   DATA_SOURCE_ACTIVITY_SYNC_STARTED: (trigger: string, tableCount: number) =>
     `Ejecución ${trigger} · ${tableCount} ${tableCount === 1 ? 'tabla' : 'tablas'}`,
-  DATA_SOURCE_ACTIVITY_SYNC_COMPLETED: (
-    completed: number,
-    total: number,
-    rows: number
-  ) => `${completed}/${total} tablas · ${rows} filas escritas`,
+  DATA_SOURCE_ACTIVITY_SYNC_COMPLETED: (completed: number, total: number, rows: number) =>
+    `${completed}/${total} tablas · ${rows} filas escritas`,
   DATA_SOURCE_ACTIVITY_SYNC_FAILED: (tables: string, summary: string | undefined, rows: number) =>
-    [
-      tables ? `Tablas fallidas: ${tables}` : undefined,
-      `Total de filas escritas: ${rows}`,
-      summary,
-    ]
+    [tables ? `Tablas fallidas: ${tables}` : undefined, `Total de filas escritas: ${rows}`, summary]
       .filter(Boolean)
       .join(' · '),
   DATA_SOURCE_ACTIVITY_USER: 'Usuario',
@@ -44,6 +37,20 @@ export const es = {
   ERR_TABLE_NOT_FOUND_GENERIC: 'Tabla no encontrada',
   ERR_TABLE_NAME_REQUIRED: 'Nombre de tabla requerido',
   ERR_TABLE_DATA_REQUIRED: 'Datos de la tabla requeridos',
+  ERR_IMPORT_DATE_FILTER_REQUIRED: 'La fecha de importación y la zona horaria deben enviarse juntas',
+  ERR_IMPORT_DATE_FILTER_INVALID: 'La fecha o la zona horaria del filtro de importación no es válida',
+  ERR_IMPORT_DATE_FILTER_QUICKBOOKS_ONLY:
+    'El filtro de fecha de importación solo está disponible para QuickBooks',
+  ERR_REQUIRED_PARAMETERS_INVALID_TABLE:
+    'La tabla no pertenece al catálogo de QuickBooks Desktop',
+  ERR_REQUIRED_PARAMETERS_INVALID_NAMES:
+    'Uno o más parámetros obligatorios no son elegibles para esta tabla',
+  ERR_REQUIRED_PARAMETERS_SAVE_FAILED:
+    'No se pudo guardar la configuración de parámetros obligatorios',
+  ERR_REQUIRED_PARAMETERS_FILTER_QUICKBOOKS_ONLY:
+    'Los filtros de parámetros obligatorios solo están disponibles para QuickBooks',
+  ERR_REQUIRED_PARAMETER_NOT_CONFIGURED:
+    'El parámetro indicado no está configurado como obligatorio para esta tabla',
 
   // Parameters
   PARAM_NAME_REQUIRED: 'El nombre del parámetro es requerido',
@@ -68,6 +75,7 @@ export const es = {
 
   // VirtualParams
   VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
+  VIRTUALPARAM_RESERVED_IMPORT_DATE: 'Este nombre de parámetro está reservado por el sistema',
   VIRTUALPARAM_SUGGESTIONS_TEXT_ONLY:
     'Las sugerencias solo están disponibles para parámetros de texto',
   VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED: 'No se pudo preparar el parámetro Cliente Consolidado',
@@ -150,10 +158,14 @@ export const es = {
     'La sincronización se interrumpió porque el servidor dejó de reportar progreso',
   ERR_SYNC_TABLE_NOT_FOUND: (tableName: string) =>
     `La tabla "${tableName}" no pertenece a esta ejecución de sincronización`,
+  ERR_SYNC_ROW_KEY_MISSING: (tableName: string, keyName: string) =>
+    `La fila nueva de la tabla "${tableName}" no contiene la clave "${keyName}"`,
   ERR_SYNC_TABLE_NOT_FAILED: (tableName: string) =>
     `La tabla "${tableName}" no está disponible para reintento`,
-  ERR_ITEM_IMPORT_INVALID: (field: string) => `El artículo de origen contiene un campo inválido: ${field}.`,
-  ERR_TABLE_IMPORT_IDENTITY_CONFLICT: 'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
+  ERR_ITEM_IMPORT_INVALID: (field: string) =>
+    `El artículo de origen contiene un campo inválido: ${field}.`,
+  ERR_TABLE_IMPORT_IDENTITY_CONFLICT:
+    'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',
   ERR_CRON_UNAUTHORIZED: 'No autorizado',
   ERR_ORIGIN_NOT_ALLOWED: 'Origen no permitido',
@@ -310,8 +322,7 @@ export const es = {
     'Uno o más usuarios ya tienen un rol en esta empresa. Usa «Cambiar rol» para editarlo.',
   AUTHORIZATION_USER_NOT_FOUND: 'No se encontró el usuario.',
   AUTHORIZATION_USER_DELETE_SELF: 'No puedes eliminar tu propia cuenta.',
-  AUTHORIZATION_USER_LAST_ADMIN:
-    'No se puede eliminar al último administrador de una empresa.',
+  AUTHORIZATION_USER_LAST_ADMIN: 'No se puede eliminar al último administrador de una empresa.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
   AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',
   AUTH_PASSWORD_WEAK: (reasons: string[]) =>

@@ -33,6 +33,10 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
         // Una búsqueda vacía equivale a no buscar.
         search: query.search || undefined,
         searchColumns: query.searchColumns?.length ? query.searchColumns : undefined,
+        importDate: query.importDate,
+        timeZone: query.timeZone,
+        incompleteOnly: query.incompleteOnly === 'true' ? true : undefined,
+        missingRequiredParameter: query.missingRequiredParameter,
       }),
     },
     res.locals.lang

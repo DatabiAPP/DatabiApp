@@ -29,6 +29,8 @@ export interface SyncTableAttempt {
   status: SyncTableStatus;
   phase?: SyncProcessingPhase;
   processedRows: number;
+  insertedRows: number;
+  updatedRows: number;
   totalRows?: number;
   startedAt?: string;
   lastUpdatedAt?: string;
@@ -42,6 +44,8 @@ export interface SyncTableProgress {
   status: SyncTableStatus;
   phase?: SyncProcessingPhase;
   processedRows: number;
+  insertedRows: number;
+  updatedRows: number;
   totalRows?: number;
   progressPercent?: number;
   startedAt?: string;
@@ -66,6 +70,8 @@ export interface SyncRunSummary {
   completedTableCount: number;
   failedTableCount: number;
   totalProcessedRows: number;
+  totalInsertedRows: number;
+  totalUpdatedRows: number;
   totalRows?: number;
   progressPercent?: number;
   errorSummary?: string;
@@ -90,3 +96,22 @@ export interface SyncRetryResponse {
   status: SyncTableStatus;
 }
 
+export interface SyncTableRowColumn {
+  name: string;
+  alias?: string;
+  type?: string;
+}
+
+export interface SyncTableRowSnapshot {
+  key: string;
+  values: Record<string, unknown>;
+}
+
+export interface SyncTableRowsPage {
+  items: SyncTableRowSnapshot[];
+  columns: SyncTableRowColumn[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}

@@ -14,6 +14,8 @@ export type {
   CompanyProfileResponse,
 } from "./companyContracts";
 export * from "./authorization";
+export * from "./importDate";
+export * from "./requiredParameters";
 export * from "./passwordPolicy";
 export { COSTA_RICAN_ID_NUMBER_PATTERN, hasCostaRicanIdNumberFormat } from "./costaRicanIdNumber";
 export * from "./sync";

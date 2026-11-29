@@ -2,7 +2,6 @@ import { Router } from 'express';
 import * as externalDbController from '../controllers/externalDbController.js';
 import { requireAuth } from '../middlewares/requireAuth.js';
 import { exportLimiter, heavyLimiter } from '../middlewares/rateLimiters.js';
-import { externalDbParamGuard } from '../middlewares/authorize.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { externalDbSchemas } from '../schemas/externalDb.js';
 import {
@@ -16,11 +15,8 @@ const router = Router();
 // Es la única ruta pública de este router: se protege con CRON_SECRET, no con sesión.
 router.get('/cron/full-sync', externalDbController.runScheduledFullOverwriteSync);
 
-// Todo lo que sigue exige sesión, y las rutas con :id / :externalDbId exigen además que la
-// conexión pertenezca a una empresa del usuario.
+// Todo lo que sigue exige sesión; la autorización por recurso la realiza la fachada.
 router.use(requireAuth);
-router.param('id', externalDbParamGuard);
-router.param('externalDbId', externalDbParamGuard);
 
 // Utils
 router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.pingExternalDbByDbURL);
@@ -28,6 +24,13 @@ router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping
 // Overwrite manual (syncMode manual) de tablas específicas de una conexión
 router.post('/manual-sync', heavyLimiter, validateRequest(externalDbSchemas.manualSync), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.runManualTableOverwriteSync);
 router.get('/:id/manual-sync-progress', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.getManualSyncProgress);
+
+// Estado e historial persistente de sincronizaciones
+router.get('/:id/sync-runs/current', validateRequest(externalDbSchemas.syncCurrent), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getCurrentSyncRun);
+router.get('/:id/sync-runs/history', validateRequest(externalDbSchemas.syncHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncHistory);
+router.get('/:id/sync-runs/:runId', validateRequest(externalDbSchemas.syncRun), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncRun);
+router.post('/:id/sync-runs/:runId/tables/:tableName/retry', heavyLimiter, validateRequest(externalDbSchemas.syncRetry), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.retrySyncTable);
+router.get('/:id/activity-history', validateRequest(externalDbSchemas.activityHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getActivityHistory);
 
 // CRUD principal
 router.get('/:id', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getExternalDbById);

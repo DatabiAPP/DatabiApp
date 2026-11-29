@@ -3,14 +3,14 @@ import { Types } from 'mongoose';
 import { ReportTemplate } from '../models/reportTemplateModel.js';
 import { ReportSnapshot, type IReportSnapshot } from '../models/reportSnapshotModel.js';
 import ExternalDb from '../models/externalDbModel.js';
+import { getBlobReadWriteToken } from '../config/runtimeConfig.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
-import { assertUserOwnsCompany, assertUserOwnsExternalDb } from '../utils/authorizationUtils.js';
+import { AppError } from '../utils/appError.js';
 import { executeReport, getAuthorizedReportDefinition } from './reportService.js';
 import { escapeRegex } from '../utils/regexUtils.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
 import type {
-  AuthSession,
   CreateReportSnapshotPayload,
   CreateReportTemplatePayload,
   ReportSnapshotExportSection,
@@ -25,31 +25,52 @@ function objectId(value: string | undefined, message: string) {
   return new Types.ObjectId(value);
 }
 
+function assertCompanyScope(
+  actualCompanyId: string,
+  authorizedCompanyId: string,
+  lang?: string
+) {
+  assertOrThrow(
+    actualCompanyId === authorizedCompanyId,
+    403,
+    getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED
+  );
+}
+
 function getBlobToken(lang?: string): string {
-  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  const token = getBlobReadWriteToken();
   assertOrThrow(token, 503, getServerTexts(lang).REPORT_STORAGE_NOT_CONFIGURED);
   return token;
 }
 
-async function getTemplateForSession(id: string, session: AuthSession, lang?: string) {
+async function getTemplateForCompany(
+  id: string,
+  companyId: string,
+  lang?: string
+) {
   const t = getServerTexts(lang);
   const template = await ReportTemplate.findById(id);
   assertOrThrow(template, 404, t.REPORT_TEMPLATE_NOT_FOUND);
-  assertUserOwnsCompany(session, String(template.companyId), lang);
+  assertCompanyScope(String(template.companyId), companyId, lang);
   return template;
 }
 
-export async function createTemplate(input: TemplateInput, session: AuthSession, lang?: string) {
+export async function createTemplate(
+  input: TemplateInput,
+  actorId: string,
+  companyId: string,
+  lang?: string
+) {
   const t = getServerTexts(lang);
   assertOrThrow(input.name?.trim(), 400, t.ERR_REQUIRED_FIELD('name'));
   assertOrThrow(input.reportKey, 400, t.ERR_REQUIRED_FIELD('reportKey'));
   const externalDbId = objectId(input.externalDbId, t.ERR_EXTERNAL_DB_ID_INVALID);
-  await assertUserOwnsExternalDb(session, String(externalDbId), lang);
   const externalDb = (await ExternalDb.findById(externalDbId)
     .select('companyId')
     .lean()
     .exec()) as { companyId: Types.ObjectId } | null;
   assertOrThrow(externalDb, 404, t.REPORT_EXTERNAL_DB_NOT_FOUND);
+  assertCompanyScope(String(externalDb.companyId), companyId, lang);
   const duplicateName = await ReportTemplate.exists({
     companyId: externalDb.companyId,
     name: { $regex: `^${escapeRegex(input.name!.trim())}$`, $options: 'i' },
@@ -62,12 +83,11 @@ export async function createTemplate(input: TemplateInput, session: AuthSession,
     module: input.module?.trim() || 'reports',
     reportKey: input.reportKey,
     filters: input.filters ?? {},
-    createdBy: new Types.ObjectId(session.user.id),
+    createdBy: new Types.ObjectId(actorId),
   });
 }
 
-export async function listTemplates(session: AuthSession, companyId: string) {
-  assertUserOwnsCompany(session, companyId);
+export async function listTemplates(companyId: string) {
   return ReportTemplate.find({ companyId })
     .select('-visibleColumns')
     .sort({ updatedAt: -1 })
@@ -75,19 +95,22 @@ export async function listTemplates(session: AuthSession, companyId: string) {
     .exec();
 }
 
-export async function getTemplate(id: string, session: AuthSession, lang?: string) {
-  return getTemplateForSession(id, session, lang);
+export async function getTemplate(
+  id: string,
+  companyId: string,
+  lang?: string
+) {
+  return getTemplateForCompany(id, companyId, lang);
 }
 
 export async function updateTemplate(
   id: string,
   input: TemplateInput,
-  session: AuthSession,
+  companyId: string,
   lang?: string
 ) {
-  const template = await getTemplateForSession(id, session, lang);
+  const template = await getTemplateForCompany(id, companyId, lang);
   if (input.externalDbId && input.externalDbId !== String(template.externalDbId)) {
-    await assertUserOwnsExternalDb(session, input.externalDbId, lang);
     const externalDb = (await ExternalDb.findById(input.externalDbId)
       .select('companyId')
       .lean()
@@ -97,6 +120,7 @@ export async function updateTemplate(
       403,
       getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED
     );
+    assertCompanyScope(String(externalDb.companyId), companyId, lang);
     template.externalDbId = objectId(
       input.externalDbId,
       getServerTexts(lang).ERR_EXTERNAL_DB_ID_INVALID
@@ -109,8 +133,12 @@ export async function updateTemplate(
   return template.save();
 }
 
-export async function deleteTemplate(id: string, session: AuthSession, lang?: string) {
-  const template = await getTemplateForSession(id, session, lang);
+export async function deleteTemplate(
+  id: string,
+  companyId: string,
+  lang?: string
+) {
+  const template = await getTemplateForCompany(id, companyId, lang);
   const snapshots = await ReportSnapshot.find({ templateId: template._id }).select('fileUrl');
   for (const snapshot of snapshots) {
     if (snapshot.fileUrl) await del(snapshot.fileUrl, { token: getBlobToken(lang) });
@@ -126,7 +154,8 @@ export async function createSnapshot(
     exportSections?: ReportSnapshotExportSection[];
   },
   format: ReportTemplateSnapshotFormat,
-  session: AuthSession,
+  actorId: string,
+  authorizedCompanyId: string,
   lang?: string
 ) {
   const texts = getServerTexts(lang);
@@ -138,7 +167,13 @@ export async function createSnapshot(
   let visibleColumns: string[];
 
   if (input.templateId) {
-    const template = await getTemplateForSession(input.templateId, session, lang);
+    const template = await getTemplateForCompany(input.templateId, authorizedCompanyId, lang);
+    assertOrThrow(
+      (!input.externalDbId || input.externalDbId === String(template.externalDbId)) &&
+        (!input.reportKey || input.reportKey === template.reportKey),
+      400,
+      texts.AUTHORIZATION_INVALID_INPUT
+    );
     companyId = template.companyId;
     reportKey = template.reportKey;
     externalDbId = template.externalDbId;
@@ -149,7 +184,6 @@ export async function createSnapshot(
     const requestedReportKey = input.reportKey?.trim();
     assertOrThrow(requestedReportKey, 400, texts.ERR_REQUIRED_FIELD('reportKey'));
     externalDbId = objectId(input.externalDbId, texts.ERR_EXTERNAL_DB_ID_INVALID);
-    await assertUserOwnsExternalDb(session, String(externalDbId), lang);
     const externalDb = (await ExternalDb.findById(externalDbId)
       .select('companyId')
       .lean()
@@ -157,6 +191,7 @@ export async function createSnapshot(
       companyId: Types.ObjectId;
     } | null;
     assertOrThrow(externalDb, 404, texts.REPORT_EXTERNAL_DB_NOT_FOUND);
+    assertCompanyScope(String(externalDb.companyId), authorizedCompanyId, lang);
     companyId = externalDb.companyId;
     reportKey = requestedReportKey;
     reportName = input.reportName?.trim() || reportKey;
@@ -168,7 +203,7 @@ export async function createSnapshot(
   return ReportSnapshot.create({
     companyId,
     ...(input.templateId ? { templateId: new Types.ObjectId(input.templateId) } : {}),
-    requestedBy: new Types.ObjectId(session.user.id),
+    requestedBy: new Types.ObjectId(actorId),
     reportKey,
     externalDbId,
     reportName,
@@ -313,8 +348,7 @@ export function snapshotResponse(
   };
 }
 
-export async function listSnapshots(session: AuthSession, companyId: string) {
-  assertUserOwnsCompany(session, companyId);
+export async function listSnapshots(companyId: string) {
   const snapshots = await ReportSnapshot.find({ companyId })
     .select('-fileUrl -blobPathname -exportRows -exportColumns -exportSections')
     .sort({ createdAt: -1 })
@@ -323,21 +357,33 @@ export async function listSnapshots(session: AuthSession, companyId: string) {
   return snapshots.map(snapshotResponse);
 }
 
-export async function getSnapshot(id: string, session: AuthSession, lang?: string) {
+export async function getSnapshot(
+  id: string,
+  companyId: string,
+  lang?: string
+) {
   const snapshot = await ReportSnapshot.findById(id);
   assertOrThrow(snapshot, 404, getServerTexts(lang).REPORT_SNAPSHOT_NOT_FOUND);
-  assertUserOwnsCompany(session, String(snapshot.companyId), lang);
+  assertCompanyScope(String(snapshot.companyId), companyId, lang);
   return snapshot;
 }
 
-export async function deleteSnapshot(id: string, session: AuthSession, lang?: string) {
-  const snapshot = await getSnapshot(id, session, lang);
+export async function deleteSnapshot(
+  id: string,
+  companyId: string,
+  lang?: string
+) {
+  const snapshot = await getSnapshot(id, companyId, lang);
   if (snapshot.fileUrl) await del(snapshot.fileUrl, { token: getBlobToken(lang) });
   await snapshot.deleteOne();
 }
 
-export async function getSnapshotFile(id: string, session: AuthSession, lang?: string) {
-  const snapshot = await getSnapshot(id, session, lang);
+export async function getSnapshotFile(
+  id: string,
+  companyId: string,
+  lang?: string
+) {
+  const snapshot = await getSnapshot(id, companyId, lang);
   const texts = getServerTexts(lang);
   assertOrThrow(
     snapshot.status === 'completed' && (snapshot.blobPathname || snapshot.fileUrl),
@@ -350,7 +396,7 @@ export async function getSnapshotFile(id: string, session: AuthSession, lang?: s
     access: 'private',
     token: getBlobToken(lang),
   }).catch(cause => {
-    throw Object.assign(new Error(texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED), { status: 502, cause });
+    throw new AppError(texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED, 502, { cause });
   });
   assertOrThrow(blob?.statusCode === 200, 502, texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED);
   return {

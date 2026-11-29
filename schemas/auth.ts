@@ -28,4 +28,13 @@ export const authSchemas = {
   resendVerification: { body: z.object({ email: emailSchema }) },
   forgotPassword: { body: z.object({ email: emailSchema }) },
   resetPassword: { body: z.object({ token: tokenInput, password: passwordInput }) },
+  changePassword: {
+    body: z.object({
+      currentPassword: z.string().min(1).max(1024),
+      newPassword: passwordInput,
+    }),
+  },
+  updateAccountName: {
+    body: z.object({ name: textSchema(200) }),
+  },
 };

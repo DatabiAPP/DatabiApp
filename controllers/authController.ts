@@ -117,7 +117,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof authSchemas.register>(req);
 
   // Sin cookie de sesión: la cuenta queda pendiente hasta confirmar el correo.
-  const result = await authService.registerUserAccount(body);
+  const result = await authService.registerUserAccount(body, res.locals?.lang);
   res.status(201).json(result);
 });
 
@@ -157,7 +157,7 @@ export const resendVerification = asyncHandler(async (req: Request, res: Respons
   const t = getServerTexts(res.locals?.lang);
   const { body } = getValidated<typeof authSchemas.resendVerification>(req);
   const startedAt = Date.now();
-  await emailVerificationService.resendVerificationEmail(body.email);
+  await emailVerificationService.resendVerificationEmail(body.email, res.locals?.lang);
   await padResponseTime(startedAt);
   res.json({ ok: true, message: t.AUTH_VERIFICATION_RESENT });
 });
@@ -168,7 +168,7 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response) =
   const t = getServerTexts(res.locals?.lang);
   const { body } = getValidated<typeof authSchemas.forgotPassword>(req);
   const startedAt = Date.now();
-  await passwordResetService.requestPasswordReset(body.email);
+  await passwordResetService.requestPasswordReset(body.email, res.locals?.lang);
   await padResponseTime(startedAt);
   res.json({ ok: true, message: t.AUTH_RESET_REQUESTED });
 });
@@ -178,6 +178,34 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response) =
 export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof authSchemas.resetPassword>(req);
   await passwordResetService.resetPassword(body.token, body.password, res.locals?.lang);
+  res.json({ ok: true });
+});
+
+export const getAccount = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.authSession?.user.id;
+  assertOrThrow(userId, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
+  res.json(await authService.getAccountOverview(userId, res.locals?.lang));
+});
+
+export const updateAccountName = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.authSession?.user.id;
+  assertOrThrow(userId, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
+  const { body } = getValidated<typeof authSchemas.updateAccountName>(req);
+  await authService.updateAccountName(userId, body.name, res.locals?.lang);
+  res.json(await authService.getAccountOverview(userId, res.locals?.lang));
+});
+
+export const changePassword = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.authSession?.user.id;
+  assertOrThrow(userId, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
+  const { body } = getValidated<typeof authSchemas.changePassword>(req);
+  await passwordResetService.changePassword(
+    userId,
+    body.currentPassword,
+    body.newPassword,
+    res.locals?.lang
+  );
+  clearSessionCookie(res, req);
   res.json({ ok: true });
 });
 

@@ -168,10 +168,29 @@ test('ids: solo ObjectId de 24 hex como string; un objeto, un array o un operado
   rejects(companySchemas.byIds.body, { ids: { $in: [VALID_ID] } });
 });
 
-test('empresas: mapeo explícito, solo el nombre; dataDbName y demás se descartan', () => {
-  const data: any = accepts(companySchemas.create.body, { name: 'Acme', dataDbName: 'otro-tenant', businesses: [{}], _id: 'x' });
-  assert.deepEqual(data, { name: 'Acme' });
-  rejects(companySchemas.create.body, { name: OPERATOR });
+test('empresas: valida el perfil inicial y descarta campos fuera del contrato', () => {
+  const business = {
+    name: 'Acme Comercio',
+    companyType: 'juridica',
+    phone: '22223333',
+    idNumber: '31011234',
+    economicActivity: 'Comercio',
+    geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+  };
+  const data = accepts(companySchemas.create.body, {
+    name: 'Grupo Acme',
+    business,
+    dataDbName: 'otro-tenant',
+    businesses: [{}],
+    _id: 'x',
+  });
+  assert.deepEqual(data, { name: 'Grupo Acme', business });
+  rejects(companySchemas.create.body, { name: OPERATOR, business });
+  rejects(companySchemas.create.body, { name: 'Grupo Acme' });
+  rejects(companySchemas.create.body, {
+    name: 'Grupo Acme',
+    business: { ...business, idNumber: 'id-inválido' },
+  });
   rejects(companySchemas.update.body, {});
 });
 

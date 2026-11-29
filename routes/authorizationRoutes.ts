@@ -11,14 +11,20 @@ router.use(requireAuth);
 router.get('/platform-capabilities', controller.getPlatformCapabilities);
 router.get('/permissions', validateRequest(authorizationSchemas.companyId), controller.getCompanyPermissions);
 
-router.get('/policy', controller.getPolicy);
+router.get(
+  '/policy',
+  requirePlatformCapability('memberships:manage:any_company'),
+  controller.getPolicy
+);
 router.put(
   '/policy',
+  requirePlatformCapability('memberships:manage:any_company'),
   validateRequest(authorizationSchemas.updatePolicy),
   controller.updatePolicy
 );
 router.post(
   '/policy/:revision/restore',
+  requirePlatformCapability('memberships:manage:any_company'),
   validateRequest(authorizationSchemas.restorePolicy),
   controller.restorePolicy
 );

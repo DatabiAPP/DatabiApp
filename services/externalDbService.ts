@@ -1,12 +1,14 @@
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import mongoose from 'mongoose';
+import type { z } from 'zod';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import {
+  type DataSourceDetailResponse,
+  type SyncRunSummary,
   type IExternalDb,
-  type ITable,
   type TypeOfOrigin,
   type LogicalRuleExpression,
   defaultTablesByExternalDb,
@@ -19,9 +21,23 @@ import SyncLockManager from '../utils/syncLockManager.js';
 import DeletionQueue from '../utils/deletionQueue.js';
 import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
+import { createSyncRun } from './syncRunService.js';
+import { recordDataSourceConfigurationUpdate } from './dataSourceActivityService.js';
+import { serializeExternalDb } from '../utils/externalDbResponse.js';
+import type { externalDbSchemas, tableSchema } from '../schemas/externalDb.js';
 
-type ExternalDbPayload = Partial<IExternalDb>;
-type TablePayload = Partial<ITable>;
+type ExternalDbCreateFields = Omit<z.output<typeof externalDbSchemas.create.body>, 'companyId'>;
+type ExternalDbCreate = Pick<ExternalDbCreateFields, 'name' | 'endpointUrl'> &
+  Partial<Omit<ExternalDbCreateFields, 'name' | 'endpointUrl'>>;
+type TableFields = z.output<typeof tableSchema>;
+type TableParamFields = NonNullable<TableFields['params']>[number];
+type TableParamInput = Pick<TableParamFields, 'name' | 'type'> &
+  Partial<Omit<TableParamFields, 'name' | 'type'>>;
+type TableCreate = Pick<TableFields, 'name'> & TableUpdate;
+type ExternalDbUpdate = Partial<z.output<typeof externalDbSchemas.update.body>>;
+type TableUpdate = Partial<Omit<z.output<typeof externalDbSchemas.updateTable.body>, 'params'>> & {
+  params?: TableParamInput[];
+};
 
 // Convertir id a ObjectId; rechaza formatos inválidos con 400 en vez de dejar
 // que el BSONError se propague como un 500 sin contexto.
@@ -96,31 +112,62 @@ async function atomicTableUpdate(
 // CRUD ExternalDb ---------------------------------------------
 
 export const getExternalDbById = async (id: string) => {
-  return getExternalDbOrThrow(id);
+  return serializeExternalDb(await getExternalDbOrThrow(id));
 };
 
 export const createExternalDb = async (
-  payload: ExternalDbPayload,
+  { tables: _tables, ...configuration }: ExternalDbCreate & {
+    companyId: string | Types.ObjectId;
+    tables?: never;
+  },
   session?: mongoose.ClientSession
 ) => {
-  const { tables, ...clean } = payload;
-
-  // No crear tablas aquí — eso se hace explícitamente con addTable.
   if (session) {
-    const [created] = await ExternalDb.create([clean], { session });
+    const [created] = await ExternalDb.create([configuration], { session });
     return created;
   }
-  return await new ExternalDb(clean).save();
+  return await new ExternalDb(configuration).save();
 };
 
-export const updateExternalDb = async (id: string, updates: ExternalDbPayload) => {
-  const updated = await ExternalDb.findByIdAndUpdate(id, updates, {
-    new: true,
-    runValidators: true,
-  }).exec();
+export const updateExternalDb = async (
+  id: string,
+  updates: ExternalDbUpdate,
+  updatedBy?: string
+) => {
+  const session = await mongoose.startSession();
+  assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
+  let updated: IExternalDb | null = null;
+  try {
+    await session.withTransaction(async () => {
+      const existing = await ExternalDb.findById(oid(id)).session(session).exec();
+      assertOrThrow(existing, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+      const previous = existing.toObject() as Record<string, unknown>;
+      const changedFields = Object.entries(updates)
+        .filter(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value))
+        .map(([key]) => key);
+
+      updated = await ExternalDb.findByIdAndUpdate(id, updates, {
+        new: true,
+        runValidators: true,
+        session,
+      }).exec();
+      assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+      if (changedFields.length > 0) {
+        await recordDataSourceConfigurationUpdate({
+          externalDbId: String(updated._id),
+          companyId: String(updated.companyId),
+          changedFields,
+          ...(updatedBy ? { executedBy: updatedBy } : {}),
+          session,
+        });
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
 
   assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
-  return updated;
+  return serializeExternalDb(updated);
 };
 
 export const deleteExternalDb = async (id: string) => {
@@ -141,10 +188,9 @@ export const deleteExternalDb = async (id: string) => {
   return db;
 };
 
-export interface DeleteResult {
-  queued: boolean;
-  deleted?: IExternalDb;
-}
+type DeleteResult =
+  | { queued: true }
+  | { queued: false; deleted: DataSourceDetailResponse };
 
 export const requestDeleteExternalDb = async (id: string): Promise<DeleteResult> => {
   const lockManager = SyncLockManager.getInstance();
@@ -155,7 +201,7 @@ export const requestDeleteExternalDb = async (id: string): Promise<DeleteResult>
     return { queued: true };
   }
 
-  const deleted = await deleteExternalDb(id);
+  const deleted = serializeExternalDb(await deleteExternalDb(id));
   return { queued: false, deleted };
 };
 
@@ -164,7 +210,7 @@ export const requestDeleteExternalDb = async (id: string): Promise<DeleteResult>
 // Crear tabla
 export const addTableToExternalDb = async (
   externalDbId: string,
-  table: ITable,
+  table: TableCreate,
   session?: mongoose.ClientSession
 ) => {
   const query = ExternalDb.findById(oid(externalDbId)).select('typeOfOrigin');
@@ -195,7 +241,7 @@ export const addTableToExternalDb = async (
 export const updateTableToExternalDb = async (
   externalDbId: string,
   tableName: string,
-  updates: TablePayload
+  updates: TableUpdate
 ) => {
   // Si el payload incluye cambios en params, validar uniqueKey
   if (updates.params) {
@@ -206,8 +252,7 @@ export const updateTableToExternalDb = async (
       assertOrThrow(definition, 400, getServerTexts().ERR_TABLE_NOT_FOUND(tableName));
       updates = { ...updates, params: definition.fields };
     }
-    const temp: ITable = { name: tableName, params: updates.params } as ITable;
-    validateAndGetUniqueKey(temp);
+    validateAndGetUniqueKey({ name: tableName, params: updates.params });
   }
 
   // No permite cambiar el name
@@ -233,9 +278,9 @@ export const removeTableFromExternalDb = async (externalDbId: string, tableName:
 // Upsert incremental por lote: crea o actualiza (por `name`) solo las tablas
 // recibidas, sin tocar el resto del array `tables`. Reutiliza las mismas
 // operaciones atómicas por tabla que usan add/updateTableToExternalDb.
-export const upsertTablesBatch = async (externalDbId: string, tables: ITable[]) => {
+export const upsertTablesBatch = async (externalDbId: string, tables: TableCreate[]) => {
   const db = await getExternalDbOrThrow(externalDbId);
-  const existingNames = new Set(db.tables.map((t: ITable) => t.name));
+  const existingNames = new Set(db.tables.map(table => table.name));
 
   let updated: IExternalDb | null = null;
   for (const table of tables) {
@@ -248,22 +293,21 @@ export const upsertTablesBatch = async (externalDbId: string, tables: ITable[]) 
 };
 
 // Crear base externa con tablas en una sola operación atómica
-export const createExternalDbWithTables = async (payload: ExternalDbPayload, companyId: string) => {
-  const { tables } = payload;
-
+export const createExternalDbWithTables = async (
+  { tables, ...configuration }: ExternalDbCreate & { tables?: TableCreate[] },
+  companyId: string,
+  requestedBy?: string
+): Promise<DataSourceDetailResponse & { sync: SyncRunSummary; syncRunId: string }> => {
   // Incluir companyId en el documento para que sync y lecturas puedan
   // enrutar a la BD correcta del tenant desde el primer momento.
-  // Convertir string → ObjectId porque IExternalDb.companyId es Types.ObjectId.
-  const payloadWithOwner: ExternalDbPayload = { ...payload, companyId: oid(companyId) };
+  const payloadWithOwner = { ...configuration, companyId: oid(companyId) };
 
   const session = await mongoose.startSession();
   const t = getServerTexts();
   assertOrThrow(session, 503, t.ERR_SESSION_FAILED);
 
   try {
-    let createdDb: IExternalDb | null = null;
-
-    await session.withTransaction(async () => {
+    const persistedDb = await session.withTransaction(async () => {
       // Paso 1: Crear la base externa sin tablas (con companyId)
       const newDb = await createExternalDb(payloadWithOwner, session);
       assertOrThrow(newDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
@@ -285,24 +329,42 @@ export const createExternalDbWithTables = async (payload: ExternalDbPayload, com
       ).exec();
 
       // Obtener el documento final
-      createdDb = await ExternalDb.findById(newDb._id).session(session).exec();
+      const createdDb: IExternalDb | null = await ExternalDb.findById(newDb._id).session(session).exec();
+      assertOrThrow(createdDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
+      return createdDb;
     });
 
-    await syncSingleDB(createdDb as unknown as IExternalDb).catch(err => {
+    const syncRun = await createSyncRun({
+      externalDbId: String(persistedDb._id),
+      companyId,
+      tableNames: persistedDb.tables.map(table => table.name),
+      trigger: 'initial',
+      ...(requestedBy ? { requestedBy } : {}),
+    });
+
+    void syncSingleDB(persistedDb, {
+      runId: syncRun.id,
+      companyId,
+      trigger: 'initial',
+      ...(requestedBy ? { requestedBy } : {}),
+    }).catch(err => {
       console.error(
-        `[createExternalDbWithTables] Error en sync inicial de "${
-          (createdDb as IExternalDb | null)?.name
-        }":`,
+        `[createExternalDbWithTables] Error en sync inicial de "${persistedDb.name}":`,
         err
       );
     });
 
     // Crear VirtualParams por defecto para las tablas que los tengan definidos.
-    autoCreateDefaultVirtualParams(createdDb as unknown as IExternalDb).catch(err => {
+    autoCreateDefaultVirtualParams(persistedDb).catch(err => {
       console.warn('[createExternalDbWithTables] Error creando VirtualParams por defecto:', err);
     });
 
-    return createdDb;
+    return {
+      ...serializeExternalDb(persistedDb),
+      status: 'syncing',
+      sync: syncRun,
+      syncRunId: syncRun.id,
+    };
   } finally {
     session.endSession();
   }

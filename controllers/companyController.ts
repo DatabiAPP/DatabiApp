@@ -1,7 +1,8 @@
 import { type Request, type Response } from 'express';
 import * as companyService from '../services/companyService.js';
 import { asyncHandler } from '../utils/errorHandlerUtils.js';
-import { getRequestSession } from '../utils/authorizationUtils.js';
+import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizationUtils.js';
+import * as authorizationService from '../services/authorizationService.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type companySchemas } from '../schemas/company.js';
 
@@ -9,15 +10,15 @@ import { type companySchemas } from '../schemas/company.js';
 // arma explícitamente lo que se escribe en MongoDB, sin pasar el body tal cual.
 
 export const getCompanyById = asyncHandler(async (req: Request, res: Response) => {
-  const { params } = getValidated<typeof companySchemas.byId>(req);
-  res.json(await companyService.getCompanyById(params.id));
+  getValidated<typeof companySchemas.byId>(req);
+  res.json(await companyService.getCompanyById(getAuthorizedCompanyId(res)));
 });
 
 export const createCompany = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof companySchemas.create>(req);
   const userId = getRequestSession(req).user.id;
   const newCompany = await companyService.createCompanyForOperator(
-    body.name,
+    body,
     userId,
     res.locals?.lang
   );
@@ -26,41 +27,45 @@ export const createCompany = asyncHandler(async (req: Request, res: Response) =>
 
 export const getCompaniesByIds = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof companySchemas.byIds>(req);
-  // Solo se devuelven las empresas del usuario: pedir ids ajenos no revela nada.
-  const owned = new Set(getRequestSession(req).user.companyIds.map(String));
+  const owned = new Set(await authorizationService.getCompanyIdsForUser(getRequestSession(req).user.id));
   const companies = await companyService.getCompaniesByIds(body.ids.filter(id => owned.has(id)));
   res.json(companies);
 });
 
 export const updateCompany = asyncHandler(async (req: Request, res: Response) => {
-  const { params, body } = getValidated<typeof companySchemas.update>(req);
+  const { body } = getValidated<typeof companySchemas.update>(req);
   // Solo el nombre es editable: la identidad, el tenant (dataDbName) y las relaciones no se tocan.
-  res.json(await companyService.updateCompany(params.id, { name: body.name }));
+  res.json(await companyService.updateCompany(getAuthorizedCompanyId(res), { name: body.name }));
+});
+
+export const updateCompanyProfile = asyncHandler(async (req: Request, res: Response) => {
+  const { params, body } = getValidated<typeof companySchemas.updateProfile>(req);
+  res.json(await companyService.updateCompanyProfile(params.id, body, res.locals?.lang));
 });
 
 export const deleteCompany = asyncHandler(async (req: Request, res: Response) => {
-  const { params } = getValidated<typeof companySchemas.byId>(req);
+  getValidated<typeof companySchemas.byId>(req);
   const userId = getRequestSession(req).user.id;
-  res.json(await companyService.deleteCompany(params.id, userId, res.locals?.lang));
+  res.json(await companyService.deleteCompany(getAuthorizedCompanyId(res), userId, res.locals?.lang));
 });
 
 export const addBusinessToCompany = asyncHandler(async (req: Request, res: Response) => {
-  const { params, body } = getValidated<typeof companySchemas.addBusiness>(req);
-  res.json(await companyService.createBusinessInCompany(params.companyId, body.name));
+  const { body } = getValidated<typeof companySchemas.addBusiness>(req);
+  res.json(await companyService.createBusinessInCompany(getAuthorizedCompanyId(res), body.name));
 });
 
 export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof companySchemas.removeBusiness>(req);
-  res.json(await companyService.removeBusinessFromCompany(params.companyId, params.businessId));
+  res.json(await companyService.removeBusinessFromCompany(getAuthorizedCompanyId(res), params.businessId));
 });
 
 export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {
-  const { params } = getValidated<typeof companySchemas.byCompanyId>(req);
+  getValidated<typeof companySchemas.byCompanyId>(req);
   const userId = getRequestSession(req).user.id;
-  res.json(await companyService.getExternalDbSourcesForCompany(params.companyId, userId));
+  res.json(await companyService.getExternalDbSourcesForCompany(getAuthorizedCompanyId(res), userId));
 });
 
 export const getBusinessesForCompany = asyncHandler(async (req: Request, res: Response) => {
-  const { params } = getValidated<typeof companySchemas.byCompanyId>(req);
-  res.json(await companyService.getBusinessesByCompanyId(params.companyId));
+  getValidated<typeof companySchemas.byCompanyId>(req);
+  res.json(await companyService.getBusinessesByCompanyId(getAuthorizedCompanyId(res)));
 });

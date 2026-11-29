@@ -3,8 +3,12 @@ import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type authorizationSchemas } from '../schemas/authorization.js';
-import { issueVerificationEmail } from '../services/emailVerificationService.js';
+import {
+  issueCompanyUserInvitation,
+  issueVerificationEmail,
+} from '../services/emailVerificationService.js';
 import * as authorizationService from '../services/authorizationService.js';
+import { companyAuthorizationFacade } from '../services/companyAuthorizationFacade.js';
 import * as userService from '../services/userService.js';
 import { isMailConfigured } from '../utils/mailer.js';
 
@@ -22,11 +26,11 @@ export const getCompanyPermissions = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
   res.json(
-    await authorizationService.getEffectivePermissions(
-      actorId(req, res),
-      query.companyId,
-      res.locals?.lang
-    )
+    await companyAuthorizationFacade.getEffectivePermissions({
+      actorId: actorId(req, res),
+      companyId: query.companyId,
+      lang: res.locals?.lang,
+    })
   );
 });
 
@@ -87,13 +91,15 @@ export const listRoles = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.assignments>(req);
   const id = actorId(req, res);
-  await authorizationService.requireCompanyPermission(
-    id,
-    query.companyId,
-    'company_membership',
-    'read',
-    res.locals?.lang
-  );
+  await companyAuthorizationFacade.authorize({
+    actorId: id,
+    target: { kind: 'company', companyId: query.companyId },
+    requirement: {
+      kind: 'one',
+      permission: { resource: 'company_membership', action: 'read' },
+    },
+    lang: res.locals?.lang,
+  });
   const policy = await authorizationService.getPolicyResponse();
   res.json(policy.roles);
 });
@@ -102,14 +108,21 @@ export const listAssignments = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.assignments>(req);
   const id = actorId(req, res);
-  await authorizationService.requireCompanyPermission(
-    id,
-    query.companyId,
-    'company_membership',
-    'read',
-    res.locals?.lang
+  const authorizedCompany = await companyAuthorizationFacade.authorize({
+    actorId: id,
+    target: { kind: 'company', companyId: query.companyId },
+    requirement: {
+      kind: 'one',
+      permission: { resource: 'company_membership', action: 'read' },
+    },
+    lang: res.locals?.lang,
+  });
+  res.json(
+    await authorizationService.listCompanyAssignments(
+      authorizedCompany.companyId,
+      res.locals?.lang
+    )
   );
-  res.json(await authorizationService.listCompanyAssignments(query.companyId, res.locals?.lang));
 });
 
 export const setAssignment = asyncHandler(async (req, res) => {
@@ -193,7 +206,7 @@ export const createUser = asyncHandler(async (req, res) => {
     body.password,
     { emailVerified: !requireVerification }
   );
-  if (requireVerification) await issueVerificationEmail(String(user._id));
+  if (requireVerification) await issueVerificationEmail(String(user._id), res.locals?.lang);
   res.status(201).json({
     id: String(user._id),
     email: user.email,
@@ -209,21 +222,15 @@ export const createCompanyUser = asyncHandler(async (req, res) => {
   const requireVerification = process.env.ADMIN_USER_EMAIL_VERIFICATION_REQUIRED === 'true';
   assertOrThrow(requireVerification, 503, t.AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION);
   assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
-  const user = await authorizationService.createCompanyUser(
-    actorId(req, res),
-    body.companyId,
-    body.email,
-    body.name,
-    body.roleKey,
-    res.locals?.lang
-  );
-  await issueVerificationEmail(String(user._id));
-  res.status(201).json({
-    id: String(user._id),
-    email: user.email,
-    name: user.name,
-    emailVerified: false,
+  const invitation = await issueCompanyUserInvitation({
+    actorId: actorId(req, res),
+    companyId: body.companyId,
+    email: body.email,
+    name: body.name,
+    roleKey: body.roleKey,
+    lang: res.locals?.lang,
   });
+  res.status(202).json(invitation);
 });
 
 export const deleteUser = asyncHandler(async (req, res) => {

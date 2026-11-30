@@ -58,6 +58,8 @@ import {
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -148,6 +150,7 @@ import {
   type ReportPivotState,
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
+import { createReportAmountFormatter, reportNumberFormats } from './reportNumberFormat';
 import { filterComparisonRows } from '@/components/reports/reportComparisonUtils';
 import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
@@ -622,8 +625,8 @@ function ReportViewerContent({
     [getPivotRowDimensions, activeGroupBy, pivotRowMode]
   );
   const currencyFormatter = useMemo(
-    () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    []
+    () => createReportAmountFormatter(columnPreference.numberFormat),
+    [columnPreference.numberFormat]
   );
   const normalFilterParameters = useMemo(
     () => [
@@ -1289,6 +1292,7 @@ function ReportViewerContent({
           : visibleReportColumns
         ).map((column) => column.key),
         sections: exportSections,
+        numberFormat: columnPreference.numberFormat,
       });
       if (snapshotsScope.current !== templateScope) return;
       snapshotRevision.current += 1;
@@ -1496,7 +1500,8 @@ function ReportViewerContent({
         (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map(
           (column) => column.key
         ),
-        exportSections
+        exportSections,
+        columnPreference.numberFormat
       );
     } catch (requestError: unknown) {
       toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
@@ -1989,6 +1994,27 @@ function ReportViewerContent({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <ColumnSizingMenu labels={commonLabels} disabled={!visibleReportColumns.length} />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger
+                  className="gap-2 text-[13px]"
+                  disabled={columnPreference.numberFormatDisabled}
+                >
+                  {labels.numberFormat}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-56 text-[13px]">
+                  <DropdownMenuRadioGroup value={columnPreference.numberFormat}>
+                    {reportNumberFormats.map((format) => (
+                      <DropdownMenuRadioItem
+                        key={format}
+                        value={format}
+                        onSelect={() => void columnPreference.saveNumberFormat(format)}
+                      >
+                        {labels.numberFormats[format]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger className="gap-2 text-[13px]">
                   <Sigma className="size-4 stroke-[1.5]" />

@@ -20,7 +20,7 @@ export default function CentroDeAjustesPage() {
   const locale = getLocaleTexts();
   const pageConfig = locale.pages.configurationCenter;
   const cardsConfig = locale.configurationCenter;
-  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const { companyId, status: permissionsStatus, hasPermission } = useCompanyPermissions();
   const session = useAppSelector(state => state.auth.session);
   const userId = session?.user.id ?? null;
   const sessionKey = session?.expiresAt ?? null;
@@ -83,8 +83,9 @@ export default function CentroDeAjustesPage() {
     if (key === 'companyManagement') {
       return (
         hasPermission('company_settings', 'read') ||
+        hasPermission('company_settings', 'manage') ||
         (capabilities?.capabilities.includes('companies:create') ?? false) ||
-        (capabilities?.capabilities.includes('company_required_parameters:manage') ?? false)
+        Boolean(companyId && capabilities?.capabilities.includes('company_required_parameters:manage'))
       );
     }
     if (key === 'dataSources') {

@@ -17,6 +17,7 @@ import type { TableColumn } from '@/types/tableViewer';
 import {
   COSTA_RICA_COUNTRY_CODE,
   CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_CONTACT_EMAIL_PARAM,
   CUSTOMER_LOCATION_PARAM,
   CUSTOMER_TYPE_PARAM,
   TypeOfOriginEnum,
@@ -24,6 +25,8 @@ import {
   getSuggestedClientType,
   getTableAliasEntry,
   getTableValueAlias,
+  hasEmailFormat,
+  requiresEmailFormat,
   type VirtualParam,
 } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
@@ -115,7 +118,16 @@ function getCustomerInfoSection(item: GeneralInfoItem): CustomerInfoSectionKey {
     return 'identification';
   }
   if (
-    ['country', 'location', 'postalCode', 'Phone', 'Email', 'contact', 'observations'].includes(key)
+    [
+      'country',
+      'location',
+      'postalCode',
+      'Phone',
+      'Email',
+      CUSTOMER_CONTACT_EMAIL_PARAM,
+      'contact',
+      'observations',
+    ].includes(key)
   ) {
     return 'contact';
   }
@@ -695,6 +707,24 @@ export function RowDetailModal({
 
   const handleSave = async () => {
     if (!rowKey) return;
+
+    const emailErrors = Object.fromEntries(
+      Array.from(touchedParams)
+        .filter((name) => {
+          const value = paramValues[name];
+          return (
+            requiresEmailFormat(schemaTableName, name) &&
+            typeof value === 'string' &&
+            value.trim() !== '' &&
+            !hasEmailFormat(value.trim())
+          );
+        })
+        .map((name) => [name, editUi.emailInvalid])
+    );
+    if (Object.keys(emailErrors).length > 0) {
+      setFieldErrors((prev) => ({ ...prev, ...emailErrors }));
+      return;
+    }
 
     setSaving(true);
     try {

@@ -1,5 +1,6 @@
 import { VIEW_PREFERENCES_PATH } from '@/config/api';
 import { apiFetch } from './apiClient';
+import type { ReportNumberFormat } from '@/components/reports/reportNumberFormat';
 
 export type ViewPreferenceType = 'table' | 'report';
 
@@ -7,6 +8,7 @@ export interface ViewPreference {
   viewType: ViewPreferenceType;
   viewKey: string;
   hiddenColumnKeys: string[];
+  numberFormat?: ReportNumberFormat;
   updatedAt?: string;
 }
 
@@ -26,17 +28,34 @@ export async function getViewPreference(
   return apiFetch<ViewPreference>(getPreferencePath(viewType, externalDbId, viewKey), { signal });
 }
 
-export async function saveViewPreference(
+async function updateViewPreference(
+  viewType: ViewPreferenceType,
+  externalDbId: string,
+  viewKey: string,
+  update: { hiddenColumnKeys: string[] } | { numberFormat: ReportNumberFormat }
+) {
+  return apiFetch<ViewPreference>(getPreferencePath(viewType, externalDbId, viewKey), {
+    method: 'PUT',
+    body: JSON.stringify(update),
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+export function saveViewPreference(
   viewType: ViewPreferenceType,
   externalDbId: string,
   viewKey: string,
   hiddenColumnKeys: string[]
 ) {
-  return apiFetch<ViewPreference>(getPreferencePath(viewType, externalDbId, viewKey), {
-    method: 'PUT',
-    body: JSON.stringify({ hiddenColumnKeys }),
-    headers: { 'Content-Type': 'application/json' },
-  });
+  return updateViewPreference(viewType, externalDbId, viewKey, { hiddenColumnKeys });
+}
+
+export function saveReportNumberFormat(
+  externalDbId: string,
+  viewKey: string,
+  numberFormat: ReportNumberFormat
+) {
+  return updateViewPreference('report', externalDbId, viewKey, { numberFormat });
 }
 
 export async function resetViewPreference(

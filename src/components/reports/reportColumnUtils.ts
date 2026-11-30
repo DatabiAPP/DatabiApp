@@ -100,7 +100,7 @@ export function buildPivotReport(
   subtotalLabel: string,
   aggregation: ReportPivotAggregation,
   includeSubtotals: boolean,
-  currencyFormatter: Intl.NumberFormat
+  currencyFormatter: ReportAmountFormatter
 ): { columns: TableColumn[]; rows: Record<string, unknown>[] } {
   const dimensions = rowDimensions
     .filter((dimension) => dimension.key !== pivot.key)
@@ -152,7 +152,7 @@ export function buildPivotReport(
             : aggregation === 'count'
               ? cellValue == null
                 ? '-'
-                : currencyFormatter.format(Number(cellValue))
+                : formatReportAmount(Number(cellValue), currencyFormatter)
               : formatMonetaryValue(cellValue, currencyFormatter, row),
       }))
     ),
@@ -265,7 +265,7 @@ interface ComparisonColumnLabels {
 /** Formatea un importe con el simbolo de su fila; no cambia su moneda ni su magnitud. */
 function formatMonetaryValue(
   value: unknown,
-  currencyFormatter: Intl.NumberFormat,
+  currencyFormatter: ReportAmountFormatter,
   row: Record<string, unknown>
 ): string {
   if (value == null) {
@@ -276,7 +276,7 @@ function formatMonetaryValue(
   const numericValue = Number(value);
   if (!Number.isFinite(numericValue)) return row.homeCurrencySummary === true
     ? getLocaleTexts().pages.clientReports.unavailableAmount : '-';
-  return `${getCurrencySymbol(row.currency)}${currencyFormatter.format(numericValue)}`;
+  return formatReportAmount(numericValue, currencyFormatter, getCurrencySymbol(row.currency));
 }
 
 function formatAgingInvoiceNumbers(value: unknown): string {
@@ -297,7 +297,7 @@ function formatAgingInvoiceNumbers(value: unknown): string {
 export function buildReportColumns(
   selectedReport: ClientReportDefinition | undefined,
   groupBy: ReportSortState[],
-  currencyFormatter: Intl.NumberFormat,
+  currencyFormatter: ReportAmountFormatter,
   currencyAware = false
 ): TableColumn[] {
   const groupingOptions = selectedReport?.parameters ?? [];
@@ -363,7 +363,7 @@ export function buildComparisonColumns(
   selectedReport: ClientReportDefinition | undefined,
   comparison: ReportComparisonResponse | null,
   labels: ComparisonColumnLabels,
-  currencyFormatter: Intl.NumberFormat,
+  currencyFormatter: ReportAmountFormatter,
   activeComparisonYear?: number,
   requestedYears?: number[]
 ): TableColumn[] {
@@ -505,3 +505,4 @@ export function buildMultiComparisonResponse(
 
   return { periods: first.periods, data: [...rows.values()] };
 }
+import { formatReportAmount, type ReportAmountFormatter } from './reportNumberFormat';

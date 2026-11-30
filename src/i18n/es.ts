@@ -107,7 +107,7 @@ export const es = {
     {
       key: 'companyManagement',
       title: 'Gestión de empresas',
-      description: 'Consulta o actualiza los datos de la empresa activa.',
+      description: 'Configura la empresa seleccionada arriba a la derecha.',
       actionLabel: 'Gestionar empresa',
     },
     {
@@ -166,6 +166,11 @@ export const es = {
   pages: {
     companySwitcher: {
       activeCompany: 'Empresa activa',
+      chooseCompany: 'Seleccionar empresa',
+      chooseCompanyDescription: 'Busca por nombre y selecciona una empresa a la que tengas acceso.',
+      searchCompany: 'Buscar empresa',
+      pagination: 'Paginación de empresas',
+      noMatchingCompanies: 'No se encontraron empresas.',
       loading: 'Cargando empresas...',
       noCompany: 'Sin empresa asignada',
       noCompanyContactAdmin: 'Sin empresa asignada. Contacta al administrador.',
@@ -262,7 +267,7 @@ export const es = {
       loadingProvinces: 'Cargando provincias…',
       loadingCanton: 'Cargando cantones…',
       loadingDistrict: 'Cargando distritos…',
-      companyRequired: 'Selecciona una empresa para continuar.',
+      companyRequired: 'Selecciona una empresa arriba a la derecha para continuar.',
       noCompanyYet: 'No tienes una empresa seleccionada. Puedes crear una para empezar.',
       accessDenied: 'No tienes permiso para consultar los datos de esta empresa.',
       loadError: 'No se pudieron cargar los datos de la empresa.',
@@ -277,9 +282,6 @@ export const es = {
         title: 'Parámetros obligatorios',
         description:
           'Elige qué parámetros deben completarse después de importar datos de QuickBooks. La regla aplica a toda la empresa y a esa tabla.',
-        targetCompany: 'Empresa',
-        loadingCompanies: 'Cargando empresas…',
-        noCompanies: 'No hay empresas disponibles para configurar.',
         selectAll: 'Seleccionar todos',
         deselectAll: 'Deseleccionar todos',
         staleParameters:
@@ -345,12 +347,16 @@ export const es = {
       userActions: 'Acciones',
       userCompanies: 'Empresas',
       currentUserCompanies: 'Empresas actuales',
+      currentUserCompaniesPagination: 'Paginación de empresas actuales',
       noUserCompanies: 'Sin empresa',
       manageUserCompanies: 'Gestionar empresas',
       loadingMemberships: 'Cargando empresas y permisos…',
       manageUserCompaniesDescription: (name: string) =>
         `Administra el acceso de ${name} a las empresas. Los cambios se guardan por separado y no eliminan la cuenta.`,
       availableUserCompanies: 'Empresas disponibles',
+      availableUserCompaniesPagination: 'Paginación de empresas disponibles',
+      availableUserCompaniesDescription:
+        'Empresas a las que puedes vincular a este usuario, aunque no aparezcan en tu selector de empresas.',
       noAvailableUserCompanies: 'No hay empresas disponibles para vincular.',
       addCompanyAccess: 'Vincular a empresa',
       removeCompanyAccess: 'Quitar acceso',
@@ -376,6 +382,26 @@ export const es = {
       selectRole: 'Seleccionar rol',
       changeRole: 'Cambiar rol',
       roleUpdated: 'Rol actualizado.',
+      createCompanyRole: 'Crear rol personalizado',
+      createCompanyRoleDescription:
+        'El nuevo rol estará disponible solo en esta empresa. Selecciona los permisos que podrá usar.',
+      companyRoleName: 'Nombre del rol',
+      delegablePermissions: 'Permisos delegables',
+      loadingDelegablePermissions: 'Cargando permisos delegables…',
+      noDelegablePermissions: 'No hay permisos delegables disponibles.',
+      delegablePermissionsLoadError: 'No se pudieron cargar los permisos delegables.',
+      companyRoleCreated: 'Rol personalizado creado.',
+      customCompanyRoles: 'Roles personalizados',
+      noCustomCompanyRoles: 'No hay roles personalizados en esta empresa.',
+      editCompanyRole: 'Editar rol personalizado',
+      editCompanyRoleDescription:
+        'Los cambios de permisos se aplicarán a todos los usuarios que tengan este rol en la empresa.',
+      companyRoleUpdated: 'Rol personalizado actualizado.',
+      deleteCompanyRole: 'Eliminar rol personalizado',
+      confirmCompanyRoleDeletion: (name: string) => `¿Eliminar el rol personalizado «${name}» de esta empresa?`,
+      companyRoleDeleted: 'Rol personalizado eliminado.',
+      companyRoleMembers: (count: number) => count === 1 ? '1 usuario asignado' : `${count} usuarios asignados`,
+      companyRoleInUse: 'Reasigna a los usuarios que tienen este rol antes de eliminarlo.',
       confirmCompanyMemberRemoval: (name: string, company: string) =>
         `¿Quitar el acceso de ${name} a ${company}? Su cuenta y sus accesos a otras empresas se conservarán.`,
       companyMemberAccessRemoved: (name: string, company: string) =>
@@ -825,6 +851,13 @@ export const es = {
       columnVisibilitySearchPlaceholder: 'Buscar columna',
       selectionSearchNoResults: 'No se encontraron opciones.',
       rowVisibilitySummary: 'Vista resumida',
+      numberFormat: 'Formato de cifras',
+      numberFormats: {
+        standard: 'Dos decimales',
+        whole: 'Sin decimales',
+        accounting: 'Negativos entre paréntesis',
+      },
+      numberFormatSaveError: 'No se pudo guardar el formato de cifras.',
       rowVisibilityDetailed: 'Vista detallada',
       groupingDisabledByPivot:
         'El modo “Total por columnas” no muestra dimensiones de fila. Cambia “Filas” a “Detalle” para usar estas agrupaciones.',
@@ -1022,6 +1055,8 @@ export const es = {
     dataViewer: {
       title: 'Listados generales',
       description: 'Consulta los datos importados de tus bases de datos externas',
+      loadingAccess: 'Comprobando acceso al visor de datos…',
+      accessDenied: 'No tienes permiso para consultar el visor de datos en esta empresa.',
       selectDb: 'Seleccione base de datos',
       selectTable: 'Seleccione tabla',
       selectFilters: 'Seleccione filtros',
@@ -1090,6 +1125,7 @@ export const es = {
         savePartialError: 'No se pudieron guardar: {params}',
         saveError: 'Error al guardar los parámetros',
         textPlaceholder: 'Ingresar valor...',
+        emailInvalid: 'Ingresa un correo electrónico válido, por ejemplo nombre@empresa.com',
         numContinuousPlaceholder: 'Ingresar número...',
         numDiscretePlaceholder: 'Ingresar valor entre 0 y {max}',
         categoryPlaceholder: 'Seleccionar categoría...',

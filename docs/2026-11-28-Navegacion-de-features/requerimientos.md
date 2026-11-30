@@ -11,9 +11,11 @@
 ## Features
 
 - **Seguimiento de sincronización:** [plan](../2026-11-28-Seguimiento-de-sincronizacion/plan.md) · [requerimientos](../2026-11-28-Seguimiento-de-sincronizacion/requerimientos.md) · [validación](../2026-11-28-Seguimiento-de-sincronizacion/validacion.md).
+- **Mensajes de WhatsApp:** [plan](../2026-11-29-Mensajes-de-WhatsApp/plan.md) · [requerimientos](../2026-11-29-Mensajes-de-WhatsApp/requerimientos.md) · [validación](../2026-11-29-Mensajes-de-WhatsApp/validacion.md).
 - **Acceso y empresa activa:** [plan](../2026-11-28-Acceso-y-empresas/plan.md) · [requerimientos](../2026-11-28-Acceso-y-empresas/requerimientos.md) · [validación](../2026-11-28-Acceso-y-empresas/validacion.md).
 - **Visor de datos y parámetros:** [plan](../2026-11-28-Visor-y-parametros/plan.md) · [requerimientos](../2026-11-28-Visor-y-parametros/requerimientos.md) · [validación](../2026-11-28-Visor-y-parametros/validacion.md).
 - **Reportes de clientes y pivote:** [plan](../2026-11-28-Reportes/plan.md) · [requerimientos](../2026-11-28-Reportes/requerimientos.md) · [validación](../2026-11-28-Reportes/validacion.md).
+- **Tipos de reportes:** [plan](../2026-11-29-Tipos-de-reportes/plan.md) · [requerimientos](../2026-11-29-Tipos-de-reportes/requerimientos.md) · [validación](../2026-11-29-Tipos-de-reportes/validacion.md).
 - **Plantillas, archivos y exportación:** [plan](../2026-11-28-Plantillas-y-exportacion/plan.md) · [requerimientos](../2026-11-28-Plantillas-y-exportacion/requerimientos.md) · [validación](../2026-11-28-Plantillas-y-exportacion/validacion.md).
 - **Despliegue protegido y entornos Preview:** [plan](../2026-11-28-Despliegue-y-proteccion/plan.md) · [requerimientos](../2026-11-28-Despliegue-y-proteccion/requerimientos.md) · [validación](../2026-11-28-Despliegue-y-proteccion/validacion.md).
 - **Entorno de desarrollo reproducible:** [plan](../2026-11-28-Entorno-de-desarrollo/plan.md) · [requerimientos](../2026-11-28-Entorno-de-desarrollo/requerimientos.md) · [validación](../2026-11-28-Entorno-de-desarrollo/validacion.md).

@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
   getCompanyAssignments,
   getCompanyRoles,
+  type CustomCompanyRole,
   type HierarchicalAuthorizationRole,
   removeCompanyAssignment,
   setCompanyAssignment,
@@ -12,6 +13,7 @@ import {
 import { ApiError } from '@/api/apiClient';
 import { getCompanies } from '@/api/companyService';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
+import CompanyCustomRolesTab from '@/components/companies/CompanyCustomRolesTab';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/ui/loading-state';
@@ -51,6 +53,8 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
     hasPermission,
   } = useCompanyPermissions();
   const [roles, setRoles] = useState<HierarchicalAuthorizationRole[]>([]);
+  const tabsId = useId();
+  const [activeTab, setActiveTab] = useState<'users' | 'customRoles'>('users');
   const [companyName, setCompanyName] = useState<string | null>(null);
   const [companyNameError, setCompanyNameError] = useState(false);
   const [assignments, setAssignments] = useState<CompanyRoleAssignment[]>([]);
@@ -62,8 +66,10 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
   const canReadUsers = hasPermission('company_membership', 'read');
   const canUpdateUsers = hasPermission('company_membership', 'update');
   const canDeleteUsers = hasPermission('company_membership', 'delete');
-  const actorRoleKey = assignments.find(assignment => assignment.userId === currentUserId)?.roleKey;
-  const actorRole = roles.find(role => role.key === actorRoleKey);
+  const actorAssignment = assignments.find(assignment => assignment.userId === currentUserId);
+  const actorRole = roles.find(role => role.key === actorAssignment?.roleKey);
+  const canAdministerCompanyRoles = canUpdateUsers && actorAssignment?.roleKey === 'admin';
+  const showCustomRoles = canAdministerCompanyRoles && activeTab === 'customRoles';
   const highestRoleLevel = Math.max(...roles.map(role => role.hierarchyLevel), 0);
   const isTopLevelRole = actorRole?.hierarchyLevel === highestRoleLevel && highestRoleLevel > 0;
   const canManageRole = (roleKey: string) => {
@@ -152,6 +158,12 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
         assignmentToRemove.name ?? assignmentToRemove.email ?? '',
         companyName ?? companyId
       ));
+      try {
+        await loadAssignments();
+      } catch {
+        setError(text.loadError);
+      }
+      return true;
     } catch (requestError: unknown) {
       setError(requestError instanceof ApiError ? requestError.message : text.saveError);
       return false;
@@ -159,12 +171,6 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
       setSavingUserId(null);
     }
 
-    try {
-      await loadAssignments();
-    } catch {
-      setError(text.loadError);
-    }
-    return true;
   };
 
   const topLevelMembersCount = assignments.filter(assignment =>
@@ -192,20 +198,54 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
           {error}
         </DismissibleNotice>
       ) : null}
-      <section className="grid w-full gap-3">
+      {canAdministerCompanyRoles ? (
+        <div role="tablist" aria-label={text.rolesTitle} className="flex flex-wrap gap-2 border-b">
+          {([
+            { key: 'users', label: text.assignedUsers },
+            { key: 'customRoles', label: text.customCompanyRoles },
+          ] as const).map(({ key, label }) => (
+            <button key={key} type="button" role="tab"
+              id={`${tabsId}-${key}`}
+              aria-controls={`${tabsId}-${key}-panel`}
+              aria-selected={activeTab === key}
+              tabIndex={activeTab === key ? 0 : -1}
+              className={`border-b-2 px-3 py-2 text-sm font-medium ${
+                activeTab === key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'
+              }`}
+              onClick={() => setActiveTab(key)}
+              onKeyDown={event => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const next = event.key === 'Home' ? 'users' : event.key === 'End' ? 'customRoles'
+                  : key === 'users' ? 'customRoles' : 'users';
+                setActiveTab(next);
+                document.getElementById(`${tabsId}-${next}`)?.focus();
+              }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <section
+        id={canAdministerCompanyRoles ? `${tabsId}-users-panel` : undefined}
+        role={canAdministerCompanyRoles ? 'tabpanel' : undefined}
+        aria-labelledby={canAdministerCompanyRoles ? `${tabsId}-users` : undefined}
+        hidden={showCustomRoles}
+        className={showCustomRoles ? 'hidden' : 'grid w-full gap-3'}
+      >
         <h2 className="text-lg font-semibold">{text.assignedUsers}</h2>
         {assignments.length === 0 ? <p className="text-sm text-muted-foreground">{text.noAssignments}</p> : null}
         {assignments.length > 0 ? (
             <Table
               containerClassName="w-full overflow-x-auto rounded-lg border bg-card"
-              className="h-auto min-w-[900px] text-sm"
+              className="h-auto min-w-[640px] text-sm"
             >
               <TableHeader className="bg-muted/50">
                 <TableRow>
-                  <TableHead className="h-11 w-[24%] px-4">{text.name}</TableHead>
-                  <TableHead className="h-11 w-[36%] px-4">{text.email}</TableHead>
-                  <TableHead className="h-11 w-[22%] px-4">{text.role}</TableHead>
-                  <TableHead className="h-11 w-[18%] px-4 text-right">
+                  <TableHead className="h-11 w-[27%] px-4">{text.name}</TableHead>
+                  <TableHead className="h-11 w-[40%] px-4">{text.email}</TableHead>
+                  <TableHead className="h-11 w-[20%] px-4">{text.role}</TableHead>
+                  <TableHead className="h-11 w-[13%] px-4 text-right">
                     <span className="sr-only">{text.userActions}</span>
                   </TableHead>
                 </TableRow>
@@ -281,6 +321,23 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
             </Table>
         ) : null}
       </section>
+
+      {canAdministerCompanyRoles ? (
+        <section id={`${tabsId}-customRoles-panel`} role="tabpanel"
+          aria-labelledby={`${tabsId}-customRoles`} hidden={!showCustomRoles}>
+          {showCustomRoles ? (
+            <CompanyCustomRolesTab
+              companyId={companyId}
+              roles={roles.filter((role): role is CustomCompanyRole => role.permissions !== undefined)}
+              assignments={assignments}
+              onSaved={role => setRoles(current => current.some(existing => existing.key === role.key)
+                ? current.map(existing => existing.key === role.key ? role : existing)
+                : [...current, role])}
+              onDeleted={roleKey => setRoles(current => current.filter(role => role.key !== roleKey))}
+            />
+          ) : null}
+        </section>
+      ) : null}
 
       <Dialog open={editing !== null} onOpenChange={open => {
         if (!open && savingUserId === null) {

@@ -19,6 +19,15 @@ const authSlice = createSlice({
     setSession(state, action: PayloadAction<AuthSession>) {
       state.session = action.payload;
     },
+    restoreSession(state, action: PayloadAction<{ session: AuthSession; selectedCompanyId: string | null }>) {
+      state.session = action.payload.session;
+      state.selectedCompanyId = action.payload.selectedCompanyId;
+    },
+    addSessionCompany(state, action: PayloadAction<{ userId: string; companyId: string }>) {
+      const { userId, companyId } = action.payload;
+      const user = state.session?.user;
+      if (user?.id === userId && !user.companyIds.includes(companyId)) user.companyIds.push(companyId);
+    },
     clearSession(state) {
       state.session = null;
       state.selectedCompanyId = null;
@@ -32,17 +41,13 @@ const authSlice = createSlice({
   },
 });
 
-export const { setSession, clearSession, setSelectedCompany, clearSelectedCompany } =
+export const { setSession, restoreSession, addSessionCompany, clearSession, setSelectedCompany, clearSelectedCompany } =
   authSlice.actions;
 
 export const selectSession = (state: RootState) => state.auth.session;
 export const selectIsAuthenticated = (state: RootState) => state.auth.session !== null;
 export const selectCurrentUser = (state: RootState) => state.auth.session?.user ?? null;
 
-// Si no hay una empresa explícitamente seleccionada (p. ej. justo después de
-// un refresh, antes de que corra useInitialSessionSync), se deriva directamente
-// de companyIds en la sesión. Así el dato "sobrevive" al refresh porque la
-// sesión se restaura desde la cookie HttpOnly.
 export const selectSelectedCompanyId = (state: RootState): string | null => {
   const { selectedCompanyId, session } = state.auth;
   if (selectedCompanyId) return selectedCompanyId;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Building2, LoaderCircle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CompanyProfileResponse, CompanySummary, PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
@@ -106,12 +106,11 @@ export default function GestionDeEmpresasPage() {
       : null;
   const canCreateCompany =
     currentCapabilityState?.capabilities.capabilities.includes('companies:create') ?? false;
-  const platformCapabilities = new Set(
-    currentCapabilityState?.capabilities.capabilities ?? []
-  );
   const canManageRequiredParameters =
     hasPermission('company_settings', 'manage') ||
-    platformCapabilities.has('company_required_parameters:manage');
+    (currentCapabilityState?.capabilities.capabilities.includes(
+      'company_required_parameters:manage'
+    ) ?? false);
   const capabilityError = currentCapabilityState?.error ?? false;
   const capabilitiesLoading = Boolean(userId && sessionKey && currentCapabilityState === null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -124,6 +123,7 @@ export default function GestionDeEmpresasPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'profile' | 'requiredParameters'>('profile');
+  const profileLoadController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setActiveTab('profile');
@@ -162,10 +162,12 @@ export default function GestionDeEmpresasPage() {
     }
 
     const controller = new AbortController();
+    profileLoadController.current = controller;
     setCompany(null);
     setFieldErrors({});
     setValidationAttempted(false);
     setSaveError(null);
+    setSaving(false);
     setLoading(true);
     setLoadError(null);
     getCompanyById(companyId, controller.signal)
@@ -199,7 +201,9 @@ export default function GestionDeEmpresasPage() {
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaveError(null);
-    if (!canUpdate || !companyId || saving) return;
+    const signal = profileLoadController.current?.signal;
+    if (!canUpdate || !companyId || !company || getEntityId(company) !== companyId ||
+      saving || !signal || signal.aborted) return;
     setValidationAttempted(true);
     const errors = validateCompanyBusinessProfile(business, text);
     setFieldErrors(errors);
@@ -217,15 +221,18 @@ export default function GestionDeEmpresasPage() {
         name: businessProfile.name,
         business: businessProfile,
       });
+      if (signal.aborted) return;
       setCompany(updated);
       setBusiness(getProfileValues(updated));
       setFieldErrors({});
       setValidationAttempted(false);
       toast.success(text.saved);
     } catch (requestError: unknown) {
-      setSaveError(requestError instanceof ApiError ? requestError.message : text.saveError);
+      if (!signal.aborted) {
+        setSaveError(requestError instanceof ApiError ? requestError.message : text.saveError);
+      }
     } finally {
-      setSaving(false);
+      if (!signal.aborted) setSaving(false);
     }
   };
 
@@ -254,15 +261,14 @@ export default function GestionDeEmpresasPage() {
   if (capabilitiesLoading) {
     return <CompanyManagementLoading />;
   }
-  if (!companyId && !canCreateCompany && !canManageRequiredParameters) {
+  if (!companyId && !canCreateCompany) {
     return <p className="p-6 text-sm text-muted-foreground">{text.companyRequired}</p>;
   }
   if (
     companyId &&
     (permissionsStatus === 'loading' ||
       permissionsStatus === 'idle' ||
-      (canRead && loading)) &&
-    !canManageRequiredParameters
+      (canRead && loading))
   ) {
     return <CompanyManagementLoading />;
   }
@@ -279,7 +285,9 @@ export default function GestionDeEmpresasPage() {
   }
 
   const hasBusiness = (company?.businesses?.length ?? 0) > 0;
-  const showCompanyProfile = Boolean(companyId && canRead && company && !loadError);
+  const showCompanyProfile = Boolean(
+    companyId && canRead && company && getEntityId(company) === companyId && !loadError
+  );
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4">
@@ -299,9 +307,7 @@ export default function GestionDeEmpresasPage() {
           <p role="alert" className="text-sm text-destructive">{companySwitcherText.capabilityLoadError}</p>
         ) : null}
         {loadError ? <p role="alert" className="text-sm text-destructive">{loadError}</p> : null}
-        {!companyId && canManageRequiredParameters ? (
-          <CompanyRequiredParametersTab canManageAnyCompany />
-        ) : !companyId ? (
+        {!companyId ? (
           <p className="text-sm text-muted-foreground">{text.noCompanyYet}</p>
         ) : (
           <>
@@ -344,9 +350,6 @@ export default function GestionDeEmpresasPage() {
               <CompanyRequiredParametersTab
                 key={companyId}
                 companyId={companyId}
-                canManageAnyCompany={platformCapabilities.has(
-                  'company_required_parameters:manage'
-                )}
               />
             ) : null}
 

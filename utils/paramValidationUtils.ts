@@ -1,4 +1,5 @@
 import type { VirtualParameterType } from '@ikxvxn/databi-sharedtypes';
+import { hasEmailFormat } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from './errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getParamValidator } from './paramValidators/ParamValidatorFactory.js';
@@ -55,6 +56,12 @@ export function isValidExcelCellValue(
   } catch {
     return false;
   }
+}
+
+/** Devuelve el correo sin espacios externos si tiene formato válido; si no, undefined. */
+export function normalizeEmailParamValue(value: string): string | undefined {
+  const email = value.trim();
+  return hasEmailFormat(email) ? email : undefined;
 }
 
 export { getParamValidator } from './paramValidators/ParamValidatorFactory.js';

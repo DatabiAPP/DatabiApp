@@ -5,6 +5,8 @@ export interface IAuthorizationRole extends Document {
   name: string;
   hierarchyLevel: number;
   active: boolean;
+  companyId?: Types.ObjectId;
+  permissions?: { resourceKey: string; actionKey: string }[];
   createdAt: Date;
 }
 
@@ -13,6 +15,11 @@ const AuthorizationRoleSchema = new Schema<IAuthorizationRole>({
   name: { type: String, required: true, trim: true },
   hierarchyLevel: { type: Number, required: true, min: 1 },
   active: { type: Boolean, default: true, required: true },
+  companyId: { type: Schema.Types.ObjectId, ref: 'Company', index: true },
+  permissions: {
+    type: [{ _id: false, resourceKey: String, actionKey: String }],
+    default: undefined,
+  },
   createdAt: { type: Date, default: Date.now, required: true },
 });
 
@@ -40,9 +47,11 @@ export interface IAuthorizationAssignmentAudit extends Document {
   actorId: Types.ObjectId;
   targetUserId: Types.ObjectId;
   companyId: Types.ObjectId;
-  action: 'assign' | 'change' | 'revoke';
+  action: 'assign' | 'change' | 'revoke' | 'sales_scope'; // Keep historical audit records readable.
   oldRoleKey?: string;
   newRoleKey?: string;
+  oldSalesScope?: { externalDbId: Types.ObjectId; salesRepId: string };
+  newSalesScope?: { externalDbId: Types.ObjectId; salesRepId: string };
   createdAt: Date;
 }
 
@@ -50,9 +59,11 @@ const AuthorizationAssignmentAuditSchema = new Schema<IAuthorizationAssignmentAu
   actorId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   targetUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
-  action: { type: String, enum: ['assign', 'change', 'revoke'], required: true },
+  action: { type: String, enum: ['assign', 'change', 'revoke', 'sales_scope'], required: true },
   oldRoleKey: { type: String },
   newRoleKey: { type: String },
+  oldSalesScope: { externalDbId: Schema.Types.ObjectId, salesRepId: String },
+  newSalesScope: { externalDbId: Schema.Types.ObjectId, salesRepId: String },
   createdAt: { type: Date, default: Date.now, required: true },
 });
 AuthorizationAssignmentAuditSchema.index({ companyId: 1, createdAt: -1 });

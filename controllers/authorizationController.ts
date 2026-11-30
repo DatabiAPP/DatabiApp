@@ -100,8 +100,34 @@ export const listRoles = asyncHandler(async (req, res) => {
     },
     lang: res.locals?.lang,
   });
-  const policy = await authorizationService.getPolicyResponse();
-  res.json(policy.roles);
+  res.json(await authorizationService.listCompanyRoles(query.companyId));
+});
+
+export const listDelegableCompanyPermissions = asyncHandler(async (req, res) => {
+  noStore(res);
+  const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
+  res.json(await authorizationService.listDelegableCompanyPermissions(actorId(req, res), query.companyId, res.locals.lang));
+});
+
+export const createCompanyRole = asyncHandler(async (req, res) => {
+  const { body } = getValidated<typeof authorizationSchemas.createCompanyRole>(req);
+  res.status(201).json(await authorizationService.createCompanyRole(
+    actorId(req, res), body.companyId, body.name, body.permissions, res.locals.lang
+  ));
+});
+
+export const updateCompanyRole = asyncHandler(async (req, res) => {
+  const { params, body } = getValidated<typeof authorizationSchemas.updateCompanyRole>(req);
+  await authorizationService.updateCompanyRole(
+    actorId(req, res), body.companyId, params.roleKey, body.name, body.permissions, res.locals.lang
+  );
+  res.status(204).send();
+});
+
+export const deleteCompanyRole = asyncHandler(async (req, res) => {
+  const { params, query } = getValidated<typeof authorizationSchemas.deleteCompanyRole>(req);
+  await authorizationService.deleteCompanyRole(actorId(req, res), query.companyId, params.roleKey, res.locals.lang);
+  res.status(204).send();
 });
 
 export const listAssignments = asyncHandler(async (req, res) => {

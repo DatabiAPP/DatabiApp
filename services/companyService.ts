@@ -2,6 +2,7 @@ import { Company } from '../models/companyModel.js';
 import {
   AuthorizationAssignment,
   AuthorizationAssignmentAudit,
+  AuthorizationRole,
 } from '../models/authorizationModels.js';
 import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.js';
 import {
@@ -228,6 +229,7 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
         );
         await AuthorizationAssignment.deleteMany({ companyId: id }, { session }).exec();
       }
+      await AuthorizationRole.deleteMany({ companyId: id }, { session }).exec();
       deleted = await Company.findByIdAndDelete(id, { session }).exec();
       assertOrThrow(deleted, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
     });

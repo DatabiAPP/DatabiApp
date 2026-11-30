@@ -1,4 +1,5 @@
 import { Schema, model, type Document, type Types } from 'mongoose';
+import { reportNumberFormatSchema, type ReportNumberFormat } from '../reports/reportNumberFormat.js';
 
 export type UserViewPreferenceType = 'table' | 'report';
 
@@ -8,6 +9,7 @@ export interface IUserViewPreference extends Document {
   viewType: UserViewPreferenceType;
   viewKey: string;
   hiddenColumnKeys: string[];
+  numberFormat?: ReportNumberFormat;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -18,6 +20,7 @@ const userViewPreferenceSchema = new Schema<IUserViewPreference>(
     externalDbId: { type: Schema.Types.ObjectId, ref: 'ExternalDb', required: true, index: true },
     viewType: { type: String, enum: ['table', 'report'], required: true },
     viewKey: { type: String, required: true, trim: true, maxlength: 100 },
+    numberFormat: { type: String, enum: reportNumberFormatSchema.options },
     hiddenColumnKeys: {
       type: [String],
       required: true,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fieldPathSchema, objectIdSchema } from './common.js';
+import { reportNumberFormatSchema } from '../reports/reportNumberFormat.js';
 
 const viewKeySchema = z
   .string()
@@ -23,9 +24,10 @@ export const viewPreferenceSchemas = {
   byView: { params },
   update: {
     params,
-    body: z.object({
-      hiddenColumnKeys: z.array(fieldPathSchema).max(500),
-    }),
+    body: z.union([
+      z.strictObject({ hiddenColumnKeys: z.array(fieldPathSchema).max(500) }),
+      z.strictObject({ numberFormat: reportNumberFormatSchema }),
+    ]),
   },
 };
 

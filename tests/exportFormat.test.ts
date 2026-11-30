@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import ExcelJS from 'exceljs';
+import PDFDocument from 'pdfkit';
 import mongoose from 'mongoose';
 import express from 'express';
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
@@ -46,6 +47,31 @@ const context = (sections = [{ title: 'Reporte', columns, rows }]) => ({
   reportName: 'Reporte',
   filters: {},
   sections,
+});
+
+test('el formato de cifras cambia PDF e impresion sin redondear las celdas de Excel', async t => {
+  const data = [{ currency: 'CRC', customerName: '000123', total: -9000.5, pct: 12.345 }];
+  const pdfText = t.mock.method(PDFDocument.prototype, 'text');
+  for (const [numberFormat, display, excelFormat] of [
+    ['whole', `₡-9${NBSP}001`, '"₡"#,##0'],
+    ['accounting', `(₡9${NBSP}000,50)`, '"₡"#,##0.00;("₡"#,##0.00)'],
+  ] as const) {
+    const options = { ...context([{ title: 'Reporte', columns, rows: data }]), numberFormat };
+    const html = (await printStrategy.generate(options)).body.toString('utf8');
+    assert.ok(html.includes(`>${display}<`));
+    assert.ok(html.includes('>000123<'));
+    assert.ok(html.includes('>12.35%<'));
+    pdfText.mock.resetCalls();
+    await pdfStrategy.generate(options);
+    assert.ok(pdfText.mock.calls.some(call => call.arguments[0] === display));
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(new Uint8Array((await xlsxStrategy.generate(options)).body).buffer);
+    const sheet = workbook.worksheets[0];
+    assert.equal(sheet.getCell('C2').value, -9000.5);
+    assert.equal(sheet.getCell('C2').numFmt, excelFormat);
+    assert.equal(sheet.getCell('B2').value, '000123');
+  }
 });
 
 test('formatExportText: símbolo de la moneda de la fila, es-CR y dos decimales', () => {
@@ -222,6 +248,7 @@ test('export-file valida y conserva secciones de impresión como los snapshots',
   const body = {
     externalDbId: '507f1f77bcf86cd799439011',
     format: 'print',
+    numberFormat: 'accounting',
     sections: [
       {
         title: 'Comparación',
@@ -231,6 +258,7 @@ test('export-file valida y conserva secciones de impresión como los snapshots',
     ],
   };
   const parsed = reportSchemas.exportFile.body.parse(body);
+  assert.equal(parsed.numberFormat, 'accounting');
   assert.equal(parsed.sections?.[0].columns[0].format, 'currency');
   assert.equal(reportSchemas.exportFile.body.safeParse({ ...body, sections: [] }).success, false);
   assert.equal(
@@ -247,6 +275,7 @@ test('export-file valida y conserva secciones de impresión como los snapshots',
 test('el esquema de snapshots conserva el formato de cada columna (y rechaza formatos inventados)', () => {
   const body = {
     format: 'pdf',
+    numberFormat: 'whole',
     sections: [
       {
         title: 'R',
@@ -256,6 +285,11 @@ test('el esquema de snapshots conserva el formato de cada columna (y rechaza for
     ],
   };
   const parsed = reportTemplateSchemas.createSnapshot.body.parse(body);
+  assert.equal(parsed.numberFormat, 'whole');
+  assert.equal(
+    reportTemplateSchemas.createSnapshot.body.safeParse({ ...body, numberFormat: 'invented' }).success,
+    false
+  );
   assert.equal(parsed.sections?.[0].columns[0].format, 'currency');
   assert.equal(
     reportTemplateSchemas.createSnapshot.body.safeParse({
@@ -416,6 +450,7 @@ test('la creación persiste una sola representación del contenido y responde so
       exportRows: rows,
       exportColumns: columns,
       exportSections: snapshot.exportSections,
+      numberFormat: 'whole',
     },
     'xlsx',
     actorId,
@@ -424,6 +459,7 @@ test('la creación persiste una sola representación del contenido y responde so
   assert.equal(created.exportRows, undefined);
   assert.equal(created.exportColumns, undefined);
   assert.equal(created.exportSections?.[0].rows.length, rows.length);
+  assert.equal(created.numberFormat, 'whole');
   const response = snapshotResponse(created);
   for (const field of [
     'exportRows',
@@ -496,8 +532,8 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
   context.mock.method(ExternalDb, 'findById', () => ({
     lean: () => ({ exec: async () => externalDb }),
   } as never));
-  context.mock.method(AuthorizationAssignment, 'exists', async () => ({
-    _id: snapshot.requestedBy,
+  context.mock.method(AuthorizationAssignment, 'findOne', () => ({
+    select: () => ({ lean: () => ({ exec: async () => ({ _id: snapshot.requestedBy }) }) }),
   } as never));
   const artifacts = new Map<string, { body: Uint8Array; contentType: string }>();
   const requests: { method: string; authorization: string | null }[] = [];
@@ -543,7 +579,7 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
   let current = snapshot;
   context.mock.method(ReportSnapshot, 'findById', async () => current);
   for (const format of ['pdf', 'xlsx'] as const) {
-    current = new ReportSnapshot({ ...snapshot.toObject(), format });
+    current = new ReportSnapshot({ ...snapshot.toObject(), format, numberFormat: 'whole' });
     context.mock.method(current, 'save', async () => current);
     const result = await processSnapshot(String(current._id));
     assert.equal(result.status, 'completed', result.errorMessage);
@@ -557,6 +593,7 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
       await workbook.xlsx.load(bytes as unknown as ArrayBuffer);
       assert.equal(workbook.worksheets[0].getCell('B2').value, 'Ana');
       assert.equal(workbook.worksheets[0].getCell('C2').value, 9000.5);
+      assert.equal(workbook.worksheets[0].getCell('C2').numFmt, '"₡"#,##0');
     }
   }
   assert.equal(requests.length, 4);

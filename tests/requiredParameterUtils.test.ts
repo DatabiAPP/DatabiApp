@@ -10,7 +10,7 @@ import {
 } from '../utils/requiredParameterUtils.js';
 
 test('only user-populatable QuickBooks defaults are selectable', () => {
-  assert.equal(getSelectableRequiredParameterNames('Customer').length, 20);
+  assert.equal(getSelectableRequiredParameterNames('Customer').length, 21);
   assert.equal(getSelectableRequiredParameterNames('Items').length, 9);
   assert.deepEqual(getSelectableRequiredParameterNames('Invoice'), []);
 });

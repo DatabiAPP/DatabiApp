@@ -114,7 +114,8 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
     undefined,
     res.locals.lang,
     undefined,
-    body.sections
+    body.sections,
+    body.numberFormat
   );
   res.status(200).set({
     'Content-Type': file.contentType,

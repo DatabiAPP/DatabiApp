@@ -29,12 +29,13 @@ export const getPreference = asyncHandler(async (req, res) => {
 
 export const updatePreference = asyncHandler(async (req, res) => {
   const { body } = getValidated<typeof viewPreferenceSchemas.update>(req);
-  res.json(
-    await service.savePreference({
-      ...scopeFromRequest(req, res),
-      hiddenColumnKeys: body.hiddenColumnKeys,
-    })
+  const scope = scopeFromRequest(req, res);
+  assertOrThrow(
+    !('numberFormat' in body) || scope.viewType === 'report',
+    400,
+    getServerTexts(res.locals.lang).REPORT_NUMBER_FORMAT_REPORT_ONLY
   );
+  res.json(await service.savePreference({ ...scope, ...body }));
 });
 
 export const deletePreference = asyncHandler(async (req, res) => {

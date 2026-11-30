@@ -12,7 +12,7 @@ Use the QuickBooks Desktop `defaultParams` in the [SharedTypes table catalog](ht
 
 | Canonical table | Eligible keys | Calculated defaults (ineligible) |
 |---|---|---|
-| `Customer` | `personalIdType`, `personalId`, `personalEmail`, `country`, `location`, `postalCode`, `alias`, `consolidatedCustomer`, `economicGroup`, `clientType`, `customerType`, `geoZone`, `segment`, `zone`, `route`, `category`, `executive`, `activeAnalysis`, `contact`, `observations` | None |
+| `Customer` | `personalIdType`, `personalId`, `personalEmail`, `contactEmail`, `country`, `location`, `postalCode`, `alias`, `consolidatedCustomer`, `economicGroup`, `clientType`, `customerType`, `geoZone`, `segment`, `zone`, `route`, `category`, `executive`, `activeAnalysis`, `contact`, `observations` | None |
 | `Items` | `businessLine`, `family`, `category`, `productType`, `brand`, `supplier`, `activeAnalysis`, `VATRate`, `clientMargin` | `publicPrice`, `totalQuantity` |
 | `CreditMemo`, `Invoice`, `SalesReceipt` | None | `creditMemoBilling`, `invoiceBilling`, `salesReceiptBilling`, respectively |
 | Other tables, including `Vendor` | None | None |
@@ -21,6 +21,7 @@ Use canonical keys in storage and requests and aliases for display. Raw fields, 
 
 ### Company Management and Data Viewer
 
+- Company Management uses the dashboard's active company for both the profile and required parameters. There is no separate company selector or configuration without an active company. Authorized company creation remains available without an active company.
 - The **Required Parameters** tab shows one independent section per eligible table, with no table dropdown. Each section supports individual selection, **Select All**, **Deselect All**, and explicit save. Saving no selections clears that table's rules. Report save errors, keep unsaved selections on failure, and do not carry selections or late save results into a different company or table.
 - The Viewer starts with all rows visible. A persistent notice above the grid reports the number of incomplete rows across the active source and table, not just the current page or search result. It stays visible during loads for that table and disappears after a successful response reports zero. The notice action clears conflicting filters to reveal the incomplete rows.
 - Mark incomplete rows in the grid, including the last row. In row details, list missing parameters by display label even when they are not in the default detail layout. Authorized users can edit the row; read-only users can see what is missing without gaining edit rights. Leave bulk template upload in the toolbar, not the detail modal.
@@ -31,5 +32,5 @@ Use canonical keys in storage and requests and aliases for display. Raw fields, 
 
 - Store one rule set per company, provider, and canonical table, with selected keys and the actor and time of the last successful change. Companies with no rules have no completeness warnings. Evaluate current rules on read, without rewriting rows or requiring a sync. A retired catalog key must be visible to administrators for removal, not presented as an unfillable task in the Viewer.
 - Validate the company, table, and eligible keys on the Server. Missing means absent, `null`, blank or whitespace-only text, or an empty typed value; valid `0` and `false` count as populated. Use the same criteria for row annotations, filters, and counts. Count and filter before pagination.
-- Only a tenant Admin in the target company or the owner with `company_required_parameters:manage` may read or write management settings. `company_settings:update` alone is not sufficient. The dedicated owner capability permits settings management and selection of the target company, not Viewer or edit access.
+- Only a tenant Admin in the target company or the owner with `company_required_parameters:manage` may read or write management settings. `company_settings:update` alone is not sufficient. The dedicated owner capability still grants API access to settings, not Viewer or row edit access, and does not add companies to the dashboard selector.
 - The Viewer resolves the persisted source owner and applies the existing read and edit permissions. It exposes completeness information only for the authorized company's data, without granting settings access. See [tenant isolation and RBAC](../2026-11-28-Aislamiento-multiempresa/requerimientos.md).

@@ -79,6 +79,7 @@ export const es = {
   VIRTUALPARAM_SUGGESTIONS_TEXT_ONLY:
     'Las sugerencias solo están disponibles para parámetros de texto',
   VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED: 'No se pudo preparar el parámetro Cliente Consolidado',
+  VIRTUALPARAM_CONTACT_EMAIL_PREPARE_FAILED: 'No se pudo preparar el parámetro Correo Electrónico',
   VIRTUALPARAM_LOGICAL_RULE_NOT_EDITABLE: (paramName: string) =>
     `El parámetro calculado "${paramName}" no es editable`,
   VIRTUALPARAM_DUPLICATE_NAME: 'Ya existe un parámetro enriquecido con ese nombre en esta tabla',
@@ -105,6 +106,7 @@ export const es = {
   VIRTUALPARAM_ROW_NOT_FOUND: (rowKey: string) => `No se encontró la fila con clave "${rowKey}"`,
   VIRTUALPARAM_NO_VALID_VALUES_ROW: 'Ninguno de los valores enviados es válido para esta fila',
   ERR_COUNTRY_INVALID: 'El país seleccionado no es válido o está inactivo',
+  ERR_EMAIL_INVALID: 'Ingresa un correo electrónico válido, por ejemplo nombre@empresa.com',
   ERR_LOCATION_COUNTRY_RESTRICTED:
     'Provincia, cantón y distrito solo están disponibles para Costa Rica',
 
@@ -307,6 +309,8 @@ export const es = {
   AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION:
     'La creación de usuarios por invitación requiere activar ADMIN_USER_EMAIL_VERIFICATION_REQUIRED.',
   AUTHORIZATION_POLICY_UNAVAILABLE: 'El servicio de permisos no está disponible.',
+  AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND: 'El rol personalizado no existe en esta empresa.',
+  AUTHORIZATION_CUSTOM_ROLE_IN_USE: 'Reasigna a los usuarios que tienen este rol antes de eliminarlo.',
   AUTHORIZATION_POLICY_CONFLICT:
     'La matriz de permisos cambió mientras la editabas. Recarga la página y vuelve a intentar.',
   AUTHORIZATION_PROTECTED_GRANT: 'Este permiso está protegido y no se puede modificar.',
@@ -363,6 +367,7 @@ export const es = {
   REPORT_HOME_CURRENCY_SUMMARY: reportTexts.consolidatedHomeCurrency,
   REPORT_HOME_CURRENCY_APPROXIMATE: reportTexts.consolidatedHomeCurrencyApproximate,
   REPORT_HOME_CURRENCY_UNAVAILABLE: reportTexts.unavailableAmount,
+  REPORT_NUMBER_FORMAT_REPORT_ONLY: 'El formato de cifras solo se puede guardar para reportes.',
   REPORT_UNKNOWN_CURRENCY: 'Moneda no encontrada',
   REPORT_ALL_CUSTOMERS: 'Todos',
   REPORT_OPERAND_NOT_CONFIGURED: (field: string) => `Campo o regla no configurado: ${field}`,

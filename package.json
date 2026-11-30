@@ -6,13 +6,13 @@
   "engines": {
     "node": ">=20.0.0"
   },
-  "main": "dist/index.js",
+  "main": "dist/api/index.js",
   "scripts": {
     "dev": "tsx watch app.ts",
-    "build": "tsup && node scripts/rewrite-extensions.js",
+    "build": "tsup && tsc --noEmit false && node scripts/rewrite-extensions.js",
     "typecheck": "tsc --noEmit",
     "validate": "npm run typecheck && npm run build",
-    "start": "node dist/index.js",
+    "start": "node dist/api/index.js",
     "test": "node --import tsx --test tests/reportRegistry.test.ts tests/reportComparison.test.ts tests/errorHandlerUtils.test.ts tests/logicalRuleCompiler.test.ts tests/homeCurrency.test.ts tests/dateUtils.test.ts tests/importDateMetadata.test.ts tests/requiredParameterUtils.test.ts tests/companyRequiredParameterService.test.ts tests/tableDataRequiredParameters.test.ts tests/dataSourceActivity.test.ts tests/syncRunRecovery.test.ts tests/bulkInsertOnlyOperations.test.ts tests/cors.test.ts tests/session.test.ts tests/authorization.test.ts tests/rateLimit.test.ts tests/logSafety.test.ts tests/passwordPolicy.test.ts tests/passwordGuard.test.ts tests/emailVerification.test.ts tests/passwordReset.test.ts tests/authFlow.test.ts tests/nosqlInjection.test.ts tests/exportFormat.test.ts tests/userViewPreference.test.ts tests/customerContactEmail.test.ts",
     "test:indicators": "node --import tsx --test tests/indicatorQueryService.test.ts",
     "test:items": "node --import tsx --test tests/itemsImport.test.ts",

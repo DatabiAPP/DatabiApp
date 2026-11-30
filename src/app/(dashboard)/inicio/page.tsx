@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ActionButton } from '@/components/ui/action-button';
+import { Spinner } from '@/components/ui/spinner';
 
 import { SearchInput } from '@/components/searchInput';
 import { TableState } from '@/components/tableState';
@@ -69,7 +70,11 @@ function getCurrentDateInputValue(): string {
   ).padStart(2, '0')}`;
 }
 
-function DataViewerPageContent() {
+function DataViewerPageContent({
+  hasPermission,
+}: {
+  hasPermission: ReturnType<typeof useCompanyPermissions>['hasPermission'];
+}) {
   const searchId = useId();
   const importDateId = useId();
   const incompleteOnlyId = useId();
@@ -77,7 +82,6 @@ function DataViewerPageContent() {
   const dispatch = useAppDispatch();
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const { hasPermission } = useCompanyPermissions();
   const canEditDataRows = hasPermission('data_viewer', 'update');
   const canReadVirtualParameters = hasPermission('virtual_parameter', 'read');
   const canImportParameters =
@@ -944,9 +948,31 @@ function DataViewerPageContent() {
 }
 
 export default function DataViewerPage() {
+  const { companyId, userId, status, hasPermission } = useCompanyPermissions();
+  const { pages } = getLocaleTexts();
+
+  if (!userId || status === 'loading') {
+    return (
+      <div role="status" className="flex items-center gap-2 p-4">
+        <Spinner aria-hidden="true" />
+        {pages.dataViewer.loadingAccess}
+      </div>
+    );
+  }
+
+  if (status !== 'ready' || !hasPermission('data_viewer', 'read')) {
+    return (
+      <p role={status === 'error' ? 'alert' : undefined} className="p-4 text-sm">
+        {status === 'error'
+          ? pages.authorizationAdmin.loadError
+          : pages.dataViewer.accessDenied}
+      </p>
+    );
+  }
+
   return (
-    <DataViewerProvider>
-      <DataViewerPageContent />
+    <DataViewerProvider key={companyId}>
+      <DataViewerPageContent hasPermission={hasPermission} />
     </DataViewerProvider>
   );
 }

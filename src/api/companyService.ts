@@ -27,10 +27,6 @@ export function getCompanyRequiredParameters(
   return apiFetch(`${COMPANY_PATH}/${companyId}/required-parameters`, { signal });
 }
 
-export function getRequiredParameterCompanies(signal?: AbortSignal): Promise<CompanySummary[]> {
-  return apiFetch(`${COMPANY_PATH}/required-parameters/companies`, { signal });
-}
-
 export function saveCompanyRequiredParameters(
   companyId: string,
   tableName: string,

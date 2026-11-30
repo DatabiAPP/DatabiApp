@@ -12,30 +12,50 @@ import {
   type UserMembershipOption,
 } from '@/api/authorizationService';
 import { Button } from '@/components/ui/button';
+import { DataPagination } from '@/components/dataPagination';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { LoadingState } from '@/components/ui/loading-state';
 import { getLocaleTexts } from '@/i18n';
 
 interface Props {
   user: ManagedUser;
   onClose: () => void;
-  onChanged: () => void;
+  onChanged: (companyId: string, action: 'add' | 'update' | 'remove') => void;
 }
 
+const companyRowClass = 'grid min-w-0 gap-2 @sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] @sm:items-center';
+const roleActionsClass = 'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2';
+const COMPANIES_PER_PAGE = 5;
+
+const isMembership = (option: UserMembershipOption) => option.roleKey !== null;
+const isAvailable = (option: UserMembershipOption) => option.canAdd;
+const pageCount = (length: number) => Math.max(1, Math.ceil(length / COMPANIES_PER_PAGE));
+const pageItems = (items: UserMembershipOption[], page: number) =>
+  items.slice((page - 1) * COMPANIES_PER_PAGE, page * COMPANIES_PER_PAGE);
+
 export default function ManageUserCompaniesModal({ user, onClose, onChanged }: Props) {
-  const { common, pages: { authorizationAdmin: text } } = getLocaleTexts();
+  const { common, pages: { authorizationAdmin: text, companySwitcher: searchText } } = getLocaleTexts();
   const [options, setOptions] = useState<UserMembershipOption[] | null>(null);
   const [selectedRoleKeys, setSelectedRoleKeys] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [pendingRemoval, setPendingRemoval] = useState<UserMembershipOption | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [membershipsPage, setMembershipsPage] = useState(1);
+  const [availablePage, setAvailablePage] = useState(1);
+  const query = search.trim().toLocaleLowerCase();
+  const matchesSearch = (option: UserMembershipOption) => option.companyName.toLocaleLowerCase().includes(query);
 
   useEffect(() => {
     const controller = new AbortController();
     setOptions(null);
     setSelectedRoleKeys({});
     setError(null);
+    setSearch('');
+    setMembershipsPage(1);
+    setAvailablePage(1);
     getUserMembershipOptions(user.id, controller.signal)
       .then(result => { if (!controller.signal.aborted) setOptions(result); })
       .catch((requestError: unknown) => {
@@ -102,9 +122,13 @@ export default function ManageUserCompaniesModal({ user, onClose, onChanged }: P
             ? text.roleUpdated
             : text.companyAccessAdded(option.companyName)
       );
-      onChanged();
+      onChanged(option.companyId, action);
       try {
-        setOptions(await getUserMembershipOptions(user.id));
+        const refreshed = await getUserMembershipOptions(user.id);
+        const matching = refreshed.filter(matchesSearch);
+        setOptions(refreshed);
+        setMembershipsPage(page => Math.min(page, pageCount(matching.filter(isMembership).length)));
+        setAvailablePage(page => Math.min(page, pageCount(matching.filter(isAvailable).length)));
       } catch {
         setOptions(null);
         setError(text.companyAccessRefreshError);
@@ -114,14 +138,23 @@ export default function ManageUserCompaniesModal({ user, onClose, onChanged }: P
     }
   };
 
-  const memberships = options?.filter(option => option.roleKey !== null) ?? [];
-  const available = options?.filter(option => option.canAdd) ?? [];
+  const matching = options?.filter(matchesSearch) ?? [];
+  const memberships = matching.filter(isMembership);
+  const available = matching.filter(isAvailable);
+  const membershipsPages = pageCount(memberships.length);
+  const availablePages = pageCount(available.length);
+  const paginationLabels = {
+    previousText: common.previous,
+    nextText: common.next,
+    goToPageText: common.ariaLabels.goToPage,
+    disabled: saving || pendingRemoval !== null,
+  };
   const roleSelect = (option: UserMembershipOption) => (
-    <label className="grid min-w-40 gap-1 text-sm">
+    <label className="grid min-w-0 gap-1 text-sm">
       <span>{text.selectRole}</span>
       <select
         aria-label={`${text.selectRole}: ${option.companyName}`}
-        className="h-9 rounded-md border bg-background px-2"
+        className="h-9 w-full min-w-0 rounded-md border bg-background px-2"
         disabled={saving || pendingRemoval !== null || option.assignableRoles.length === 0}
         value={selectedRoleKeys[option.companyId] ?? option.roleKey ?? ''}
         onChange={event => {
@@ -158,48 +191,61 @@ export default function ManageUserCompaniesModal({ user, onClose, onChanged }: P
         {saving ? <LoadingState label={text.savingMembership} /> : null}
         {options ? (
           <>
-            <section className="grid gap-2">
+            <Input type="search" aria-label={searchText.searchCompany} placeholder={searchText.searchCompany}
+              value={search} disabled={paginationLabels.disabled}
+              onChange={event => {
+                setSearch(event.target.value);
+                setMembershipsPage(1);
+                setAvailablePage(1);
+              }} />
+            <section className="@container grid min-w-0 gap-2">
               <h3 className="text-sm font-semibold">{text.currentUserCompanies}</h3>
-              {memberships.length === 0 ? <p className="text-sm text-muted-foreground">{text.noUserCompanies}</p> : null}
-              {memberships.map(option => (
+              {memberships.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{query ? searchText.noMatchingCompanies : text.noUserCompanies}</p>
+              ) : null}
+              {pageItems(memberships, membershipsPage).map(option => (
                 <div key={option.companyId} className="rounded-md border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="break-all font-medium">{option.companyName}</p>
+                  <div className={companyRowClass}>
+                    <div className="min-w-0">
+                      <p className="break-words font-medium">{option.companyName}</p>
                       <p className="text-sm text-muted-foreground">
                         {option.assignableRoles.find(role => role.key === option.roleKey)?.name ??
                           option.roleKey}
                       </p>
                     </div>
-                    {option.canUpdate ? (
-                      <div className="flex flex-wrap items-end gap-2">
-                        {roleSelect(option)}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            saving ||
-                            !selectedRoleKeys[option.companyId] ||
-                            selectedRoleKeys[option.companyId] === option.roleKey
-                          }
-                          onClick={() => void changeMembership(option, 'update')}
-                        >
-                          {text.changeRole}
-                        </Button>
-                      </div>
-                    ) : null}
-                    {option.canRemove ? (
-                      <Button type="button" size="sm" variant="outline"
-                        disabled={saving || pendingRemoval !== null}
-                        onClick={() => setPendingRemoval(option)}>
-                        {text.removeCompanyAccess}
-                      </Button>
-                    ) : !option.canUpdate ? (
-                      <span className="text-sm text-muted-foreground">
-                        {option.protectedLastAdmin ? text.lastAdminProtected : text.membershipReadOnly}
-                      </span>
-                    ) : null}
+                    <div className="grid min-w-0 gap-2">
+                      {option.canUpdate ? roleSelect(option) : null}
+                      {option.canUpdate || option.canRemove ? (
+                        <div className="flex flex-wrap justify-start gap-2">
+                          {option.canUpdate ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                saving ||
+                                !selectedRoleKeys[option.companyId] ||
+                                selectedRoleKeys[option.companyId] === option.roleKey
+                              }
+                              onClick={() => void changeMembership(option, 'update')}
+                            >
+                              {text.changeRole}
+                            </Button>
+                          ) : null}
+                          {option.canRemove ? (
+                            <Button type="button" size="sm" variant="outline"
+                              disabled={saving || pendingRemoval !== null}
+                              onClick={() => setPendingRemoval(option)}>
+                              {text.removeCompanyAccess}
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">
+                          {option.protectedLastAdmin ? text.lastAdminProtected : text.membershipReadOnly}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {pendingRemoval?.companyId === option.companyId ? (
                     <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -212,20 +258,31 @@ export default function ManageUserCompaniesModal({ user, onClose, onChanged }: P
                   ) : null}
                 </div>
               ))}
+              {membershipsPages > 1 ? (
+                <DataPagination {...paginationLabels} currentPage={membershipsPage} totalPages={membershipsPages}
+                  onPageChange={setMembershipsPage} ariaLabel={text.currentUserCompaniesPagination} />
+              ) : null}
             </section>
-            <section className="grid gap-2">
+            <section className="@container grid min-w-0 gap-2">
               <h3 className="text-sm font-semibold">{text.availableUserCompanies}</h3>
-              {available.length === 0 ? <p className="text-sm text-muted-foreground">{text.noAvailableUserCompanies}</p> : null}
-              {available.map(option => (
-                <div key={option.companyId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
-                  <p className="break-all font-medium">{option.companyName}</p>
-                  <div className="flex flex-wrap items-end gap-2">
+              {available.length > 0 ? <p className="text-sm text-muted-foreground">{text.availableUserCompaniesDescription}</p> : null}
+              {available.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{query ? searchText.noMatchingCompanies : text.noAvailableUserCompanies}</p>
+              ) : null}
+              {pageItems(available, availablePage).map(option => (
+                <div key={option.companyId} className={`${companyRowClass} rounded-md border p-3`}>
+                  <p className="min-w-0 break-words font-medium">{option.companyName}</p>
+                  <div className={roleActionsClass}>
                     {roleSelect(option)}
                     <Button type="button" size="sm" variant="outline" disabled={saving || pendingRemoval !== null}
                       onClick={() => void changeMembership(option, 'add')}>{text.addCompanyAccess}</Button>
                   </div>
                 </div>
               ))}
+              {availablePages > 1 ? (
+                <DataPagination {...paginationLabels} currentPage={availablePage} totalPages={availablePages}
+                  onPageChange={setAvailablePage} ariaLabel={text.availableUserCompaniesPagination} />
+              ) : null}
             </section>
           </>
         ) : null}

@@ -5,11 +5,9 @@ import { toast } from 'sonner';
 import {
   defaultTablesByExternalDb,
   TypeOfOriginEnum,
-  type CompanySummary,
 } from '@ikxvxn/databi-sharedtypes';
 import {
   getCompanyRequiredParameters,
-  getRequiredParameterCompanies,
   saveCompanyRequiredParameters,
   type CompanyRequiredParameterConfig,
 } from '@/api/companyService';
@@ -20,7 +18,7 @@ import { useAppDispatch } from '@/hooks/useStore';
 import { invalidateTableNameCache } from '@/store/tableViewerSlice';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
+import { LoadingState } from '@/components/ui/loading-state';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 
 const provider = TypeOfOriginEnum.quickbooks_desktop;
@@ -164,88 +162,46 @@ function RequiredParameterTable({
 
 export default function CompanyRequiredParametersTab({
   companyId,
-  canManageAnyCompany = false,
 }: {
-  companyId?: string;
-  canManageAnyCompany?: boolean;
+  companyId: string;
 }) {
   const locale = getLocaleTexts();
   const text = locale.pages.companyManagement.requiredParameters;
   const dispatch = useAppDispatch();
-  const [targetCompanies, setTargetCompanies] = useState<CompanySummary[]>([]);
-  const [targetCompaniesLoading, setTargetCompaniesLoading] = useState(canManageAnyCompany);
-  const [selectedTargetCompanyId, setSelectedTargetCompanyId] = useState(companyId ?? '');
-  const [companyError, setCompanyError] = useState<string | null>(null);
   const [configState, setConfigState] = useState<{
     companyId: string;
     configs?: CompanyRequiredParameterConfig[];
     error?: string;
   } | null>(null);
-  const [pendingSaves, setPendingSaves] = useState(0);
-  const activeCompanyId = canManageAnyCompany ? selectedTargetCompanyId : companyId ?? '';
-  const currentConfig = configState?.companyId === activeCompanyId ? configState : null;
-  const activeCompanyIdRef = useRef(activeCompanyId);
-  activeCompanyIdRef.current = activeCompanyId;
+  const currentConfig = configState?.companyId === companyId ? configState : null;
+  const loadController = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!canManageAnyCompany) return;
-
     const controller = new AbortController();
-    setTargetCompaniesLoading(true);
-    setCompanyError(null);
-    getRequiredParameterCompanies(controller.signal)
-      .then(companies => {
-        if (controller.signal.aborted) return;
-        setTargetCompanies(companies);
-        setSelectedTargetCompanyId(current => {
-          if (companyId && companies.some(company => company.id === companyId)) return companyId;
-          if (current && companies.some(company => company.id === current)) return current;
-          return companies[0]?.id ?? '';
-        });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setCompanyError(error instanceof ApiError ? error.message : text.loadError);
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setTargetCompaniesLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [canManageAnyCompany, companyId, text.loadError]);
-
-  useEffect(() => {
-    if (!activeCompanyId) return;
-
+    loadController.current = controller;
     setConfigState(null);
-    const controller = new AbortController();
-    getCompanyRequiredParameters(activeCompanyId, controller.signal)
+    getCompanyRequiredParameters(companyId, controller.signal)
       .then(configs => {
-        if (!controller.signal.aborted) setConfigState({ companyId: activeCompanyId, configs });
+        if (!controller.signal.aborted) setConfigState({ companyId, configs });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setConfigState({
-            companyId: activeCompanyId,
+            companyId,
             error: error instanceof ApiError ? error.message : text.loadError,
           });
         }
       });
 
     return () => controller.abort();
-  }, [activeCompanyId, text.loadError]);
+  }, [companyId, text.loadError]);
 
   const saveTable = async (table: string, names: string[]) => {
-    setPendingSaves(count => count + 1);
-    try {
-      const saved = await saveCompanyRequiredParameters(activeCompanyId, table, names);
-      dispatch(invalidateTableNameCache({ tableName: saved.tableName }));
-      if (activeCompanyIdRef.current === activeCompanyId) toast.success(text.saveSuccess);
-      return saved;
-    } finally {
-      setPendingSaves(count => count - 1);
-    }
+    const signal = loadController.current?.signal;
+    const saved = await saveCompanyRequiredParameters(companyId, table, names);
+    dispatch(invalidateTableNameCache({ tableName: saved.tableName }));
+    if (signal && !signal.aborted) toast.success(text.saveSuccess);
+    return saved;
   };
 
   return (
@@ -255,37 +211,14 @@ export default function CompanyRequiredParametersTab({
         <CardDescription>{text.description}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
-        {canManageAnyCompany ? (
-          <div className="grid max-w-xl gap-2">
-            <Label htmlFor="required-parameters-company">{text.targetCompany}</Label>
-            <select
-              id="required-parameters-company"
-              value={selectedTargetCompanyId}
-              onChange={event => setSelectedTargetCompanyId(event.target.value)}
-              disabled={targetCompaniesLoading || pendingSaves > 0 || targetCompanies.length === 0}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {targetCompanies.length === 0 ? (
-                <option value="">{targetCompaniesLoading ? text.loadingCompanies : text.noCompanies}</option>
-              ) : (
-                targetCompanies.map(company => (
-                  <option key={company.id} value={company.id}>{company.name}</option>
-                ))
-              )}
-            </select>
-          </div>
-        ) : null}
-        {companyError || currentConfig?.error ? (
-          <p role="alert" className="text-sm text-destructive">{companyError ?? currentConfig?.error}</p>
-        ) : null}
-        {canManageAnyCompany && targetCompaniesLoading ? (
-          <p role="status" className="text-sm text-muted-foreground">{text.loadingCompanies}</p>
-        ) : activeCompanyId && !currentConfig ? (
-          <p role="status" className="text-sm text-muted-foreground">{text.loading}</p>
-        ) : currentConfig?.configs ? (
+        {!currentConfig ? (
+          <LoadingState label={text.loading} />
+        ) : currentConfig.error ? (
+          <p role="alert" className="text-sm text-destructive">{currentConfig.error}</p>
+        ) : (
           configurableTables.map(tableConfig => (
             <RequiredParameterTable
-              key={`${activeCompanyId}-${tableConfig.table}`}
+              key={`${companyId}-${tableConfig.table}`}
               tableConfig={tableConfig}
               initialNames={
                 currentConfig.configs?.find(config => config.tableName === tableConfig.table)
@@ -294,9 +227,7 @@ export default function CompanyRequiredParametersTab({
               onSave={saveTable}
             />
           ))
-        ) : !activeCompanyId && !companyError ? (
-          <p className="text-sm text-muted-foreground">{text.noCompanies}</p>
-        ) : null}
+        )}
       </CardContent>
     </Card>
   );

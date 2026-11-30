@@ -4,7 +4,7 @@ import { fetchTableData, fetchTableSchema } from '@/api/tableDataService';
 import type { IParam, IPaginationInfo, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
 import { stableSerializeQuery } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
-import { clearSession, setSelectedCompany, clearSelectedCompany } from './authSlice';
+import { clearSession, restoreSession, setSelectedCompany, clearSelectedCompany } from './authSlice';
 import type { IImportDateFilter, RequiredParameterStatus } from '@/types/tableViewer';
 
 export type { IPaginationInfo };
@@ -378,6 +378,7 @@ const tableViewerSlice = createSlice({
         state.error = action.payload ?? getLocaleTexts().common.errors.unknown;
       })
       .addCase(clearSession, () => initialState)
+      .addCase(restoreSession, () => initialState)
       .addCase(setSelectedCompany, () => initialState)
       .addCase(clearSelectedCompany, () => initialState);
   },

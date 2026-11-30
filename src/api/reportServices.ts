@@ -109,7 +109,7 @@ export function deleteReportTemplate(id: string): Promise<void> {
 
 /** Solicita generar un archivo desde una plantilla o configuracion independiente. */
 export function createReportSnapshot(
-  payload: CreateReportSnapshotPayload
+  payload: CreateReportSnapshotPayload & { numberFormat?: ReportNumberFormat }
 ): Promise<ReportSnapshot> {
   const endpoint = payload.templateId
     ? `/report-templates/${payload.templateId}/snapshots`
@@ -199,12 +199,13 @@ export async function printReport(
   report: ReportDefinition,
   request: ReportRequest,
   visibleColumns?: string[],
-  sections?: ReportSnapshotExportSection[]
+  sections?: ReportSnapshotExportSection[],
+  numberFormat?: ReportNumberFormat
 ): Promise<void> {
   const endpoint = report.endpoint.replace(/\/run$/, '/export-file');
   const blob = await apiFetchBlob(endpoint, {
     method: 'POST',
-    body: JSON.stringify({ ...request, format: 'print', visibleColumns, sections }),
+    body: JSON.stringify({ ...request, format: 'print', visibleColumns, sections, numberFormat }),
   });
   const url = URL.createObjectURL(blob);
   const printWindow = window.open(url, '_blank', 'width=1200,height=800');
@@ -241,3 +242,4 @@ export function fetchInvoices(dbId: string) {
     method: 'GET',
   });
 }
+import type { ReportNumberFormat } from '@/components/reports/reportNumberFormat';

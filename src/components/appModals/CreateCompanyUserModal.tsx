@@ -49,7 +49,8 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
           ...current,
           roleKey: selectable.some(role => role.key === current.roleKey)
             ? current.roleKey
-            : selectable.find(role => role.key === 'employee')?.key ?? selectable[0]?.key ?? '',
+            : selectable.find(role => role.key === 'analyst')?.key ??
+              selectable.find(role => role.key === 'employee')?.key ?? selectable[0]?.key ?? '',
         }));
       })
       .catch(() => {

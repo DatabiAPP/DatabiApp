@@ -19,9 +19,9 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { DataPagination } from '@/components/dataPagination';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
-import { useAppSelector } from '@/hooks/useStore';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
-import { selectCurrentCompanyId } from '@/store/authSlice';
+import { addSessionCompany, selectCurrentCompanyId } from '@/store/authSlice';
 import {
   DEFAULT_PAGE_SIZE,
   type IPaginatedResponse,
@@ -32,9 +32,11 @@ export default function GestionDeUsuariosPage() {
   const locale = getLocaleTexts();
   const text = locale.pages.authorizationAdmin;
   const common = locale.common;
+  const dispatch = useAppDispatch();
   const currentUserId = useAppSelector(state => state.auth.session?.user.id);
   const activeCompanyId = useAppSelector(selectCurrentCompanyId);
   const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
+  const [selfAssignmentActor, setSelfAssignmentActor] = useState<string | null>(null);
   const [usersPage, setUsersPage] = useState<IPaginatedResponse<ManagedUserWithMemberships>>({
     data: [],
     pagination: {
@@ -72,6 +74,9 @@ export default function GestionDeUsuariosPage() {
           setAccess('denied');
           return;
         }
+        setSelfAssignmentActor(capabilities.includes('memberships:manage:any_company')
+          ? currentUserId ?? null
+          : null);
         await loadUsers(1, controller.signal);
         if (!controller.signal.aborted) setAccess('allowed');
       })
@@ -201,8 +206,8 @@ export default function GestionDeUsuariosPage() {
                         <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
                           {text.currentUser}
                         </span>
-                      ) : (
-                        <>
+                      ) : null}
+                      {(user.id !== currentUserId || user.id === selfAssignmentActor) ? (
                           <Button
                             type="button"
                             variant="outline"
@@ -214,6 +219,9 @@ export default function GestionDeUsuariosPage() {
                             <Building2 className="size-4" aria-hidden="true" />
                             {text.manageUserCompanies}
                           </Button>
+                      ) : null}
+                      <div className="size-9 shrink-0">
+                        {user.id !== currentUserId ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -228,8 +236,8 @@ export default function GestionDeUsuariosPage() {
                           >
                             <Trash2 aria-hidden="true" />
                           </Button>
-                        </>
-                      )}
+                        ) : null}
+                      </div>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -265,7 +273,12 @@ export default function GestionDeUsuariosPage() {
         <ManageUserCompaniesModal
           user={userToManage}
           onClose={() => setUserToManage(null)}
-          onChanged={() => void handlePageChange(usersPage.pagination.page)}
+          onChanged={(companyId, action) => {
+            if (action === 'add' && userToManage.id === currentUserId) {
+              dispatch(addSessionCompany({ userId: userToManage.id, companyId }));
+            }
+            void handlePageChange(usersPage.pagination.page);
+          }}
         />
       ) : null}
 

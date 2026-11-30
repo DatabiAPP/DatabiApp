@@ -1,5 +1,6 @@
 import { TypeOfOriginEnum } from "./externalDb";
 import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
+import { CUSTOMER_CONTACT_EMAIL_PARAM } from "./emailFormat";
 
 /**
  * Composición y orden de la vista "Información General" de una fila, por origen
@@ -48,6 +49,7 @@ export const generalInfoSchemaByOrigin: GeneralInfoByOrigin = {
       { kind: "param", name: "postalCode" },
       { kind: "field", key: "Phone" },
       { kind: "field", key: "Email" },
+      { kind: "param", name: CUSTOMER_CONTACT_EMAIL_PARAM },
       { kind: "param", name: "contact" },
       { kind: "param", name: "observations" },
       { kind: "param", name: "personalIdType" },

@@ -1,6 +1,7 @@
 import { TypeOfOriginEnum, IParam } from "./externalDb";
 import { VirtualParam, VirtualParameterTypeEnum } from "./virtualparam";
 import { CUSTOMER_TYPE_CATEGORIES } from "./countries";
+import { CUSTOMER_CONTACT_EMAIL_PARAM } from "./emailFormat";
 
 export interface ITableImportDefinition {
   storageTable?: string;
@@ -440,6 +441,11 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         },
         {
           name: "personalEmail",
+          parameterType: "text",
+          populationMethod: "excel",
+        },
+        {
+          name: CUSTOMER_CONTACT_EMAIL_PARAM,
           parameterType: "text",
           populationMethod: "excel",
         },

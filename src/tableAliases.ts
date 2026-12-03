@@ -1,5 +1,6 @@
 import { TypeOfOriginEnum } from "./externalDb";
 import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
+import { CUSTOMER_CONTACT_EMAIL_PARAM } from "./emailFormat";
 import {
   getTableAliasesForOrigin as getBaseTableAliasesForOrigin,
   getTableFieldAlias as getBaseTableFieldAlias,
@@ -71,6 +72,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           personalIdType: "Tipo de Identificación del Cliente",
           personalId: "Identificación del Cliente",
           personalEmail: "Correo de Empresa",
+          [CUSTOMER_CONTACT_EMAIL_PARAM]: "Correo Electrónico",
           country: "País",
           postalCode: "Código Postal",
           alias: "Alias",
@@ -1082,8 +1084,17 @@ function resolveAliasLang(lang?: string): SupportedAliasLang {
 
 const origin = TypeOfOriginEnum.quickbooks_desktop;
 const { ItemInventory: _legacyInventoryAlias, ...quickBooksAliases } = getBaseTableAliasesForOrigin(origin) ?? {};
-const quickBooksDesktopAliases = {
+const localCustomerAliases = tableAliasesByExternalDb.es[origin].Customer;
+const quickBooksDesktopAliases: Record<string, ITableAliasEntry> = {
   ...quickBooksAliases,
+  Customer: {
+    ...localCustomerAliases,
+    ...quickBooksAliases.Customer,
+    paramAliases: {
+      ...quickBooksAliases.Customer?.paramAliases,
+      [CUSTOMER_CONTACT_EMAIL_PARAM]: localCustomerAliases.paramAliases![CUSTOMER_CONTACT_EMAIL_PARAM],
+    },
+  },
   Items: tableAliasesByExternalDb.es[origin].Items,
 };
 

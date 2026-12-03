@@ -7,12 +7,20 @@ import type {
   SyncRunSummary,
   SyncTableAttempt,
   SyncTableProgress,
+  SyncTableRowColumn,
+  SyncTableRowsPage,
   SyncTableStatus,
   SyncTrigger,
+  ITable,
 } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
-import { SyncRun, SyncTableAttempt as SyncTableAttemptModel } from '../models/syncRunModel.js';
+import ExternalDb from '../models/externalDbModel.js';
+import {
+  SyncRun,
+  SyncTableAttempt as SyncTableAttemptModel,
+  SyncTableRowSnapshot,
+} from '../models/syncRunModel.js';
 import type { ISyncRun, ISyncRunTable } from '../models/syncRunModel.js';
 import { withCompanyLogAfterCommit } from './logService.js';
 import { getInterruptedSyncRunStatus } from '../utils/syncRunRecovery.js';
@@ -77,13 +85,17 @@ function toTableProgress(table: ISyncRunTable, attempts?: SyncTableAttempt[]): S
     status: table.status,
     ...(table.phase ? { phase: table.phase } : {}),
     processedRows: table.processedRows,
+    insertedRows: table.insertedRows ?? 0,
+    updatedRows: table.updatedRows ?? 0,
     ...(table.totalRows !== undefined ? { totalRows: table.totalRows } : {}),
     ...(table.progressPercent !== undefined ? { progressPercent: table.progressPercent } : {}),
     ...(table.startedAt ? { startedAt: table.startedAt.toISOString() } : {}),
     ...(table.lastUpdatedAt ? { lastUpdatedAt: table.lastUpdatedAt.toISOString() } : {}),
     ...(table.completedAt ? { completedAt: table.completedAt.toISOString() } : {}),
     ...(table.status === 'failed' && table.errorCode ? { errorCode: table.errorCode } : {}),
-    ...(table.status === 'failed' && table.errorMessage ? { errorMessage: table.errorMessage } : {}),
+    ...(table.status === 'failed' && table.errorMessage
+      ? { errorMessage: table.errorMessage }
+      : {}),
     attempt: table.attempt,
     ...(attempts ? { attempts } : {}),
   };
@@ -103,6 +115,8 @@ function toSummary(run: ISyncRun): SyncRunSummary {
     completedTableCount: run.completedTableCount,
     failedTableCount: run.failedTableCount,
     totalProcessedRows: run.totalProcessedRows,
+    totalInsertedRows: run.totalInsertedRows ?? 0,
+    totalUpdatedRows: run.totalUpdatedRows ?? 0,
     ...(run.totalRows !== undefined ? { totalRows: run.totalRows } : {}),
     ...(run.progressPercent !== undefined ? { progressPercent: run.progressPercent } : {}),
     ...(run.status !== 'completed' && run.errorSummary ? { errorSummary: run.errorSummary } : {}),
@@ -125,6 +139,8 @@ async function getAttempts(runId: string, companyId: string) {
       status: attempt.status,
       ...(attempt.phase ? { phase: attempt.phase } : {}),
       processedRows: attempt.processedRows,
+      insertedRows: attempt.insertedRows ?? 0,
+      updatedRows: attempt.updatedRows ?? 0,
       ...(attempt.totalRows !== undefined ? { totalRows: attempt.totalRows } : {}),
       startedAt: attempt.startedAt.toISOString(),
       lastUpdatedAt: attempt.lastUpdatedAt.toISOString(),
@@ -154,10 +170,15 @@ async function refreshSummary(runId: string): Promise<void> {
   const completedTableCount = run.tables.filter(table => table.status === 'completed').length;
   const failedTableCount = run.tables.filter(table => table.status === 'failed').length;
   const totalProcessedRows = run.tables.reduce((sum, table) => sum + table.processedRows, 0);
-  const knownTotals = run.tables.map(table => table.totalRows).filter((value): value is number => value !== undefined);
-  const totalRows = knownTotals.length === run.tables.length
-    ? knownTotals.reduce((sum, value) => sum + value, 0)
-    : undefined;
+  const totalInsertedRows = run.tables.reduce((sum, table) => sum + (table.insertedRows ?? 0), 0);
+  const totalUpdatedRows = run.tables.reduce((sum, table) => sum + (table.updatedRows ?? 0), 0);
+  const knownTotals = run.tables
+    .map(table => table.totalRows)
+    .filter((value): value is number => value !== undefined);
+  const totalRows =
+    knownTotals.length === run.tables.length
+      ? knownTotals.reduce((sum, value) => sum + value, 0)
+      : undefined;
 
   await SyncRun.updateOne(
     { _id: run._id },
@@ -166,6 +187,8 @@ async function refreshSummary(runId: string): Promise<void> {
         completedTableCount,
         failedTableCount,
         totalProcessedRows,
+        totalInsertedRows,
+        totalUpdatedRows,
         ...(totalRows !== undefined ? { totalRows } : { totalRows: undefined }),
         progressPercent: calculateProgress(completedTableCount, run.totalTables),
       },
@@ -269,6 +292,8 @@ export async function createSyncRun(input: {
       name,
       status: 'pending',
       processedRows: 0,
+      insertedRows: 0,
+      updatedRows: 0,
       attempt: 0,
     })),
   });
@@ -322,6 +347,12 @@ export async function startTableAttempt(
         'tables.$.startedAt': now,
         'tables.$.lastUpdatedAt': now,
         'tables.$.attempt': attempt,
+        ...(table.attempt === 0
+          ? {
+              'tables.$.insertedRows': 0,
+              'tables.$.updatedRows': 0,
+            }
+          : {}),
       },
       $unset: {
         'tables.$.completedAt': 1,
@@ -343,6 +374,8 @@ export async function updateTableProgress(input: {
   phase?: SyncProcessingPhase;
   processedRows?: number;
   incrementRows?: number;
+  incrementInsertedRows?: number;
+  incrementUpdatedRows?: number;
   totalRows?: number;
   errorCode?: string;
   errorMessage?: string;
@@ -372,6 +405,14 @@ export async function updateTableProgress(input: {
     runIncrement['tables.$.processedRows'] = input.incrementRows;
     attemptIncrement.processedRows = input.incrementRows;
   }
+  if (input.incrementInsertedRows) {
+    runIncrement['tables.$.insertedRows'] = input.incrementInsertedRows;
+    attemptIncrement.insertedRows = input.incrementInsertedRows;
+  }
+  if (input.incrementUpdatedRows) {
+    runIncrement['tables.$.updatedRows'] = input.incrementUpdatedRows;
+    attemptIncrement.updatedRows = input.incrementUpdatedRows;
+  }
   if (input.totalRows !== undefined) {
     runUpdate['tables.$.totalRows'] = input.totalRows;
     attemptUpdate.totalRows = input.totalRows;
@@ -393,7 +434,7 @@ export async function updateTableProgress(input: {
     { _id: oid(input.runId), companyId: oid(input.companyId), 'tables.name': input.tableName },
     { $set: runUpdate, ...(Object.keys(runIncrement).length ? { $inc: runIncrement } : {}) }
   ).exec();
-  if (input.incrementRows) {
+  if (Object.keys(attemptIncrement).length > 0) {
     await SyncTableAttemptModel.updateOne(
       {
         runId: oid(input.runId),
@@ -417,6 +458,94 @@ export async function updateTableProgress(input: {
   await refreshSummary(input.runId);
 }
 
+function serializeRowKey(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+export async function recordInsertedRows(input: {
+  runId: string;
+  companyId: string;
+  externalDbId: string;
+  tableName: string;
+  table: ITable;
+  rows: Record<string, unknown>[];
+  updatedRows?: number;
+}): Promise<void> {
+  const keyName = input.table.params?.find(param => param.isKey === true)?.name;
+  assertOrThrow(keyName, 400, getServerTexts().ERR_TABLE_UNIQUE_KEY(input.tableName, 0));
+
+  const snapshotsByKey = new Map<
+    string,
+    Parameters<typeof SyncTableRowSnapshot.bulkWrite>[0][number]
+  >();
+  for (const row of input.rows) {
+    const keyValue = row[keyName];
+    assertOrThrow(
+      keyValue !== undefined && keyValue !== null,
+      500,
+      getServerTexts().ERR_SYNC_ROW_KEY_MISSING(input.tableName, keyName)
+    );
+    const rowKey = serializeRowKey(keyValue);
+    snapshotsByKey.set(rowKey, {
+      updateOne: {
+        filter: {
+          runId: oid(input.runId),
+          tableName: input.tableName,
+          rowKey,
+        },
+        update: {
+          $setOnInsert: {
+            runId: oid(input.runId),
+            externalDbId: oid(input.externalDbId),
+            companyId: oid(input.companyId),
+            tableName: input.tableName,
+            rowKey,
+            values: row,
+          },
+        },
+        upsert: true,
+      },
+    });
+  }
+  const snapshots = [...snapshotsByKey.values()];
+
+  let insertedRows = 0;
+  if (snapshots.length > 0) {
+    const result = await SyncTableRowSnapshot.bulkWrite(snapshots, { ordered: false });
+    insertedRows = result.upsertedCount;
+  }
+
+  if (insertedRows > 0 || input.updatedRows) {
+    const run = await SyncRun.findOne({
+      _id: oid(input.runId),
+      companyId: oid(input.companyId),
+      'tables.name': input.tableName,
+    })
+      .select('tables')
+      .lean()
+      .exec();
+    const table = run?.tables.find(item => item.name === input.tableName);
+    const attempt = table?.attempt;
+    assertOrThrow(
+      attempt !== undefined,
+      404,
+      getServerTexts().ERR_SYNC_TABLE_NOT_FOUND(input.tableName)
+    );
+    await updateTableProgress({
+      runId: input.runId,
+      companyId: input.companyId,
+      tableName: input.tableName,
+      attempt,
+      ...(insertedRows > 0 ? { incrementInsertedRows: insertedRows } : {}),
+      ...(input.updatedRows ? { incrementUpdatedRows: input.updatedRows } : {}),
+    });
+  }
+}
+
 export async function finalizeSyncRun(
   runId: string,
   companyId: string,
@@ -431,12 +560,13 @@ export async function finalizeSyncRun(
     failed === 0 && completed === run.totalTables
       ? 'completed'
       : completed > 0 && failed > 0
-        ? 'partially_completed'
-        : 'failed';
+      ? 'partially_completed'
+      : 'failed';
   const now = new Date();
-  const summary = status === 'completed'
-    ? undefined
-    : errorSummary ?? (failed > 0 ? getServerTexts().SYNC_FAILED_TABLE_COUNT(failed) : undefined);
+  const summary =
+    status === 'completed'
+      ? undefined
+      : errorSummary ?? (failed > 0 ? getServerTexts().SYNC_FAILED_TABLE_COUNT(failed) : undefined);
 
   await recordSyncTransition(
     { _id: run._id, companyId: run.companyId },
@@ -485,8 +615,84 @@ export async function getSyncRunDetail(runId: string, companyId: string): Promis
     await reconcileStaleSyncRuns({ runId, companyId });
     run = await SyncRun.findOne({ _id: oid(runId), companyId: oid(companyId) }).exec();
   }
+
   assertOrThrow(run, 404, getServerTexts().ERR_SYNC_RUN_NOT_FOUND);
   return toDetail(run);
+}
+
+export async function getSyncTableRows(
+  externalDbId: string,
+  runId: string,
+  companyId: string,
+  tableName: string,
+  page = 1,
+  pageSize = 50
+): Promise<SyncTableRowsPage> {
+  const run = await SyncRun.findOne({
+    _id: oid(runId),
+    externalDbId: oid(externalDbId),
+    companyId: oid(companyId),
+  })
+    .select('externalDbId')
+    .lean()
+    .exec();
+  assertOrThrow(run, 404, getServerTexts().ERR_SYNC_RUN_NOT_FOUND);
+
+  const externalDb = await ExternalDb.findOne({
+    _id: oid(externalDbId),
+    companyId: oid(companyId),
+  })
+    .select('tables')
+    .lean<{ tables: ITable[] }>()
+    .exec();
+  assertOrThrow(externalDb, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+  const table = externalDb.tables.find(candidate => candidate.name === tableName);
+  assertOrThrow(table, 404, getServerTexts().ERR_SYNC_TABLE_NOT_FOUND(tableName));
+
+  const safePage = Math.max(1, page);
+  const safePageSize = Math.min(100, Math.max(1, pageSize));
+  const filter = {
+    runId: oid(runId),
+    externalDbId: oid(externalDbId),
+    companyId: oid(companyId),
+    tableName,
+  };
+  const [rows, total] = await Promise.all([
+    SyncTableRowSnapshot.find(filter)
+      .sort({ createdAt: 1, _id: 1 })
+      .skip((safePage - 1) * safePageSize)
+      .limit(safePageSize)
+      .lean()
+      .exec(),
+    SyncTableRowSnapshot.countDocuments(filter).exec(),
+  ]);
+
+  const columns: SyncTableRowColumn[] = (table.params ?? []).map(param => ({
+    name: param.name,
+    ...(param.alias ? { alias: param.alias } : {}),
+    type: param.type,
+  }));
+  const knownColumns = new Set(columns.map(column => column.name));
+  for (const row of rows) {
+    for (const key of Object.keys(row.values)) {
+      if (key !== '_id' && !knownColumns.has(key)) {
+        columns.push({ name: key, type: 'string' });
+        knownColumns.add(key);
+      }
+    }
+  }
+
+  return {
+    items: rows.map(row => ({
+      key: row.rowKey,
+      values: row.values,
+    })),
+    columns,
+    page: safePage,
+    pageSize: safePageSize,
+    total,
+    totalPages: Math.ceil(total / safePageSize),
+  };
 }
 
 export async function getActiveSyncRun(
@@ -549,7 +755,11 @@ export async function prepareTableRetry(
   assertOrThrow(run, 404, getServerTexts().ERR_SYNC_RUN_NOT_FOUND);
   const table = run.tables.find(item => item.name === tableName);
   assertOrThrow(table, 404, getServerTexts().ERR_SYNC_TABLE_NOT_FOUND(tableName));
-  assertOrThrow(table.status === 'failed', 409, getServerTexts().ERR_SYNC_TABLE_NOT_FAILED(tableName));
+  assertOrThrow(
+    table.status === 'failed',
+    409,
+    getServerTexts().ERR_SYNC_TABLE_NOT_FAILED(tableName)
+  );
 
   const attempt = await startTableAttempt(runId, companyId, tableName, 'loading', 'retrying');
   await SyncRun.updateOne(
@@ -579,4 +789,3 @@ export async function getLatestSyncSummary(
   }
   return run ? toSummary(run) : null;
 }
-

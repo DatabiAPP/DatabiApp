@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
 import { sanitizeName } from './sanitizeUtils.js';
+import { IMPORTED_AT_FIELD } from './importDateMetadata.js';
 
 export default class DynamicModelRegistry {
   private static _instance: DynamicModelRegistry | undefined;
@@ -51,11 +52,12 @@ export default class DynamicModelRegistry {
   }
 
   private buildSchemaFromParams(params?: IParam[]) {
-    if (!params || params.length === 0) {
-      return new mongoose.Schema({}, { strict: false, versionKey: false });
-    }
-    const def: Record<string, unknown> = {};
-    for (const p of params) {
+    const def: Record<string, unknown> = {
+      [IMPORTED_AT_FIELD]: { type: Date },
+    };
+    for (const p of params ?? []) {
+      if (p.name === IMPORTED_AT_FIELD) continue;
+
       const type = this.mapFieldTypeToMongoose(p.type);
       if (type === Array) {
         def[p.name] = [{ type: mongoose.Schema.Types.Mixed }];
@@ -63,7 +65,12 @@ export default class DynamicModelRegistry {
         def[p.name] = { type, unique: p.isKey === true };
       }
     }
-    return new mongoose.Schema(def, { strict: true, versionKey: false });
+    const schema = new mongoose.Schema(def, {
+      strict: Boolean(params?.length),
+      versionKey: false,
+    });
+    schema.index({ [IMPORTED_AT_FIELD]: 1 }, { sparse: true });
+    return schema;
   }
 
   getDynamicModel(

@@ -5,6 +5,8 @@ export interface IAuthorizationRole extends Document {
   name: string;
   hierarchyLevel: number;
   active: boolean;
+  companyId?: Types.ObjectId;
+  permissions?: { resourceKey: string; actionKey: string }[];
   createdAt: Date;
 }
 
@@ -13,6 +15,11 @@ const AuthorizationRoleSchema = new Schema<IAuthorizationRole>({
   name: { type: String, required: true, trim: true },
   hierarchyLevel: { type: Number, required: true, min: 1 },
   active: { type: Boolean, default: true, required: true },
+  companyId: { type: Schema.Types.ObjectId, ref: 'Company', index: true },
+  permissions: {
+    type: [{ _id: false, resourceKey: String, actionKey: String }],
+    default: undefined,
+  },
   createdAt: { type: Date, default: Date.now, required: true },
 });
 
@@ -36,6 +43,30 @@ const AuthorizationAssignmentSchema = new Schema<IAuthorizationAssignment>({
 AuthorizationAssignmentSchema.index({ userId: 1, companyId: 1 }, { unique: true });
 AuthorizationAssignmentSchema.index({ companyId: 1, roleKey: 1 });
 
+export interface IAuthorizationAssignmentAudit extends Document {
+  actorId: Types.ObjectId;
+  targetUserId: Types.ObjectId;
+  companyId: Types.ObjectId;
+  action: 'assign' | 'change' | 'revoke' | 'sales_scope'; // Keep historical audit records readable.
+  oldRoleKey?: string;
+  newRoleKey?: string;
+  oldSalesScope?: { externalDbId: Types.ObjectId; salesRepId: string };
+  newSalesScope?: { externalDbId: Types.ObjectId; salesRepId: string };
+  createdAt: Date;
+}
+
+const AuthorizationAssignmentAuditSchema = new Schema<IAuthorizationAssignmentAudit>({
+  actorId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  targetUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
+  action: { type: String, enum: ['assign', 'change', 'revoke', 'sales_scope'], required: true },
+  oldRoleKey: { type: String },
+  newRoleKey: { type: String },
+  oldSalesScope: { externalDbId: Schema.Types.ObjectId, salesRepId: String },
+  newSalesScope: { externalDbId: Schema.Types.ObjectId, salesRepId: String },
+  createdAt: { type: Date, default: Date.now, required: true },
+});
+AuthorizationAssignmentAuditSchema.index({ companyId: 1, createdAt: -1 });
 export interface AuthorizationGrantRecord {
   roleKey: string;
   resourceKey: string;
@@ -91,6 +122,7 @@ export type PlatformCapability =
   | 'users:manage'
   | 'policy:manage'
   | 'companies:create'
+  | 'company_required_parameters:manage'
   | 'memberships:manage:any_company';
 
 export interface IPlatformAdmin extends Document {
@@ -108,6 +140,7 @@ const PlatformAdminSchema = new Schema<IPlatformAdmin>({
       'users:manage',
       'policy:manage',
       'companies:create',
+      'company_required_parameters:manage',
       'memberships:manage:any_company',
     ],
     required: true,
@@ -120,6 +153,8 @@ export const AuthorizationRole = (mongoose.models.AuthorizationRole ??
   model<IAuthorizationRole>('AuthorizationRole', AuthorizationRoleSchema)) as Model<IAuthorizationRole>;
 export const AuthorizationAssignment = (mongoose.models.AuthorizationAssignment ??
   model<IAuthorizationAssignment>('AuthorizationAssignment', AuthorizationAssignmentSchema)) as Model<IAuthorizationAssignment>;
+export const AuthorizationAssignmentAudit = (mongoose.models.AuthorizationAssignmentAudit ??
+  model<IAuthorizationAssignmentAudit>('AuthorizationAssignmentAudit', AuthorizationAssignmentAuditSchema)) as Model<IAuthorizationAssignmentAudit>;
 export function getCompanyAuthorizationPolicyModel(connection: Connection) {
   return (connection.models.AuthorizationPolicy as Model<IAuthorizationPolicy> | undefined) ??
     connection.model<IAuthorizationPolicy>('AuthorizationPolicy', AuthorizationPolicySchema, 'authorizationpolicies');

@@ -14,12 +14,14 @@ import type {
 import {
   COSTA_RICA_COUNTRY_CODE,
   CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_CONTACT_EMAIL_PARAM,
   CUSTOMER_LOCATION_PARAM,
   CUSTOMER_TABLE_NAME,
   CUSTOMER_TYPE_PARAM,
   getSuggestedClientType,
   getTableAliasEntry,
   getTableValueAlias,
+  requiresEmailFormat,
   VirtualPopulationMethodEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import VirtualParamModel from '../models/virtualParamModel.js';
@@ -31,6 +33,7 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { getServerTexts } from '../i18n/index.js';
+import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
 import { resolveOriginKey, getVisibleFieldNames } from '../utils/modelUtils.js';
 import {
   loadWorkbookFromBuffer,
@@ -41,7 +44,11 @@ import {
   getTableSuggestion,
   styleHeaderCell,
 } from '../utils/fileUtils.js';
-import { validateDefaultValue, isValidExcelCellValue } from '../utils/paramValidationUtils.js';
+import {
+  validateDefaultValue,
+  isValidExcelCellValue,
+  normalizeEmailParamValue,
+} from '../utils/paramValidationUtils.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
 import { isActiveCountryCode, listActiveCountryCodes } from './countryService.js';
 import {
@@ -62,7 +69,7 @@ import { isResourceNameLabel } from '../utils/logSafety.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
 const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
-const CONSOLIDATED_CUSTOMER_PARAMETER_TYPE = 'text';
+const CUSTOMER_TEXT_PARAMETER_TYPE = 'text';
 const CUSTOMER_TABLE_NAME_NORMALIZED = CUSTOMER_TABLE_NAME.toLowerCase();
 
 export interface VirtualParamAuditContext {
@@ -203,7 +210,7 @@ function getDefaultParamsWithCustomerConsolidation(
     ...defaultParams,
     {
       name: CONSOLIDATED_CUSTOMER_PARAM,
-      parameterType: CONSOLIDATED_CUSTOMER_PARAMETER_TYPE,
+      parameterType: CUSTOMER_TEXT_PARAMETER_TYPE,
       populationMethod: 'excel',
     },
   ];
@@ -568,6 +575,7 @@ export const createVirtualParam = async (
   auditContext?: VirtualParamAuditContext
 ): Promise<VirtualParam> => {
   const t = getServerTexts(lang);
+  assertOrThrow(payload.name !== IMPORTED_AT_FIELD, 400, t.VIRTUALPARAM_RESERVED_IMPORT_DATE);
 
   validateLogicalRule(
     payload.populationMethod as VirtualParam['populationMethod'],
@@ -648,7 +656,11 @@ export const createVirtualParam = async (
 export const getVirtualParamById = async (id: string, lang?: string) => {
   const t = getServerTexts(lang);
   const virtualParam = await VirtualParamModel.findById(id).exec();
-  assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  assertOrThrow(
+    virtualParam && virtualParam.name !== IMPORTED_AT_FIELD,
+    404,
+    t.VIRTUALPARAM_NOT_FOUND
+  );
   return virtualParam;
 };
 
@@ -661,7 +673,7 @@ export const getVirtualParamsByTable = async (
   typeOfOrigin?: string,
   lang?: string
 ) => {
-  const [virtualParams, resolvedTypeOfOrigin] = await Promise.all([
+  const [storedVirtualParams, resolvedTypeOfOrigin] = await Promise.all([
     VirtualParamModel.find({ externalDbId, tableName }).exec(),
     typeOfOrigin === undefined
       ? ExternalDb.findById(externalDbId).select('typeOfOrigin').lean().exec()
@@ -672,10 +684,15 @@ export const getVirtualParamsByTable = async (
     String(
       (resolvedTypeOfOrigin as { typeOfOrigin?: unknown } | null | undefined)?.typeOfOrigin ?? ''
     );
+  const virtualParams = storedVirtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
   if (tableName.trim().toLowerCase() === CUSTOMER_TABLE_NAME_NORMALIZED) {
-    const consolidatedParam = await ensureConsolidatedCustomerParam(externalDbId, tableName, lang);
-    if (!virtualParams.some(param => param.name === CONSOLIDATED_CUSTOMER_PARAM)) {
-      virtualParams.push(consolidatedParam);
+    const t = getServerTexts(lang);
+    for (const [name, failureMessage] of [
+      [CONSOLIDATED_CUSTOMER_PARAM, t.VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED],
+      [CUSTOMER_CONTACT_EMAIL_PARAM, t.VIRTUALPARAM_CONTACT_EMAIL_PREPARE_FAILED],
+    ] as const) {
+      const param = await ensureCustomerTextParam(externalDbId, tableName, name, failureMessage);
+      if (!virtualParams.some(existing => existing.name === name)) virtualParams.push(param);
     }
   }
   const logicalExpressions = new Map(
@@ -691,21 +708,21 @@ export const getVirtualParamsByTable = async (
   });
 };
 
-async function ensureConsolidatedCustomerParam(
+async function ensureCustomerTextParam(
   externalDbId: string,
   tableName: string,
-  lang?: string
+  name: string,
+  failureMessage: string
 ) {
-  const t = getServerTexts(lang);
   try {
     const param = await VirtualParamModel.findOneAndUpdate(
-      { externalDbId, tableName, name: CONSOLIDATED_CUSTOMER_PARAM },
+      { externalDbId, tableName, name },
       {
         $setOnInsert: {
           externalDbId,
           tableName,
-          name: CONSOLIDATED_CUSTOMER_PARAM,
-          parameterType: CONSOLIDATED_CUSTOMER_PARAMETER_TYPE,
+          name,
+          parameterType: CUSTOMER_TEXT_PARAMETER_TYPE,
           populationMethod: VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.excel],
           status: 'configuring',
         },
@@ -713,7 +730,7 @@ async function ensureConsolidatedCustomerParam(
       { new: true, upsert: true, setDefaultsOnInsert: true }
     ).exec();
 
-    assertOrThrow(param, 500, t.VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED);
+    assertOrThrow(param, 500, failureMessage);
     await ExternalDb.updateOne(
       { _id: externalDbId, 'tables.name': tableName },
       { $addToSet: { 'tables.$.virtualParamIds': String(param._id) } }
@@ -721,12 +738,8 @@ async function ensureConsolidatedCustomerParam(
     return param;
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
-    const existing = await VirtualParamModel.findOne({
-      externalDbId,
-      tableName,
-      name: CONSOLIDATED_CUSTOMER_PARAM,
-    }).exec();
-    assertOrThrow(existing, 500, t.VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED);
+    const existing = await VirtualParamModel.findOne({ externalDbId, tableName, name }).exec();
+    assertOrThrow(existing, 500, failureMessage);
     return existing;
   }
 }
@@ -735,14 +748,16 @@ async function ensureConsolidatedCustomerParam(
  * Obtiene todos los VirtualParams de una base de datos externa.
  */
 export const getVirtualParamsByDb = async (externalDbId: string) => {
-  return VirtualParamModel.find({ externalDbId }).exec();
+  const virtualParams = await VirtualParamModel.find({ externalDbId }).exec();
+  return virtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
 };
 
 /**
  * Obtiene los parámetros de varias fuentes en una sola consulta.
  */
 export const getVirtualParamsByDbs = async (externalDbIds: string[]) => {
-  return VirtualParamModel.find({ externalDbId: { $in: externalDbIds } }).exec();
+  const virtualParams = await VirtualParamModel.find({ externalDbId: { $in: externalDbIds } }).exec();
+  return virtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
 };
 
 /**
@@ -996,6 +1011,11 @@ export const startExcelUpload = async (
   const t = getServerTexts(lang);
   const virtualParam = await VirtualParamModel.findById(virtualParamId).exec();
   assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  assertOrThrow(
+    virtualParam!.name !== IMPORTED_AT_FIELD,
+    400,
+    t.VIRTUALPARAM_RESERVED_IMPORT_DATE
+  );
 
   return processExcelUpload(virtualParamId, excelBuffer, lang, auditContext);
 };
@@ -1115,6 +1135,7 @@ async function processExcelUpload(
         });
       });
     } else {
+      const isEmailParam = requiresEmailFormat(virtualParam!.tableName, virtualParam!.name);
       worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
         if (rowNumber === 1) return;
 
@@ -1131,13 +1152,18 @@ async function processExcelUpload(
 
         if (getExcelCellText(paramValue) === '') return;
 
+        const emailValue = isEmailParam
+          ? normalizeEmailParamValue(getExcelCellText(paramValue))
+          : undefined;
         if (
-          !isValidExcelCellValue(
-            paramValue,
-            virtualParam!.parameterType,
-            virtualParam!.categories,
-            virtualParam!.discreteCount
-          )
+          isEmailParam
+            ? emailValue === undefined
+            : !isValidExcelCellValue(
+                paramValue,
+                virtualParam!.parameterType,
+                virtualParam!.categories,
+                virtualParam!.discreteCount
+              )
         ) {
           invalidRows.push(rowNumber);
           rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam!._id), virtualParam!.name, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
@@ -1149,7 +1175,7 @@ async function processExcelUpload(
           sourceRow: rowNumber,
           parameterId: String(virtualParam!._id),
           parameterName: virtualParam!.name,
-          value: paramValue,
+          value: isEmailParam ? emailValue : paramValue,
         });
       });
     }
@@ -1508,6 +1534,10 @@ async function processAllParamsUploadInternal(
           if (getExcelCellText(paramValue) === '') return; // omitir silenciosamente
 
           const normalizedCountryValue = getExcelCellText(paramValue).trim().toUpperCase();
+          const isEmailParam = requiresEmailFormat(tableName, dp.name);
+          const emailValue = isEmailParam
+            ? normalizeEmailParamValue(getExcelCellText(paramValue))
+            : undefined;
           const isValidCountry =
             dp.name === CUSTOMER_COUNTRY_PARAM &&
             activeCountryCodes !== undefined &&
@@ -1515,12 +1545,14 @@ async function processAllParamsUploadInternal(
           const isValidValue =
             dp.name === CUSTOMER_COUNTRY_PARAM
               ? isValidCountry
-              : isValidExcelCellValue(
-                  paramValue,
-                  dp.parameterType!,
-                  dp.categories,
-                  dp.discreteCount
-                );
+              : isEmailParam
+                ? emailValue !== undefined
+                : isValidExcelCellValue(
+                    paramValue,
+                    dp.parameterType!,
+                    dp.categories,
+                    dp.discreteCount
+                  );
           if (!isValidValue) {
             invalidRows.push(rowNumber);
             rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam.id), dp.name!, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
@@ -1532,7 +1564,11 @@ async function processAllParamsUploadInternal(
             sourceRow: rowNumber,
             parameterId: String(virtualParam.id),
             parameterName: dp.name!,
-            value: dp.name === CUSTOMER_COUNTRY_PARAM ? normalizedCountryValue : paramValue,
+            value: dp.name === CUSTOMER_COUNTRY_PARAM
+              ? normalizedCountryValue
+              : isEmailParam
+                ? emailValue
+                : paramValue,
           });
         });
       }
@@ -1716,6 +1752,13 @@ export const updateRowParamValues = async (
     const paramName = paramsByName.has(inputParamName)
       ? inputParamName
       : paramNameByAlias.get(inputParamName);
+    if (paramName === IMPORTED_AT_FIELD) {
+      result.errors.push({
+        paramName: IMPORTED_AT_FIELD,
+        message: t.VIRTUALPARAM_RESERVED_IMPORT_DATE,
+      });
+      continue;
+    }
     const vp = paramName ? paramsByName.get(paramName) : undefined;
     if (!vp) {
       result.errors.push({ paramName: inputParamName, message: t.VIRTUALPARAM_NOT_FOUND });
@@ -1769,6 +1812,11 @@ export const updateRowParamValues = async (
         const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
         assertOrThrow(geoRef, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
         setOps[canonicalParamName] = geoRef;
+      } else if (requiresEmailFormat(tableName, canonicalParamName)) {
+        assertOrThrow(typeof rawValue === 'string', 400, t.ERR_EMAIL_INVALID);
+        const email = (rawValue as string).trim();
+        assertOrThrow(email === '' || normalizeEmailParamValue(email), 400, t.ERR_EMAIL_INVALID);
+        setOps[canonicalParamName] = email;
       } else {
         validateDefaultValue(rawValue, vp.parameterType, vp.categories, vp.discreteCount, lang);
         setOps[canonicalParamName] = rawValue;

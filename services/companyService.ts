@@ -1,6 +1,8 @@
 import { Company } from '../models/companyModel.js';
 import {
   AuthorizationAssignment,
+  AuthorizationAssignmentAudit,
+  AuthorizationRole,
 } from '../models/authorizationModels.js';
 import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.js';
 import {
@@ -252,6 +254,13 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
     assertOrThrow(company, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
     const assignments = await AuthorizationAssignment.find({ companyId: id }).session(session).lean().exec();
     if (assignments.length > 0) {
+      await AuthorizationAssignmentAudit.create(assignments.map(assignment => ({
+        actorId,
+        targetUserId: assignment.userId,
+        companyId: id,
+        action: 'revoke' as const,
+        oldRoleKey: assignment.roleKey,
+      })), { session });
       for (const assignment of assignments) {
         addEvent(companyAssignmentLog({
           actorId,
@@ -264,6 +273,7 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
       }
       await AuthorizationAssignment.deleteMany({ companyId: id }, { session }).exec();
     }
+    await AuthorizationRole.deleteMany({ companyId: id }, { session }).exec();
     deleted = await Company.findByIdAndDelete(id, { session }).exec();
     assertOrThrow(deleted, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
     addEvent({

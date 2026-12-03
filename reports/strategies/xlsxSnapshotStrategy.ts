@@ -26,7 +26,7 @@ function styleTable(
 
 const xlsxSnapshotStrategy: SnapshotFormatStrategy = {
   format: 'xlsx',
-  async generate({ rows, columns, reportName, sections }) {
+  async generate({ rows, columns, reportName, sections, numberFormat }) {
     const workbook = new ExcelJS.Workbook();
     const exportSections = sections.length ? sections : [{ title: reportName, columns, rows }];
     exportSections.forEach((section, index) => {
@@ -40,7 +40,9 @@ const xlsxSnapshotStrategy: SnapshotFormatStrategy = {
         section.columns.forEach((column, columnIndex) => {
           if (!column.format) return;
           const cell = excelRow.getCell(columnIndex + 1);
-          if (typeof cell.value === 'number') cell.numFmt = excelNumberFormat(column.format, row);
+          if (typeof cell.value === 'number') {
+            cell.numFmt = excelNumberFormat(column.format, row, numberFormat);
+          }
         });
       });
       styleTable(sheet, 1, 2, section.rows.length + 1);

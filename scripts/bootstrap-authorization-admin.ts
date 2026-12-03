@@ -37,6 +37,7 @@ async function main() {
       'users:manage',
       'policy:manage',
       'companies:create',
+      'company_required_parameters:manage',
       'memberships:manage:any_company',
     ];
     if (!confirm) {

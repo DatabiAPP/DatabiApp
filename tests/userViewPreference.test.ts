@@ -81,3 +81,30 @@ test('restablecer elimina solo la vista solicitada', async () => {
   assert.deepEqual((await getPreference(tableScope)).hiddenColumnKeys, []);
   assert.deepEqual((await getPreference(reportScope)).hiddenColumnKeys, ['customerName']);
 });
+
+test('el formato se guarda por usuario, fuente y reporte sin modificar las columnas', async () => {
+  const scope = {
+    userId: new mongoose.Types.ObjectId().toString(),
+    externalDbId: new mongoose.Types.ObjectId().toString(),
+    viewType: 'report' as const,
+    viewKey: 'customer-list',
+  };
+  assert.equal((await getPreference(scope)).numberFormat, 'standard');
+  await savePreference({ ...scope, hiddenColumnKeys: ['customerName'] });
+  const saved = await savePreference({ ...scope, numberFormat: 'whole' });
+  assert.deepEqual(saved.hiddenColumnKeys, ['customerName']);
+  await savePreference({ ...scope, hiddenColumnKeys: ['currency'] });
+  assert.equal((await getPreference(scope)).numberFormat, 'whole');
+
+  for (const otherScope of [
+    { ...scope, userId: new mongoose.Types.ObjectId().toString() },
+    { ...scope, externalDbId: new mongoose.Types.ObjectId().toString() },
+    { ...scope, viewKey: 'invoices' },
+  ]) {
+    assert.equal((await getPreference(otherScope)).numberFormat, 'standard');
+  }
+  await deletePreference(scope);
+  const reset = await getPreference(scope);
+  assert.deepEqual(reset.hiddenColumnKeys, []);
+  assert.equal(reset.numberFormat, 'whole');
+});

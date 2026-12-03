@@ -29,6 +29,7 @@ router.get('/:id/manual-sync-progress', validateRequest(externalDbSchemas.byId),
 router.get('/:id/sync-runs/current', validateRequest(externalDbSchemas.syncCurrent), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getCurrentSyncRun);
 router.get('/:id/sync-runs/history', validateRequest(externalDbSchemas.syncHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncHistory);
 router.get('/:id/sync-runs/:runId', validateRequest(externalDbSchemas.syncRun), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncRun);
+router.get('/:id/sync-runs/:runId/tables/:tableName/rows', validateRequest(externalDbSchemas.syncRows), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getSyncTableRows);
 router.post('/:id/sync-runs/:runId/tables/:tableName/retry', heavyLimiter, validateRequest(externalDbSchemas.syncRetry), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.retrySyncTable);
 router.get('/:id/activity-history', validateRequest(externalDbSchemas.activityHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getActivityHistory);
 

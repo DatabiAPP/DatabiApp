@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { getInterruptedSyncRunStatus } from '../utils/syncRunRecovery.js';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import ExternalDb from '../models/externalDbModel.js';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -16,7 +18,9 @@ const {
   failSyncRun,
   finalizeSyncRun,
   getSyncRunDetail,
+  getSyncTableRows,
   prepareTableRetry,
+  recordInsertedRows,
   startTableAttempt,
   updateTableProgress,
 } = await import('../services/syncRunService.js');
@@ -76,7 +80,9 @@ test('a successful table retry clears current errors, preserves attempts, and up
       tableName,
       attempt,
       status,
-      ...(status === 'failed' ? { errorMessage: `Could not load ${tableName}`, errorCode: 'ORIGIN_ERROR' } : {}),
+      ...(status === 'failed'
+        ? { errorMessage: `Could not load ${tableName}`, errorCode: 'ORIGIN_ERROR' }
+        : {}),
     });
 
   for (const tableName of ['Customer', 'Invoice']) {
@@ -125,4 +131,89 @@ test('a successful table retry clears current errors, preserves attempts, and up
   assert.equal(completionAuditCount, 1);
   const completedRun = await SyncRun.findById(runId).orFail();
   assert.equal(completedRun.errorSummary, undefined);
+});
+
+test('sync row snapshots expose inserted rows and row-change counters', async t => {
+  const mongo = await MongoMemoryServer.create();
+  const companyId = new mongoose.Types.ObjectId().toString();
+  const externalDbId = new mongoose.Types.ObjectId().toString();
+  let createdRunId: string | undefined;
+  t.after(async () => {
+    try {
+      if (createdRunId) await failSyncRun(createdRunId, companyId, 'Test cleanup');
+    } finally {
+      await mongoose.disconnect();
+      await mongo.stop();
+    }
+  });
+  await mongoose.connect(mongo.getUri(), { dbName: 'sync_row_snapshots' });
+
+  await ExternalDb.create({
+    _id: externalDbId,
+    companyId,
+    name: 'Test source',
+    endpointUrl: 'https://example.test/source',
+    tables: [
+      {
+        name: 'Customer',
+        params: [
+          { name: 'Id', type: 'string', isKey: true },
+          { name: 'Name', type: 'string' },
+        ],
+      },
+    ],
+  });
+  const { id: runId } = await createSyncRun({
+    externalDbId,
+    companyId,
+    tableNames: ['Customer'],
+    trigger: 'manual',
+  });
+  createdRunId = runId;
+  const attempt = await startTableAttempt(runId, companyId, 'Customer');
+
+  await recordInsertedRows({
+    runId,
+    companyId,
+    externalDbId,
+    tableName: 'Customer',
+    table: {
+      name: 'Customer',
+      params: [
+        { name: 'Id', type: 'string', isKey: true },
+        { name: 'Name', type: 'string' },
+      ],
+    },
+    rows: [
+      { Id: 'C-1', Name: 'Ada' },
+      { Id: 'C-2', Name: 'Grace' },
+    ],
+    updatedRows: 3,
+  });
+  await updateTableProgress({
+    runId,
+    companyId,
+    tableName: 'Customer',
+    attempt,
+    status: 'completed',
+  });
+
+  const detail = await getSyncRunDetail(runId, companyId);
+  assert.equal(detail.tables[0].insertedRows, 2);
+  assert.equal(detail.tables[0].updatedRows, 3);
+  assert.equal(detail.totalInsertedRows, 2);
+  assert.equal(detail.totalUpdatedRows, 3);
+
+  const rows = await getSyncTableRows(externalDbId, runId, companyId, 'Customer');
+  assert.deepEqual(
+    rows.items.map(item => item.values),
+    [
+      { Id: 'C-1', Name: 'Ada' },
+      { Id: 'C-2', Name: 'Grace' },
+    ]
+  );
+  assert.deepEqual(rows.columns, [
+    { name: 'Id', type: 'string' },
+    { name: 'Name', type: 'string' },
+  ]);
 });

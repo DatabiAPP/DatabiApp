@@ -13,6 +13,7 @@ import { escapeRegex } from '../utils/regexUtils.js';
 import { getReportStrategy } from '../reports/reportRegistry.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
 import { getReportTexts } from '@ikxvxn/databi-sharedtypes';
+import type { ReportNumberFormat } from '../reports/reportNumberFormat.js';
 import type {
   CreateReportSnapshotPayload,
   LogChange,
@@ -285,6 +286,7 @@ export async function createSnapshot(
     exportRows?: ReportSnapshotExportSection['rows'];
     exportColumns?: ReportSnapshotExportSection['columns'];
     exportSections?: ReportSnapshotExportSection[];
+    numberFormat?: ReportNumberFormat;
   },
   format: ReportTemplateSnapshotFormat,
   actorId: string,
@@ -348,6 +350,7 @@ export async function createSnapshot(
         exportRows: input.exportSections !== undefined ? undefined : input.exportRows,
         exportColumns: input.exportSections !== undefined ? undefined : input.exportColumns,
         exportSections: input.exportSections,
+        numberFormat: input.numberFormat,
         format,
         status: 'pending',
       }], { session });
@@ -414,7 +417,8 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
       snapshot.reportName,
       lang,
       exportColumns,
-      exportSections
+      exportSections,
+      snapshot.numberFormat
     );
     const pathname = `report-snapshots/${snapshot.companyId}/${snapshot.id}/${file.fileName}`;
     const blob = await put(pathname, file.body, {

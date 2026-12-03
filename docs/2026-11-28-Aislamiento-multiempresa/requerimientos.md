@@ -14,6 +14,9 @@ Trazabilidad: ERS §3.2–3.3 y §3.10.
 - La [fachada](../../services/companyAuthorizationFacade.ts) verifica los recursos de la empresa objetivo antes de dar acceso. El permiso se asigna a una operación, no al verbo HTTP: el catálogo de reportes requiere `report:read`, la ejecución y los años comparables `report:run`, y la exportación `report:export`. Plantillas y archivos usan permisos propios.
 - Una revisión de concesiones para acciones existentes se aplica en ejecución. Incorporar una acción nueva requiere declararla en el [contrato compartido](../../../DATABI-SharedTypes/src/authorization.ts), vincularla a la ruta y comprobarla con pruebas. La matriz activa no se duplica como una tabla fija en la documentación ni en el Cliente.
 - El Cliente consulta permisos efectivos para su empresa activa. La interfaz no reemplaza la decisión del Servidor. Esta versión no implementa permisos por creador, por proyecto o por cada fuente como política independiente.
+- En compilaciones sin el recurso `log`, las concesiones almacenadas de ese recurso se conservan en la política compartida, pero no se devuelven ni aplican como permisos efectivos y no bloquean otros recursos. Las demás concesiones no reconocidas siguen provocando un fallo cerrado.
+- El Admin de empresa crea, edita y elimina roles personalizados dentro de su empresa, sin alterar la matriz global. Los permisos se limitan a los delegables vigentes de Admin; editar un rol cambia los permisos efectivos de sus usuarios. El servidor rechaza la eliminación si existe al menos una asignación al rol. No se delega la administración de membresías o de la empresa por medio de estos roles.
+- Los reportes no aplican restricciones por representante de ventas. El acceso sigue limitado por los permisos del rol y por la empresa de la fuente.
 
 ### Contrato del perfil de empresa
 

@@ -16,6 +16,7 @@ import { pickDefined } from '../schemas/common.js';
 import {
   getActiveSyncRun,
   getSyncRunDetail,
+  getSyncTableRows as getSyncTableRowsService,
   listSyncRuns,
 } from '../services/syncRunService.js';
 import { listDataSourceActivity } from '../services/dataSourceActivityService.js';
@@ -139,16 +140,23 @@ export const getSyncRun = asyncHandler(async (req: Request, res: Response) => {
   res.json(await getSyncRunDetail(params.runId, getAuthorizedCompanyId(res)));
 });
 
-export const getSyncHistory = asyncHandler(async (req: Request, res: Response) => {
-  const { params, query } = getValidated<typeof externalDbSchemas.syncHistory>(req);
+export const getSyncTableRows = asyncHandler(async (req: Request, res: Response) => {
+  const { params, query } = getValidated<typeof externalDbSchemas.syncRows>(req);
   res.json(
-    await listSyncRuns(
+    await getSyncTableRowsService(
       params.id,
+      params.runId,
       getAuthorizedCompanyId(res),
+      params.tableName,
       query.page,
       query.pageSize
     )
   );
+});
+
+export const getSyncHistory = asyncHandler(async (req: Request, res: Response) => {
+  const { params, query } = getValidated<typeof externalDbSchemas.syncHistory>(req);
+  res.json(await listSyncRuns(params.id, getAuthorizedCompanyId(res), query.page, query.pageSize));
 });
 
 export const getActivityHistory = asyncHandler(async (req: Request, res: Response) => {

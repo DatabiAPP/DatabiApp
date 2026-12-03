@@ -35,6 +35,10 @@ router.get(
   validateRequest(authorizationSchemas.assignments),
   controller.listRoles
 );
+router.get('/roles/delegable', validateRequest(authorizationSchemas.companyId), controller.listDelegableCompanyPermissions);
+router.post('/roles', validateRequest(authorizationSchemas.createCompanyRole), controller.createCompanyRole);
+router.put('/roles/:roleKey', validateRequest(authorizationSchemas.updateCompanyRole), controller.updateCompanyRole);
+router.delete('/roles/:roleKey', validateRequest(authorizationSchemas.deleteCompanyRole), controller.deleteCompanyRole);
 router.get(
   '/assignments',
   validateRequest(authorizationSchemas.assignments),

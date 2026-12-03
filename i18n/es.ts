@@ -37,6 +37,20 @@ export const es = {
   ERR_TABLE_NOT_FOUND_GENERIC: 'Tabla no encontrada',
   ERR_TABLE_NAME_REQUIRED: 'Nombre de tabla requerido',
   ERR_TABLE_DATA_REQUIRED: 'Datos de la tabla requeridos',
+  ERR_IMPORT_DATE_FILTER_REQUIRED: 'La fecha de importación y la zona horaria deben enviarse juntas',
+  ERR_IMPORT_DATE_FILTER_INVALID: 'La fecha o la zona horaria del filtro de importación no es válida',
+  ERR_IMPORT_DATE_FILTER_QUICKBOOKS_ONLY:
+    'El filtro de fecha de importación solo está disponible para QuickBooks',
+  ERR_REQUIRED_PARAMETERS_INVALID_TABLE:
+    'La tabla no pertenece al catálogo de QuickBooks Desktop',
+  ERR_REQUIRED_PARAMETERS_INVALID_NAMES:
+    'Uno o más parámetros obligatorios no son elegibles para esta tabla',
+  ERR_REQUIRED_PARAMETERS_SAVE_FAILED:
+    'No se pudo guardar la configuración de parámetros obligatorios',
+  ERR_REQUIRED_PARAMETERS_FILTER_QUICKBOOKS_ONLY:
+    'Los filtros de parámetros obligatorios solo están disponibles para QuickBooks',
+  ERR_REQUIRED_PARAMETER_NOT_CONFIGURED:
+    'El parámetro indicado no está configurado como obligatorio para esta tabla',
 
   // Parameters
   PARAM_NAME_REQUIRED: 'El nombre del parámetro es requerido',
@@ -61,9 +75,11 @@ export const es = {
 
   // VirtualParams
   VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
+  VIRTUALPARAM_RESERVED_IMPORT_DATE: 'Este nombre de parámetro está reservado por el sistema',
   VIRTUALPARAM_SUGGESTIONS_TEXT_ONLY:
     'Las sugerencias solo están disponibles para parámetros de texto',
   VIRTUALPARAM_CONSOLIDATED_PREPARE_FAILED: 'No se pudo preparar el parámetro Cliente Consolidado',
+  VIRTUALPARAM_CONTACT_EMAIL_PREPARE_FAILED: 'No se pudo preparar el parámetro Correo Electrónico',
   VIRTUALPARAM_LOGICAL_RULE_NOT_EDITABLE: (paramName: string) =>
     `El parámetro calculado "${paramName}" no es editable`,
   VIRTUALPARAM_DUPLICATE_NAME: 'Ya existe un parámetro enriquecido con ese nombre en esta tabla',
@@ -92,6 +108,7 @@ export const es = {
   VIRTUALPARAM_ROW_NOT_FOUND: (rowKey: string) => `No se encontró la fila con clave "${rowKey}"`,
   VIRTUALPARAM_NO_VALID_VALUES_ROW: 'Ninguno de los valores enviados es válido para esta fila',
   ERR_COUNTRY_INVALID: 'El país seleccionado no es válido o está inactivo',
+  ERR_EMAIL_INVALID: 'Ingresa un correo electrónico válido, por ejemplo nombre@empresa.com',
   ERR_LOCATION_COUNTRY_RESTRICTED:
     'Provincia, cantón y distrito solo están disponibles para Costa Rica',
 
@@ -145,6 +162,8 @@ export const es = {
     'La sincronización se interrumpió porque el servidor dejó de reportar progreso',
   ERR_SYNC_TABLE_NOT_FOUND: (tableName: string) =>
     `La tabla "${tableName}" no pertenece a esta ejecución de sincronización`,
+  ERR_SYNC_ROW_KEY_MISSING: (tableName: string, keyName: string) =>
+    `La fila nueva de la tabla "${tableName}" no contiene la clave "${keyName}"`,
   ERR_SYNC_TABLE_NOT_FAILED: (tableName: string) =>
     `La tabla "${tableName}" no está disponible para reintento`,
   ERR_ITEM_IMPORT_INVALID: (field: string) =>
@@ -292,6 +311,8 @@ export const es = {
   AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION:
     'La creación de usuarios por invitación requiere activar ADMIN_USER_EMAIL_VERIFICATION_REQUIRED.',
   AUTHORIZATION_POLICY_UNAVAILABLE: 'El servicio de permisos no está disponible.',
+  AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND: 'El rol personalizado no existe en esta empresa.',
+  AUTHORIZATION_CUSTOM_ROLE_IN_USE: 'Reasigna a los usuarios que tienen este rol antes de eliminarlo.',
   AUTHORIZATION_POLICY_CONFLICT:
     'La matriz de permisos cambió mientras la editabas. Recarga la página y vuelve a intentar.',
   AUTHORIZATION_PROTECTED_GRANT: 'Este permiso está protegido y no se puede modificar.',
@@ -350,6 +371,7 @@ export const es = {
   REPORT_HOME_CURRENCY_SUMMARY: reportTexts.consolidatedHomeCurrency,
   REPORT_HOME_CURRENCY_APPROXIMATE: reportTexts.consolidatedHomeCurrencyApproximate,
   REPORT_HOME_CURRENCY_UNAVAILABLE: reportTexts.unavailableAmount,
+  REPORT_NUMBER_FORMAT_REPORT_ONLY: 'El formato de cifras solo se puede guardar para reportes.',
   REPORT_UNKNOWN_CURRENCY: 'Moneda no encontrada',
   REPORT_ALL_CUSTOMERS: 'Todos',
   REPORT_OPERAND_NOT_CONFIGURED: (field: string) => `Campo o regla no configurado: ${field}`,

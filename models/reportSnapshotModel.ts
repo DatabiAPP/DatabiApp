@@ -1,6 +1,7 @@
 import mongoose, { Schema, type Document, type Model } from 'mongoose';
 import type { ReportSnapshotExportSection, ReportSnapshotStatus } from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
+import { reportNumberFormatSchema, type ReportNumberFormat } from '../reports/reportNumberFormat.js';
 export type { ReportSnapshotStatus } from '@ikxvxn/databi-sharedtypes';
 
 export interface IReportSnapshot extends Document {
@@ -16,6 +17,7 @@ export interface IReportSnapshot extends Document {
   exportColumns?: ReportSnapshotExportSection['columns'];
   exportSections?: ReportSnapshotExportSection[];
   format: ReportTemplateSnapshotFormat;
+  numberFormat?: ReportNumberFormat;
   status: ReportSnapshotStatus;
   fileUrl?: string;
   fileName?: string;
@@ -50,6 +52,7 @@ const ReportSnapshotSchema = new Schema<IReportSnapshot>(
     },
     exportSections: { type: [Schema.Types.Mixed], default: undefined },
     format: { type: String, enum: ['xlsx', 'pdf'], required: true },
+    numberFormat: { type: String, enum: reportNumberFormatSchema.options },
     status: {
       type: String,
       enum: ['pending', 'completed', 'failed'],

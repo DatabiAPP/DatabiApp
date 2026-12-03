@@ -101,6 +101,7 @@ export const createSnapshot = asyncHandler(async (req, res) => {
       exportRows: body.rows,
       exportColumns: body.columns,
       exportSections: body.sections,
+      numberFormat: body.numberFormat,
     },
     body.format,
     sessionOrThrow(req, res).user.id,

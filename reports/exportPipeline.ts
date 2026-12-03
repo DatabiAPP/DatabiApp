@@ -3,6 +3,7 @@ import type { ReportDefinition } from './reportTypes.js';
 import type { ReportExecutionResult } from './reportTypes.js';
 import type { ReportArtifactFormat, SnapshotFile } from './snapshotTypes.js';
 import type { ExportColumn } from './exportFormat.js';
+import type { ReportNumberFormat } from './reportNumberFormat.js';
 import { getServerTexts } from '../i18n/index.js';
 import type { ReportSummary } from './reportSummary.js';
 import { isNumericParameterType, type ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
@@ -95,7 +96,8 @@ export async function generateReportFile(
     columns: ExportColumn[];
     rows: Record<string, unknown>[];
     kind?: 'table' | 'comparison';
-  }>
+  }>,
+  numberFormat?: ReportNumberFormat
 ): Promise<ReportExport> {
   const reportKey = definition.key;
   const texts = getServerTexts(lang);
@@ -145,6 +147,7 @@ export async function generateReportFile(
     fileName: `${safeFilePart(reportName)}.${strategy.format}`,
     reportName,
     filters: result.filters,
+    numberFormat,
     sections: sectionsOverride ?? [
       {
         title: reportName,

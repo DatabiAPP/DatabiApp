@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import * as companyController from '../controllers/companyController.js';
+import * as companyRequiredParameterController from '../controllers/companyRequiredParameterController.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { companySchemas } from '../schemas/company.js';
+import { companyRequiredParameterSchemas } from '../schemas/companyRequiredParameters.js';
 import {
+  requireCompanyAdminOrPlatformCapability,
   requireAnyCompanyPermission,
   requireCompanyPermission,
   requirePlatformCapability,
@@ -10,6 +13,30 @@ import {
 } from '../middlewares/authorization.js';
 
 const router = Router();
+
+router.get(
+  '/required-parameters/companies',
+  requirePlatformCapability('company_required_parameters:manage'),
+  companyRequiredParameterController.listCompanies
+);
+router.get(
+  '/:id/required-parameters',
+  validateRequest(companyRequiredParameterSchemas.list),
+  requireCompanyAdminOrPlatformCapability(
+    'company_required_parameters:manage',
+    resolveCompanyPath
+  ),
+  companyRequiredParameterController.list
+);
+router.put(
+  '/:id/required-parameters/:tableName',
+  validateRequest(companyRequiredParameterSchemas.save),
+  requireCompanyAdminOrPlatformCapability(
+    'company_required_parameters:manage',
+    resolveCompanyPath
+  ),
+  companyRequiredParameterController.save
+);
 
 // CRUD principal
 router.post('/by-ids', validateRequest(companySchemas.byIds), companyController.getCompaniesByIds);

@@ -82,7 +82,9 @@ export async function getAvailableReports(
 
   assertOrThrow(userId, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
-  const companyExternalDbs = (await ExternalDb.find({ companyId: externalDb.companyId })
+  const companyExternalDbs = (await ExternalDb.find({
+    companyId: externalDb.companyId,
+  })
     .select('typeOfOrigin tables')
     .lean()
     .exec()) as unknown as Array<Pick<IExternalDb, 'typeOfOrigin' | 'tables'>>;
@@ -99,8 +101,6 @@ export async function getAvailableReports(
 
 async function resolveReportContext(externalDbId: string, userId: string, lang?: string) {
   const t = getServerTexts(lang);
-  assertOrThrow(Types.ObjectId.isValid(externalDbId), 400, t.ERR_EXTERNAL_DB_ID_INVALID);
-
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
 
   const companyId = String(externalDb.companyId);

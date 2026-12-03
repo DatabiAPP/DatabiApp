@@ -1,3 +1,4 @@
+import { LOG_CATEGORY_PERMISSION } from './loggers.js';
 import type { AuthProvider } from './auth.js';
 
 export const AUTHORIZATION_RESOURCES = [
@@ -9,6 +10,7 @@ export const AUTHORIZATION_RESOURCES = [
   'data_source',
   'company_settings',
   'company_membership',
+  'log',
 ] as const;
 export type AuthorizationResource = (typeof AUTHORIZATION_RESOURCES)[number];
 
@@ -23,6 +25,13 @@ export const AUTHORIZATION_ACTIONS = [
   'sync',
   'assign',
   'manage',
+  ...Object.values(LOG_CATEGORY_PERMISSION),
+  'read_detail',
+  'read_traces',
+  'read_resource_names',
+  'read_retention',
+  'configure_retention',
+  'restore',
 ] as const;
 export type AuthorizationAction = (typeof AUTHORIZATION_ACTIONS)[number];
 
@@ -69,6 +78,7 @@ export interface AuthorizationPolicyRevision {
 }
 
 export interface AuthorizationPolicyResponse {
+  companyId: string;
   revision: number;
   roles: AuthorizationRoleDefinition[];
   catalog: AuthorizationCatalogEntry[];
@@ -77,6 +87,7 @@ export interface AuthorizationPolicyResponse {
 }
 
 export interface UpdateAuthorizationPolicyPayload {
+  companyId: string;
   expectedRevision: number;
   grants: AuthorizationGrant[];
 }

@@ -11,3 +11,4 @@
 ## Features
 
 - **Contrato compartido de QuickBooks Desktop:** [plan](../2026-11-28-Contratos-de-QuickBooks/plan.md) · [requerimientos](../2026-11-28-Contratos-de-QuickBooks/requerimientos.md) · [validación](../2026-11-28-Contratos-de-QuickBooks/validacion.md).
+- **Contrato compartido de Loggers:** [plan](../2026-11-29-Loggers/plan.md) · [requerimientos](../2026-11-29-Loggers/requerimientos.md) · [validación](../2026-11-29-Loggers/validacion.md).

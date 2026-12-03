@@ -28,6 +28,9 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [ ] Comprobar que ambos consumidores aceptan un catálogo que omite `pivotable` y conservan el valor cuando está presente.
 - [ ] **Pendientes aprobados de producto:** envío de reportes y gráficos integrados en reportes/exportaciones (ERS §3.8–3.9). No se declaran contratos públicos para esas capacidades como implementados.
 
+- [x] Exportar los DTO del [contrato público de Loggers](./docs/2026-11-29-Loggers/requerimientos.md) para consulta, retención por empresa y restauración desde `src/index.ts`.
+- [ ] Publicar/adoptar el paquete candidato y validar ambos consumidores con una instalación limpia; la persistencia, autorización en ejecución y futuras notificaciones quedan fuera del contrato.
+
 Receta y plantilla nombran la misma configuración reutilizable; no implican un contrato de programación.
 
 ## Fuentes y especificaciones

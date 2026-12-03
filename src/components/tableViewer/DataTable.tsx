@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Table,
   TableBody,
@@ -45,6 +45,7 @@ const MAX_NUMERIC_COLUMN_WIDTH = 200;
 const EMPTY_ROWS: Record<string, unknown>[] = [];
 const EMPTY_COLUMN_KEYS: string[] = [];
 const EMPTY_SORT_STATES: TableSortState[] = [];
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const DEFAULT_SORT_LABELS = {
   ascending: getLocaleTexts().common.ariaLabels.sortAscending,
   descending: getLocaleTexts().common.ariaLabels.sortDescending,
@@ -565,7 +566,7 @@ function DataTable({
     });
   }, [measuredLayout, layoutKey, setColumnLayouts]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!tableContainer || !contentSized || !hasTable) {
       setAvailableTableWidth(0);
       setActionSeparatorRight(null);
@@ -868,7 +869,6 @@ function DataTable({
               {columns.map((column) => (
                 <col
                   key={column.key}
-                  className="transition-[width] duration-200 ease-linear motion-reduce:transition-none"
                   style={{
                     width: columnWidths?.[column.key]
                       ? `${columnWidths[column.key]}px`

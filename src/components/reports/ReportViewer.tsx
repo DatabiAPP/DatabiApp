@@ -2364,21 +2364,38 @@ function ReportViewerContent({
               </p>
             )}
 
-            <search className="space-y-1" aria-label={labels.selectFilters}>
+            <search className="space-y-3" aria-label={labels.selectFilters}>
               <SubseccionTitleGroup
                 title={labels.selectFilters}
                 ordinal={3}
-                action={filterActions}
               />
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor={`${idPrefix}-search`}>{commonLabels.search}</Label>
+                  <SearchInput
+                    id={`${idPrefix}-search`}
+                    placeholder={labels.searchPlaceholder}
+                    ariaLabel={commonLabels.search}
+                    clearAriaLabel={commonLabels.ariaLabels.clearSearch}
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    disabled={loading || allRows.length === 0}
+                    className="w-full min-w-0"
+                  />
+                </div>
+                {filterActions}
+              </div>
               <div
-                className={`grid items-end gap-3 ${
+                className={`grid min-w-0 items-end gap-3 ${
                   dateFilters.length > 0
                     ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
                     : ''
                 }`}
               >
                 {dateFilters.length > 0 && (
-                  <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
+                  <div
+                    className={`min-w-0 space-y-2 ${availableCurrencies.length > 0 ? 'min-[1281px]:col-span-3' : 'min-[1281px]:col-span-4'}`}
+                  >
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                       <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
                         <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
@@ -2419,18 +2436,10 @@ function ReportViewerContent({
                     </div>
                   </div>
                 )}
-                <div
-                  className={`grid min-w-0 items-end gap-3 ${
-                    availableCurrencies.length > 0
-                      ? 'min-[480px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
-                      : ''
-                  } ${
-                    dateFilters.length > 0
-                      ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1'
-                      : ''
-                  }`}
-                >
-                  {availableCurrencies.length > 0 && (
+                {availableCurrencies.length > 0 && (
+                  <div
+                    className={`min-w-0 ${dateFilters.length > 0 ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1' : ''}`}
+                  >
                     <CurrencySelector
                       options={availableCurrencies}
                       value={currencyFilter}
@@ -2443,21 +2452,8 @@ function ReportViewerContent({
                         setCurrentPage(1);
                       }}
                     />
-                  )}
-                  <div className="min-w-0 space-y-1">
-                    <Label htmlFor={`${idPrefix}-search`}>{commonLabels.search}</Label>
-                    <SearchInput
-                      id={`${idPrefix}-search`}
-                      placeholder={labels.searchPlaceholder}
-                      ariaLabel={commonLabels.search}
-                      clearAriaLabel={commonLabels.ariaLabels.clearSearch}
-                      value={searchQuery}
-                      onChange={setSearchQuery}
-                      disabled={loading || allRows.length === 0}
-                      className="w-full min-w-0"
-                    />
                   </div>
-                </div>
+                )}
               </div>
             </search>
           </div>

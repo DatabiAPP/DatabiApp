@@ -9,3 +9,4 @@
 3. [x] Integrar parámetros virtuales con el [editor](../../src/lib/virtualParamEditorRules.ts), el [contrato](../../../../DATABI-SharedTypes/src/logicalRule.ts) y el [compilador](../../../../Servidor/utils/logicalRuleCompiler.ts).
 4. [ ] Cerrar la verificación de consultas, anchos, acciones, accesibilidad y diseño responsive según [Validación](validacion.md).
 5. [x] Inicializar el visor del detalle masivo en un [contexto independiente](../../src/components/tableViewer/DataViewerContext.tsx), sin ajuste automático.
+6. [x] Calcular en [DataTable](../../src/components/tableViewer/DataTable.tsx) el reparto inicial de anchos antes del repintado de las filas y quitar la transición de ancho para evitar desplazamientos durante la carga.

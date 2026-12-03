@@ -12,7 +12,7 @@ import {
   selectTableViewerError,
   type IPaginationInfo,
 } from '@/store/tableViewerSlice';
-import type { TableColumn, UseTableViewerResult } from '@/types/tableViewer';
+import type { IImportDateFilter, TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
 import { DEFAULT_PAGE_SIZE, getTableValueAlias } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getValueAliasesForSource } from '@/i18n/sourceAliases';
@@ -29,6 +29,9 @@ export interface UseTableViewerOptions {
   sourceKey?: string | number;
   initialPage?: number;
   limit?: number;
+  importDate?: IImportDateFilter;
+  incompleteOnly?: boolean;
+  missingRequiredParameter?: string;
 }
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
@@ -42,6 +45,9 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     sourceKey,
     initialPage = 1,
     limit = DEFAULT_PAGE_SIZE,
+    importDate,
+    incompleteOnly = false,
+    missingRequiredParameter,
   } = options;
 
   const dispatch = useAppDispatch();
@@ -70,6 +76,9 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     page,
     limit,
     search: searchQuery || undefined,
+    importDate,
+    incompleteOnly: incompleteOnly || undefined,
+    missingRequiredParameter,
   });
   const schemaKey = getSchemaKey(externalDbId, tableName);
   const tableData = useAppSelector((state) => state.tableViewer.tableCache[cacheKey] ?? null);
@@ -127,9 +136,22 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
         page,
         limit,
         search: searchQuery || undefined,
+        importDate,
+        incompleteOnly: incompleteOnly || undefined,
+        missingRequiredParameter,
       })
     );
-  }, [dispatch, externalDbId, tableName, page, limit, searchQuery]);
+  }, [
+    dispatch,
+    externalDbId,
+    tableName,
+    page,
+    limit,
+    searchQuery,
+    importDate,
+    incompleteOnly,
+    missingRequiredParameter,
+  ]);
 
   // Resetear página cuando cambia la tabla
   useEffect(() => {
@@ -220,10 +242,23 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
         page,
         limit,
         search: searchQuery || undefined,
+        importDate,
+        incompleteOnly: incompleteOnly || undefined,
+        missingRequiredParameter,
         force: true,
       })
     );
-  }, [dispatch, externalDbId, tableName, page, limit, searchQuery]);
+  }, [
+    dispatch,
+    externalDbId,
+    tableName,
+    page,
+    limit,
+    searchQuery,
+    importDate,
+    incompleteOnly,
+    missingRequiredParameter,
+  ]);
 
   const search = useCallback(
     (query: string) => {
@@ -252,6 +287,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     loading: effectiveLoading,
     error,
     searchQuery,
+    requiredParameterStatus: tableData?.requiredParameterStatus,
     goToPage,
     nextPage,
     prevPage,

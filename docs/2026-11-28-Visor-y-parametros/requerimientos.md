@@ -8,6 +8,9 @@ El visor presenta tablas de la fuente elegida para la empresa activa y permite c
 
 ### Consulta, estado y caché
 
+El visor no se monta hasta confirmar `data_viewer:read` para la empresa activa. El permiso de lectura de reportes no da acceso al visor.
+Al recargar, se muestra un indicador de carga mientras se restaura la sesión y se verifican los permisos de la empresa guardada, si sigue asignada al usuario.
+
 - [DataViewer](../../src/components/tableViewer/DataViewer.tsx) recibe columnas, filas, carga y error; conserva la estructura de la tabla y la paginación al cambiar de estado.
 - Cada consumidor consulta y mantiene la caché en la capa que conoce su contexto. Las claves incluyen todos los criterios que cambian el resultado y la autorización. Cambiar empresa, fuente, tabla o filtro descarta respuestas obsoletas; cambiar de página no repite solicitudes ya resueltas.
 - El detalle adicional se consulta al abrirlo, salvo que el contrato del consumidor lo incluya en la respuesta inicial. El contenedor limita el desplazamiento de la tabla a su área.

@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Archive,
+  CalendarDays,
   FileDown,
   FileInput,
   FilePlus2,
@@ -57,6 +58,8 @@ import {
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -147,6 +150,7 @@ import {
   type ReportPivotState,
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
+import { createReportAmountFormatter, reportNumberFormats } from './reportNumberFormat';
 import { filterComparisonRows } from '@/components/reports/reportComparisonUtils';
 import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
@@ -193,6 +197,56 @@ function toIsoDate(date: Date): string {
 /** Adapta el formato del control al contrato DD-MM-YYYY del servidor. */
 function toBackendDate(isoDate: string): string {
   return toDisplayDate(isoDate).replaceAll('/', '-');
+}
+
+function ReportDateField({
+  id, label, value, placeholder, disabled, onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <div className="relative min-w-0 space-y-1">
+      <Label id={`${id}-label`} htmlFor={id} className="font-light">{label}</Label>
+      <Button
+        id={id}
+        type="button"
+        variant="outline"
+        className="w-full justify-start gap-2 px-3 font-light"
+        aria-labelledby={`${id}-label ${id}-value`}
+        disabled={disabled}
+        onClick={() => {
+          const picker = pickerRef.current;
+          if (!picker) return;
+          if (typeof picker.showPicker === 'function') {
+            picker.showPicker();
+          } else {
+            picker.focus();
+            picker.click();
+          }
+        }}
+      >
+        <CalendarDays className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span id={`${id}-value`} className="truncate">{toDisplayDate(value) || placeholder}</span>
+      </Button>
+      <input
+        ref={pickerRef}
+        type="date"
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        disabled={disabled}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="sr-only bottom-0 left-0"
+      />
+    </div>
+  );
 }
 
 /** Presenta ambos extremos de una comparacion con el formateador comun. */
@@ -571,8 +625,8 @@ function ReportViewerContent({
     [getPivotRowDimensions, activeGroupBy, pivotRowMode]
   );
   const currencyFormatter = useMemo(
-    () => new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    []
+    () => createReportAmountFormatter(columnPreference.numberFormat),
+    [columnPreference.numberFormat]
   );
   const normalFilterParameters = useMemo(
     () => [
@@ -1219,6 +1273,7 @@ function ReportViewerContent({
           : visibleReportColumns
         ).map((column) => column.key),
         sections: exportSections,
+        numberFormat: columnPreference.numberFormat,
       });
       if (snapshotsScope.current !== templateScope) return;
       snapshotRevision.current += 1;
@@ -1426,7 +1481,8 @@ function ReportViewerContent({
         (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map(
           (column) => column.key
         ),
-        exportSections
+        exportSections,
+        columnPreference.numberFormat
       );
     } catch (requestError: unknown) {
       toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
@@ -1920,6 +1976,27 @@ function ReportViewerContent({
               <DropdownMenuSeparator />
               <ColumnSizingMenu labels={commonLabels} disabled={!visibleReportColumns.length} />
               <DropdownMenuSub>
+                <DropdownMenuSubTrigger
+                  className="gap-2 text-[13px]"
+                  disabled={columnPreference.numberFormatDisabled}
+                >
+                  {labels.numberFormat}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-56 text-[13px]">
+                  <DropdownMenuRadioGroup value={columnPreference.numberFormat}>
+                    {reportNumberFormats.map((format) => (
+                      <DropdownMenuRadioItem
+                        key={format}
+                        value={format}
+                        onSelect={() => void columnPreference.saveNumberFormat(format)}
+                      >
+                        {labels.numberFormats[format]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
                 <DropdownMenuSubTrigger className="gap-2 text-[13px]">
                   <Sigma className="size-4 stroke-[1.5]" />
                   {labels.totalsMenu}
@@ -2288,9 +2365,85 @@ function ReportViewerContent({
             )}
 
             <search className="space-y-1" aria-label={labels.selectFilters}>
-              <SubseccionTitleGroup title={labels.selectFilters} ordinal={3} />
-              <div className="space-y-3">
-                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+              <SubseccionTitleGroup
+                title={labels.selectFilters}
+                ordinal={3}
+                action={filterActions}
+              />
+              <div
+                className={`grid items-end gap-3 ${
+                  dateFilters.length > 0
+                    ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
+                    : ''
+                }`}
+              >
+                {dateFilters.length > 0 && (
+                  <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                      <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
+                        <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
+                        <Select
+                          value={datePreset || '__none__'}
+                          onValueChange={handleDatePresetChange}
+                          disabled={!selectedSourceId || !selectedReportKey || loading}
+                        >
+                          <SelectTrigger id={`${idPrefix}-date-preset`}>
+                            <SelectValue placeholder={labels.datePresetPlaceholder} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
+                            {getAvailableDatePresetKeys().map((preset) => (
+                              <SelectItem key={preset} value={preset}>
+                                {labels.datePresets[preset]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <ReportDateField
+                        id={`${idPrefix}-start-date`}
+                        label={labels.startDate}
+                        value={startDate}
+                        placeholder={labels.dateInputPlaceholder}
+                        onChange={value => handleDateInputChange('start', value)}
+                        disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
+                      />
+                      <ReportDateField
+                        id={`${idPrefix}-end-date`}
+                        label={labels.endDate}
+                        value={endDate}
+                        placeholder={labels.dateInputPlaceholder}
+                        onChange={value => handleDateInputChange('end', value)}
+                        disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
+                      />
+                    </div>
+                  </div>
+                )}
+                <div
+                  className={`grid min-w-0 items-end gap-3 ${
+                    availableCurrencies.length > 0
+                      ? 'min-[480px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+                      : ''
+                  } ${
+                    dateFilters.length > 0
+                      ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1'
+                      : ''
+                  }`}
+                >
+                  {availableCurrencies.length > 0 && (
+                    <CurrencySelector
+                      options={availableCurrencies}
+                      value={currencyFilter}
+                      label={labels.currency}
+                      allLabel={labels.allCurrencies}
+                      className="w-full"
+                      disabled={loading || !selectedSourceId || !selectedReportKey}
+                      onChange={(value) => {
+                        setCurrencyFilter(value);
+                        setCurrentPage(1);
+                      }}
+                    />
+                  )}
                   <div className="min-w-0 space-y-1">
                     <Label htmlFor={`${idPrefix}-search`}>{commonLabels.search}</Label>
                     <SearchInput
@@ -2304,85 +2457,6 @@ function ReportViewerContent({
                       className="w-full min-w-0"
                     />
                   </div>
-                  {filterActions}
-                </div>
-                <div className="flex min-w-0 flex-wrap items-end gap-3">
-                  {dateFilters.length > 0 && (
-                    <>
-                      <div className="min-w-0 flex-[1_1_12rem] space-y-1">
-                        <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
-                        <Select
-                          value={datePreset || '__none__'}
-                          onValueChange={handleDatePresetChange}
-                          disabled={!selectedSourceId || !selectedReportKey || loading}
-                        >
-                          <SelectTrigger id={`${idPrefix}-date-preset`} className="w-full">
-                            <SelectValue placeholder={labels.datePresetPlaceholder} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
-                            {getAvailableDatePresetKeys().map((preset) => (
-                              <SelectItem key={preset} value={preset}>
-                                {labels.datePresets[preset]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="min-w-0 flex-[1_1_12rem] space-y-1">
-                        <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
-                          {labels.startDate}
-                        </Label>
-                        <Input
-                          id={`${idPrefix}-start-date`}
-                          type="date"
-                          value={startDate}
-                          className="w-full font-light"
-                          onChange={(event) => handleDateInputChange('start', event.target.value)}
-                          disabled={
-                            !selectedSourceId ||
-                            !selectedReportKey ||
-                            loading ||
-                            Boolean(datePreset)
-                          }
-                        />
-                      </div>
-                      <div className="min-w-0 flex-[1_1_12rem] space-y-1">
-                        <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
-                          {labels.endDate}
-                        </Label>
-                        <Input
-                          id={`${idPrefix}-end-date`}
-                          type="date"
-                          value={endDate}
-                          className="w-full font-light"
-                          onChange={(event) => handleDateInputChange('end', event.target.value)}
-                          disabled={
-                            !selectedSourceId ||
-                            !selectedReportKey ||
-                            loading ||
-                            Boolean(datePreset)
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
-                  {availableCurrencies.length > 0 && (
-                    <div className="min-w-0 flex-[1_1_12rem]">
-                      <CurrencySelector
-                        options={availableCurrencies}
-                        value={currencyFilter}
-                        label={labels.currency}
-                        allLabel={labels.allCurrencies}
-                        className="w-full"
-                        disabled={loading || !selectedSourceId || !selectedReportKey}
-                        onChange={(value) => {
-                          setCurrencyFilter(value);
-                          setCurrentPage(1);
-                        }}
-                      />
-                    </div>
-                  )}
                 </div>
               </div>
             </search>
@@ -2523,8 +2597,8 @@ function ReportViewerContent({
             </div>
             <div className="report-print-meta">
               <p>
-                <strong>{labels.startDate}:</strong> {startDate || '-'}{' '}
-                <strong>{labels.endDate}:</strong> {endDate || '-'}
+                <strong>{labels.startDate}:</strong> {toDisplayDate(startDate) || '-'}{' '}
+                <strong>{labels.endDate}:</strong> {toDisplayDate(endDate) || '-'}
               </p>
               <p>
                 <strong>{labels.currency}:</strong>{' '}

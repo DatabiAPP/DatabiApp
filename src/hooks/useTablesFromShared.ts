@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { defaultTablesByExternalDb, ITablexParamsSuggestions } from '@ikxvxn/databi-sharedtypes';
+import { getTableAliasForSource } from '@/i18n/sourceAliases';
 
 interface TableItem {
   key: string;
@@ -22,10 +23,11 @@ export function useTablesFromShared(selectedProvider?: number) {
   }, [selectedProvider]);
 
   const tables = useMemo<TableItem[]>(() => {
-    return tablesFromShared.length
-      ? tablesFromShared.map((t: ITablexParamsSuggestions) => ({ key: t.table, label: t.table }))
-      : [];
-  }, [tablesFromShared]);
+    return tablesFromShared.map(({ table, alias }) => ({
+      key: table,
+      label: getTableAliasForSource(selectedProvider, table, alias),
+    }));
+  }, [selectedProvider, tablesFromShared]);
 
   const sampleFields = useMemo(() => {
     const m: Record<string, string[]> = {};

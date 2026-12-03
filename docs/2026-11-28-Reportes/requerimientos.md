@@ -8,4 +8,6 @@ La disponibilidad de reportes depende de la fuente y el catálogo. La interfaz o
 
 La sección se titula **Seleccione filtros** y conserva el indicador correspondiente al orden de selección de la pantalla. Su primera fila contiene Buscar, que usa el ancho flexible disponible, seguido a la derecha por Filtros avanzados y Limpiar filtros. Los filtros de período, fechas y moneda se distribuyen en las filas siguientes. El layout se adapta al ancho disponible y los campos flexibles, incluido el último de una fila incompleta, aprovechan el espacio restante. Sigue la disposición de Listados generales y Registros de actividad.
 
+En **Más acciones → Formato de cifras**, cada usuario puede elegir **Dos decimales** (predeterminado), **Sin decimales** o **Negativos entre paréntesis** (con dos decimales). La elección se guarda por fuente y reporte, y se aplica a importes y totales en pantalla, impresión, PDF y Excel. El formato no modifica cálculos, moneda, porcentajes ni identificadores.
+
 Trazabilidad: ERS §3.7.

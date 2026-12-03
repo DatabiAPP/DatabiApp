@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Info, Pencil, Sliders } from 'lucide-react';
+import { AlertCircle, FileText, Info, Pencil, Sliders } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
@@ -10,18 +10,23 @@ import { ActionButton } from '@/components/ui/action-button';
 import { Label } from '@/components/ui/label';
 import { getLocaleTexts } from '@/i18n';
 import { updateRowParams } from '@/api/tableDataService';
+import { formatDateDDMMYYYYInTimeZone } from '@/utils/dateFormatting';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
 import {
   COSTA_RICA_COUNTRY_CODE,
   CUSTOMER_COUNTRY_PARAM,
+  CUSTOMER_CONTACT_EMAIL_PARAM,
   CUSTOMER_LOCATION_PARAM,
   CUSTOMER_TYPE_PARAM,
+  TypeOfOriginEnum,
   getGeneralInfoSchema,
   getSuggestedClientType,
   getTableAliasEntry,
   getTableValueAlias,
+  hasEmailFormat,
+  requiresEmailFormat,
   type VirtualParam,
 } from '@ikxvxn/databi-sharedtypes';
 import { getFieldAliasForSource, getParamAliasForSource } from '@/i18n/sourceAliases';
@@ -51,6 +56,8 @@ export interface RowDetailModalProps {
   tableName: string;
   /** Origen de la fuente de datos, usado para resolver alias de campos/params por tabla. */
   sourceKey?: string | number;
+  displayTimeZone?: string;
+  canEditRows?: boolean;
   /** Valor de la clave única de la fila (campo isKey), o null si la tabla no tiene una definida. */
   rowKey: string | null;
   /** true mientras el schema de la tabla (y por lo tanto el campo isKey) todavía se está cargando. */
@@ -111,7 +118,16 @@ function getCustomerInfoSection(item: GeneralInfoItem): CustomerInfoSectionKey {
     return 'identification';
   }
   if (
-    ['country', 'location', 'postalCode', 'Phone', 'Email', 'contact', 'observations'].includes(key)
+    [
+      'country',
+      'location',
+      'postalCode',
+      'Phone',
+      'Email',
+      CUSTOMER_CONTACT_EMAIL_PARAM,
+      'contact',
+      'observations',
+    ].includes(key)
   ) {
     return 'contact';
   }
@@ -188,6 +204,8 @@ export function RowDetailModal({
   externalDbId,
   tableName,
   sourceKey,
+  displayTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  canEditRows = false,
   rowKey,
   rowKeyLoading = false,
   onSaved,
@@ -199,6 +217,12 @@ export function RowDetailModal({
   const { countries } = useCountries();
   const isCustomerTable = tableName.trim().toLowerCase() === 'customer';
   const schemaTableName = isCustomerTable ? 'Customer' : tableName;
+  const isQuickBooksSource = String(sourceKey) === String(TypeOfOriginEnum.quickbooks_desktop);
+  const missingRequiredParameterNames = Array.isArray(row?.missingRequiredParameters)
+    ? row.missingRequiredParameters.filter(
+        (name): name is string => typeof name === 'string'
+      )
+    : [];
 
   // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
@@ -220,6 +244,13 @@ export function RowDetailModal({
       setIsEditing(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!canEditRows) {
+      setActiveTab('general');
+      setIsEditing(false);
+    }
+  }, [canEditRows]);
 
   // Curación de "Información General" para esta tabla (si existe); si no, se usa el
   // fallback genérico con todas las columnas visibles del schema.
@@ -414,7 +445,8 @@ export function RowDetailModal({
       orderedEditableVirtualParams.findIndex(param => presentation?.trailingParameters?.includes(param.name)),
     [orderedEditableVirtualParams, presentation]
   );
-  const inlineEditEnabled = isCustomerTable || presentation?.inlineEdit === true;
+  const inlineEditEnabled =
+    canEditRows && (isCustomerTable || presentation?.inlineEdit === true);
   const generalInfoSections = useMemo(() => {
     if (!generalItems) return undefined;
     const itemsForDisplay = isEditing
@@ -676,6 +708,24 @@ export function RowDetailModal({
   const handleSave = async () => {
     if (!rowKey) return;
 
+    const emailErrors = Object.fromEntries(
+      Array.from(touchedParams)
+        .filter((name) => {
+          const value = paramValues[name];
+          return (
+            requiresEmailFormat(schemaTableName, name) &&
+            typeof value === 'string' &&
+            value.trim() !== '' &&
+            !hasEmailFormat(value.trim())
+          );
+        })
+        .map((name) => [name, editUi.emailInvalid])
+    );
+    if (Object.keys(emailErrors).length > 0) {
+      setFieldErrors((prev) => ({ ...prev, ...emailErrors }));
+      return;
+    }
+
     setSaving(true);
     try {
       const values = Object.fromEntries(
@@ -775,9 +825,12 @@ export function RowDetailModal({
 
           <div className="flex flex-col gap-4 min-h-0 flex-1">
             {/* Tabs */}
-            {!inlineEditEnabled && (
-              <div className="flex gap-4 border-b">
+            {canEditRows && !inlineEditEnabled && (
+              <div role="tablist" className="flex gap-4 border-b">
                 <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'general'}
                   onClick={() => setActiveTab('general')}
                   className={`pb-2 text-sm font-medium transition-colors ${
                     activeTab === 'general'
@@ -788,6 +841,9 @@ export function RowDetailModal({
                   {pageTexts.generalInfo}
                 </button>
                 <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'params'}
                   onClick={() => setActiveTab('params')}
                   className={`pb-2 text-sm font-medium transition-colors ${
                     activeTab === 'params'
@@ -803,6 +859,36 @@ export function RowDetailModal({
             {/* Tab: Información General */}
             {activeTab === 'general' && (
               <div className="min-h-0 overflow-y-auto">
+                {isQuickBooksSource && (
+                  <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <DetailField
+                      label={pageTexts.importDate}
+                      value={formatDateDDMMYYYYInTimeZone(
+                        row?.importedAt,
+                        displayTimeZone,
+                        pageTexts.importDateUnknown
+                      )}
+                    />
+                  </div>
+                )}
+                {missingRequiredParameterNames.length > 0 && (
+                  <section className="mb-4 grid gap-2 rounded-md border border-amber-500/40 bg-amber-50/50 p-3 dark:bg-amber-950/20">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <AlertCircle className="size-4 text-amber-600" aria-hidden="true" />
+                      {pageTexts.incompleteRequiredParametersTitle}
+                    </h3>
+                    <ul className="list-inside list-disc text-sm">
+                      {missingRequiredParameterNames.map(name => (
+                        <li key={name}>{paramLabel(name)}</li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">
+                      {canEditRows
+                        ? pageTexts.incompleteRequiredParametersHint
+                        : pageTexts.incompleteRequiredParametersReadOnlyHint}
+                    </p>
+                  </section>
+                )}
                 {inlineEditEnabled && !rowKey && (
                   <p
                     className={`mb-3 text-xs ${
@@ -847,7 +933,7 @@ export function RowDetailModal({
             )}
 
             {/* Tab: Parámetros (editable) */}
-            {!inlineEditEnabled && activeTab === 'params' && (
+            {canEditRows && !inlineEditEnabled && activeTab === 'params' && (
               <div className="flex flex-col flex-1 min-h-0">
                 {orderedEditableVirtualParams.length === 0 ? (
                   <div className="flex flex-col flex-1 items-center justify-center">

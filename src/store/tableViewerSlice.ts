@@ -4,7 +4,8 @@ import { fetchTableData, fetchTableSchema } from '@/api/tableDataService';
 import type { IParam, IPaginationInfo, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
 import { stableSerializeQuery } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
-import { clearSession, setSelectedCompany, clearSelectedCompany } from './authSlice';
+import { clearSession, restoreSession, setSelectedCompany, clearSelectedCompany } from './authSlice';
+import type { IImportDateFilter, RequiredParameterStatus } from '@/types/tableViewer';
 
 export type { IPaginationInfo };
 
@@ -14,6 +15,9 @@ const CACHE_MAX_ENTRIES = 100;
 /** Cache por fuente, tabla y consulta completa, con TTL y limite por separado para datos y esquema.
  * Los request IDs impiden que una respuesta invalidada vuelva a poblar el cache. */
 export interface TableDataCacheRequest extends ITableDataRequest {
+  importDate?: IImportDateFilter;
+  incompleteOnly?: boolean;
+  missingRequiredParameter?: string;
   filters?: Record<string, unknown>;
   force?: boolean;
 }
@@ -39,6 +43,7 @@ const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`
 interface TableCacheEntry {
   data: Record<string, unknown>[];
   pagination: IPaginationInfo;
+  requiredParameterStatus?: RequiredParameterStatus;
   lastFetched: number;
 }
 
@@ -71,6 +76,7 @@ const initialState: TableViewerState = {
 interface LoadTableDataResult {
   data: Record<string, unknown>[];
   pagination: IPaginationInfo;
+  requiredParameterStatus?: RequiredParameterStatus;
   fromCache: boolean;
   cacheKey: string;
 }
@@ -92,6 +98,7 @@ export const loadTableData = createAsyncThunk<
         return {
           data: cached.data,
           pagination: cached.pagination,
+          requiredParameterStatus: cached.requiredParameterStatus,
           fromCache: true,
           cacheKey,
         };
@@ -103,6 +110,7 @@ export const loadTableData = createAsyncThunk<
       return {
         data: response.data,
         pagination: response.pagination,
+        requiredParameterStatus: response.requiredParameterStatus,
         fromCache: false,
         cacheKey,
       };
@@ -263,6 +271,26 @@ const tableViewerSlice = createSlice({
       }
       updateLoading(state);
     },
+    invalidateTableNameCache(state, action: PayloadAction<{ tableName: string }>) {
+      const { tableName } = action.payload;
+      const matchesTable = (key: string) => {
+        const firstSeparator = key.indexOf(':');
+        const secondSeparator = key.indexOf(':', firstSeparator + 1);
+        return (
+          firstSeparator >= 0 &&
+          secondSeparator > firstSeparator &&
+          key.slice(firstSeparator + 1, secondSeparator) === tableName
+        );
+      };
+
+      for (const key of Object.keys(state.tableCache)) {
+        if (matchesTable(key)) delete state.tableCache[key];
+      }
+      for (const key of Object.keys(state.pendingData)) {
+        if (matchesTable(key)) delete state.pendingData[key];
+      }
+      updateLoading(state);
+    },
     updateCachedRow(
       state,
       action: PayloadAction<{
@@ -311,6 +339,7 @@ const tableViewerSlice = createSlice({
           state.tableCache[action.payload.cacheKey] = {
             data: action.payload.data,
             pagination: action.payload.pagination,
+            requiredParameterStatus: action.payload.requiredParameterStatus,
             lastFetched: Date.now(),
           };
           pruneCache(state);
@@ -349,6 +378,7 @@ const tableViewerSlice = createSlice({
         state.error = action.payload ?? getLocaleTexts().common.errors.unknown;
       })
       .addCase(clearSession, () => initialState)
+      .addCase(restoreSession, () => initialState)
       .addCase(setSelectedCompany, () => initialState)
       .addCase(clearSelectedCompany, () => initialState);
   },
@@ -361,6 +391,7 @@ export const {
   invalidateCache,
   invalidateSearchCache,
   invalidateTableData,
+  invalidateTableNameCache,
   updateCachedRow,
   clearError,
 } = tableViewerSlice.actions;

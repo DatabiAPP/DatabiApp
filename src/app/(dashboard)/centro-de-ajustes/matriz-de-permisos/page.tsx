@@ -40,6 +40,7 @@ const PLATFORM_CAPABILITY_KEYS = [
   'users:manage',
   'policy:manage',
   'companies:create',
+  'company_required_parameters:manage',
   'memberships:manage:any_company',
 ] satisfies readonly PlatformCapability[];
 
@@ -116,6 +117,7 @@ export default function MatrizDePermisosPage() {
     'users:manage': accountText.manageUsers,
     'policy:manage': accountText.managePolicy,
     'companies:create': accountText.createCompanies,
+    'company_required_parameters:manage': accountText.manageRequiredParameters,
     'memberships:manage:any_company': accountText.manageAnyMemberships,
   };
   const platformCapabilities = PLATFORM_CAPABILITY_KEYS.map(key => ({

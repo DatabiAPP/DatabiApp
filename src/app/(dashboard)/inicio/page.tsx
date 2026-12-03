@@ -10,12 +10,17 @@ import {
   FileSpreadsheet,
   ListPlus,
   Columns3,
+  CalendarDays,
+  CircleAlert,
+  Info,
+  X,
 } from 'lucide-react';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ActionButton } from '@/components/ui/action-button';
+import { Spinner } from '@/components/ui/spinner';
 
 import { SearchInput } from '@/components/searchInput';
 import { TableState } from '@/components/tableState';
@@ -24,10 +29,14 @@ import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { updateCachedRow, invalidateCache } from '@/store/tableViewerSlice';
-import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
+import {
+  formatDateDDMMYYYY,
+  formatDateDDMMYYYYInTimeZone,
+} from '@/utils/dateFormatting';
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
@@ -44,21 +53,40 @@ import { RowDetailModal } from '@/components/appModals/RowDetailModal';
 import { ColumnVisibilityModal } from '@/components/columnVisibility/ColumnVisibilityModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
 import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
+import { getParamAliasForSource, getTableAliasForSource } from '@/i18n/sourceAliases';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { downloadAllParamsTemplate, recordTableRowRead } from '@/api/tableDataService';
 import { toast } from 'sonner';
 import { TypeOfOriginEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
-import type { TableColumn } from '@/types/tableViewer';
+import type { RequiredParameterStatus, TableColumn } from '@/types/tableViewer';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 
 // Página de visor de tablas: pagina de a 50 filas fijas contra el backend
 const ITEMS_PER_PAGE = 50;
 
-function DataViewerPageContent() {
+function getCurrentDateInputValue(): string {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
+    today.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function DataViewerPageContent({
+  hasPermission,
+}: {
+  hasPermission: ReturnType<typeof useCompanyPermissions>['hasPermission'];
+}) {
   const searchId = useId();
+  const importDateId = useId();
+  const incompleteOnlyId = useId();
+  const missingParameterId = useId();
   const dispatch = useAppDispatch();
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
+  const canEditDataRows = hasPermission('data_viewer', 'update');
+  const canReadVirtualParameters = hasPermission('virtual_parameter', 'read');
+  const canImportParameters =
+    canEditDataRows && hasPermission('virtual_parameter', 'update');
   const dataSourcesState = useAppSelector((state) => state.dataSources);
   const dataSourcesDisabled =
     !selectedCompanyId ||
@@ -72,6 +100,14 @@ function DataViewerPageContent() {
   const [selectedDbId, setSelectedDbId] = useState<string>('');
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
+  const [importDate, setImportDate] = useState('');
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
+  const [missingRequiredParameter, setMissingRequiredParameter] = useState('');
+  const importDateInputRef = useRef<HTMLInputElement>(null);
+  const [lastCompleteness, setLastCompleteness] = useState<{
+    scope: string;
+    status: RequiredParameterStatus;
+  } | null>(null);
   const [columnVisibilityModalOpen, setColumnVisibilityModalOpen] = useState(false);
 
   // Estado del modal de detalle de fila
@@ -91,6 +127,16 @@ function DataViewerPageContent() {
   const selectedDb = useMemo(
     () => dataSources.find((ds) => ds.id === selectedDbId) ?? null,
     [dataSources, selectedDbId]
+  );
+  const isQuickBooksSource =
+    String(selectedDb?.typeOfOrigin ?? '') === String(TypeOfOriginEnum.quickbooks_desktop);
+  const viewerTimeZone = useMemo(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    []
+  );
+  const importDateFilter = useMemo(
+    () => importDate ? { date: importDate, timeZone: viewerTimeZone } : undefined,
+    [importDate, viewerTimeZone]
   );
 
   const availableTables = useMemo(() => {
@@ -129,8 +175,13 @@ function DataViewerPageContent() {
     tableName: resolvedTableName,
     sourceKey: selectedDb?.typeOfOrigin,
     limit: ITEMS_PER_PAGE,
+    importDate: importDateFilter,
+    incompleteOnly,
+    missingRequiredParameter: missingRequiredParameter || undefined,
   });
   const applyTableSearch = viewerResult.search;
+  const refreshViewerData = viewerResult.refresh;
+  const goToPage = viewerResult.goToPage;
   const columnPreference = useColumnVisibilityPreference({
     viewType: 'table',
     externalDbId: selectedDbId,
@@ -142,17 +193,82 @@ function DataViewerPageContent() {
     setSelectedDbId(dbId);
     setSelectedTableName(''); // Reset tabla al cambiar BD
     setSearchInput('');
+    setImportDate('');
+    setIncompleteOnly(false);
+    setMissingRequiredParameter('');
+    setLastCompleteness(null);
     vpLoadedForRef.current = '';
   }, []);
 
   const handleTableChange = useCallback((tableName: string) => {
     setSelectedTableName(tableName);
     setSearchInput('');
+    setImportDate('');
+    setIncompleteOnly(false);
+    setMissingRequiredParameter('');
+    setLastCompleteness(null);
     vpLoadedForRef.current = '';
   }, []);
 
   const handleSearchChange = useCallback((query: string) => {
     setSearchInput(query);
+  }, []);
+
+  const reviewIncompleteRows = useCallback(() => {
+    setSearchInput('');
+    applyTableSearch('');
+    setImportDate('');
+    setMissingRequiredParameter('');
+    setIncompleteOnly(true);
+    goToPage(1);
+  }, [applyTableSearch, goToPage]);
+
+  const completenessScope = JSON.stringify([selectedCompanyId, selectedDbId, resolvedTableName]);
+  const currentCompleteness = isQuickBooksSource && !viewerResult.loading && !viewerResult.error
+    ? viewerResult.requiredParameterStatus
+    : undefined;
+  const requiredParameterStatus = currentCompleteness ??
+    (lastCompleteness?.scope === completenessScope ? lastCompleteness.status : undefined);
+  const requiredParameterNames = requiredParameterStatus?.requiredParameterNames ?? [];
+  const incompleteRowCount = requiredParameterStatus?.incompleteRowCount ?? 0;
+  const showingAllIncompleteRows =
+    incompleteOnly && !importDate && !searchInput && !viewerResult.searchQuery && !missingRequiredParameter;
+  const tableDisplayName = getTableAliasForSource(
+    selectedDb?.typeOfOrigin,
+    resolvedTableName,
+    selectedTableName || resolvedTableName
+  );
+
+  useEffect(() => {
+    if (!currentCompleteness) return;
+    if (
+      missingRequiredParameter &&
+      !currentCompleteness.requiredParameterNames.includes(missingRequiredParameter)
+    ) {
+      setMissingRequiredParameter('');
+      goToPage(1);
+    }
+    if (incompleteOnly && currentCompleteness.requiredParameterNames.length === 0) {
+      setIncompleteOnly(false);
+      goToPage(1);
+    }
+  }, [currentCompleteness, goToPage, incompleteOnly, missingRequiredParameter]);
+
+  useEffect(() => {
+    if (currentCompleteness) {
+      setLastCompleteness({ scope: completenessScope, status: currentCompleteness });
+    }
+  }, [completenessScope, currentCompleteness]);
+
+  const openImportDatePicker = useCallback(() => {
+    const input = importDateInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === 'function') {
+      input.showPicker();
+    } else {
+      input.focus();
+      input.click();
+    }
   }, []);
 
   useEffect(() => {
@@ -228,6 +344,35 @@ function DataViewerPageContent() {
     return value !== null && value !== undefined ? String(value) : null;
   }, [detailRow, viewerResult.keyField]);
 
+  useEffect(() => {
+    const keyField = viewerResult.keyField;
+    if (!detailRowKey || !keyField) return;
+    const refreshedRow = viewerResult.data.find(
+      row => String(row[keyField]) === detailRowKey
+    );
+    if (!refreshedRow) return;
+    const missingNames = Array.isArray(refreshedRow.missingRequiredParameters)
+      ? refreshedRow.missingRequiredParameters.filter(
+          (name): name is string => typeof name === 'string'
+        )
+      : [];
+    setDetailRow(current => {
+      if (!current) return current;
+      const currentNames = Array.isArray(current.missingRequiredParameters)
+        ? current.missingRequiredParameters.filter(
+            (name): name is string => typeof name === 'string'
+          )
+        : [];
+      if (
+        currentNames.length === missingNames.length &&
+        currentNames.every((name, index) => name === missingNames[index])
+      ) {
+        return current;
+      }
+      return { ...current, missingRequiredParameters: missingNames };
+    });
+  }, [detailRowKey, viewerResult.data, viewerResult.keyField]);
+
   // El schema (y por lo tanto el campo isKey) aún no ha llegado del backend
   const rowKeyLoading = canLoadData && viewerResult.columns.length === 0;
 
@@ -258,8 +403,16 @@ function DataViewerPageContent() {
           })
         );
       }
+      refreshViewerData();
     },
-    [detailRowKey, dispatch, selectedDbId, selectedTableName, viewerResult.keyField]
+    [
+      detailRowKey,
+      dispatch,
+      refreshViewerData,
+      selectedDbId,
+      selectedTableName,
+      viewerResult.keyField,
+    ]
   );
 
   // Debounce búsqueda
@@ -284,7 +437,7 @@ function DataViewerPageContent() {
   }, [selectedDb, selectedTableName]);
 
   const handleDownloadTemplate = useCallback(async () => {
-    if (!selectedDbId || !selectedTableName) return;
+    if (!canReadVirtualParameters || !selectedDbId || !selectedTableName) return;
     setIsDownloadingTemplate(true);
     try {
       await downloadAllParamsTemplate(selectedDbId, selectedTableName);
@@ -293,11 +446,16 @@ function DataViewerPageContent() {
     } finally {
       setIsDownloadingTemplate(false);
     }
-  }, [selectedDbId, selectedTableName, pageTexts.downloadError]);
+  }, [
+    canReadVirtualParameters,
+    selectedDbId,
+    selectedTableName,
+    pageTexts.downloadError,
+  ]);
 
   const handleUploadExcel = useCallback(
     async (file: File) => {
-      if (!validateExcelFile(file)) return;
+      if (!canImportParameters || !validateExcelFile(file)) return;
       const buffer = await file.arrayBuffer();
       setIsUploadingExcel(true);
       try {
@@ -314,14 +472,22 @@ function DataViewerPageContent() {
         }
         // El cache tiene TTL propio; invalidar para no mostrar datos desactualizados tras procesar el Excel.
         dispatch(invalidateCache({ dbId: selectedDbId, tableName: selectedTableName }));
-        viewerResult.refresh();
+        refreshViewerData();
       } catch {
         toast.error(pageTexts.uploadError);
       } finally {
         setIsUploadingExcel(false);
       }
     },
-    [dispatch, selectedDbId, selectedTableName, validateExcelFile, viewerResult, pageTexts]
+    [
+      canImportParameters,
+      dispatch,
+      selectedDbId,
+      selectedTableName,
+      validateExcelFile,
+      refreshViewerData,
+      pageTexts,
+    ]
   );
 
   // Labels para selector
@@ -341,26 +507,53 @@ function DataViewerPageContent() {
   // Columnas visibles para el DataTable: solo las marcadas con visible === true en defaultTablesByExternalDb.
   // Si ninguna columna está marcada, mostramos todas para no dejar la tabla vacía.
   const defaultVisibleColumns = useMemo(() => {
-    if (!selectedDb || !selectedTableName) return viewerResult.columns;
-    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
-    const tableInfo = getTableInfo(origin, selectedTableName);
-    if (!tableInfo) return viewerResult.columns;
-    const hasVisiblePhysicalField = viewerResult.columns.some(
-      (col) =>
-        col.populationMethod !==
-          VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] &&
-        tableInfo.fieldsByName.get(col.key)?.visible === true
-    );
-    if (!hasVisiblePhysicalField) return viewerResult.columns;
+    let columns = viewerResult.columns;
+    if (selectedDb && selectedTableName) {
+      const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
+      const tableInfo = getTableInfo(origin, selectedTableName);
+      if (tableInfo) {
+        const hasVisiblePhysicalField = viewerResult.columns.some(
+          (col) =>
+            col.populationMethod !==
+              VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] &&
+            tableInfo.fieldsByName.get(col.key)?.visible === true
+        );
+        if (hasVisiblePhysicalField) {
+          const curated = viewerResult.columns.filter(
+            (col) =>
+              col.populationMethod ===
+                VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] ||
+              tableInfo.fieldsByName.get(col.key)?.visible === true
+          );
+          columns = curated.length > 0 ? curated : viewerResult.columns;
+        }
+      }
+    }
 
-    const curated = viewerResult.columns.filter(
-      (col) =>
-        col.populationMethod ===
-          VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] ||
-        tableInfo.fieldsByName.get(col.key)?.visible === true
-    );
-    return curated.length > 0 ? curated : viewerResult.columns;
-  }, [viewerResult.columns, selectedDb, selectedTableName]);
+    if (!isQuickBooksSource) return columns;
+    return [
+      ...columns.filter((column) => column.key !== 'importedAt'),
+      {
+        key: 'importedAt',
+        label: pageTexts.importDate,
+        type: 'date',
+        render: (value: unknown) =>
+          formatDateDDMMYYYYInTimeZone(
+            value,
+            viewerTimeZone,
+            pageTexts.importDateUnknown
+          ),
+      },
+    ];
+  }, [
+    viewerResult.columns,
+    selectedDb,
+    selectedTableName,
+    isQuickBooksSource,
+    viewerTimeZone,
+    pageTexts.importDate,
+    pageTexts.importDateUnknown,
+  ]);
 
   const visibleColumns = useMemo(() => {
     const hiddenKeys = new Set(columnPreference.hiddenColumnKeys ?? []);
@@ -469,68 +662,225 @@ function DataViewerPageContent() {
         {canLoadData && (
           <div>
             <SubseccionTitleGroup title={pageTexts.selectFilters} ordinal={3} />
-            <div className="flex items-end gap-4">
-              <div className="min-w-0 flex-1 space-y-1">
-                <Label htmlFor={searchId}>{common.search}</Label>
-                <SearchInput
-                  id={searchId}
-                  value={searchInput}
-                  onChange={handleSearchChange}
-                  placeholder={pageTexts.searchPlaceholder}
-                  ariaLabel={common.search}
-                  clearAriaLabel={common.ariaLabels.clearSearch}
-                />
-              </div>
-              {canLoadData && tableHasDefaultParams && (
-                <>
-                  <input
-                    ref={excelInputRef}
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void handleUploadExcel(file);
-                      e.target.value = '';
-                    }}
-                  />
-                  <Tooltip>
-                    <DropdownMenu>
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+              {isQuickBooksSource && (
+                <div className="w-fit max-w-full space-y-1">
+                  <div className="flex h-5 items-center gap-1">
+                    <Label htmlFor={importDateId}>{pageTexts.importDate}</Label>
+                    <Tooltip>
                       <TooltipTrigger asChild>
-                        <DropdownMenuTrigger asChild>
-                          <ActionButton
-                            type="button"
-                            disabled={isDownloadingTemplate || isUploadingExcel}
-                            aria-label="Poblar tabla"
-                            variant="outline"
-                            icon={<FileSpreadsheet />}
-                          />
-                        </DropdownMenuTrigger>
+                        <button
+                          id={importDateId}
+                          type="button"
+                          className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label={pageTexts.importDateDescription}
+                        >
+                          <Info className="size-3.5" aria-hidden="true" />
+                        </button>
                       </TooltipTrigger>
-                      <TooltipContent side="top">Poblar tabla</TooltipContent>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          disabled={isUploadingExcel || isDownloadingTemplate}
-                          onSelect={() => excelInputRef.current?.click()}
-                        >
-                          <Upload />
-                          Subir plantilla con datos
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          disabled={isDownloadingTemplate || isUploadingExcel}
-                          onSelect={() => void handleDownloadTemplate()}
-                        >
-                          <Download />
-                          Descargar plantilla Guía
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </Tooltip>
-                </>
+                      <TooltipContent side="top">
+                        <p>{pageTexts.importDateDescription}</p>
+                        <p>{pageTexts.importDateTimeZone.replace('{timeZone}', viewerTimeZone)}</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+                  <div className="flex max-w-full items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={openImportDatePicker}
+                      aria-label={`${pageTexts.importDate}: ${
+                        importDate
+                          ? formatDateDDMMYYYY(importDate)
+                          : pageTexts.importDatePlaceholder
+                      }`}
+                      className="inline-flex h-10 w-48 max-w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-left text-sm hover:bg-accent"
+                    >
+                      <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className={importDate ? '' : 'text-muted-foreground'}>
+                        {importDate
+                          ? formatDateDDMMYYYY(importDate)
+                          : pageTexts.importDatePlaceholder}
+                      </span>
+                    </button>
+                    <input
+                      ref={importDateInputRef}
+                      id={`${importDateId}-native`}
+                      type="date"
+                      max={getCurrentDateInputValue()}
+                      value={importDate}
+                      onChange={(event) => {
+                        const selectedDate = event.target.value;
+                        if (selectedDate > getCurrentDateInputValue()) return;
+                        setImportDate(selectedDate);
+                        viewerResult.goToPage(1);
+                      }}
+                      aria-hidden="true"
+                      tabIndex={-1}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      disabled={!importDate}
+                      title={pageTexts.clearImportDate}
+                      aria-label={pageTexts.clearImportDate}
+                      onClick={() => {
+                        setImportDate('');
+                        viewerResult.goToPage(1);
+                      }}
+                      className="inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               )}
+              {isQuickBooksSource && requiredParameterNames.length > 0 ? (
+                <div className="flex max-w-full flex-wrap items-end gap-4">
+                  <div className="grid w-fit max-w-full grid-cols-1 gap-1">
+                    <div className="flex h-5 items-center gap-1">
+                      <Label htmlFor={missingParameterId} className="block min-w-0 truncate">
+                        {pageTexts.missingRequiredParameter}
+                      </Label>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={pageTexts.requiredParameterFilterHelpLabel}
+                            className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Info className="size-3.5" aria-hidden="true" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="max-w-xs">
+                          {pageTexts.requiredParameterFilterHelp}
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                    <select
+                      id={missingParameterId}
+                      value={missingRequiredParameter}
+                      onChange={event => {
+                        setMissingRequiredParameter(event.target.value);
+                        viewerResult.goToPage(1);
+                      }}
+                      className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">{pageTexts.allRequiredParameters}</option>
+                      {requiredParameterNames.map(name => (
+                        <option key={name} value={name}>
+                          {getParamAliasForSource(
+                            selectedDb?.typeOfOrigin,
+                            resolvedTableName,
+                            name,
+                            name
+                          )}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <label
+                    htmlFor={incompleteOnlyId}
+                    className="flex min-h-10 items-center gap-2 text-sm"
+                  >
+                    <input
+                      id={incompleteOnlyId}
+                      type="checkbox"
+                      autoComplete="off"
+                      checked={incompleteOnly}
+                      onChange={event => {
+                        setIncompleteOnly(event.target.checked);
+                        viewerResult.goToPage(1);
+                      }}
+                      className="size-4 shrink-0 accent-primary"
+                    />
+                    {pageTexts.incompleteOnly}
+                  </label>
+                </div>
+              ) : null}
+              <div className="flex w-full flex-wrap items-end gap-4">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <Label htmlFor={searchId}>{common.search}</Label>
+                  <SearchInput
+                    id={searchId}
+                    value={searchInput}
+                    onChange={handleSearchChange}
+                    placeholder={pageTexts.searchPlaceholder}
+                    ariaLabel={common.search}
+                    clearAriaLabel={common.ariaLabels.clearSearch}
+                  />
+                </div>
+                {canLoadData && tableHasDefaultParams && canReadVirtualParameters && (
+                  <>
+                    {canImportParameters ? (
+                      <input
+                        ref={excelInputRef}
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleUploadExcel(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    ) : null}
+                    <Tooltip>
+                      <DropdownMenu>
+                        <TooltipTrigger asChild>
+                          <DropdownMenuTrigger asChild>
+                            <ActionButton
+                              type="button"
+                              disabled={isDownloadingTemplate || isUploadingExcel}
+                              aria-label="Poblar tabla"
+                              variant="outline"
+                              icon={<FileSpreadsheet />}
+                            />
+                          </DropdownMenuTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">Poblar tabla</TooltipContent>
+                        <DropdownMenuContent align="end">
+                          {canImportParameters ? (
+                            <DropdownMenuItem
+                              disabled={isUploadingExcel || isDownloadingTemplate}
+                              onSelect={() => excelInputRef.current?.click()}
+                            >
+                              <Upload />
+                              Subir plantilla con datos
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuItem
+                            disabled={isDownloadingTemplate || isUploadingExcel}
+                            onSelect={() => void handleDownloadTemplate()}
+                          >
+                            <Download />
+                            Descargar plantilla Guía
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </Tooltip>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         )}
+
+        {canLoadData && isQuickBooksSource && incompleteRowCount > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-50/50 px-3 py-2 dark:bg-amber-950/20">
+            <div className="flex min-w-0 items-center gap-2 text-sm" role="status">
+              <CircleAlert className="size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+              <p>{pageTexts.incompleteRowsNotice(incompleteRowCount, tableDisplayName)}</p>
+            </div>
+            <ActionButton
+              type="button"
+              variant="outline"
+              disabled={showingAllIncompleteRows}
+              onClick={reviewIncompleteRows}
+            >
+              {pageTexts.reviewIncompleteRows}
+            </ActionButton>
+          </div>
+        ) : null}
 
         {canLoadData ? (
           <DataViewer
@@ -591,6 +941,8 @@ function DataViewerPageContent() {
           sourceKey={selectedDb?.typeOfOrigin}
           rowKey={detailRowKey}
           rowKeyLoading={rowKeyLoading}
+          displayTimeZone={viewerTimeZone}
+          canEditRows={canEditDataRows}
           onSaved={handleParamsSaved}
         />
       )}
@@ -599,9 +951,31 @@ function DataViewerPageContent() {
 }
 
 export default function DataViewerPage() {
+  const { companyId, userId, status, hasPermission } = useCompanyPermissions();
+  const { pages } = getLocaleTexts();
+
+  if (!userId || status === 'loading') {
+    return (
+      <div role="status" className="flex items-center gap-2 p-4">
+        <Spinner aria-hidden="true" />
+        {pages.dataViewer.loadingAccess}
+      </div>
+    );
+  }
+
+  if (status !== 'ready' || !hasPermission('data_viewer', 'read')) {
+    return (
+      <p role={status === 'error' ? 'alert' : undefined} className="p-4 text-sm">
+        {status === 'error'
+          ? pages.authorizationAdmin.loadError
+          : pages.dataViewer.accessDenied}
+      </p>
+    );
+  }
+
   return (
-    <DataViewerProvider>
-      <DataViewerPageContent />
+    <DataViewerProvider key={companyId}>
+      <DataViewerPageContent hasPermission={hasPermission} />
     </DataViewerProvider>
   );
 }

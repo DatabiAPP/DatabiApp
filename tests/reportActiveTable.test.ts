@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ReportPrintTable from '../src/components/reports/ReportPrintTable';
 import type { ReportComparisonResponse, ReportSummary } from '../src/api/reportServices';
 import { filterComparisonRows } from '../src/components/reports/reportComparisonUtils';
+import { createReportAmountFormatter } from '../src/components/reports/reportNumberFormat';
 import {
   buildComparisonColumns,
   buildMultiComparisonResponse,
@@ -59,6 +60,28 @@ test('el cliente reutiliza el vocabulario compartido de reportes', () => {
     texts.consolidatedHomeCurrencyApproximateCalculation
   );
   assert.equal(labels.consolidatedHomeCurrency, texts.consolidatedHomeCurrency);
+});
+
+test('el formato de cifras se aplica al render de importes sin modificar el total exportado', () => {
+  const report = {
+    key: 'invoices',
+    name: 'Facturas',
+    endpoint: '/reports/invoices/run',
+    filters: [],
+    columns: [{ key: 'total', label: 'Total', type: 'number' }],
+  } satisfies Parameters<typeof buildReportColumns>[0];
+  const row = { currency: 'CRC', total: -9000.5 };
+  for (const [format, display] of [
+    ['whole', '₡-9\u00a0001'],
+    ['accounting', '(₡9\u00a0000,50)'],
+  ] as const) {
+    const columns = buildReportColumns(report, [], createReportAmountFormatter(format));
+    assert.equal(columns[0].render?.(row.total, row), display);
+    const [section] = buildExportSections([row], null, null, columns, [], {
+      title: 'Facturas', comparison: '',
+    });
+    assert.equal(section.rows[0].total, -9000.5);
+  }
 });
 
 test('total visibility independently selects currency and consolidated rows without hiding details', () => {
@@ -1742,9 +1765,9 @@ test('la ayuda de cálculo se localiza y se conserva en detalle, comparación y 
     pivot.columns.find((column) => column.key.startsWith('pivot_'))?.description,
     labels.pivotCalculation('sum', formula!)
   );
-  assert.equal(labels.reportAliases['total-billing'].columns.subtotal, 'Subtotal');
+  assert.equal(labels.reportAliases['total-billing']?.columns?.subtotal, 'Subtotal');
   assert.equal(
-    'totalPayments' in labels.reportAliases['accounts-receivable-aging'].columnDescriptions,
+    'totalPayments' in (labels.reportAliases['accounts-receivable-aging']?.columnDescriptions ?? {}),
     false
   );
 });

@@ -96,6 +96,7 @@ export const config = {
    * Aplica el middleware a todas las rutas EXCEPTO:
    * - archivos estáticos (_next/static, _next/image, favicon, etc.)
    * - archivos de la carpeta public (svg, png, ico…)
+   * - la ruta de comprobación de Azure Static Web Apps
    */
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)'],
+  matcher: ['/((?!\\.swa/health\\.html$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)'],
 };

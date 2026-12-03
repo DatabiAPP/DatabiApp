@@ -5,10 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
   clearSession,
-  clearSelectedCompany,
+  restoreSession,
   selectIsAuthenticated,
-  setSession,
-  setSelectedCompany,
 } from '@/store/authSlice';
 import { getSession } from '@/api/authService';
 import { clearStoredCurrentCompanyId, getStoredCurrentCompanyId, saveCurrentCompanyId } from '@/lib/utils';
@@ -55,29 +53,28 @@ export function useInitialSessionSync() {
     async function syncSession() {
       try {
         const response = await getSession();
+        if (cancelled) return;
         if (response?.session) {
-          dispatch(setSession(response.session));
-
           const companyIds = response.session.user.companyIds ?? [];
           const storedCompanyId = getStoredCurrentCompanyId();
           const activeCompanyId =
             storedCompanyId && companyIds.includes(storedCompanyId)
               ? storedCompanyId
-              : companyIds[0];
+              : companyIds[0] ?? null;
 
           if (activeCompanyId) {
             saveCurrentCompanyId(activeCompanyId);
-            dispatch(setSelectedCompany(activeCompanyId));
           } else {
             clearStoredCurrentCompanyId();
-            dispatch(clearSelectedCompany());
           }
+          dispatch(restoreSession({ session: response.session, selectedCompanyId: activeCompanyId }));
           return;
         }
 
         dispatch(clearSession());
         if (!PAGES_WITHOUT_SESSION.includes(window.location.pathname)) router.replace('/login');
       } catch {
+        if (cancelled) return;
         retry();
         console.debug('[AUTH] No active session found');
       }

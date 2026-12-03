@@ -6,8 +6,39 @@ import type {
 import { apiFetch } from './apiClient';
 import { COMPANY_BUSINESSES_PATH, COMPANY_PATH, COMPANIES_BY_IDS_PATH } from '@/config/api';
 
+export interface CompanyRequiredParameterConfig {
+  companyId: string;
+  provider: 'quickbooks_desktop';
+  tableName: string;
+  parameterNames: string[];
+  unsupportedParameterNames: string[];
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 export function getCompanyById(companyId: string, signal?: AbortSignal) {
   return apiFetch<CompanyProfileResponse>(`${COMPANY_PATH}/${companyId}`, { signal });
+}
+
+export function getCompanyRequiredParameters(
+  companyId: string,
+  signal?: AbortSignal
+): Promise<CompanyRequiredParameterConfig[]> {
+  return apiFetch(`${COMPANY_PATH}/${companyId}/required-parameters`, { signal });
+}
+
+export function saveCompanyRequiredParameters(
+  companyId: string,
+  tableName: string,
+  parameterNames: string[]
+): Promise<CompanyRequiredParameterConfig> {
+  return apiFetch(
+    `${COMPANY_PATH}/${companyId}/required-parameters/${encodeURIComponent(tableName)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ parameterNames }),
+    }
+  );
 }
 
 export function updateCompanyProfile(companyId: string, payload: CompanyProfileInput) {

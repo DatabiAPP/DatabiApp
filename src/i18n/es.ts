@@ -112,7 +112,7 @@ export const es = {
     {
       key: 'companyManagement',
       title: 'Gestión de empresas',
-      description: 'Consulta o actualiza los datos de la empresa activa.',
+      description: 'Configura la empresa seleccionada arriba a la derecha.',
       actionLabel: 'Gestionar empresa',
     },
     {
@@ -144,15 +144,13 @@ export const es = {
     {
       key: 'userRoles',
       title: 'Usuarios y roles de empresa',
-      description:
-        'Consulta los miembros y administra sus roles en la empresa activa.',
+      description: 'Consulta los miembros y administra sus roles en la empresa activa.',
       actionLabel: 'Configurar',
     },
     {
       key: 'permissionMatrix',
       title: 'Matriz de permisos',
-      description:
-        'Edita los permisos de cada rol. Los cambios se aplican en todas las empresas.',
+      description: 'Edita los permisos de cada rol. Los cambios se aplican en todas las empresas.',
       actionLabel: 'Editar permisos',
     },
     {
@@ -179,6 +177,11 @@ export const es = {
   pages: {
     companySwitcher: {
       activeCompany: 'Empresa activa',
+      chooseCompany: 'Seleccionar empresa',
+      chooseCompanyDescription: 'Busca por nombre y selecciona una empresa a la que tengas acceso.',
+      searchCompany: 'Buscar empresa',
+      pagination: 'Paginación de empresas',
+      noMatchingCompanies: 'No se encontraron empresas.',
       loading: 'Cargando empresas...',
       noCompany: 'Sin empresa asignada',
       noCompanyContactAdmin: 'Sin empresa asignada. Contacta al administrador.',
@@ -188,7 +191,8 @@ export const es = {
       cancel: 'Cancelar',
       companyCreated: 'Empresa creada y seleccionada.',
       companyIdMissing: 'La respuesta de la empresa no contiene un identificador válido.',
-      sessionRefreshError: 'La empresa se creó, pero no se pudo actualizar la sesión. Recarga la página.',
+      sessionRefreshError:
+        'La empresa se creó, pero no se pudo actualizar la sesión. Recarga la página.',
       companyListError: 'No se pudieron cargar las empresas.',
       capabilityLoadError: 'No se pudieron cargar las capacidades de la cuenta.',
       companyCreateError: 'No se pudo crear la empresa.',
@@ -225,6 +229,7 @@ export const es = {
       manageUsers: 'Gestión de usuarios',
       managePolicy: 'Administración de la matriz de permisos',
       createCompanies: 'Crear empresas',
+      manageRequiredParameters: 'Configurar parámetros obligatorios por empresa',
       manageAnyMemberships: 'Gestionar membresías en cualquier empresa',
       changePassword: 'Cambiar contraseña',
       changePasswordDescription:
@@ -485,7 +490,7 @@ export const es = {
       loadingProvinces: 'Cargando provincias…',
       loadingCanton: 'Cargando cantones…',
       loadingDistrict: 'Cargando distritos…',
-      companyRequired: 'Selecciona una empresa para continuar.',
+      companyRequired: 'Selecciona una empresa arriba a la derecha para continuar.',
       noCompanyYet: 'No tienes una empresa seleccionada. Puedes crear una para empezar.',
       accessDenied: 'No tienes permiso para consultar los datos de esta empresa.',
       loadError: 'No se pudieron cargar los datos de la empresa.',
@@ -495,6 +500,23 @@ export const es = {
       saveError: 'No se pudieron guardar los datos de la empresa.',
       readOnly: 'Puedes consultar estos datos, pero tu rol no permite editarlos.',
       noProfile: 'Aún no hay datos registrados para esta empresa.',
+      profileTab: 'Perfil de empresa',
+      requiredParameters: {
+        title: 'Parámetros obligatorios',
+        description:
+          'Elige qué parámetros deben completarse después de importar datos de QuickBooks. La regla aplica a toda la empresa y a esa tabla.',
+        selectAll: 'Seleccionar todos',
+        deselectAll: 'Deseleccionar todos',
+        staleParameters:
+          'Hay parámetros guardados que ya no están disponibles en el catálogo. Retíralos para guardar esta tabla.',
+        removeStaleParameter: 'Quitar parámetro',
+        loading: 'Cargando configuración…',
+        save: 'Guardar configuración',
+        saving: 'Guardando…',
+        saveSuccess: 'Los parámetros obligatorios se guardaron.',
+        saveError: 'No se pudo guardar la configuración de parámetros obligatorios.',
+        loadError: 'No se pudo cargar la configuración de parámetros obligatorios.',
+      },
       createCompanyTitle: 'Crear empresa',
       createCompanyDescription:
         'Completa el perfil de la empresa. El nombre indicado también se usará en el selector de empresas.',
@@ -520,7 +542,8 @@ export const es = {
       denied: 'No tienes permisos para acceder a esta sección.',
       loadError: 'No se pudo cargar la información de autorización.',
       usersTitle: 'Gestión de usuarios',
-      usersDescription: 'Crea usuarios en la empresa seleccionada arriba a la derecha. La lista muestra las cuentas de todo el sistema.',
+      usersDescription:
+        'Crea usuarios en la empresa seleccionada arriba a la derecha. La lista muestra las cuentas de todo el sistema.',
       email: 'Correo electrónico',
       name: 'Nombre',
       createUser: 'Crear usuario',
@@ -531,13 +554,15 @@ export const es = {
       analystRoleDescription:
         'Puede leer información y ejecutar reportes. Los permisos adicionales dependen de la matriz de permisos.',
       rolesLoadError: 'No se pudieron cargar los roles disponibles para esta empresa.',
-      createUserCompanyRequired: 'Selecciona una empresa arriba a la derecha para crear un usuario.',
+      createUserCompanyRequired:
+        'Selecciona una empresa arriba a la derecha para crear un usuario.',
       createCompanyUserDenied: 'No tienes permiso para crear usuarios en esta empresa.',
       userCreated: 'Cuenta creada y activa. El usuario ya puede iniciar sesión.',
       userCreatedPending:
         'Correo de invitación enviado. Esperando que la persona confirme su correo.',
       loadingAccountCompany: 'Cargando el nombre de la empresa…',
-      accountCompanyLoadError: 'No se pudo confirmar la empresa de destino. Cierra y vuelve a abrir el formulario para reintentar.',
+      accountCompanyLoadError:
+        'No se pudo confirmar la empresa de destino. Cierra y vuelve a abrir el formulario para reintentar.',
       usersList: 'Usuarios existentes',
       loadingUsers: 'Cargando usuarios…',
       noUsers: 'No hay usuarios registrados.',
@@ -545,12 +570,16 @@ export const es = {
       userActions: 'Acciones',
       userCompanies: 'Empresas',
       currentUserCompanies: 'Empresas actuales',
+      currentUserCompaniesPagination: 'Paginación de empresas actuales',
       noUserCompanies: 'Sin empresa',
       manageUserCompanies: 'Gestionar empresas',
       loadingMemberships: 'Cargando empresas y permisos…',
       manageUserCompaniesDescription: (name: string) =>
         `Administra el acceso de ${name} a las empresas. Los cambios se guardan por separado y no eliminan la cuenta.`,
       availableUserCompanies: 'Empresas disponibles',
+      availableUserCompaniesPagination: 'Paginación de empresas disponibles',
+      availableUserCompaniesDescription:
+        'Empresas a las que puedes vincular a este usuario, aunque no aparezcan en tu selector de empresas.',
       noAvailableUserCompanies: 'No hay empresas disponibles para vincular.',
       addCompanyAccess: 'Vincular a empresa',
       removeCompanyAccess: 'Quitar acceso',
@@ -558,7 +587,8 @@ export const es = {
       confirmCompanyAccessRemoval: (company: string) => `¿Quitar el acceso a ${company}?`,
       companyAccessAdded: (company: string) => `Acceso agregado a ${company}.`,
       companyAccessRemoved: (company: string) => `Acceso retirado de ${company}.`,
-      companyAccessRefreshError: 'Se guardó el cambio, pero no se pudo actualizar la lista. Cierra y vuelve a abrir el formulario.',
+      companyAccessRefreshError:
+        'Se guardó el cambio, pero no se pudo actualizar la lista. Cierra y vuelve a abrir el formulario.',
       currentUser: 'Cuenta actual',
       deleteUser: 'Eliminar usuario',
       deleteUserTitle: 'Eliminar usuario',
@@ -575,6 +605,26 @@ export const es = {
       selectRole: 'Seleccionar rol',
       changeRole: 'Cambiar rol',
       roleUpdated: 'Rol actualizado.',
+      createCompanyRole: 'Crear rol personalizado',
+      createCompanyRoleDescription:
+        'El nuevo rol estará disponible solo en esta empresa. Selecciona los permisos que podrá usar.',
+      companyRoleName: 'Nombre del rol',
+      delegablePermissions: 'Permisos delegables',
+      loadingDelegablePermissions: 'Cargando permisos delegables…',
+      noDelegablePermissions: 'No hay permisos delegables disponibles.',
+      delegablePermissionsLoadError: 'No se pudieron cargar los permisos delegables.',
+      companyRoleCreated: 'Rol personalizado creado.',
+      customCompanyRoles: 'Roles personalizados',
+      noCustomCompanyRoles: 'No hay roles personalizados en esta empresa.',
+      editCompanyRole: 'Editar rol personalizado',
+      editCompanyRoleDescription:
+        'Los cambios de permisos se aplicarán a todos los usuarios que tengan este rol en la empresa.',
+      companyRoleUpdated: 'Rol personalizado actualizado.',
+      deleteCompanyRole: 'Eliminar rol personalizado',
+      confirmCompanyRoleDeletion: (name: string) => `¿Eliminar el rol personalizado «${name}» de esta empresa?`,
+      companyRoleDeleted: 'Rol personalizado eliminado.',
+      companyRoleMembers: (count: number) => count === 1 ? '1 usuario asignado' : `${count} usuarios asignados`,
+      companyRoleInUse: 'Reasigna a los usuarios que tienen este rol antes de eliminarlo.',
       confirmCompanyMemberRemoval: (name: string, company: string) =>
         `¿Quitar el acceso de ${name} a ${company}? Su cuenta y sus accesos a otras empresas se conservarán.`,
       companyMemberAccessRemoved: (name: string, company: string) =>
@@ -585,8 +635,7 @@ export const es = {
       companyRequired: 'Selecciona una empresa para administrar sus roles.',
       lastAdminProtected: 'No se puede quitar el acceso del último administrador.',
       matrixTitle: 'Matriz de permisos',
-      matrixDescription:
-        'Selecciona un rol de empresa para revisar o editar sus permisos.',
+      matrixDescription: 'Selecciona un rol de empresa para revisar o editar sus permisos.',
       matrixWarning: 'Editar un permiso cambia el acceso de ese rol en todas las empresas.',
       matrixPlatformScope:
         'Propietario de plataforma se muestra aquí solo para consulta; sus permisos son globales y no se editan con los roles de empresa.',
@@ -616,7 +665,8 @@ export const es = {
       revisionHistory: 'Historial de cambios',
       confirmRestoreTitle: 'Restaurar permisos',
       openRevisionHistory: 'Ver historial de cambios',
-      historyDescription: 'Cada versión muestra quién cambió la matriz y los permisos que agregó o retiró.',
+      historyDescription:
+        'Cada versión muestra quién cambió la matriz y los permisos que agregó o retiró.',
       historyPagination: 'Paginación del historial de permisos',
       revisionLabel: (revision: number) => `Versión ${revision}`,
       historyChangedBy: 'Modificado por',
@@ -642,7 +692,8 @@ export const es = {
       resourceDescriptions: {
         report: 'Controla quién puede consultar, ejecutar y exportar reportes.',
         report_template: 'Controla la creación, edición y eliminación de plantillas de reportes.',
-        report_snapshot: 'Controla la creación, descarga y eliminación de archivos generados desde reportes.',
+        report_snapshot:
+          'Controla la creación, descarga y eliminación de archivos generados desde reportes.',
         data_viewer: 'Controla el acceso y la descarga de datos en el visor.',
         virtual_parameter: 'Controla la consulta, creación, edición y eliminación de parámetros.',
         data_source: 'Controla la administración y sincronización de fuentes de datos.',
@@ -784,7 +835,8 @@ export const es = {
           manualSyncingButton: 'Actualizando tablas...',
           manualSyncSuccess: 'Tablas actualizadas correctamente',
           manualSyncPartialSuccess: 'Algunas tablas no se encontraron en la conexión',
-          manualSyncError: 'Error al actualizar las tablas',
+          manualSyncError:
+            'No se pudo completar la actualización de las tablas. Consulta el historial de actividad antes de volver a intentarlo.',
           manualSyncProgressTitle: 'Progreso de la actualización',
           manualSyncStatePending: 'En espera',
           manualSyncStateProcessing: 'Actualizando...',
@@ -813,10 +865,16 @@ export const es = {
           syncRetrying: 'Reintentando...',
           syncRetryAll: 'Reintentar todas las fallidas',
           syncRetryAllProgress: 'Reintentando todas las fallidas...',
-          syncRetryAllSummary:
-            'Reintento terminado: {completed} completadas y {failed} fallidas.',
+          syncInsertedRows: 'nuevas',
+          syncUpdatedRows: 'actualizadas',
+          syncTableRowsOpen: 'Ver filas nuevas',
+          syncTableRowsTitle: 'Filas nuevas',
+          syncTableRowsDescription: 'Filas insertadas por esta sincronización.',
+          syncTableRowsEmpty: 'No se insertaron filas nuevas.',
+          syncTableRowsError: 'No se pudieron cargar las filas nuevas.',
+          syncRetryAllSummary: 'Reintento terminado: {completed} completadas y {failed} fallidas.',
           syncRetryAllStopped:
-            'Reintento detenido tras {completed} completadas y {failed} fallidas: {error}',
+            'Reintento detenido tras {completed} completadas y {failed} fallidas. Consulta el historial antes de volver a intentarlo.',
           syncRetryError: 'No se pudo reintentar la tabla.',
           syncRetryTableNotFound: 'No se encontró la tabla en la sincronización.',
           syncRetryUnconfirmed: 'No se pudo confirmar el resultado del reintento.',
@@ -853,6 +911,15 @@ export const es = {
         activitySyncDetailsDescription: 'Resultado detallado por tabla',
         activitySyncProgressDescription: 'Progreso y filas escritas por tabla',
         activitySyncTableUnfinished: 'No completada',
+        syncErrors: {
+          requestRejected: 'La fuente de datos rechazó la solicitud. Revisa la configuración de la conexión antes de reintentar.',
+          accessDenied: 'La fuente de datos no autorizó el acceso. Revisa las credenciales y los permisos de la conexión.',
+          rateLimited: 'La fuente de datos limitó temporalmente las solicitudes. Espera unos minutos antes de reintentar.',
+          sourceUnavailable: 'La fuente de datos no pudo responder correctamente. Reintenta más tarde.',
+          interrupted: 'La sincronización se interrumpió antes de terminar. Puedes reintentar las tablas pendientes.',
+          tableFailed: 'No se pudo sincronizar esta tabla. Si el problema continúa, revisa la conexión con la fuente de datos.',
+          runFailed: 'La sincronización no terminó correctamente. Revisa el estado de las tablas antes de reintentar.',
+        },
         syncTriggers: {
           initial: 'Inicial',
           manual: 'Manual',
@@ -989,6 +1056,13 @@ export const es = {
       columnVisibilitySearchPlaceholder: 'Buscar columna',
       selectionSearchNoResults: 'No se encontraron opciones.',
       rowVisibilitySummary: 'Vista resumida',
+      numberFormat: 'Formato de cifras',
+      numberFormats: {
+        standard: 'Dos decimales',
+        whole: 'Sin decimales',
+        accounting: 'Negativos entre paréntesis',
+      },
+      numberFormatSaveError: 'No se pudo guardar el formato de cifras.',
       rowVisibilityDetailed: 'Vista detallada',
       groupingDisabledByPivot:
         'El modo “Total por columnas” no muestra dimensiones de fila. Cambia “Filas” a “Detalle” para usar estas agrupaciones.',
@@ -999,7 +1073,7 @@ export const es = {
       filterValueStartLabel: 'Valor inicial',
       filterValueEndLabel: 'Valor final',
       filterValueUndefined: 'Valor sin definir',
-      dateInputPlaceholder: 'DD/MM/YYYY',
+      dateInputPlaceholder: 'dd/mm/aaaa',
       groupingLevel: 'Nivel de agrupación',
       moveGroupingUp: 'Subir nivel',
       moveGroupingDown: 'Bajar nivel',
@@ -1186,12 +1260,34 @@ export const es = {
     dataViewer: {
       title: 'Listados generales',
       description: 'Consulta los datos importados de tus bases de datos externas',
+      loadingAccess: 'Comprobando acceso al visor de datos…',
+      accessDenied: 'No tienes permiso para consultar el visor de datos en esta empresa.',
       selectDb: 'Seleccione base de datos',
       selectTable: 'Seleccione tabla',
       selectFilters: 'Seleccione filtros',
       dbPlaceholder: 'Seleccionar base de datos...',
       tablePlaceholder: 'Seleccionar tabla...',
       searchPlaceholder: 'Buscar en los resultados...',
+      importDate: 'Fecha de importación',
+      importDatePlaceholder: 'dd/mm/aaaa',
+      importDateDescription:
+        'Indica cuándo DATABI importó cada registro por primera vez. El filtro muestra los registros completos de ese día.',
+      importDateTimeZone: 'Zona horaria: {timeZone}',
+      clearImportDate: 'Limpiar',
+      importDateUnknown: 'Desconocida',
+      incompleteOnly: 'Mostrar solo registros con parámetros obligatorios pendientes',
+      missingRequiredParameter: 'Filtrar por parámetro obligatorio pendiente',
+      allRequiredParameters: 'Sin seleccionar un parámetro',
+      requiredParameterFilterHelpLabel: 'Cómo funcionan los filtros de parámetros pendientes',
+      requiredParameterFilterHelp:
+        'Selecciona un parámetro para ver los registros en los que falta ese dato. Para ver los registros con cualquier dato obligatorio pendiente, deja la lista sin selección y marca la casilla. Abre un registro para ver exactamente qué le falta.',
+      incompleteRowsNotice: (count: number, table: string) =>
+        `En ${table} hay ${count} ${count === 1 ? 'registro' : 'registros'} con al menos un parámetro obligatorio pendiente.`,
+      reviewIncompleteRows: 'Ver registros pendientes',
+      incompleteRequiredParametersTitle: 'Parámetros obligatorios pendientes',
+      incompleteRequiredParametersHint: 'Edita el registro para completar estos parámetros.',
+      incompleteRequiredParametersReadOnlyHint:
+        'Este registro está incompleto. Solicita a un usuario con permisos que complete los parámetros pendientes.',
       noSelection: 'Selecciona una base de datos y tabla para ver sus datos',
       noData: 'No hay datos para mostrar',
       loadingText: 'Cargando datos...',
@@ -1234,6 +1330,7 @@ export const es = {
         savePartialError: 'No se pudieron guardar: {params}',
         saveError: 'Error al guardar los parámetros',
         textPlaceholder: 'Ingresar valor...',
+        emailInvalid: 'Ingresa un correo electrónico válido, por ejemplo nombre@empresa.com',
         numContinuousPlaceholder: 'Ingresar número...',
         numDiscretePlaceholder: 'Ingresar valor entre 0 y {max}',
         categoryPlaceholder: 'Seleccionar categoría...',
@@ -1264,8 +1361,7 @@ export const es = {
 
     publicRegister: {
       title: 'Crea tu cuenta',
-      description:
-        'Crea una cuenta personal. El acceso a las empresas se asigna por separado.',
+      description: 'Crea una cuenta personal. El acceso a las empresas se asigna por separado.',
       name: 'Nombre completo',
       email: 'Correo electrónico',
       password: 'Contraseña',
@@ -1398,7 +1494,8 @@ export const es = {
       submit: 'Crear contraseña y activar cuenta',
       submitting: 'Activando cuenta...',
       successTitle: 'Tu cuenta está lista',
-      successDescription: 'Tu correo fue verificado. Ya puedes iniciar sesión con tu nueva contraseña.',
+      successDescription:
+        'Tu correo fue verificado. Ya puedes iniciar sesión con tu nueva contraseña.',
       goToLogin: 'Ir al inicio de sesión',
       errorTitle: 'No se pudo activar la cuenta',
       missingToken: 'El enlace de invitación está incompleto. Solicita que te envíen uno nuevo.',
@@ -1445,7 +1542,8 @@ export const es = {
       continue: 'Continuar',
       permissionLoadError: 'No se pudo verificar el permiso para crear empresas.',
       companyIdMissing: 'La respuesta de la empresa no contiene un identificador válido.',
-      sessionRefreshError: 'La empresa se creó, pero no se pudo actualizar la sesión. Inicia sesión de nuevo.',
+      sessionRefreshError:
+        'La empresa se creó, pero no se pudo actualizar la sesión. Inicia sesión de nuevo.',
     },
 
     parameters: {

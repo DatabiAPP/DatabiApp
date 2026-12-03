@@ -87,6 +87,7 @@ export default function AccountPage() {
     'users:manage': text.manageUsers,
     'policy:manage': text.managePolicy,
     'companies:create': text.createCompanies,
+    'company_required_parameters:manage': text.manageRequiredParameters,
     'memberships:manage:any_company': text.manageAnyMemberships,
   };
 

@@ -716,6 +716,9 @@ function DataTable({
             {[...stickyRows, ...sortedData].map((row, rowIdx) => {
               const summaryIndex = row.rowType === 'summary' && rowIdx < stickyRows.length ? rowIdx : -1;
               const isSummaryRow = row.rowType === 'summary';
+              const isIncompleteRequiredRow =
+                Array.isArray(row.missingRequiredParameters) &&
+                row.missingRequiredParameters.length > 0;
               const summaryColumn = isSummaryRow
                 ? columns.find(
                   (column) =>
@@ -733,6 +736,9 @@ function DataTable({
                       ? 'sticky z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
                       : '',
                     row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
+                    isIncompleteRequiredRow
+                      ? 'bg-amber-50/40 dark:bg-amber-950/20'
+                      : '',
                     canShowRowDetail(row)
                       ? 'cursor-pointer hover:bg-primary/10 transition-colors'
                       : 'transition-colors',
@@ -796,7 +802,7 @@ function DataTable({
                     return (
                       <TableCell
                         key={col.key}
-                        className={`${contentSized ? 'max-w-0 overflow-hidden text-ellipsis' : ''} ${numericColumnKeys.has(col.key) ? 'text-right tabular-nums' : ''} ${getStickyColumnClass(col.key)}`}
+                        className={`${contentSized ? 'max-w-0 overflow-hidden text-ellipsis' : ''} ${numericColumnKeys.has(col.key) ? 'text-right tabular-nums' : ''} ${getStickyColumnClass(col.key)} ${columnIndex === 0 && isIncompleteRequiredRow ? 'inset-shadow-[4px_0_0_var(--color-amber-500)]' : ''}`}
                       >
                         <TruncatedCellContent>{renderCellValue(col, row, boolLabels)}</TruncatedCellContent>
                       </TableCell>

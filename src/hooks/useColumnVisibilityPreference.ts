@@ -6,9 +6,11 @@ import { getLocaleTexts } from '@/i18n';
 import {
   getViewPreference,
   resetViewPreference,
+  saveReportNumberFormat,
   saveViewPreference,
   type ViewPreferenceType,
 } from '@/api/viewPreferenceService';
+import type { ReportNumberFormat } from '@/components/reports/reportNumberFormat';
 
 const SAVE_DEBOUNCE_MS = 400;
 
@@ -30,6 +32,11 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
   const [hiddenColumnKeys, setHiddenColumnKeys] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [reportFormat, setReportFormat] = useState<{
+    scopeKey: string;
+    value: ReportNumberFormat;
+  } | null>(null);
+  const [savingNumberFormat, setSavingNumberFormat] = useState(false);
   const pendingSaveRef = useRef<PendingSave | null>(null);
   const requestIdRef = useRef(0);
 
@@ -54,6 +61,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
   );
 
   useEffect(() => {
+    setReportFormat(null);
     if (!externalDbId || !viewKey) {
       setHiddenColumnKeys(null);
       setLoading(false);
@@ -70,6 +78,9 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
       .then((preference) => {
         if (requestId === requestIdRef.current) {
           setHiddenColumnKeys(preference.hiddenColumnKeys);
+          if (viewType === 'report') {
+            setReportFormat({ scopeKey, value: preference.numberFormat ?? 'standard' });
+          }
         }
       })
       .catch((cause: unknown) => {
@@ -132,5 +143,24 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
     }
   }, [externalDbId, viewKey, viewType]);
 
-  return { hiddenColumnKeys, loading, error, save, reset };
+  const activeFormat = reportFormat?.scopeKey === scopeKey ? reportFormat : null;
+  const saveNumberFormat = async (value: ReportNumberFormat) => {
+    if (!activeFormat || savingNumberFormat || activeFormat.value === value) return;
+    setSavingNumberFormat(true);
+    try {
+      await saveReportNumberFormat(externalDbId, viewKey, value);
+      setReportFormat((current) => current?.scopeKey === scopeKey ? { scopeKey, value } : current);
+    } catch {
+      toast.error(getLocaleTexts().pages.clientReports.numberFormatSaveError);
+    } finally {
+      setSavingNumberFormat(false);
+    }
+  };
+
+  return {
+    hiddenColumnKeys, loading, error, save, reset,
+    numberFormat: activeFormat?.value ?? 'standard',
+    numberFormatDisabled: !activeFormat || savingNumberFormat,
+    saveNumberFormat,
+  };
 }

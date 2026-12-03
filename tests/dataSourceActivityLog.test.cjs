@@ -20,8 +20,11 @@ globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
 globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
 const { createElement } = require('react');
-const { cleanup, fireEvent, render, within } = require('@testing-library/react');
+const { cleanup, fireEvent, render, renderHook, within } = require('@testing-library/react');
+const { TypeOfOriginEnum } = require('@ikxvxn/databi-sharedtypes');
 const StepLog = require('../src/components/appModals/dataSourceModalComponents/StepLog').default;
+const { useTablesFromShared } = require('../src/hooks/useTablesFromShared');
+const syncErrors = require('../src/i18n').getLocaleTexts().pages.dataSources.modal.syncErrors;
 const {
   retryFailedTablesSequentially,
   retryTableWithReconciliation,
@@ -34,20 +37,32 @@ const item = (id, status) => ({
   totalProcessedRows: 10, events: [{ eventType: 'syncStarted', timestamp }],
 });
 const props = {
+  sourceKey: 'quickbooks_desktop',
   items: [
     { kind: 'event', event: { id: 'created', eventType: 'connectionCreated', timestamp } },
     item('active', 'syncing'),
     item('complete', 'completed'),
     item('failed', 'failed'),
   ],
-  page: 1, totalPages: 1, selectLabel: 'Ver detalle', rowsLabel: 'filas escritas',
+  page: 1, totalPages: 1, tableRowsOpen: false, selectLabel: 'Ver detalle', rowsLabel: 'filas escritas',
   statusLabels: { completed: 'Completada', syncing: 'Sincronizando', failed: 'Fallida' },
   triggerLabels: { manual: 'Manual' },
   stateLabels: { completed: 'Completada', failed: 'Fallida', writing: 'Guardando' },
+  errorLabel: 'Error',
   retryLabel: 'Reintentar', retryAllLabel: 'Reintentar todas las fallidas',
   retryAllProgressLabel: 'Reintentando todas las fallidas...', retryingAll: false,
   retryingTable: null,
 };
+
+test('table selection and mapping receive localized labels but keep canonical keys', () => {
+  const { result } = renderHook(() => useTablesFromShared(TypeOfOriginEnum.quickbooks_desktop));
+  assert.deepEqual(result.current.tables.find(table => table.key === 'Customer'), {
+    key: 'Customer', label: 'Cliente',
+  });
+  assert.deepEqual(result.current.tables.find(table => table.key === 'Items'), {
+    key: 'Items', label: 'Artículos',
+  });
+});
 
 test('lists one actionable row per run after connection creation, without expanding child events', () => {
   const opened = [];
@@ -87,26 +102,64 @@ test('the open dialog applies each new table count and then shows the final mixe
     id: 'active', status: 'syncing', trigger: 'manual', startedAt: timestamp,
     completedTableCount: 1, totalTables: 2, totalProcessedRows: 45,
     tables: [
-      { name: 'Clientes', status: 'completed', processedRows: 40 },
-      { name: 'Facturas', status: 'writing', processedRows: 5 },
+      { name: 'Customer', status: 'completed', processedRows: 40 },
+      { name: 'Invoice', status: 'writing', processedRows: 5 },
     ],
   };
-  const view = selectedRun => createElement(StepLog, {
+  const opened = [];
+  const retried = [];
+  const view = (selectedRun, overrides = {}) => createElement(StepLog, {
     ...props, detailsOpen: true, selectedRun, polledRun: selectedRun,
+    onOpenTableRows: (...args) => opened.push(args),
+    onRetry: table => retried.push(table),
+    ...overrides,
   });
   const { getByRole, rerender } = render(view(run));
   const dialog = within(getByRole('dialog', { name: 'Sincronización en curso' }));
-  assert.ok(dialog.getByText('Guardando · 5 filas escritas'));
+  assert.ok(dialog.getByText(/^Guardando · 5 filas escritas\b/));
+  fireEvent.click(dialog.getByRole('button', { name: 'Ver filas nuevas: Cliente' }));
+  assert.deepEqual(opened, [[run.id, 'Customer']]);
   rerender(view({ ...run, tables: [run.tables[0], { ...run.tables[1], processedRows: 19 }] }));
-  assert.ok(dialog.getByText('Guardando · 19 filas escritas'));
+  assert.ok(dialog.getByText(/^Guardando · 19 filas escritas\b/));
   rerender(view({
     ...run, status: 'failed', completedAt: timestamp,
     tables: [run.tables[0], { ...run.tables[1], status: 'failed', processedRows: 19 }],
   }));
   const result = within(getByRole('dialog', { name: 'Detalles de sincronización' }));
-  assert.ok(result.getByText('Completada · 40 filas escritas'));
-  assert.ok(result.getByText('Fallida · 19 filas escritas'));
-  assert.ok(result.getByRole('button', { name: 'Reintentar' }));
+  assert.ok(result.getByText(/^Completada · 40 filas escritas\b/));
+  assert.ok(result.getByText(/^Fallida · 19 filas escritas\b/));
+  fireEvent.click(result.getByRole('button', { name: 'Reintentar' }));
+  assert.deepEqual(retried, ['Invoice']);
+  rerender(view(run, { tableRowsOpen: true, selectedTableName: 'Customer' }));
+  assert.ok(getByRole('dialog', { name: 'Filas nuevas · Cliente' }));
+});
+
+test('sync history explains failures without exposing legacy HTTP messages or unknown phases', () => {
+  const retried = [];
+  const { getByRole } = render(createElement(StepLog, {
+    ...props,
+    detailsOpen: true,
+    onRetry: table => retried.push(table),
+    selectedRun: {
+      id: 'failed', status: 'failed', trigger: 'manual', startedAt: timestamp,
+      completedTableCount: 0, totalTables: 2, totalProcessedRows: 0,
+      errorSummary: 'Raw provider diagnostic',
+      tables: [
+        { name: 'Customer', status: 'failed', phase: 'unknown', processedRows: 0,
+          errorMessage: 'Request failed with status code 400' },
+        { name: 'Invoice', status: 'failed', phase: 'unknown', processedRows: 0,
+          errorCode: 'SYNC_INTERRUPTED' },
+      ],
+    },
+  }));
+  const dialog = within(getByRole('dialog', { name: 'Detalles de sincronización' }));
+  assert.ok(dialog.getByText(`Error: ${syncErrors.requestRejected}`));
+  assert.ok(dialog.getByText('Cliente'));
+  assert.ok(dialog.getByText(`Error: ${syncErrors.interrupted}`));
+  assert.ok(dialog.getByText(`Error: ${syncErrors.runFailed}`));
+  assert.equal(dialog.queryByText(/Request failed|Raw provider diagnostic|unknown/), null);
+  fireEvent.click(dialog.getAllByRole('button', { name: 'Reintentar', exact: true })[0]);
+  assert.deepEqual(retried, ['Customer']);
 });
 
 test('retrying all runs one table at a time and continues after an individual failure', async () => {

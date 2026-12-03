@@ -1,5 +1,6 @@
 import type {
   AuthorizationPolicyResponse,
+  AuthorizationGrant,
   CompanyPermissionsResponse,
   CompanyRoleAssignment,
   CreateManagedUserPayload,
@@ -15,7 +16,11 @@ const BASE_PATH = '/authorization';
 
 export type HierarchicalAuthorizationRole = AuthorizationRoleDefinition & {
   hierarchyLevel: number;
+  permissions?: CompanyRolePermission[];
 };
+
+export type CompanyRolePermission = Pick<AuthorizationGrant, 'resourceKey' | 'actionKey'>;
+export type CustomCompanyRole = HierarchicalAuthorizationRole & { permissions: CompanyRolePermission[] };
 
 export type ManagedUserMembership = Pick<CompanyRoleAssignment, 'companyId' | 'roleKey'> & {
   companyName: string;
@@ -72,6 +77,36 @@ export function restoreAuthorizationPolicy(
 export async function getCompanyRoles(companyId: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ companyId });
   return apiFetch<HierarchicalAuthorizationRole[]>(`${BASE_PATH}/roles?${query}`, { signal });
+}
+
+export function getDelegableCompanyPermissions(companyId: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ companyId });
+  return apiFetch<CompanyRolePermission[]>(`${BASE_PATH}/roles/delegable?${query}`, { signal });
+}
+
+type CompanyRoleInput = {
+  companyId: string;
+  name: string;
+  permissions: CompanyRolePermission[];
+};
+
+export function createCompanyRole(payload: CompanyRoleInput) {
+  return apiFetch<CustomCompanyRole>(`${BASE_PATH}/roles`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCompanyRole(roleKey: string, payload: CompanyRoleInput) {
+  return apiFetch<void>(`${BASE_PATH}/roles/${encodeURIComponent(roleKey)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCompanyRole(companyId: string, roleKey: string) {
+  const query = new URLSearchParams({ companyId });
+  return apiFetch<void>(`${BASE_PATH}/roles/${encodeURIComponent(roleKey)}?${query}`, { method: 'DELETE' });
 }
 
 export async function getCompanyAssignments(companyId: string, signal?: AbortSignal) {

@@ -9,6 +9,13 @@ import {
 
 const router = Router();
 
+router.post(
+  '/:externalDbId/:tableName/:rowKey/consulted',
+  validateRequest(tableDataSchemas.recordRead),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.recordRowRead
+);
+
 // GET /table-data/:externalDbId/:tableName?page=1&limit=20&sortBy=field&sortOrder=asc&search=query
 router.get(
   '/:externalDbId/:tableName',

@@ -13,18 +13,48 @@ process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
 const replicaSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+process.env.TENANT_CLUSTER_URI = replicaSet.getUri();
 await mongoose.connect(replicaSet.getUri(), { dbName: 'authorization' });
 
 const {
   AuthorizationAssignment,
-  AuthorizationAssignmentAudit,
-  AuthorizationPolicy,
   PlatformAdmin,
+  getCompanyAuthorizationPolicyModel,
 } = await import('../models/authorizationModels.js');
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const { ReportTemplate } = await import('../models/reportTemplateModel.js');
 const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
 const { UserViewPreference } = await import('../models/userViewPreferenceModel.js');
+const { getCompanyLogModels } = await import('../services/logService.js');
+const { decryptLogName } = await import('../utils/encryptationUtils.js');
+const { MultiDbManager } = await import('../utils/multiDbManager.js');
+const { defaultTenantDbName, getTenantConnection } = await import('../utils/tenantConnection.js');
+async function companyLogEvents(
+  companyId: string,
+  filter: Record<string, unknown>,
+  expectedCount = 1,
+  existingModels?: Awaited<ReturnType<typeof getCompanyLogModels>>['models']
+) {
+  const { models } = existingModels ? { models: existingModels } : await getCompanyLogModels(companyId);
+  let events = await models.LogEvent.find(filter).lean().exec();
+  for (let attempt = 0; events.length < expectedCount && attempt < 40; attempt += 1) {
+    await delay(25);
+    events = await models.LogEvent.find(filter).lean().exec();
+  }
+  return events;
+}
+async function assignmentEvents(input: {
+  companyId: unknown; action: string; targetUserId?: unknown; actorId?: unknown; newRoleKey?: string;
+}, expectedCount = 1) {
+  const filter = {
+    category: 'users',
+    actionCode: `company_membership.${input.action}`,
+    ...(input.targetUserId ? { 'entity.id': String(input.targetUserId) } : {}),
+    ...(input.actorId ? { 'actor.id': String(input.actorId) } : {}),
+    ...(input.newRoleKey ? { 'changes.after': input.newRoleKey } : {}),
+  };
+  return companyLogEvents(String(input.companyId), filter, expectedCount);
+}
 const { Company } = await import('../models/companyModel.js');
 const { User } = await import('../models/userModel.js');
 const authorization = await import('../services/authorizationService.js');
@@ -61,7 +91,7 @@ const employee = await User.create({
 });
 
 before(async () => {
-  await authorization.getPolicyResponse();
+  await authorization.getPolicyResponse(String(company._id));
   await PlatformAdmin.create({
     userId: actor._id,
     capabilities: ['users:manage', 'policy:manage', 'companies:create'],
@@ -90,6 +120,7 @@ before(async () => {
 });
 
 after(async () => {
+  await MultiDbManager.getInstance().closeAll();
   await mongoose.disconnect();
   await replicaSet.stop();
 });
@@ -140,7 +171,7 @@ test('parameter list resolves multiple sources only when they belong to the same
 });
 
 test('company-scoped permissions are deny-by-default and matrix revisions take effect immediately', async () => {
-  const policy = await authorization.getPolicyResponse();
+  const policy = await authorization.getPolicyResponse(String(company._id));
   assert.ok(policy.roles.some(role => role.key === 'analyst' && role.name === 'Analista'));
   assert.deepEqual(
     policy.roles.map(role => [role.key, role.hierarchyLevel]),
@@ -210,7 +241,7 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
     { roleKey: 'analyst', resourceKey: 'report_template', actionKey: 'create' },
     { roleKey: 'analyst', resourceKey: 'report_snapshot', actionKey: 'create' },
   ];
-  await authorization.updatePolicy(String(actor._id), policy.revision, analystCapabilities);
+  await authorization.updatePolicy(String(actor._id), String(company._id), policy.revision, analystCapabilities);
   assert.equal(await authorization.hasCompanyPermission(
     String(analyst._id), String(company._id), 'report_template', 'create'
   ), true);
@@ -255,12 +286,13 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
     false
   );
 
-  const activePolicy = await authorization.getPolicyResponse();
+  const activePolicy = await authorization.getPolicyResponse(String(company._id));
   const withoutEmployeeExport = activePolicy.grants.filter(
     grant => !(grant.roleKey === 'employee' && grant.resourceKey === 'report' && grant.actionKey === 'export')
   );
   const changed = await authorization.updatePolicy(
     String(actor._id),
+    String(company._id),
     activePolicy.revision,
     withoutEmployeeExport
   );
@@ -285,11 +317,12 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
   assert.equal(changed.revision, activePolicy.revision + 1);
 
   await assert.rejects(
-    authorization.updatePolicy(String(actor._id), activePolicy.revision, activePolicy.grants),
+    authorization.updatePolicy(String(actor._id), String(company._id), activePolicy.revision, activePolicy.grants),
     (error: { status?: number }) => error.status === 409
   );
   const restored = await authorization.restorePolicyRevision(
     String(actor._id),
+    String(company._id),
     policy.revision,
     changed.revision
   );
@@ -303,6 +336,88 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
     ),
     true
   );
+  const policyEvents = await companyLogEvents(String(company._id), {
+    category: 'roles',
+    actionCode: 'authorization.policy.updated',
+  }, 3);
+  assert.equal(policyEvents.length, 3);
+});
+
+test('permission reads do not upsert an existing policy or recheck company existence', async context => {
+  const companyId = String(company._id);
+  const tenantConnection = getTenantConnection(
+    company.dataDbName || defaultTenantDbName(companyId)
+  );
+  const companyPolicy = getCompanyAuthorizationPolicyModel(tenantConnection);
+  const policyUpsert = context.mock.method(companyPolicy, 'findOneAndUpdate', () => {
+    throw new Error('an existing policy should not be upserted during permission reads');
+  });
+  const companyExists = context.mock.method(Company, 'exists', () => {
+    throw new Error('the active-policy lookup already verifies company existence');
+  });
+
+  const permissions = await authorization.getEffectivePermissions(String(client._id), companyId);
+
+  assert.ok(permissions.permissions.some(permission =>
+    permission.resource === 'report' && permission.action === 'run'
+  ));
+  assert.equal(
+    await authorization.hasCompanyPermission(
+      String(client._id),
+      companyId,
+      'report',
+      'run'
+    ),
+    true
+  );
+  assert.equal(policyUpsert.mock.callCount(), 0);
+  assert.equal(companyExists.mock.callCount(), 0);
+});
+
+test('authorization policy changes remain isolated to the selected company', async () => {
+  const [companyA, companyB] = await Company.create([
+    { name: 'Policy isolation A' },
+    { name: 'Policy isolation B' },
+  ]);
+  const companyAId = String(companyA._id);
+  const companyBId = String(companyB._id);
+  const [policyA, policyB] = await Promise.all([
+    authorization.getPolicyResponse(companyAId),
+    authorization.getPolicyResponse(companyBId),
+  ]);
+  const grantToRemove = policyA.grants.find(
+    grant => grant.roleKey === 'analyst' && grant.resourceKey === 'report' && grant.actionKey === 'run'
+  );
+  assert.ok(grantToRemove);
+  assert.ok(policyB.grants.some(grant =>
+    grant.roleKey === grantToRemove.roleKey &&
+    grant.resourceKey === grantToRemove.resourceKey &&
+    grant.actionKey === grantToRemove.actionKey
+  ));
+
+  const updatedA = await authorization.updatePolicy(
+    String(actor._id),
+    companyAId,
+    policyA.revision,
+    policyA.grants.filter(grant => grant !== grantToRemove)
+  );
+  const [currentA, currentB] = await Promise.all([
+    authorization.getPolicyResponse(companyAId),
+    authorization.getPolicyResponse(companyBId),
+  ]);
+
+  assert.equal(currentA.revision, updatedA.revision);
+  assert.ok(!currentA.grants.some(grant =>
+    grant.roleKey === grantToRemove.roleKey &&
+    grant.resourceKey === grantToRemove.resourceKey &&
+    grant.actionKey === grantToRemove.actionKey
+  ));
+  assert.equal(currentB.revision, policyB.revision);
+  assert.ok(currentB.grants.some(grant =>
+    grant.roleKey === grantToRemove.roleKey &&
+    grant.resourceKey === grantToRemove.resourceKey &&
+    grant.actionKey === grantToRemove.actionKey
+  ));
 });
 
 test('new accounts start without tenant access or a global role', async () => {
@@ -410,19 +525,27 @@ test('managed user deletion is authorized and protects the last company admin', 
     []
   );
   assert.ok(
-    await AuthorizationAssignmentAudit.exists({
+    (await assignmentEvents({
       targetUserId: removableUser._id,
       companyId: removableCompany._id,
       action: 'revoke',
-    })
+    })).length
   );
   assert.ok(
-    await AuthorizationAssignmentAudit.exists({
+    (await assignmentEvents({
       targetUserId: removableUser._id,
       companyId: secondRemovableCompany._id,
       action: 'revoke',
-    })
+    })).length
   );
+  for (const companyId of [removableCompany._id, secondRemovableCompany._id]) {
+    const deletionEvents = await companyLogEvents(String(companyId), {
+      category: 'users',
+      actionCode: 'managed_user.deleted',
+      'entity.id': String(removableUser._id),
+    });
+    assert.equal(deletionEvents.length, 1);
+  }
 
   const protectedCompany = await Company.create({ name: 'Protected User Company' });
   const protectedUser = await User.create({
@@ -463,6 +586,13 @@ test('company admins can choose a non-admin initial role and entrepreneurs can c
     'Company Employee',
     'analyst'
   );
+  const createdUserEvents = await companyLogEvents(companyId, {
+    category: 'users',
+    actionCode: 'managed_user.created',
+    'entity.id': String(created._id),
+  });
+  assert.equal(createdUserEvents.length, 1);
+  assert.equal(createdUserEvents[0].actor.type === 'user' ? createdUserEvents[0].actor.id : undefined, actorId);
   assert.equal(created.email, 'company-employee@example.com');
   assert.equal(created.emailVerified, false);
   assert.equal(created.passwordHash, null);
@@ -478,8 +608,8 @@ test('company admins can choose a non-admin initial role and entrepreneurs can c
     [String(company._id)]
   );
 
-  const policy = await authorization.getPolicyResponse();
-  const changed = await authorization.updatePolicy(actorId, policy.revision, [
+  const policy = await authorization.getPolicyResponse(companyId);
+  const changed = await authorization.updatePolicy(actorId, companyId, policy.revision, [
     ...policy.grants,
     ...['create', 'assign', 'delete'].map(actionKey => ({
       roleKey: 'client',
@@ -522,12 +652,12 @@ test('company admins can choose a non-admin initial role and entrepreneurs can c
     await authorization.removeCompanyAssignment(clientId, companyId, createdId);
     assert.equal(await AuthorizationAssignment.exists({ userId: created._id, companyId: company._id }), null);
     assert.ok(await User.exists({ _id: created._id }));
-    assert.ok(await AuthorizationAssignmentAudit.exists({
+    assert.ok((await assignmentEvents({
       actorId: client._id, targetUserId: created._id, companyId: company._id, action: 'change',
-    }));
+    })).length);
     assert.equal(await User.exists({ email: 'denied@example.com' }), null);
   } finally {
-    await authorization.restorePolicyRevision(actorId, policy.revision, changed.revision);
+    await authorization.restorePolicyRevision(actorId, companyId, policy.revision, changed.revision);
   }
 });
 
@@ -564,6 +694,12 @@ test('company invitations continue when DNS is unavailable and defer account cre
     );
     assert.equal(messages.length, 1);
     assert.equal(messages[0].to, email);
+    const invitationEvents = await companyLogEvents(String(company._id), {
+      category: 'users',
+      actionCode: 'managed_user.invited',
+    });
+    assert.equal(invitationEvents.length, 1);
+    assert.equal(invitationEvents[0].actor.type === 'user' ? invitationEvents[0].actor.id : undefined, String(actor._id));
     await assert.rejects(
       userService.createUnassignedUser(email, 'Verified Company User', 'Q7!river-Lamp-84'),
       (error: { status?: number; message?: string }) =>
@@ -598,6 +734,18 @@ test('company invitations continue when DNS is unavailable and defer account cre
       'analyst'
     );
     assert.equal(await PendingCompanyInvitation.exists({ email }), null);
+    const acceptedEvents = await companyLogEvents(String(company._id), {
+      category: 'users',
+      actionCode: 'managed_user.invitation.accepted',
+      'entity.id': String(created._id),
+    });
+    assert.equal(acceptedEvents.length, 1);
+    assert.equal(acceptedEvents[0].actor.type === 'user' ? acceptedEvents[0].actor.id : undefined, String(created._id));
+    assert.equal((await companyLogEvents(String(company._id), {
+      category: 'users',
+      actionCode: 'managed_user.created',
+      'entity.id': String(created._id),
+    })).length, 1);
   } finally {
     setMailTransport(null);
   }
@@ -650,7 +798,7 @@ test('batch assignment is atomic and never overwrites existing roles', async () 
   const expected = [String(first._id), String(second._id)];
   const result = await authorization.assignCompanyUsers(actorId, companyId, expected, 'employee');
   assert.deepEqual(result, expected.map(userId => ({ userId, companyId, roleKey: 'employee' })));
-  assert.equal(await AuthorizationAssignmentAudit.countDocuments({ companyId, action: 'assign' }), 2);
+  assert.equal((await assignmentEvents({ companyId, action: 'assign' }, 2)).length, 2);
   await assert.rejects(
     authorization.assignCompanyUsers(actorId, companyId, [String(third._id), ...expected], 'client'),
     (error: { status?: number }) => error.status === 409
@@ -680,13 +828,13 @@ test('initial legacy Admin assignment requires one existing linked company and i
   );
   assert.equal(assignment.roleKey, 'admin');
   assert.ok(
-    await AuthorizationAssignmentAudit.exists({
+    (await assignmentEvents({
       actorId: legacyAdmin._id,
       targetUserId: legacyAdmin._id,
       companyId: legacyCompany._id,
       action: 'assign',
       newRoleKey: 'admin',
-    })
+    })).length
   );
 });
 
@@ -705,13 +853,13 @@ test('company assignments are independent, audited, and cannot remove the last a
     'employee'
   );
 
-  const change = await AuthorizationAssignmentAudit.findOne({
+  const [change] = await assignmentEvents({
     targetUserId: client._id,
     companyId: company._id,
     action: 'change',
-  }).lean();
-  assert.equal(change?.oldRoleKey, 'client');
-  assert.equal(change?.newRoleKey, 'employee');
+  });
+  assert.equal(change?.changes[0]?.before, 'client');
+  assert.equal(change?.changes[0]?.after, 'employee');
 
   await assert.rejects(
     authorization.removeCompanyAssignment(
@@ -1062,7 +1210,11 @@ test('company authorization facade resolves owned targets and evaluates permissi
 
 test('company authorization facade fails closed when active policy storage is unavailable', async context => {
   const policyError = new Error('injected active-policy failure');
-  context.mock.method(AuthorizationPolicy, 'findById', () => ({
+  const tenantConnection = getTenantConnection(
+    company.dataDbName || defaultTenantDbName(String(company._id))
+  );
+  const companyPolicy = getCompanyAuthorizationPolicyModel(tenantConnection);
+  context.mock.method(companyPolicy, 'findOne', () => ({
     lean: () => ({ exec: async () => { throw policyError; } }),
   }));
   await assert.rejects(
@@ -1237,7 +1389,7 @@ test('account overview reports one role per company and keeps platform access se
   ]));
 });
 
-test('company creation and profile updates persist the first business and keep company lists minimal', async () => {
+test('company creation, profile updates and deletion persist tenant audit events', async () => {
   const business = {
     name: 'Profile Business',
     companyType: 'juridica' as const,
@@ -1251,6 +1403,13 @@ test('company creation and profile updates persist the first business and keep c
     String(actor._id)
   );
   const createdId = String(created._id);
+  const { models: createdCompanyLogModels } = await getCompanyLogModels(createdId);
+  const createdEvent = (await companyLogEvents(createdId, {
+    category: 'companies',
+    actionCode: 'company.created',
+    'entity.id': createdId,
+  }))[0];
+  assert.ok(createdEvent);
   const stored = await Company.findById(createdId).lean();
   assert.equal(stored?.businesses[0].name, business.name);
   assert.equal(stored?.businesses[0].companyType, 1);
@@ -1282,12 +1441,18 @@ test('company creation and profile updates persist the first business and keep c
   const profileAfterUpdate = await companyService.updateCompanyProfile(createdId, {
     name: 'Updated Profile Group',
     business: { ...business, name: 'Updated Profile Business', companyType: 'fisica' },
-  });
+  }, String(actor._id));
   assert.deepEqual(profileAfterUpdate, {
     ...profile,
     name: 'Updated Profile Group',
     businesses: [{ ...profile.businesses[0], name: 'Updated Profile Business', companyType: 0 }],
   });
+  const updatedEvent = (await companyLogEvents(createdId, {
+    category: 'companies',
+    actionCode: 'company.updated',
+    'entity.id': createdId,
+  }))[0];
+  assert.ok(updatedEvent);
   const updated = await Company.findById(createdId).lean();
   assert.equal(updated?.name, 'Updated Profile Group');
   assert.equal(updated?.businesses[0].name, 'Updated Profile Business');
@@ -1297,6 +1462,14 @@ test('company creation and profile updates persist the first business and keep c
     id: createdId,
     name: 'Updated Profile Group',
   }]);
+
+  await companyService.deleteCompany(createdId, String(actor._id));
+  const deletedEvent = (await companyLogEvents(createdId, {
+    category: 'companies',
+    actionCode: 'company.deleted',
+    'entity.id': createdId,
+  }, 1, createdCompanyLogModels))[0];
+  assert.ok(deletedEvent);
 });
 
 test('company source listing preserves sync metadata and redacts connection values by permission', async () => {
@@ -1369,12 +1542,12 @@ test('data source detail, editing and creation preserve JSON and company permiss
   const { SESSION_COOKIE_NAME } = await import('../utils/sessionUtils.js');
   const { AppError } = await import('../utils/appError.js');
   const { getExternalDbById } = await import('../services/externalDbService.js');
-  const { DataSourceActivity } = await import('../models/dataSourceActivityModel.js');
   const { SyncRun } = await import('../models/syncRunModel.js');
   const { default: SyncLockManager } = await import('../utils/syncLockManager.js');
   const { defaultTablesByExternalDb, TypeOfOriginEnum } = await import('@ikxvxn/databi-sharedtypes');
   const detailCompany = await Company.create({ name: 'Source Detail Company' });
   const companyId = String(detailCompany._id);
+  const { models } = await getCompanyLogModels(companyId);
   await AuthorizationAssignment.create([
     { userId: client._id, companyId, roleKey: 'client', actorId: actor._id },
     { userId: employee._id, companyId, roleKey: 'employee', actorId: actor._id },
@@ -1475,11 +1648,17 @@ test('data source detail, editing and creation preserve JSON and company permiss
     assert.equal(updated.status, 200);
     assert.deepEqual(await updated.json(), { ...expected, ...update });
     assert.equal((await ExternalDb.findById(id).lean())?.name, update.name);
-    const activity = await DataSourceActivity.find({ externalDbId: id }).lean();
+    const activityFilter = { actionCode: 'data_source.configuration.updated', 'entity.id': id };
+    const activity = await companyLogEvents(companyId, activityFilter);
     assert.equal(activity.length, 1);
-    assert.equal(activity[0].eventType, 'configUpdated');
-    assert.equal(activity[0].executedBy, client.email);
-    assert.deepEqual(activity[0].changedFields, ['name']);
+    assert.equal(activity[0].actor.type === 'user' ? activity[0].actor.id : undefined, String(client._id));
+    assert.deepEqual(activity[0].fields, ['name']);
+    assert.deepEqual(activity[0].changes.map(({ field, before, after }) => [field, decryptLogName(String(before)), decryptLogName(String(after))]), [['name', expected.name, update.name]]);
+    assert.equal(
+      await models.LogEvent.countDocuments({ actionCode: 'data_source.read', 'entity.id': id }),
+      0,
+      'opening a data source detail is not an audited resource mutation or individual data read'
+    );
 
     const createBody = { companyId, name: 'Simple Source', endpointUrl, auth, syncMode: 1 };
     const created = await requestSource(client, '', { method: 'POST', body: createBody });
@@ -1704,4 +1883,46 @@ test('company profile routes return the projected JSON and enforce company permi
       server.close(error => error ? reject(error) : resolve());
     });
   }
+});
+
+test('new company policies use defaults without reading or importing the legacy central policy', async () => {
+  const legacyRevision = 42;
+  const legacyGrants = [
+    { roleKey: 'admin', resourceKey: 'log', actionKey: 'read_access' },
+    { roleKey: 'admin', resourceKey: 'report', actionKey: 'delete' },
+  ];
+  const createdAt = new Date();
+  const legacyPolicyCollection = mongoose.connection.collection('authorizationpolicies');
+  await legacyPolicyCollection.updateOne(
+    { _id: 'active' },
+    {
+      $set: {
+        revision: legacyRevision,
+        grants: legacyGrants,
+        history: [{ revision: legacyRevision, grants: legacyGrants, actorId: 'legacy', createdAt }],
+        updatedAt: createdAt,
+        updatedBy: 'legacy',
+      },
+    },
+    { upsert: true }
+  );
+
+  const newCompany = await Company.create({ name: 'No policy data migration' });
+  const companyId = String(newCompany._id);
+  const policy = await authorization.getPolicyResponse(companyId);
+  const centralPolicy = await legacyPolicyCollection.findOne({ _id: 'active' });
+
+  assert.equal(policy.companyId, companyId);
+  assert.equal(policy.revision, 1);
+  assert.equal(policy.history.length, 1);
+  assert.equal(policy.history[0]?.actorId, 'system');
+  assert.ok(policy.grants.some(grant =>
+    grant.roleKey === 'admin' && grant.resourceKey === 'company_settings' && grant.actionKey === 'read'
+  ));
+  assert.ok(!policy.grants.some(grant => grant.actionKey === 'read_access'));
+  assert.ok(!policy.grants.some(grant =>
+    grant.roleKey === 'admin' && grant.resourceKey === 'report' && grant.actionKey === 'delete'
+  ));
+  assert.equal(centralPolicy?.revision, legacyRevision);
+  assert.deepEqual(centralPolicy?.grants, legacyGrants);
 });

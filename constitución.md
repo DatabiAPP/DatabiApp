@@ -31,6 +31,8 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [ ] Verificar que un usuario de otra empresa no puede descargar un archivo ajeno aunque conozca su identificador (ERS §3.10).
 - [ ] Comprobar que un cambio de rol deja un registro que identifica actor, empresa y operación (ERS §3.3).
 - [ ] Comprobar que una sincronización fallida deja un resultado consultable, sin credenciales en el registro (ERS §3.5).
+- [ ] Completar la cobertura de Registros de actividad: auditar cambios de recursos, consultas individuales permitidas de Datos y restauraciones confirmadas; excluir navegación, lecturas de Registros de actividad, listados y consultas a reportes. Mantener autorización por categoría y detalle, redacción y retención documentadas. Registros de actividad usa exclusivamente una colección `logs` en la base existente de cada empresa; DATABI queda fuera del almacenamiento de auditoría ([requerimientos](./docs/2026-11-28-Loggers/requerimientos.md)).
+- [x] Añadir la base técnica de Registros de actividad: Winston JSON, correlación HTTP, consultas autorizadas, retención programada y fuentes reutilizadas para permisos, configuración de fuentes y exportaciones ([plan](./docs/2026-11-28-Loggers/plan.md)). La cobertura de productores y la migración del diseño anterior siguen abiertas en el objetivo anterior.
 - [ ] Verificar que una plantilla con un atributo retirado no produce un reporte silenciosamente incorrecto (ERS §3.7).
 - [ ] **Pendiente aprobado:** enviar reportes por correo y registrar el resultado (ERS §3.8). No confundir con el correo de cuenta.
 - [ ] **Pendiente aprobado:** conservar gráficos integrados en los archivos de reporte (ERS §3.9).

@@ -21,3 +21,22 @@ export function decrypt(encrypted: string): string {
   decrypted += decipher.final('utf8');
   return decrypted;
 }
+
+const LOG_NAME_PREFIX = 'log:v1:';
+
+export function encryptLogName(value: string): string {
+  if (value.startsWith(LOG_NAME_PREFIX)) return value;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return `${LOG_NAME_PREFIX}${Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('hex')}`;
+}
+
+export function decryptLogName(value: string): string {
+  if (!value.startsWith(LOG_NAME_PREFIX)) return value;
+  const payload = Buffer.from(value.slice(LOG_NAME_PREFIX.length), 'hex');
+  if (payload.length < 28) throw new Error('Invalid encrypted log name');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12));
+  decipher.setAuthTag(payload.subarray(12, 28));
+  return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]).toString('utf8');
+}

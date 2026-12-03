@@ -1,0 +1,1077 @@
+import { getTableAliasEntry, getTableAliasesForOrigin } from '@ikxvxn/databi-sharedtypes';
+import { Types } from 'mongoose';
+import type {
+  LogCategory,
+  LogChange,
+  LogChangePage,
+  LogChangeRow,
+  LogDetailResponse,
+  LogEntityReference,
+  LogListItem,
+  LogListQuery,
+  LogListResponse,
+  LogResourceContext,
+  LogRetentionSettings,
+  LogRetentionUpdate,
+  LogRestorePreview,
+  LogRestoreRequest,
+  LogRestoreResult,
+  LogRestoreMode,
+} from '@ikxvxn/databi-sharedtypes';
+import type { ILogEvent } from '../models/logEventModel.js';
+import { AuthorizationAssignment } from '../models/authorizationModels.js';
+import { companyAuthorizationFacade } from './companyAuthorizationFacade.js';
+import { setCompanyAssignment, assignCompanyUsers, removeCompanyAssignment } from './authorizationService.js';
+import { randomUUID } from 'node:crypto';
+import { User } from '../models/userModel.js';
+import { Company } from '../models/companyModel.js';
+import ExternalDb from '../models/externalDbModel.js';
+import VirtualParamModel from '../models/virtualParamModel.js';
+import { ReportTemplate } from '../models/reportTemplateModel.js';
+import { ReportSnapshot } from '../models/reportSnapshotModel.js';
+import { AuthorizationRole } from '../models/authorizationModels.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { getServerTexts } from '../i18n/index.js';
+import { decryptLogName } from '../utils/encryptationUtils.js';
+import { getAliasForColumnName } from '../utils/fileUtils.js';
+import { isResourceNameLabel } from '../utils/logSafety.js';
+import { resolveOriginKey } from '../utils/modelUtils.js';
+import {
+  addDays,
+  addMonths,
+  getLogEntityType,
+  isAllowedLogField,
+  getCompanyLogModels,
+  recordCommittedCompanyLog,
+} from './logService.js';
+
+const DEFAULT_RETENTION = { detailDays: 30, eventMonths: 6, revision: 0 };
+const BULK_CHANGE_PAGE_SIZE = 25;
+type LogListResponseWithDetails = LogListResponse & {
+  details?: Record<string, LogDetailResponse>;
+};
+
+function buildLogChangeRows(
+  eventId: string,
+  changes: readonly ILogEvent['changes'][number][],
+  fallbackEntity?: LogEntityReference
+): LogChangeRow[] {
+  const groups = new Map<string, ILogEvent['changes'][number][]>();
+  changes.forEach((change, index) => {
+    const key = change.groupId ? decryptLogName(change.groupId) : `change:${index}`;
+    const group = groups.get(key);
+    if (group) group.push(change);
+    else groups.set(key, [change]);
+  });
+  return [...groups.values()].map((group, index) => {
+    const rowChanges = group.map(change => ({
+      id: `${eventId}:${change.index}`,
+      entity: change.entity ?? fallbackEntity,
+      field: change.field,
+      ...(change.outcome ? { outcome: change.outcome } : {}),
+      ...(change.label ? { label: change.label } : {}),
+      ...('before' in change ? { before: change.before } : {}),
+      ...('after' in change ? { after: change.after } : {}),
+    }));
+    return {
+      id: `row:${index}`,
+      entity: rowChanges[0]?.entity ?? fallbackEntity,
+      changes: rowChanges,
+    };
+  });
+}
+
+async function projectLogChangeRows(
+  rows: readonly LogChangeRow[],
+  canReadResourceNames: boolean,
+  lang?: string,
+  columnLabelFor?: (change: ILogEvent['changes'][number]) => string | undefined
+): Promise<LogChangeRow[]> {
+  const changes = rows.flatMap(row => row.changes);
+  const [values, changeReferences, rowReferences] = await Promise.all([
+    projectResourceValues(changes, canReadResourceNames, lang),
+    projectNamedReferences([], changes.map(change => change.entity), canReadResourceNames, lang),
+    projectNamedReferences([], rows.map(row => row.entity), canReadResourceNames, lang),
+  ]);
+  let offset = 0;
+  return rows.map((row, rowIndex) => {
+    const start = offset;
+    offset += row.changes.length;
+    return {
+      ...row,
+      ...(rowReferences.references[rowIndex] ? { entity: rowReferences.references[rowIndex] } : {}),
+      changes: values.slice(start, offset).map((change, index) => ({
+        ...change,
+        ...(columnLabelFor?.(row.changes[index] as ILogEvent['changes'][number])
+          ? { label: columnLabelFor(row.changes[index] as ILogEvent['changes'][number]) }
+          : {}),
+        ...(changeReferences.references[start + index]
+          ? { entity: changeReferences.references[start + index] }
+          : {}),
+      })),
+    };
+  });
+}
+
+function getLogChangeColumn(change: ILogEvent['changes'][number]) {
+  return change.entity?.type === 'virtual_parameter_value' && change.field === 'value' && change.label
+    ? decryptLogName(change.label)
+    : change.label ?? change.field;
+}
+
+function getProjectedLogChangeColumn(
+  change: ILogEvent['changes'][number],
+  canReadResourceNames: boolean,
+  lang?: string
+) {
+  const field = getLogChangeColumn(change);
+  if (canReadResourceNames) return field;
+  if (change.field === 'name' || (change.field === 'value' && isResourceNameLabel(field))) {
+    return getServerTexts(lang).LOG_GENERIC_FIELD;
+  }
+  return isAllowedLogField(change.field) ? field : getServerTexts(lang).LOG_GENERIC_FIELD;
+}
+
+function getBulkColumnIdentity(change: Pick<ILogEvent['changes'][number], 'field' | 'label' | 'entity'>) {
+  return JSON.stringify([change.field, getLogChangeColumn(change as ILogEvent['changes'][number])]);
+}
+
+function getBulkChangeColumnProjection(
+  changes: readonly ILogEvent['changes'][number][],
+  canReadResourceNames: boolean,
+  lang?: string
+) {
+  const labelsByIdentity = new Map<string, string>();
+  const usedLabels = new Set<string>();
+  const columns: string[] = [];
+
+  for (const change of changes) {
+    const identity = getBulkColumnIdentity(change);
+    if (labelsByIdentity.has(identity)) continue;
+
+    const projectedLabel = getProjectedLogChangeColumn(change, canReadResourceNames, lang);
+    let label = projectedLabel;
+    let suffix = 2;
+    while (usedLabels.has(label)) {
+      label = `${projectedLabel} ${suffix}`;
+      suffix += 1;
+    }
+    labelsByIdentity.set(identity, label);
+    usedLabels.add(label);
+    columns.push(label);
+  }
+
+  return {
+    columns,
+    labelFor(change: Pick<ILogEvent['changes'][number], 'field' | 'label' | 'entity'>) {
+      return labelsByIdentity.get(getBulkColumnIdentity(change));
+    },
+  };
+}
+
+function isUserReference(reference: LogEntityReference) {
+  return reference.type === 'company_membership' || reference.type === 'managed_user';
+}
+
+function getLocalizedParameterName(
+  name: string,
+  typeOfOrigin: string | undefined,
+  tableName: string,
+  lang?: string
+) {
+  const origin = resolveOriginKey(typeOfOrigin);
+  const tableAliases = getTableAliasesForOrigin(origin, lang);
+  const normalizedTableName = tableName.trim().toLowerCase();
+  const tableEntry = getTableAliasEntry(origin, tableName, lang) ??
+    Object.entries(tableAliases ?? {}).find(([name, entry]) =>
+      name.trim().toLowerCase() === normalizedTableName ||
+      entry.alias.trim().toLowerCase() === normalizedTableName
+    )?.[1];
+  const aliases = tableEntry?.paramAliases;
+  const exactAlias = getAliasForColumnName(aliases, name);
+  return exactAlias !== name
+    ? exactAlias
+    : Object.entries(aliases ?? {}).find(([key]) => key.trim().toLowerCase() === name.trim().toLowerCase())?.[1] ?? name;
+}
+
+async function projectNamedReferences(
+  items: LogListItem[],
+  references: Array<LogEntityReference | undefined>,
+  canReadResourceNames: boolean,
+  lang?: string
+) {
+  const text = getServerTexts(lang);
+  const idsFor = (types: readonly string[]) => [...new Set(references.flatMap(reference =>
+    reference && types.includes(reference.type) && reference.id && Types.ObjectId.isValid(reference.id)
+      ? [reference.id]
+      : []
+  ))];
+  const parameterIds = canReadResourceNames ? idsFor(['virtual_parameter', 'virtual_parameter_value']) : [];
+  const userIds = canReadResourceNames ? [...new Set([
+    ...items.flatMap(item => item.actor.type === 'user' && item.actor.id ? [item.actor.id] : []),
+    ...idsFor(['company_membership', 'managed_user']),
+  ].filter(Types.ObjectId.isValid))] : [];
+  const companyIds = canReadResourceNames ? idsFor(['company_profile']) : [];
+  const templateIds = canReadResourceNames ? idsFor(['report_template']) : [];
+  const snapshotIds = canReadResourceNames ? idsFor(['report_snapshot']) : [];
+  const [users, companies, parameters, templates, snapshots] = canReadResourceNames
+    ? await Promise.all([
+        userIds.length ? User.find({ _id: { $in: userIds } }).select('_id name').lean().exec() : [],
+        companyIds.length ? Company.find({ _id: { $in: companyIds } }).select('_id name').lean().exec() : [],
+        parameterIds.length ? VirtualParamModel.find({ _id: { $in: parameterIds } }).select('_id name externalDbId tableName').lean().exec() : [],
+        templateIds.length ? ReportTemplate.find({ _id: { $in: templateIds } }).select('_id name').lean().exec() : [],
+        snapshotIds.length ? ReportSnapshot.find({ _id: { $in: snapshotIds } }).select('_id reportName').lean().exec() : [],
+      ])
+    : [[], [], [], [], []];
+  const dataSourceIds = canReadResourceNames ? [...new Set([
+    ...idsFor(['data_source']),
+    ...items.flatMap(item => item.context?.dataSource?.id ? [item.context.dataSource.id] : []),
+    ...parameters.map(parameter => String(parameter.externalDbId)),
+  ].filter(Types.ObjectId.isValid))] : [];
+  const dataSources = dataSourceIds.length
+    ? await ExternalDb.find({ _id: { $in: dataSourceIds } }).select('_id name typeOfOrigin').lean().exec()
+    : [];
+  const parametersById = new Map(parameters.map(parameter => [String(parameter._id), parameter]));
+  const sourcesById = new Map(dataSources.map(source => [String(source._id), source]));
+  const parameterContextsById = new Map(items.flatMap(item =>
+    item.entity?.type === 'virtual_parameter' && item.entity.id && item.context
+      ? [[item.entity.id, item.context] as const]
+      : []
+  ));
+  const namesByType = new Map<string, string>();
+  for (const user of users) namesByType.set(`user:${String(user._id)}`, user.name);
+  for (const company of companies) namesByType.set(`company_profile:${String(company._id)}`, company.name);
+  for (const source of dataSources) namesByType.set(`data_source:${String(source._id)}`, source.name);
+  for (const parameter of parameters) {
+    const source = sourcesById.get(String(parameter.externalDbId));
+    namesByType.set(
+      `virtual_parameter:${String(parameter._id)}`,
+      getLocalizedParameterName(parameter.name, source?.typeOfOrigin, parameter.tableName, lang)
+    );
+  }
+  for (const template of templates) namesByType.set(`report_template:${String(template._id)}`, template.name);
+  for (const snapshot of snapshots) namesByType.set(`report_snapshot:${String(snapshot._id)}`, snapshot.reportName);
+  const names = new Map(userIds.map(id => [id, namesByType.get(`user:${id}`) ?? '']));
+  const projectReference = (reference: LogEntityReference): LogEntityReference => {
+    if (reference.type === 'log') return { type: 'log' };
+    const genericLabel = (text.LOG_ENTITY_TYPE_LABELS as Record<string, string>)[reference.type]
+      ?? text.LOG_GENERIC_RESOURCE;
+    if (!canReadResourceNames) return { type: reference.type, label: genericLabel, isGenericLabel: true };
+    const type = isUserReference(reference)
+      ? 'user'
+      : reference.type === 'virtual_parameter_value' ? 'virtual_parameter' : reference.type;
+    const parameter = reference.type === 'virtual_parameter' && reference.id
+      ? parametersById.get(reference.id)
+      : undefined;
+    const parameterContext = reference.id ? parameterContextsById.get(reference.id) : undefined;
+    const parameterName = reference.label
+      ? decryptLogName(reference.label)
+      : (reference.id ? namesByType.get(`${type}:${reference.id}`) : undefined);
+    const parameterTable = parameterContext?.table
+      ? decryptLogName(parameterContext.table)
+      : parameter?.tableName;
+    const parameterSourceId = parameterContext?.dataSource?.id ??
+      (parameter ? String(parameter.externalDbId) : undefined);
+    const parameterSource = parameterSourceId ? sourcesById.get(parameterSourceId) : undefined;
+    const resolvedLabel = reference.type === 'virtual_parameter' && parameterName && parameterTable
+      ? getLocalizedParameterName(parameterName, parameterSource?.typeOfOrigin, parameterTable, lang)
+      : parameterName;
+    return {
+      type: reference.type,
+      label: resolvedLabel || genericLabel,
+      ...(resolvedLabel ? {} : { isGenericLabel: true }),
+    };
+  };
+  return {
+    items: items.map(item => {
+      const parameterReference = canReadResourceNames
+        ? item.entity && ['virtual_parameter', 'virtual_parameter_value'].includes(item.entity.type) &&
+          item.entity.id && parametersById.has(item.entity.id) ? item.entity : undefined
+        : undefined;
+      const parameter = parameterReference?.id ? parametersById.get(parameterReference.id) : undefined;
+      const sourceId = parameter ? String(parameter.externalDbId) : undefined;
+      const source = sourceId ? sourcesById.get(sourceId) : undefined;
+      const context: LogResourceContext | undefined = item.context ?? (parameter ? {
+        ...(sourceId ? {
+          dataSource: {
+            type: 'data_source' as const,
+            id: sourceId,
+            ...(sourcesById.get(sourceId)?.name ? { label: sourcesById.get(sourceId)!.name } : {}),
+          },
+        } : {}),
+        table: getTableAliasEntry(
+          resolveOriginKey(source?.typeOfOrigin),
+          parameter.tableName,
+          lang
+        )?.alias ?? parameter.tableName,
+      } : undefined);
+      return {
+        ...item,
+        actor: item.actor.type === 'user'
+          ? {
+              type: 'user' as const,
+              name: canReadResourceNames
+                ? names.get(item.actor.id ?? '') || text.LOG_REDACTED_ACTOR
+                : text.LOG_REDACTED_ACTOR,
+            }
+          : item.actor,
+        ...(item.entity ? { entity: projectReference(item.entity) } : {}),
+        ...(context ? { context: {
+          ...(context.dataSource
+            ? { dataSource: {
+                ...projectReference(context.dataSource),
+                ...(canReadResourceNames && context.dataSource.id
+                  ? { id: context.dataSource.id }
+                  : {}),
+              } }
+            : {}),
+          ...(context.table
+            ? { table: canReadResourceNames
+                ? decryptLogName(context.table)
+                : text.LOG_REDACTED_TABLE }
+            : {}),
+          ...(context.report
+            ? { report: {
+                ...projectReference(context.report),
+                ...(canReadResourceNames && context.report.id
+                  ? { id: context.report.id }
+                  : {}),
+              } }
+            : {}),
+        } } : {}),
+      };
+    }),
+    references: references.map(reference => reference && projectReference(reference)),
+  };
+}
+
+async function projectResourceValues(
+  changes: LogChange[],
+  canReadResourceNames: boolean,
+  lang?: string
+): Promise<LogChange[]> {
+  const text = getServerTexts(lang);
+  const redactedValue = text.LOG_REDACTED_VALUE;
+  const referenceFields = new Set(['roleKey', 'externalDbId']);
+  if (!canReadResourceNames) {
+    return changes.map(change => {
+      const fieldLabel = change.field === 'value' && change.label
+        ? decryptLogName(change.label)
+        : change.label;
+      const { label: _label, ...safeChange } = change;
+      const projectedChange = {
+        ...safeChange,
+        label: getProjectedLogChangeColumn(change as ILogEvent['changes'][number], false, lang),
+      };
+      if (change.field === 'name' ||
+        (change.field === 'value' && isResourceNameLabel(fieldLabel))) {
+        return {
+          ...projectedChange,
+          ...('before' in change && change.before !== null ? { before: text.LOG_REDACTED_RESOURCE_NAME } : {}),
+          ...('after' in change && change.after !== null ? { after: text.LOG_REDACTED_RESOURCE_NAME } : {}),
+        };
+      }
+      return referenceFields.has(change.field) ? {
+          ...projectedChange,
+          ...('before' in change && change.before !== null ? { before: redactedValue } : {}),
+          ...('after' in change && change.after !== null ? { after: redactedValue } : {}),
+        } : projectedChange;
+    });
+  }
+  const roleKeys = [...new Set(changes
+    .filter(change => change.field === 'roleKey')
+    .flatMap(change => [change.before, change.after])
+    .filter((value): value is string => typeof value === 'string'))];
+  const sourceIds = [...new Set(changes
+    .filter(change => change.field === 'externalDbId')
+    .flatMap(change => [change.before, change.after])
+    .filter((value): value is string => typeof value === 'string' && Types.ObjectId.isValid(value)))];
+  const [roles, sources] = await Promise.all([
+    roleKeys.length ? AuthorizationRole.find({ key: { $in: roleKeys } }).select('key name').lean().exec() : [],
+    sourceIds.length ? ExternalDb.find({ _id: { $in: sourceIds } }).select('_id name').lean().exec() : [],
+  ]);
+  const roleNames = new Map(roles.map(role => [role.key, role.name]));
+  const sourceNames = new Map(sources.map(source => [String(source._id), source.name]));
+  return changes.map(change => {
+    const projectedChange = change.field === 'value' && change.label
+      ? { ...change, label: decryptLogName(change.label) }
+      : change;
+    const names = change.field === 'roleKey' ? roleNames : change.field === 'externalDbId' ? sourceNames : undefined;
+    if (!names) return change.field === 'name' ||
+      (change.field === 'value' && isResourceNameLabel(projectedChange.label)) ? {
+      ...projectedChange,
+      ...('before' in change ? { before: typeof change.before === 'string' ? decryptLogName(change.before) : change.before } : {}),
+      ...('after' in change ? { after: typeof change.after === 'string' ? decryptLogName(change.after) : change.after } : {}),
+    } : projectedChange;
+    const projectValue = (value: unknown) => typeof value === 'string' ? names.get(value) ?? redactedValue : value;
+    return {
+      ...projectedChange,
+      ...('before' in change ? { before: projectValue(change.before) } : {}),
+      ...('after' in change ? { after: projectValue(change.after) } : {}),
+    };
+  });
+}
+
+function itemFromEvent(event: Pick<ILogEvent, 'eventId' | 'companyId' | 'occurredAt' | 'detailsPurgedAt' | 'category' | 'actionCode' | 'result' | 'actor' | 'entity' | 'context' | 'changeCount' | 'fields' | 'bulk' | 'traces' | 'correlationId' | 'relatedEventId'>, detailCutoff: Date): LogListItem {
+  const occurredAt = new Date(event.occurredAt);
+  const detailsRetained = occurredAt >= detailCutoff && !event.detailsPurgedAt;
+  return {
+    id: String(event.eventId),
+    companyId: String(event.companyId),
+    occurredAt: new Date(event.occurredAt).toISOString(),
+    category: event.category,
+    actionCode: event.actionCode,
+    result: event.result,
+    actor: event.actor,
+    entity: event.entity ?? { type: getLogEntityType(event.category, event.actionCode) },
+    ...(event.context ? { context: event.context } : {}),
+    ...(event.relatedEventId ? { relatedEventId: event.relatedEventId } : {}),
+    changeCount: event.changeCount,
+    hasDetails: detailsRetained && (Number(event.changeCount) > 0 || event.bulk === true),
+    hasTraces: detailsRetained && Array.isArray(event.traces) && event.traces.length > 0,
+  };
+}
+
+function rangeFilter(from: Date, to?: Date) {
+  return { $gte: from, ...(to ? { $lte: to } : {}) };
+}
+
+export async function getLogPage(
+  input: LogListQuery & {
+    categories: readonly LogCategory[];
+    actionCode?: string;
+    search?: string;
+    canReadResourceNames?: boolean;
+    canReadChanges?: boolean;
+    canReadTraces?: boolean;
+    canRestore?: boolean;
+    lang?: string;
+  }
+): Promise<LogListResponseWithDetails> {
+  const search = input.search
+    ?.normalize('NFKC')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const searchFilter = input.search?.trim()
+    ? search
+      ? { $text: { $search: search, $language: 'none' } }
+      : { eventId: { $exists: false } }
+    : {};
+  const { models } = await getCompanyLogModels(input.companyId);
+  const settings = await models.LogRetention.findOne({ companyId: input.companyId }).lean().exec();
+  const retention = settings ?? DEFAULT_RETENTION;
+  const eventCutoff = addMonths(new Date(), -retention.eventMonths);
+  const detailCutoff = addDays(new Date(), -retention.detailDays);
+  const from = input.from && new Date(input.from) > eventCutoff ? new Date(input.from) : eventCutoff;
+  const occurredAt = rangeFilter(from, input.to ? new Date(input.to) : undefined);
+  const page = input.page ?? 1;
+  const pageSize = input.pageSize ?? 25;
+  const skip = (page - 1) * pageSize;
+  const categoryFilter = input.category
+    ? [input.category]
+    : [...input.categories];
+  const eventFilter = {
+    companyId: input.companyId,
+    category: { $in: categoryFilter },
+    ...(input.actionCode ? { actionCode: input.actionCode } : {}),
+    occurredAt,
+    ...searchFilter,
+  };
+  const canReadChanges = input.canReadChanges ?? false;
+  const canReadTraces = input.canReadTraces ?? false;
+  const excludedFields = [
+    ...(!canReadChanges ? ['changes'] : []),
+    ...(!canReadTraces ? ['traces'] : []),
+  ].map(field => `-${field}`).join(' ');
+  const [events, total] = await Promise.all([
+    models.LogEvent.find(eventFilter).select(excludedFields).sort({ occurredAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean().exec(),
+    models.LogEvent.countDocuments(eventFilter).exec(),
+  ]);
+  const items = events.map(event => itemFromEvent(event, detailCutoff));
+  const detailCandidates = events.map((event, index) => {
+    const item = items[index];
+    const expired = Boolean(event.detailsPurgedAt) || new Date(event.occurredAt) < detailCutoff;
+    const readChanges = canReadChanges && !expired && (event.changeCount > 0 || event.bulk === true);
+    const rawChanges: LogChange[] = readChanges && !event.bulk
+      ? (event.changes ?? []).map((change, changeIndex) => ({
+          id: `${event.eventId}:${change.index ?? changeIndex}`,
+          entity: change.entity ?? item.entity,
+          field: change.field,
+          ...(change.outcome ? { outcome: change.outcome } : {}),
+          ...(change.label ? { label: change.label } : {}),
+          ...('before' in change ? { before: change.before } : {}),
+          ...('after' in change ? { after: change.after } : {}),
+        }))
+      : [];
+    const allRows = readChanges && event.bulk
+      ? buildLogChangeRows(event.eventId, event.changes ?? [], item.entity)
+      : [];
+    const firstPageRows = allRows.slice(0, BULK_CHANGE_PAGE_SIZE);
+    const changesToProject = event.bulk
+      ? firstPageRows.flatMap(row => row.changes)
+      : rawChanges;
+    const needsDetail = !expired && (
+      readChanges || (canReadTraces && Boolean(event.traces?.length))
+    );
+    const references: Array<LogEntityReference | undefined> = [
+      item.entity,
+      item.context?.dataSource,
+      item.context?.report,
+    ];
+    const changeReferenceIndexes: number[] = [];
+    const rowReferenceIndexes: number[] = [];
+    if (needsDetail && event.bulk) {
+      firstPageRows.forEach(row => {
+        rowReferenceIndexes.push(references.length);
+        references.push(row.entity);
+        row.changes.forEach(change => {
+          changeReferenceIndexes.push(references.length);
+          references.push(change.entity);
+        });
+      });
+    } else if (needsDetail) {
+      changesToProject.forEach(change => {
+        changeReferenceIndexes.push(references.length);
+        references.push(change.entity);
+      });
+    }
+    return {
+      event,
+      item,
+      index,
+      expired,
+      needsDetail,
+      readChanges,
+      allRows,
+      firstPageRows,
+      changesToProject,
+      references,
+      changeReferenceIndexes,
+      rowReferenceIndexes,
+    };
+  });
+  let referenceOffset = 0;
+  const references = detailCandidates.flatMap(candidate => {
+    candidate.changeReferenceIndexes = candidate.changeReferenceIndexes.map(index => referenceOffset + index);
+    candidate.rowReferenceIndexes = candidate.rowReferenceIndexes.map(index => referenceOffset + index);
+    referenceOffset += candidate.references.length;
+    return candidate.references;
+  });
+  const projected = await projectNamedReferences(
+    items,
+    references,
+    input.canReadResourceNames ?? false,
+    input.lang
+  );
+  const projectedItems = projected.items;
+  const projectedChangesByCandidate = detailCandidates.map(candidate => candidate.changesToProject.map((change, index) => ({
+    ...change,
+    ...(projected.references[candidate.changeReferenceIndexes[index]]
+      ? { entity: projected.references[candidate.changeReferenceIndexes[index]] }
+      : {}),
+  })));
+  const flattenedChanges = projectedChangesByCandidate.flat();
+  const projectedValues = await projectResourceValues(flattenedChanges, input.canReadResourceNames ?? false, input.lang);
+  let valueOffset = 0;
+  const details: Record<string, LogDetailResponse> = {};
+  for (let candidateIndex = 0; candidateIndex < detailCandidates.length; candidateIndex += 1) {
+    const candidate = detailCandidates[candidateIndex];
+    const projectedItem = projectedItems[candidate.index];
+    const projectedChanges = projectedValues.slice(valueOffset, valueOffset + projectedChangesByCandidate[candidateIndex].length);
+    valueOffset += projectedChanges.length;
+    if (!candidate.needsDetail) continue;
+    const detailStatus = candidate.expired
+      ? 'purged'
+      : candidate.event.changeCount > 0 || candidate.event.bulk || candidate.event.traces?.length
+        ? 'available'
+        : 'not_applicable';
+    const summaryFields = [...new Set((candidate.event.fields?.length
+      ? candidate.event.fields
+      : (candidate.event.changes ?? []).map(change => change.field)).map(field =>
+        input.canReadResourceNames || isAllowedLogField(field)
+          ? field
+          : getServerTexts(input.lang).LOG_GENERIC_FIELD
+      ))];
+    const context: LogResourceContext | undefined = candidate.event.context as LogResourceContext | undefined;
+    const columnProjection = candidate.event.bulk
+      ? getBulkChangeColumnProjection(
+          candidate.event.changes ?? [],
+          input.canReadResourceNames ?? false,
+          input.lang
+        )
+      : undefined;
+    const changeRows = candidate.event.bulk
+      ? candidate.firstPageRows.map((row, rowIndex) => {
+          const rowChangeStart = candidate.firstPageRows
+            .slice(0, rowIndex)
+            .reduce((count, previous) => count + previous.changes.length, 0);
+          const rowReference = projected.references[candidate.rowReferenceIndexes[rowIndex]];
+          const changes = projectedChanges
+            .slice(rowChangeStart, rowChangeStart + row.changes.length)
+            .map((change, index) => {
+              const label = columnProjection?.labelFor(
+                row.changes[index] as ILogEvent['changes'][number]
+              );
+              return label ? { ...change, label } : change;
+            });
+          return {
+            ...row,
+            ...(rowReference ? { entity: rowReference } : {}),
+            changes,
+          };
+        })
+      : undefined;
+    const safeColumns = columnProjection?.columns;
+    const firstPageSize = candidate.event.bulk ? BULK_CHANGE_PAGE_SIZE : Math.max(1, candidate.changesToProject.length);
+    details[candidate.item.id] = {
+      item: projectedItem,
+      detailStatus,
+      ...(projectedItem.context ? { context: projectedItem.context } : {}),
+      ...(candidate.readChanges
+        ? {
+            summary: { changeCount: candidate.event.changeCount, fields: summaryFields },
+            ...(candidate.event.bulk
+              ? {
+                  changeRows,
+                  changeColumns: safeColumns,
+                  changesPage: { page: 1, pageSize: firstPageSize, total: candidate.allRows.length },
+                }
+              : { changes: projectedChanges }),
+          }
+        : {}),
+      bulk: candidate.event.bulk === true,
+      ...(!candidate.expired && canReadTraces && candidate.event.traces?.length
+        ? { traces: candidate.event.traces }
+        : {}),
+      capabilities: {
+        readChanges: candidate.readChanges && detailStatus === 'available' && (candidate.event.changeCount > 0 || candidate.event.bulk),
+        readTraces: canReadTraces && !candidate.expired && Boolean(candidate.event.traces?.length),
+        restore: (input.canRestore ?? false) && canReadChanges && candidate.event.category === 'users' &&
+          candidate.event.entity?.type === 'company_membership' && !candidate.event.relatedEventId &&
+          candidate.event.changes?.some(change => change.field === 'roleKey') === true &&
+          detailStatus === 'available',
+      },
+    };
+  }
+
+  return {
+    items: projectedItems,
+    ...(Object.keys(details).length ? { details } : {}),
+    page,
+    pageSize,
+    total,
+    categories: categoryFilter,
+  };
+}
+
+async function findLogItem(
+  companyId: string,
+  id: string,
+  visibleCategories?: readonly LogCategory[]
+) {
+  const { models } = await getCompanyLogModels(companyId);
+  const [event, settings] = await Promise.all([
+    models.LogEvent.findOne({
+      eventId: id,
+      companyId,
+      ...(visibleCategories ? { category: { $in: visibleCategories } } : {}),
+    }).lean().exec(),
+    models.LogRetention.findOne({ companyId }).lean().exec(),
+  ]);
+  assertOrThrow(event, 404, getServerTexts().ERR_LOG_NOT_FOUND);
+  const retention = settings ?? DEFAULT_RETENTION;
+  const now = new Date();
+  const eventCutoff = addMonths(now, -retention.eventMonths);
+  assertOrThrow(event.occurredAt >= eventCutoff, 404, getServerTexts().ERR_LOG_NOT_FOUND);
+  return {
+    item: itemFromEvent(event, addDays(now, -retention.detailDays)),
+    event,
+    detailCutoff: addDays(now, -retention.detailDays),
+  };
+}
+
+export async function getLogItem(
+  companyId: string,
+  id: string,
+  visibleCategories?: readonly LogCategory[],
+  canReadResourceNames = false
+): Promise<LogListItem> {
+  const item = (await findLogItem(companyId, id, visibleCategories)).item;
+  return (await projectNamedReferences([item], [item.entity], canReadResourceNames)).items[0];
+}
+
+export async function getLogDetail(input: {
+  companyId: string;
+  id: string;
+  visibleCategories?: readonly LogCategory[];
+  canReadChanges: boolean;
+  canReadTraces: boolean;
+  canRestore: boolean;
+  canReadResourceNames?: boolean;
+  lang?: string;
+}): Promise<LogDetailResponse> {
+  const { item, event, detailCutoff } = await findLogItem(
+    input.companyId,
+    input.id,
+    input.visibleCategories
+  );
+  const changes = Array.isArray(event.changes) ? event.changes : [];
+  const allRows = event.bulk ? buildLogChangeRows(event.eventId, changes, item.entity) : [];
+  const pageSize = event.bulk ? BULK_CHANGE_PAGE_SIZE : Math.max(1, changes.length);
+  const detailChanges = (event.bulk ? [] : changes).map((change, index) => ({
+    id: `${event.eventId}:${change.index ?? index}`,
+    entity: change.entity ?? item.entity,
+    field: change.field,
+    ...(change.outcome ? { outcome: change.outcome } : {}),
+    ...(change.label ? { label: change.label } : {}),
+    ...('before' in change ? { before: change.before } : {}),
+    ...('after' in change ? { after: change.after } : {}),
+  }));
+  const context = event.context as LogResourceContext | undefined;
+  const projected = await projectNamedReferences(
+    [item],
+    [item.entity, context?.dataSource, context?.report, ...detailChanges.map(change => change.entity)],
+    input.canReadResourceNames ?? false,
+    input.lang
+  );
+  const [projectedItem] = projected.items;
+  const [, , , ...projectedChangeEntities] = projected.references;
+  const projectedChanges = detailChanges.map((change, index) => ({
+    ...change,
+    ...(projectedChangeEntities[index] ? { entity: projectedChangeEntities[index] } : {}),
+  }));
+  const detailsExpired = Boolean(event.detailsPurgedAt) ||
+    new Date(event.occurredAt) < detailCutoff;
+  const detailStatus = detailsExpired
+    ? 'purged'
+    : event.changeCount > 0 || event.bulk || event.traces?.length
+      ? 'available'
+      : 'not_applicable';
+  const visibleChanges = event.bulk
+    ? undefined
+    : await projectResourceValues(projectedChanges, input.canReadResourceNames ?? false, input.lang);
+  const columnProjection = event.bulk
+    ? getBulkChangeColumnProjection(changes, input.canReadResourceNames ?? false, input.lang)
+    : undefined;
+  const visibleChangeRows = event.bulk
+    ? await projectLogChangeRows(
+        allRows.slice(0, pageSize),
+        input.canReadResourceNames ?? false,
+        input.lang,
+        columnProjection?.labelFor
+      )
+    : undefined;
+  const changeColumns = columnProjection?.columns;
+  const summaryFields = [...new Set((event.fields?.length ? event.fields : changes.map(change => change.field)).map(field =>
+    input.canReadResourceNames || isAllowedLogField(field)
+      ? field
+      : getServerTexts(input.lang).LOG_GENERIC_FIELD
+  ))];
+  return {
+    item: projectedItem,
+    detailStatus,
+    ...(projectedItem.context ? { context: projectedItem.context } : {}),
+    ...(input.canReadChanges && (event.changeCount > 0 || event.bulk)
+      ? {
+          summary: {
+            changeCount: event.changeCount,
+            fields: summaryFields,
+          },
+          ...(event.bulk
+            ? {
+                changeRows: visibleChangeRows,
+                changeColumns,
+                changesPage: { page: 1, pageSize, total: allRows.length },
+              }
+            : { changes: visibleChanges }),
+        }
+      : {}),
+    bulk: event.bulk === true,
+    ...(!detailsExpired && input.canReadTraces && event.traces?.length ? { traces: event.traces } : {}),
+    capabilities: {
+      readChanges: input.canReadChanges && detailStatus === 'available' && (event.changeCount > 0 || event.bulk),
+      readTraces: input.canReadTraces && !detailsExpired && Boolean(event.traces?.length),
+      restore: input.canRestore && input.canReadChanges && event.category === 'users' &&
+        event.entity?.type === 'company_membership' && !event.relatedEventId &&
+        event.changes?.some((change: { field: string }) => change.field === 'roleKey') === true &&
+        detailStatus === 'available',
+    },
+  };
+}
+
+export async function getLogChanges(input: {
+  companyId: string;
+  id: string;
+  page: number;
+  pageSize: number;
+  visibleCategories?: readonly LogCategory[];
+  canReadResourceNames?: boolean;
+  lang?: string;
+}): Promise<LogChangePage> {
+  const { item, event, detailCutoff } = await findLogItem(input.companyId, input.id, input.visibleCategories);
+  assertOrThrow(
+    !event.detailsPurgedAt && new Date(event.occurredAt) >= detailCutoff,
+    410,
+    getServerTexts(input.lang).ERR_LOG_DETAIL_PURGED
+  );
+  const changes = Array.isArray(event.changes) ? event.changes : [];
+  const allRows = buildLogChangeRows(event.eventId, changes, item.entity);
+  const skip = (input.page - 1) * input.pageSize;
+  const rows = allRows.slice(skip, skip + input.pageSize);
+  const columnProjection = getBulkChangeColumnProjection(
+    changes,
+    input.canReadResourceNames ?? false,
+    input.lang
+  );
+  const items = await projectLogChangeRows(
+    rows,
+    input.canReadResourceNames ?? false,
+    input.lang,
+    columnProjection.labelFor
+  );
+  return {
+    items,
+    columns: columnProjection.columns,
+    page: input.page,
+    pageSize: input.pageSize,
+    total: allRows.length,
+  };
+}
+
+export async function getLogRetention(companyId: string): Promise<LogRetentionSettings> {
+  const { models } = await getCompanyLogModels(companyId);
+  const settings = await models.LogRetention.findOne({ companyId }).lean().exec();
+  return { companyId, ...(settings ? {
+    detailDays: settings.detailDays,
+    eventMonths: settings.eventMonths,
+    revision: settings.revision,
+  } : DEFAULT_RETENTION) };
+}
+
+export async function updateLogRetention(input: LogRetentionUpdate & {
+  actorId: string;
+  correlationId?: string;
+}): Promise<LogRetentionSettings> {
+  const { models } = await getCompanyLogModels(input.companyId);
+  const current = await models.LogRetention.findOne({ companyId: input.companyId }).lean().exec();
+  const { detailDays, eventMonths, revision } = current ?? DEFAULT_RETENTION;
+  assertOrThrow(
+    revision === input.expectedRevision,
+    409,
+    getServerTexts().ERR_LOG_RETENTION_CONFLICT
+  );
+  if (detailDays === input.detailDays && eventMonths === input.eventMonths) {
+    return { companyId: input.companyId, detailDays, eventMonths, revision };
+  }
+  const updated = await models.LogRetention.findOneAndUpdate(
+    { companyId: input.companyId, revision: input.expectedRevision },
+    { $set: { detailDays: input.detailDays, eventMonths: input.eventMonths }, $inc: { revision: 1 } },
+    { new: true, upsert: input.expectedRevision === 0, setDefaultsOnInsert: true, runValidators: true }
+  ).lean().exec();
+  assertOrThrow(updated, 409, getServerTexts().ERR_LOG_RETENTION_CONFLICT);
+  await recordCommittedCompanyLog({
+    companyId: input.companyId,
+    category: 'activity_records',
+    actionCode: 'logs.retention.updated',
+    result: 'success',
+    actor: { type: 'user', id: input.actorId },
+    correlationId: input.correlationId,
+    entity: { type: 'retention_settings' },
+    changes: [
+      { id: 'detailDays', field: 'detailDays', before: detailDays, after: input.detailDays },
+      { id: 'eventMonths', field: 'eventMonths', before: eventMonths, after: input.eventMonths },
+    ],
+  });
+  return {
+    companyId: input.companyId,
+    detailDays: updated.detailDays,
+    eventMonths: updated.eventMonths,
+    revision: updated.revision,
+  };
+}
+
+export async function previewLogRestore(input: {
+  companyId: string;
+  actorId: string;
+  eventId: string;
+  lang?: string;
+}): Promise<LogRestorePreview> {
+  const { models } = await getCompanyLogModels(input.companyId);
+  const source = await models.LogEvent.findOne({
+    eventId: input.eventId,
+    companyId: input.companyId,
+    category: 'users',
+  }).lean().exec();
+  const roleChange = source?.changes?.find(change => change.field === 'roleKey');
+  const operation = source?.actionCode.endsWith('.assign')
+    ? 'assign'
+    : source?.actionCode.endsWith('.change')
+      ? 'change'
+      : source?.actionCode.endsWith('.revoke')
+        ? 'revoke'
+        : null;
+  const audit = source && roleChange && operation && source.entity?.id
+    ? {
+        action: operation,
+        createdAt: source.occurredAt,
+        targetUserId: source.entity.id,
+        oldRoleKey: typeof roleChange.before === 'string' ? roleChange.before : undefined,
+        newRoleKey: typeof roleChange.after === 'string' ? roleChange.after : undefined,
+        relatedEventId: source.relatedEventId,
+      }
+    : null;
+  const sourceId = input.eventId;
+  assertOrThrow(audit, 400, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
+  assertOrThrow(!audit.relatedEventId, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_ALREADY_APPLIED);
+
+  const retention = await models.LogRetention.findOne({ companyId: input.companyId }).lean().exec() ?? DEFAULT_RETENTION;
+  assertOrThrow(new Date(audit.createdAt) >= addMonths(new Date(), -retention.eventMonths), 404, getServerTexts(input.lang).ERR_LOG_NOT_FOUND);
+  assertOrThrow(new Date(audit.createdAt) >= addDays(new Date(), -retention.detailDays), 410, getServerTexts(input.lang).ERR_LOG_DETAIL_PURGED);
+  const permissionAction = audit.action === 'assign' ? 'delete' : audit.action === 'change' ? 'update' : 'assign';
+  await companyAuthorizationFacade.authorize({
+    actorId: input.actorId,
+    target: { kind: 'company', companyId: input.companyId },
+    requirement: {
+      kind: 'allOf',
+      permissions: [
+        { resource: 'log', action: 'restore' },
+        { resource: 'log', action: 'read_users' },
+        { resource: 'log', action: 'read_detail' },
+        { resource: 'company_membership', action: permissionAction },
+      ],
+    },
+    lang: input.lang,
+  });
+
+  const [assignment, existingRestore] = await Promise.all([
+    AuthorizationAssignment.findOne({ companyId: input.companyId, userId: audit.targetUserId })
+      .select('roleKey').lean().exec(),
+    models.LogEvent.findOne({ relatedEventId: input.eventId, companyId: input.companyId }).select('_id').lean().exec(),
+  ]);
+  assertOrThrow(!existingRestore, 409, getServerTexts().ERR_LOG_RESTORE_ALREADY_APPLIED);
+
+  const expectedRoleKey = audit.action === 'assign' || audit.action === 'change'
+    ? audit.newRoleKey
+    : undefined;
+  const eligible = audit.action === 'revoke'
+    ? !assignment && Boolean(audit.oldRoleKey)
+    : Boolean(assignment && expectedRoleKey && assignment.roleKey === expectedRoleKey);
+  const previewId = randomUUID();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  await models.LogRestorePreview.create({
+    previewId,
+    companyId: input.companyId,
+    actorId: input.actorId,
+    sourceId,
+    targetUserId: String(audit.targetUserId),
+    operation: audit.action,
+    ...(audit.oldRoleKey ? { oldRoleKey: audit.oldRoleKey } : {}),
+    ...(audit.newRoleKey ? { newRoleKey: audit.newRoleKey } : {}),
+    ...(expectedRoleKey ? { expectedRoleKey } : {}),
+    expiresAt,
+  });
+  return {
+    previewId,
+    eventId: input.eventId,
+    companyId: input.companyId,
+    expiresAt: expiresAt.toISOString(),
+    modeOptions: eligible ? ['single'] : [],
+    eligibleCount: eligible ? 1 : 0,
+    conflictCount: eligible ? 0 : 1,
+    rows: [{
+      changeId: input.eventId,
+      entity: { type: 'company_membership', id: String(audit.targetUserId) },
+      field: 'roleKey',
+      status: eligible ? 'eligible' : 'conflict',
+    }],
+  };
+}
+
+export async function confirmLogRestore(input: LogRestoreRequest & {
+  companyId: string;
+  actorId: string;
+  eventId: string;
+  lang?: string;
+}): Promise<LogRestoreResult> {
+  const { models } = await getCompanyLogModels(input.companyId);
+  const preview = await models.LogRestorePreview.findOne({
+    previewId: input.previewId,
+    companyId: input.companyId,
+    actorId: input.actorId,
+    expiresAt: { $gt: new Date() },
+  }).lean().exec();
+  assertOrThrow(preview, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_PREVIEW_EXPIRED);
+  assertOrThrow(
+    preview.sourceId === input.eventId,
+    409,
+    getServerTexts(input.lang).ERR_LOG_RESTORE_PREVIEW_EXPIRED
+  );
+  assertOrThrow(input.mode === 'single', 400, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
+
+  const permissionAction = preview.operation === 'assign'
+    ? 'delete'
+    : preview.operation === 'change'
+      ? 'update'
+      : 'assign';
+  await companyAuthorizationFacade.authorize({
+    actorId: input.actorId,
+    target: { kind: 'company', companyId: input.companyId },
+    requirement: {
+      kind: 'allOf',
+      permissions: [
+        { resource: 'log', action: 'restore' },
+        { resource: 'log', action: 'read_users' },
+        { resource: 'log', action: 'read_detail' },
+        { resource: 'company_membership', action: permissionAction },
+      ],
+    },
+    lang: input.lang,
+  });
+
+  const audit = await models.LogEvent.findOne({
+    eventId: preview.sourceId,
+    companyId: input.companyId,
+    category: 'users',
+  }).lean().exec();
+  assertOrThrow(audit, 404, getServerTexts(input.lang).ERR_LOG_NOT_FOUND);
+  assertOrThrow(!audit.relatedEventId, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_ALREADY_APPLIED);
+  const retention = await models.LogRetention.findOne({ companyId: input.companyId }).lean().exec() ?? DEFAULT_RETENTION;
+  assertOrThrow(new Date(audit.occurredAt) >= addMonths(new Date(), -retention.eventMonths), 404, getServerTexts(input.lang).ERR_LOG_NOT_FOUND);
+  assertOrThrow(new Date(audit.occurredAt) >= addDays(new Date(), -retention.detailDays), 410, getServerTexts(input.lang).ERR_LOG_DETAIL_PURGED);
+
+  const userId = String(preview.targetUserId);
+  assertOrThrow(!(await models.LogEvent.exists({ companyId: input.companyId, relatedEventId: input.eventId })), 409, getServerTexts(input.lang).ERR_LOG_RESTORE_ALREADY_APPLIED);
+  if (preview.operation === 'assign') {
+    assertOrThrow(preview.expectedRoleKey, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
+    await removeCompanyAssignment(input.actorId, input.companyId, userId, input.lang, preview.expectedRoleKey, input.eventId);
+  } else if (preview.operation === 'change') {
+    assertOrThrow(preview.oldRoleKey, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
+    assertOrThrow(preview.expectedRoleKey, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
+    await setCompanyAssignment(
+      input.actorId,
+      input.companyId,
+      userId,
+      preview.oldRoleKey,
+      input.lang,
+      preview.expectedRoleKey,
+      input.eventId
+    );
+  } else {
+    assertOrThrow(preview.oldRoleKey, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
+    await assignCompanyUsers(input.actorId, input.companyId, [userId], preview.oldRoleKey, input.lang, input.eventId);
+  }
+
+  await models.LogRestorePreview.deleteOne({ previewId: input.previewId }).exec();
+  return {
+    eventId: input.eventId,
+    mode: input.mode,
+    appliedCount: 1,
+    skippedCount: 0,
+    rows: [{ changeId: input.eventId, status: 'applied' }],
+  };
+}
+
+export function canRestoreLogMode(mode: LogRestoreMode) {
+  return mode === 'single' || mode === 'allOrNothing' || mode === 'partial';
+}

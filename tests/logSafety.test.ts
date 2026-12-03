@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
+import type { Request, Response } from 'express';
 import { redactUrl } from '../utils/logSafety.js';
+import { requestLogging } from '../middlewares/requestLogging.js';
+import { logger } from '../utils/logger.js';
 
 test('redactUrl oculta el secreto de bypass de Vercel y conserva el resto del query', () => {
   assert.equal(
@@ -30,4 +34,26 @@ test('redactUrl tolera valores vacíos o indefinidos', () => {
 test('redactUrl oculta el secreto aunque venga repetido', () => {
   const out = redactUrl('/x?x-vercel-protection-bypass=uno&x-vercel-protection-bypass=dos');
   assert.ok(!out.includes('uno') && !out.includes('dos'));
+});
+
+test('successful navigation requests do not emit HTTP logs, while failures remain diagnosable', context => {
+  const log = context.mock.method(logger, 'log', () => {});
+  const finish = (statusCode: number) => {
+    const response = new EventEmitter() as EventEmitter & { locals: Record<string, unknown>; statusCode: number; setHeader: () => void };
+    response.locals = {};
+    response.statusCode = statusCode;
+    response.setHeader = () => {};
+    requestLogging(
+      { method: 'GET', baseUrl: '/logs', route: { path: '/' } } as Request,
+      response as unknown as Response,
+      () => {}
+    );
+    response.emit('finish');
+  };
+
+  finish(200);
+  assert.equal(log.mock.callCount(), 0);
+  finish(500);
+  assert.equal(log.mock.callCount(), 1);
+  assert.equal(log.mock.calls[0].arguments[0].level, 'error');
 });

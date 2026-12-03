@@ -6,6 +6,7 @@ import * as passwordResetService from '../services/passwordResetService.js';
 import { getServerTexts } from '../i18n/index.js';
 import { type AuthSession } from '@ikxvxn/databi-sharedtypes';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
+import { recordUserActivity } from '../services/userActivityLogService.js';
 import { signSession } from '../utils/sessionToken.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type authSchemas } from '../schemas/auth.js';
@@ -223,6 +224,15 @@ export const getSession = asyncHandler(async (req: Request, res: Response) => {
 
 // POST /auth/logout
 export const logout = asyncHandler(async (req: Request, res: Response) => {
+  const session = getAuthSessionFromCookie(req);
+  if (session) {
+    void recordUserActivity({
+      targetUserId: session.user.id,
+      actor: { type: 'user', id: session.user.id },
+      actionCode: 'auth.logout',
+      correlationId: res.locals.requestId,
+    });
+  }
   clearSessionCookie(res, req);
   res.json({ ok: true });
 });

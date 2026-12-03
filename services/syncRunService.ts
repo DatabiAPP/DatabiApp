@@ -1,4 +1,4 @@
-import { Types, type FilterQuery } from 'mongoose';
+import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import type {
   SyncProcessingPhase,
   SyncRunDetail,
@@ -14,6 +14,7 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { SyncRun, SyncTableAttempt as SyncTableAttemptModel } from '../models/syncRunModel.js';
 import type { ISyncRun, ISyncRunTable } from '../models/syncRunModel.js';
+import { withCompanyLogAfterCommit } from './logService.js';
 import { getInterruptedSyncRunStatus } from '../utils/syncRunRecovery.js';
 
 const oid = (id: string) => {
@@ -172,6 +173,27 @@ async function refreshSummary(runId: string): Promise<void> {
   ).exec();
 }
 
+async function recordSyncTransition(
+  filter: FilterQuery<ISyncRun>,
+  update: UpdateQuery<ISyncRun>,
+  status: SyncRunStatus,
+  arrayFilters?: Record<string, unknown>[]
+) {
+  return withCompanyLogAfterCommit<ISyncRun | null>(previous => previous && ({
+    companyId: String(previous.companyId),
+    category: 'data_sources',
+    actionCode: `data_source.sync.${status}`,
+    result: status === 'completed' ? 'success' : 'failure',
+    actor: previous.requestedBy ? { type: 'user', id: String(previous.requestedBy) } : { type: 'system' },
+    entity: { type: 'sync_run', id: String(previous._id) },
+    changes: [{ id: 'status', field: 'status', before: previous.status, after: status }],
+  }), session => SyncRun.findOneAndUpdate(
+    { ...filter, status: { $in: ['pending', 'syncing'] } },
+    update,
+    { session, arrayFilters, returnDocument: 'before' }
+  ).exec());
+}
+
 export async function reconcileStaleSyncRuns(input: {
   companyId: string;
   externalDbId?: string;
@@ -204,7 +226,7 @@ export async function reconcileStaleSyncRuns(input: {
     };
     if (status !== 'completed') set.errorSummary = interruptionMessage;
 
-    const result = await SyncRun.updateOne(
+    const previous = await recordSyncTransition(
       {
         _id: run._id,
         companyId: run.companyId,
@@ -215,14 +237,11 @@ export async function reconcileStaleSyncRuns(input: {
         $set: set,
         ...(status === 'completed' ? { $unset: { errorSummary: 1 } } : {}),
       },
-      {
-        arrayFilters: [
-          { 'unfinished.status': { $in: ['pending', 'loading', 'writing', 'retrying'] } },
-        ],
-      }
-    ).exec();
+      status,
+      [{ 'unfinished.status': { $in: ['pending', 'loading', 'writing', 'retrying'] } }]
+    );
 
-    if (result.modifiedCount > 0) {
+    if (previous) {
       stopSyncRunHeartbeat(String(run._id));
       await refreshSummary(String(run._id));
     }
@@ -419,7 +438,7 @@ export async function finalizeSyncRun(
     ? undefined
     : errorSummary ?? (failed > 0 ? getServerTexts().SYNC_FAILED_TABLE_COUNT(failed) : undefined);
 
-  await SyncRun.updateOne(
+  await recordSyncTransition(
     { _id: run._id, companyId: run.companyId },
     {
       $set: {
@@ -429,8 +448,9 @@ export async function finalizeSyncRun(
         ...(summary ? { errorSummary: summary } : {}),
       },
       ...(!summary ? { $unset: { errorSummary: 1 } } : {}),
-    }
-  ).exec();
+    },
+    status
+  );
   stopSyncRunHeartbeat(runId);
   await refreshSummary(runId);
   const finalRun = await SyncRun.findById(run._id).exec();
@@ -444,7 +464,7 @@ export async function failSyncRun(
   errorMessage: string
 ): Promise<void> {
   const now = new Date();
-  await SyncRun.updateOne(
+  await recordSyncTransition(
     { _id: oid(runId), companyId: oid(companyId) },
     {
       $set: {
@@ -453,8 +473,9 @@ export async function failSyncRun(
         completedAt: now,
         lastUpdatedAt: now,
       },
-    }
-  ).exec();
+    },
+    'failed'
+  );
   stopSyncRunHeartbeat(runId);
 }
 

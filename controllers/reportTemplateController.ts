@@ -45,13 +45,9 @@ export const createTemplate = asyncHandler(async (req, res) => {
 
 export const getTemplate = asyncHandler(async (req, res) => {
   const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
-  res.json(
-    await service.getTemplate(
-      params.id,
-      getAuthorizedCompanyId(res),
-      res.locals.lang
-    )
-  );
+  const companyId = getAuthorizedCompanyId(res);
+  const template = await service.getTemplate(params.id, companyId, res.locals.lang);
+  res.json(template);
 });
 
 export const updateTemplate = asyncHandler(async (req, res) => {
@@ -68,6 +64,7 @@ export const updateTemplate = asyncHandler(async (req, res) => {
         filters: body.filters,
       }),
       companyId,
+      sessionOrThrow(req, res).user.id,
       res.locals.lang
     )
   );
@@ -78,6 +75,7 @@ export const deleteTemplate = asyncHandler(async (req, res) => {
   await service.deleteTemplate(
     params.id,
     getAuthorizedCompanyId(res),
+    sessionOrThrow(req, res).user.id,
     res.locals.lang
   );
   res.status(204).send();
@@ -140,7 +138,8 @@ export const deleteSnapshot = asyncHandler(async (req, res) => {
   await service.deleteSnapshot(
     params.id,
     getAuthorizedCompanyId(res),
-    res.locals.lang
+    res.locals.lang,
+    sessionOrThrow(req, res).user.id
   );
   res.status(204).send();
 });

@@ -23,17 +23,10 @@ export const es = {
   DATA_SOURCE_ACTIVITY_TRIGGER_RETRY: 'reintento',
   DATA_SOURCE_ACTIVITY_SYNC_STARTED: (trigger: string, tableCount: number) =>
     `Ejecución ${trigger} · ${tableCount} ${tableCount === 1 ? 'tabla' : 'tablas'}`,
-  DATA_SOURCE_ACTIVITY_SYNC_COMPLETED: (
-    completed: number,
-    total: number,
-    rows: number
-  ) => `${completed}/${total} tablas · ${rows} filas escritas`,
+  DATA_SOURCE_ACTIVITY_SYNC_COMPLETED: (completed: number, total: number, rows: number) =>
+    `${completed}/${total} tablas · ${rows} filas escritas`,
   DATA_SOURCE_ACTIVITY_SYNC_FAILED: (tables: string, summary: string | undefined, rows: number) =>
-    [
-      tables ? `Tablas fallidas: ${tables}` : undefined,
-      `Total de filas escritas: ${rows}`,
-      summary,
-    ]
+    [tables ? `Tablas fallidas: ${tables}` : undefined, `Total de filas escritas: ${rows}`, summary]
       .filter(Boolean)
       .join(' · '),
   DATA_SOURCE_ACTIVITY_USER: 'Usuario',
@@ -81,6 +74,8 @@ export const es = {
     'El parámetro enriquecido debe estar en estado "configurando" para subir datos',
   VIRTUALPARAM_EXCEL_NO_SHEETS: 'El archivo Excel no contiene hojas',
   VIRTUALPARAM_EXCEL_NO_VALID_VALUES: 'El archivo Excel no contiene valores válidos para importar',
+  VIRTUALPARAM_EXCEL_CONCURRENT_CHANGE:
+    'Los datos cambiaron durante la importación. Vuelva a cargar el archivo e inténtelo de nuevo',
   VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND: (columnName: string) =>
     `Columna "${columnName}" no encontrada en el Excel`,
   VIRTUALPARAM_EXCEL_KEY_COLUMN_NOT_FOUND: (columnName: string) =>
@@ -152,8 +147,10 @@ export const es = {
     `La tabla "${tableName}" no pertenece a esta ejecución de sincronización`,
   ERR_SYNC_TABLE_NOT_FAILED: (tableName: string) =>
     `La tabla "${tableName}" no está disponible para reintento`,
-  ERR_ITEM_IMPORT_INVALID: (field: string) => `El artículo de origen contiene un campo inválido: ${field}.`,
-  ERR_TABLE_IMPORT_IDENTITY_CONFLICT: 'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
+  ERR_ITEM_IMPORT_INVALID: (field: string) =>
+    `El artículo de origen contiene un campo inválido: ${field}.`,
+  ERR_TABLE_IMPORT_IDENTITY_CONFLICT:
+    'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',
   ERR_CRON_UNAUTHORIZED: 'No autorizado',
   ERR_ORIGIN_NOT_ALLOWED: 'Origen no permitido',
@@ -306,12 +303,13 @@ export const es = {
     'Solo un administrador puede quitar o degradar a otro administrador.',
   AUTHORIZATION_LAST_ADMIN: 'No se puede quitar o degradar al último administrador de la empresa.',
   AUTHORIZATION_ASSIGNMENT_NOT_FOUND: 'No se encontró la asignación del usuario en la empresa.',
+  AUTHORIZATION_ASSIGNMENT_CONFLICT:
+    'La asignación cambió después de la vista previa. Genera una nueva vista previa.',
   AUTHORIZATION_ALREADY_ASSIGNED:
     'Uno o más usuarios ya tienen un rol en esta empresa. Usa «Cambiar rol» para editarlo.',
   AUTHORIZATION_USER_NOT_FOUND: 'No se encontró el usuario.',
   AUTHORIZATION_USER_DELETE_SELF: 'No puedes eliminar tu propia cuenta.',
-  AUTHORIZATION_USER_LAST_ADMIN:
-    'No se puede eliminar al último administrador de una empresa.',
+  AUTHORIZATION_USER_LAST_ADMIN: 'No se puede eliminar al último administrador de una empresa.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',
   AUTH_EMAIL_INVALID: 'El correo electrónico no es válido',
   AUTH_PASSWORD_WEAK: (reasons: string[]) =>
@@ -385,4 +383,36 @@ export const es = {
   REPORT_STORAGE_NOT_CONFIGURED:
     'El almacenamiento de reportes no está configurado. Contacta al administrador para habilitar la generación, descarga y vista previa de archivos.',
   REPORT_TEMPLATE_NAME_ALREADY_EXISTS: 'Ya existe una plantilla con ese nombre',
+  ERR_LOG_NOT_FOUND: 'Registro de actividad no encontrado',
+  ERR_LOG_RETENTION_CONFLICT:
+    'La configuración de retención cambió. Actualiza la vista e intenta de nuevo.',
+  ERR_LOG_DETAIL_PURGED: 'El detalle de cambios ya venció y no está disponible.',
+  ERR_LOG_RESTORE_UNAVAILABLE: 'Este registro no admite restauración desde la bitácora.',
+  ERR_LOG_RESTORE_ALREADY_APPLIED: 'Este cambio ya fue restaurado.',
+  ERR_LOG_RESTORE_PREVIEW_EXPIRED:
+    'La vista previa venció o pertenece a otro contexto. Genera una nueva.',
+  ERR_LOG_RESTORE_FAILED: 'No se pudo confirmar la evidencia de restauración.',
+  LOG_REDACTED_ACTOR: 'Usuario no disponible',
+  LOG_REDACTED_RESOURCE_NAME: 'Nombre del recurso no disponible por permisos',
+  LOG_ACTIVITY_RECORD: 'Registro de actividad',
+  LOG_GENERIC_RESOURCE: 'Recurso',
+  LOG_GENERIC_FIELD: 'Campo',
+  LOG_ENTITY_TYPE_LABELS: {
+    log: 'Registro de actividad',
+    report: 'Reporte',
+    company_profile: 'Empresa',
+    report_template: 'Plantilla de reporte',
+    report_snapshot: 'Exportación guardada',
+    authorization_policy: 'Matriz de permisos',
+    managed_user: 'Usuario',
+    company_membership: 'Acceso de usuario',
+    data_source: 'Fuente de datos',
+    sync_run: 'Ejecución de sincronización',
+    virtual_parameter_value: 'Valor del parámetro',
+    virtual_parameter: 'Parámetro',
+    data_source_table: 'Tabla de la fuente',
+    retention_settings: 'Retención de registros de actividad',
+  },
+  LOG_REDACTED_TABLE: 'Tabla no disponible',
+  LOG_REDACTED_VALUE: 'Valor de referencia no disponible',
 } as const;

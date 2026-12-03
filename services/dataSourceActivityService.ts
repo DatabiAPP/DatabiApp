@@ -1,6 +1,6 @@
-import { Types, type ClientSession } from 'mongoose';
+import { Types } from 'mongoose';
 import ExternalDb from '../models/externalDbModel.js';
-import { DataSourceActivity } from '../models/dataSourceActivityModel.js';
+import { getCompanyLogModels, type CompanyLogInput } from './logService.js';
 import { SyncRun } from '../models/syncRunModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -14,28 +14,32 @@ import {
 
 const oid = (id: string) => new Types.ObjectId(id);
 
-export async function recordDataSourceConfigurationUpdate(input: {
+export type DataSourceConfigurationUpdate = {
   externalDbId: string;
+  externalDbName: string;
   companyId: string;
   executedBy?: string;
   changedFields: string[];
-  session?: ClientSession;
-}): Promise<void> {
-  if (input.changedFields.length === 0) return;
+  changes?: Array<{ field: string; before?: unknown; after?: unknown }>;
+};
 
-  const activity = {
-    externalDbId: oid(input.externalDbId),
-    companyId: oid(input.companyId),
-    eventType: 'configUpdated',
-    timestamp: new Date(),
-    ...(input.executedBy ? { executedBy: input.executedBy } : {}),
-    changedFields: input.changedFields,
+export function dataSourceConfigurationLog(input: DataSourceConfigurationUpdate): CompanyLogInput | null {
+  if (input.changedFields.length === 0) return null;
+  const allowedFields = new Set(['name', 'status', 'syncMode', 'automaticSyncMode']);
+  const changes = (input.changes ?? [])
+    .filter(change => allowedFields.has(change.field))
+    .map((change, index) => ({ id: `${input.externalDbId}:${index}`, ...change }));
+  return {
+    companyId: input.companyId,
+    category: 'data_sources' as const,
+    actionCode: 'data_source.configuration.updated',
+    result: 'success' as const,
+    actor: input.executedBy
+      ? { type: 'user' as const, id: input.executedBy }
+      : { type: 'system' as const },
+    entity: { type: 'data_source', id: input.externalDbId, label: input.externalDbName },
+    changes,
   };
-  if (input.session) {
-    await DataSourceActivity.create([activity], { session: input.session });
-    return;
-  }
-  await DataSourceActivity.create(activity);
 }
 
 export async function listDataSourceActivity(
@@ -52,17 +56,11 @@ export async function listDataSourceActivity(
   const companyObjectId = oid(companyId);
   const sourceFilter = { _id: externalDbObjectId, companyId: companyObjectId };
   const runFilter = { externalDbId: externalDbObjectId, companyId: companyObjectId };
+  const { models } = await getCompanyLogModels(companyId);
 
   await reconcileStaleSyncRuns({ externalDbId, companyId });
 
-  const [
-    source,
-    runs,
-    initialRun,
-    configUpdates,
-    totalRuns,
-    totalConfigUpdates,
-  ] =
+  const [source, runs, initialRun, createEvent, activityEvents, totalRuns, totalActivityEvents] =
     await Promise.all([
       ExternalDb.findOne(sourceFilter)
         .select('createdAt')
@@ -80,13 +78,31 @@ export async function listDataSourceActivity(
         .select('requestedBy')
         .lean()
         .exec(),
-      DataSourceActivity.find(runFilter)
-        .sort({ timestamp: -1 })
+      models.LogEvent.findOne({
+        companyId,
+        category: 'data_sources',
+        'entity.id': externalDbId,
+        actionCode: 'data_source.created',
+      })
+        .lean()
+        .exec(),
+      models.LogEvent.find({
+        companyId,
+        category: 'data_sources',
+        'entity.id': externalDbId,
+        actionCode: 'data_source.configuration.updated',
+      })
+        .sort({ occurredAt: -1 })
         .limit(candidateCount)
         .lean()
         .exec(),
       SyncRun.countDocuments(runFilter).exec(),
-      DataSourceActivity.countDocuments(runFilter).exec(),
+      models.LogEvent.countDocuments({
+        companyId,
+        category: 'data_sources',
+        'entity.id': externalDbId,
+        actionCode: 'data_source.configuration.updated',
+      }).exec(),
     ]);
 
   assertOrThrow(source, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
@@ -97,27 +113,33 @@ export async function listDataSourceActivity(
       ? [
           {
             kind: 'event' as const,
-            id: `source:${externalDbId}:created`,
-            timestamp: source.createdAt.toISOString(),
+            id: createEvent ? String(createEvent.eventId) : `source:${externalDbId}:created`,
+            timestamp: createEvent?.occurredAt?.toISOString() ?? source.createdAt.toISOString(),
             event: {
-              id: `source:${externalDbId}:created`,
+              id: createEvent ? String(createEvent.eventId) : `source:${externalDbId}:created`,
               eventType: 'connectionCreated' as const,
-              timestamp: source.createdAt.toISOString(),
-              executedBy: initialRun?.requestedBy
-                ? text.DATA_SOURCE_ACTIVITY_USER
-                : text.DATA_SOURCE_ACTIVITY_UNKNOWN_ACTOR,
+              timestamp: createEvent?.occurredAt?.toISOString() ?? source.createdAt.toISOString(),
+              executedBy:
+                createEvent?.actor.type === 'user'
+                  ? text.DATA_SOURCE_ACTIVITY_USER
+                  : initialRun?.requestedBy
+                  ? text.DATA_SOURCE_ACTIVITY_USER
+                  : text.DATA_SOURCE_ACTIVITY_UNKNOWN_ACTOR,
               details: text.DATA_SOURCE_ACTIVITY_CONNECTION_CREATED,
             },
           },
         ]
       : []),
-    ...configUpdates.map(update => {
+    ...activityEvents.map(update => {
       const event: DataSourceActivityEvent = {
-        id: String(update._id),
+        id: String(update.eventId),
         eventType: 'configUpdated',
-        timestamp: update.timestamp.toISOString(),
-        executedBy: update.executedBy ?? text.DATA_SOURCE_ACTIVITY_UNKNOWN_ACTOR,
-        changedFields: update.changedFields,
+        timestamp: update.occurredAt.toISOString(),
+        executedBy:
+          update.actor.type === 'user'
+            ? text.DATA_SOURCE_ACTIVITY_USER
+            : text.DATA_SOURCE_ACTIVITY_UNKNOWN_ACTOR,
+        changedFields: update.fields,
       };
       return {
         kind: 'event' as const,
@@ -129,16 +151,14 @@ export async function listDataSourceActivity(
     ...runs.map(run => buildSyncRunActivityItem(run)),
   ];
   items.sort((left, right) => {
-    const leftIsCreated =
-      left.kind === 'event' && left.event.eventType === 'connectionCreated';
-    const rightIsCreated =
-      right.kind === 'event' && right.event.eventType === 'connectionCreated';
+    const leftIsCreated = left.kind === 'event' && left.event.eventType === 'connectionCreated';
+    const rightIsCreated = right.kind === 'event' && right.event.eventType === 'connectionCreated';
     if (leftIsCreated !== rightIsCreated) return leftIsCreated ? -1 : 1;
     const dateOrder = right.timestamp.localeCompare(left.timestamp);
     return dateOrder || right.id.localeCompare(left.id);
   });
 
-  const total = 1 + totalConfigUpdates + totalRuns;
+  const total = 1 + totalActivityEvents + totalRuns;
   const sliceStart = safePage > 1 ? offset - 1 : 0;
   return {
     items: items.slice(sliceStart, sliceStart + safePageSize),

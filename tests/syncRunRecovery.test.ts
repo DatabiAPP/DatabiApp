@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
-import { SyncRun } from '../models/syncRunModel.js';
-import {
+import { setTimeout as delay } from 'node:timers/promises';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import { getInterruptedSyncRunStatus } from '../utils/syncRunRecovery.js';
+
+process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
+process.env.ENCRYPTION_IV ??= '00'.repeat(16);
+const { Company } = await import('../models/companyModel.js');
+const { MultiDbManager } = await import('../utils/multiDbManager.js');
+const { getCompanyLogModels } = await import('../services/logService.js');
+const { SyncRun } = await import('../models/syncRunModel.js');
+const {
   createSyncRun,
   failSyncRun,
   finalizeSyncRun,
@@ -11,8 +19,7 @@ import {
   prepareTableRetry,
   startTableAttempt,
   updateTableProgress,
-} from '../services/syncRunService.js';
-import { getInterruptedSyncRunStatus } from '../utils/syncRunRecovery.js';
+} = await import('../services/syncRunService.js');
 
 test('interrupted run is failed when no table completed', () => {
   assert.equal(
@@ -36,7 +43,8 @@ test('interrupted finalization stays completed when every table already complete
 });
 
 test('a successful table retry clears current errors, preserves attempts, and updates the run', async t => {
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  process.env.TENANT_CLUSTER_URI = mongo.getUri();
   const companyId = new mongoose.Types.ObjectId().toString();
   let createdRunId: string | undefined;
   t.after(async () => {
@@ -45,11 +53,13 @@ test('a successful table retry clears current errors, preserves attempts, and up
         await failSyncRun(createdRunId, companyId, 'Test cleanup');
       }
     } finally {
+      await MultiDbManager.getInstance().closeAll();
       await mongoose.disconnect();
       await mongo.stop();
     }
   });
   await mongoose.connect(mongo.getUri(), { dbName: 'sync_run_recovery' });
+  await Company.create({ _id: companyId, name: 'Sync recovery company' });
 
   const externalDbId = new mongoose.Types.ObjectId().toString();
   const { id: runId } = await createSyncRun({
@@ -83,6 +93,14 @@ test('a successful table retry clears current errors, preserves attempts, and up
   await update('Customer', customerRetry.attempt, 'completed');
   const partial = await finalizeSyncRun(runId, companyId);
   assert.equal(partial.status, 'partially_completed');
+  const { models } = await getCompanyLogModels(companyId);
+  const auditFilter = { actionCode: 'data_source.sync.partially_completed', 'entity.id': runId };
+  let auditCount = await models.LogEvent.countDocuments(auditFilter);
+  for (let attempt = 0; auditCount < 1 && attempt < 40; attempt += 1) {
+    await delay(25);
+    auditCount = await models.LogEvent.countDocuments(auditFilter);
+  }
+  assert.equal(auditCount, 1);
   assert.equal(partial.errorSummary, 'Falló 1 tabla');
 
   const partialDetail = await getSyncRunDetail(runId, companyId);
@@ -98,6 +116,13 @@ test('a successful table retry clears current errors, preserves attempts, and up
   const completed = await finalizeSyncRun(runId, companyId);
   assert.equal(completed.status, 'completed');
   assert.equal(completed.errorSummary, undefined);
+  const completionAuditFilter = { actionCode: 'data_source.sync.completed', 'entity.id': runId };
+  let completionAuditCount = await models.LogEvent.countDocuments(completionAuditFilter);
+  for (let attempt = 0; completionAuditCount < 1 && attempt < 40; attempt += 1) {
+    await delay(25);
+    completionAuditCount = await models.LogEvent.countDocuments(completionAuditFilter);
+  }
+  assert.equal(completionAuditCount, 1);
   const completedRun = await SyncRun.findById(runId).orFail();
   assert.equal(completedRun.errorSummary, undefined);
 });

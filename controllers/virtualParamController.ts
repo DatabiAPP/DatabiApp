@@ -14,6 +14,7 @@ import {
   processAllParamsUpload,
 } from '../services/virtualParamService.js';
 import { getValidated } from '../middlewares/validateRequest.js';
+import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizationUtils.js';
 import { type virtualParamSchemas } from '../schemas/virtualParam.js';
 import { pickDefined } from '../schemas/common.js';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
@@ -41,7 +42,8 @@ export const createParam = asyncHandler(async (req: Request, res: Response) => {
       defaultValue: body.defaultValue,
       expression: body.expression,
     }) as Partial<VirtualParam>,
-    res.locals.lang
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
   res.status(201).json(virtualParam);
 });
@@ -52,7 +54,8 @@ export const createParam = asyncHandler(async (req: Request, res: Response) => {
  */
 export const getParam = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof virtualParamSchemas.byId>(req);
-  res.json(await getVirtualParamById(params.id, res.locals.lang));
+  const parameter = await getVirtualParamById(params.id, res.locals.lang);
+  res.json(parameter);
 });
 
 /**
@@ -88,7 +91,8 @@ export const updateParam = asyncHandler(async (req: Request, res: Response) => {
   const virtualParam = await updateVirtualParam(
     params.id,
     pickDefined(body) as Partial<VirtualParam>,
-    res.locals.lang
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
   res.json(virtualParam);
 });
@@ -99,7 +103,11 @@ export const updateParam = asyncHandler(async (req: Request, res: Response) => {
  */
 export const deleteParam = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof virtualParamSchemas.byId>(req);
-  res.json(await deleteVirtualParam(params.id, res.locals.lang));
+  res.json(await deleteVirtualParam(
+    params.id,
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
+  ));
 });
 
 /**
@@ -113,7 +121,12 @@ export const uploadParam = asyncHandler(async (req: Request, res: Response) => {
   assertOrThrow(req.body && req.body.length > 0, 400, t.ERR_VALID_EXCEL_FILE);
 
   const excelBuffer = req.body as ExcelJS.Buffer;
-  const updatedParam = await startExcelUpload(params.id, excelBuffer, res.locals.lang);
+  const updatedParam = await startExcelUpload(
+    params.id,
+    excelBuffer,
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
+  );
   res.status(200).json(updatedParam);
 });
 
@@ -132,7 +145,8 @@ export const uploadAllParams = asyncHandler(async (req: Request, res: Response) 
     params.externalDbId,
     params.tableName,
     excelBuffer,
-    res.locals.lang
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
   res.status(200).json(result);
 });

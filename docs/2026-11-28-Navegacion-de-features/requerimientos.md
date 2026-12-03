@@ -10,6 +10,8 @@
 
 ## Features
 
+- **Loggers:** [plan](../2026-11-28-Loggers/plan.md) · [requerimientos](../2026-11-28-Loggers/requerimientos.md) · [validación](../2026-11-28-Loggers/validacion.md).
+
 - **Observabilidad de sincronización:** [plan](../2026-11-28-Observabilidad-de-sincronizacion/plan.md) · [requerimientos](../2026-11-28-Observabilidad-de-sincronizacion/requerimientos.md) · [validación](../2026-11-28-Observabilidad-de-sincronizacion/validacion.md).
 - **Autenticación y correo de cuenta:** [plan](../2026-11-28-Autenticacion-y-correo/plan.md) · [requerimientos](../2026-11-28-Autenticacion-y-correo/requerimientos.md) · [validación](../2026-11-28-Autenticacion-y-correo/validacion.md).
 - **Aislamiento de datos por empresa:** [plan](../2026-11-28-Aislamiento-multiempresa/plan.md) · [requerimientos](../2026-11-28-Aislamiento-multiempresa/requerimientos.md) · [validación](../2026-11-28-Aislamiento-multiempresa/validacion.md).

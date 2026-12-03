@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { del, get, put } from '@vercel/blob';
 import { Types } from 'mongoose';
-import { ReportTemplate } from '../models/reportTemplateModel.js';
+import { ReportTemplate, type IReportTemplate } from '../models/reportTemplateModel.js';
 import { ReportSnapshot, type IReportSnapshot } from '../models/reportSnapshotModel.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { getBlobReadWriteToken } from '../config/runtimeConfig.js';
@@ -9,16 +10,56 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { AppError } from '../utils/appError.js';
 import { executeReport, getAuthorizedReportDefinition } from './reportService.js';
 import { escapeRegex } from '../utils/regexUtils.js';
+import { getReportStrategy } from '../reports/reportRegistry.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
+import { getReportTexts } from '@ikxvxn/databi-sharedtypes';
 import type {
   CreateReportSnapshotPayload,
+  LogChange,
   CreateReportTemplatePayload,
   ReportSnapshotExportSection,
   ReportSnapshot as ReportSnapshotResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
+import type { CompanyLogInput } from './logService.js';
+import { withCompanyLogAfterCommit } from './logService.js';
 
 type TemplateInput = Partial<CreateReportTemplatePayload>;
+
+function reportActivityContext(source: {
+  _id: unknown;
+  name: string;
+  typeOfOrigin: string;
+}, reportKey: string, lang?: string) {
+  getReportStrategy(reportKey, source.typeOfOrigin, lang);
+  const reportName = getReportTexts(lang).reportAliases[reportKey]?.name ?? reportKey;
+  return {
+    dataSource: {
+      type: 'data_source',
+      id: String(source._id),
+      label: source.name,
+    },
+    report: {
+      type: 'report',
+      id: reportKey,
+      label: reportName,
+    },
+  };
+}
+
+async function getReportActivityContext(
+  externalDbId: string,
+  companyId: string,
+  reportKey: string,
+  lang?: string
+) {
+  const source = await ExternalDb.findOne({ _id: externalDbId, companyId })
+    .select('_id name typeOfOrigin')
+    .lean<{ _id: unknown; name: string; typeOfOrigin: string } | null>()
+    .exec();
+  assertOrThrow(source, 404, getServerTexts(lang).REPORT_EXTERNAL_DB_NOT_FOUND);
+  return reportActivityContext(source, reportKey, lang);
+}
 
 function objectId(value: string | undefined, message: string) {
   assertOrThrow(value && Types.ObjectId.isValid(value), 400, message);
@@ -65,26 +106,48 @@ export async function createTemplate(
   assertOrThrow(input.name?.trim(), 400, t.ERR_REQUIRED_FIELD('name'));
   assertOrThrow(input.reportKey, 400, t.ERR_REQUIRED_FIELD('reportKey'));
   const externalDbId = objectId(input.externalDbId, t.ERR_EXTERNAL_DB_ID_INVALID);
-  const externalDb = (await ExternalDb.findById(externalDbId)
-    .select('companyId')
-    .lean()
-    .exec()) as { companyId: Types.ObjectId } | null;
+  const externalDb = await ExternalDb.findById(externalDbId)
+    .select('_id companyId name typeOfOrigin')
+    .lean<{ _id: unknown; companyId: Types.ObjectId; name: string; typeOfOrigin: string } | null>()
+    .exec();
   assertOrThrow(externalDb, 404, t.REPORT_EXTERNAL_DB_NOT_FOUND);
   assertCompanyScope(String(externalDb.companyId), companyId, lang);
+  const context = reportActivityContext(externalDb, input.reportKey, lang);
   const duplicateName = await ReportTemplate.exists({
     companyId: externalDb.companyId,
     name: { $regex: `^${escapeRegex(input.name!.trim())}$`, $options: 'i' },
   });
   assertOrThrow(!duplicateName, 409, t.REPORT_TEMPLATE_NAME_ALREADY_EXISTS);
-  return ReportTemplate.create({
-    companyId: externalDb.companyId,
-    externalDbId,
-    name: input.name!.trim(),
-    module: input.module?.trim() || 'reports',
-    reportKey: input.reportKey,
-    filters: input.filters ?? {},
-    createdBy: new Types.ObjectId(actorId),
-  });
+  const result = await withCompanyLogAfterCommit<IReportTemplate>(
+    template => ({
+      companyId,
+      category: 'reports',
+      actionCode: 'report_template.created',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'report_template', id: String(template._id), label: template.name },
+      context,
+      changes: [
+        { id: 'name', field: 'name', after: template.name },
+        { id: 'module', field: 'module', after: template.module },
+        { id: 'reportKey', field: 'reportKey', after: template.reportKey },
+        { id: 'filterCount', field: 'filterCount', after: Object.keys(template.filters ?? {}).length },
+      ],
+    }),
+    async session => {
+      const [template] = await ReportTemplate.create([{
+        companyId: externalDb.companyId,
+        externalDbId,
+        name: input.name!.trim(),
+        module: input.module?.trim() || 'reports',
+        reportKey: input.reportKey,
+        filters: input.filters ?? {},
+        createdBy: new Types.ObjectId(actorId),
+      }], { session });
+      return template;
+    }
+  );
+  return result;
 }
 
 export async function listTemplates(companyId: string) {
@@ -107,44 +170,114 @@ export async function updateTemplate(
   id: string,
   input: TemplateInput,
   companyId: string,
+  actorId: string,
   lang?: string
 ) {
-  const template = await getTemplateForCompany(id, companyId, lang);
-  if (input.externalDbId && input.externalDbId !== String(template.externalDbId)) {
+  const previous = await getTemplateForCompany(id, companyId, lang);
+  if (input.externalDbId && input.externalDbId !== String(previous.externalDbId)) {
     const externalDb = (await ExternalDb.findById(input.externalDbId)
       .select('companyId')
       .lean()
       .exec()) as { companyId: Types.ObjectId } | null;
     assertOrThrow(
-      externalDb && String(externalDb.companyId) === String(template.companyId),
+      externalDb && String(externalDb.companyId) === String(previous.companyId),
       403,
       getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED
     );
     assertCompanyScope(String(externalDb.companyId), companyId, lang);
-    template.externalDbId = objectId(
-      input.externalDbId,
-      getServerTexts(lang).ERR_EXTERNAL_DB_ID_INVALID
-    );
   }
-  if (input.name !== undefined) template.name = input.name.trim();
-  if (input.module !== undefined) template.module = input.module.trim();
-  if (input.reportKey !== undefined) template.reportKey = input.reportKey;
-  if (input.filters !== undefined) template.filters = input.filters;
-  return template.save();
+  const context = await getReportActivityContext(
+    input.externalDbId ?? String(previous.externalDbId),
+    companyId,
+    input.reportKey ?? previous.reportKey,
+    lang
+  );
+  const { template } = await withCompanyLogAfterCommit<{ template: IReportTemplate; changes: LogChange[] }>(
+    ({ template, changes }) => changes.length ? {
+      companyId,
+      category: 'reports',
+      actionCode: 'report_template.updated',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'report_template', id, label: template.name },
+      context,
+      changes,
+    } : null,
+    async session => {
+      const template = await ReportTemplate.findById(id).session(session).exec();
+      assertOrThrow(template, 404, getServerTexts(lang).REPORT_TEMPLATE_NOT_FOUND);
+      assertCompanyScope(String(template.companyId), companyId, lang);
+      const before = template.toObject();
+      if (input.externalDbId !== undefined) template.externalDbId = objectId(input.externalDbId, getServerTexts(lang).ERR_EXTERNAL_DB_ID_INVALID);
+      if (input.name !== undefined) template.name = input.name.trim();
+      if (input.module !== undefined) template.module = input.module.trim();
+      if (input.reportKey !== undefined) template.reportKey = input.reportKey;
+      if (input.filters !== undefined) template.filters = input.filters;
+      const changes: LogChange[] = [];
+      for (const field of ['name', 'module', 'reportKey', 'externalDbId'] as const) {
+        if (String(before[field]) !== String(template[field])) {
+          changes.push({ id: field, field, before: String(before[field]), after: String(template[field]) });
+        }
+      }
+      if (!isDeepStrictEqual(before.filters, template.filters)) {
+        changes.push({ id: 'filterCount', field: 'filterCount', before: Object.keys(before.filters ?? {}).length, after: Object.keys(template.filters ?? {}).length });
+      }
+      if (changes.length) await template.save({ session });
+      return { template, changes };
+    }
+  );
+  return template;
 }
 
 export async function deleteTemplate(
   id: string,
   companyId: string,
+  actorId: string,
   lang?: string
 ) {
   const template = await getTemplateForCompany(id, companyId, lang);
-  const snapshots = await ReportSnapshot.find({ templateId: template._id }).select('fileUrl');
+  const context = await getReportActivityContext(
+    String(template.externalDbId),
+    companyId,
+    template.reportKey,
+    lang
+  );
+  const snapshots = await ReportSnapshot.find({ templateId: template._id, companyId }).select('_id');
   for (const snapshot of snapshots) {
-    if (snapshot.fileUrl) await del(snapshot.fileUrl, { token: getBlobToken(lang) });
-    await snapshot.deleteOne();
+    await deleteSnapshot(String(snapshot._id), companyId, lang, actorId);
   }
-  await template.deleteOne();
+  await withCompanyLogAfterCommit(
+    {
+      companyId,
+      category: 'reports',
+      actionCode: 'report_template.deleted',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'report_template', id, label: template.name },
+      context,
+      changes: [
+        { id: 'name', field: 'name', before: template.name },
+        { id: 'module', field: 'module', before: template.module },
+        { id: 'reportKey', field: 'reportKey', before: template.reportKey },
+      ],
+    },
+    async session => { await ReportTemplate.deleteOne({ _id: template._id }, { session }).exec(); }
+  );
+}
+
+function snapshotLog(snapshot: IReportSnapshot, action: string, actorId?: string): CompanyLogInput {
+  return {
+    companyId: String(snapshot.companyId),
+    category: 'reports',
+    actionCode: `report_snapshot.${action}`,
+    result: action === 'failed' ? 'failure' : 'success',
+    actor: actorId ? { type: 'user', id: actorId } : { type: 'system' },
+    entity: {
+      type: 'report_snapshot',
+      id: String(snapshot._id),
+      label: snapshot.reportName ?? snapshot.reportKey,
+    },
+  };
 }
 
 export async function createSnapshot(
@@ -200,21 +333,27 @@ export async function createSnapshot(
   }
 
   getBlobToken(lang);
-  return ReportSnapshot.create({
-    companyId,
-    ...(input.templateId ? { templateId: new Types.ObjectId(input.templateId) } : {}),
-    requestedBy: new Types.ObjectId(actorId),
-    reportKey,
-    externalDbId,
-    reportName,
-    filters,
-    visibleColumns,
-    exportRows: input.exportSections !== undefined ? undefined : input.exportRows,
-    exportColumns: input.exportSections !== undefined ? undefined : input.exportColumns,
-    exportSections: input.exportSections,
-    format,
-    status: 'pending',
-  });
+  return withCompanyLogAfterCommit<IReportSnapshot>(
+    snapshot => snapshotLog(snapshot, 'created', actorId),
+    async session => {
+      const [snapshot] = await ReportSnapshot.create([{
+        companyId,
+        ...(input.templateId ? { templateId: new Types.ObjectId(input.templateId) } : {}),
+        requestedBy: new Types.ObjectId(actorId),
+        reportKey,
+        externalDbId,
+        reportName,
+        filters,
+        visibleColumns,
+        exportRows: input.exportSections !== undefined ? undefined : input.exportRows,
+        exportColumns: input.exportSections !== undefined ? undefined : input.exportColumns,
+        exportSections: input.exportSections,
+        format,
+        status: 'pending',
+      }], { session });
+      return snapshot;
+    }
+  );
 }
 
 export async function processSnapshot(snapshotId: string, lang?: string) {
@@ -301,8 +440,10 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
   snapshot.exportRows = undefined;
   snapshot.exportColumns = undefined;
   snapshot.exportSections = undefined;
-  await snapshot.save();
-  return snapshot;
+  return withCompanyLogAfterCommit(
+    snapshotLog(snapshot, snapshot.status, String(snapshot.requestedBy)),
+    session => snapshot.save({ session })
+  );
 }
 
 export function snapshotResponse(
@@ -371,11 +512,15 @@ export async function getSnapshot(
 export async function deleteSnapshot(
   id: string,
   companyId: string,
-  lang?: string
+  lang?: string,
+  actorId?: string
 ) {
   const snapshot = await getSnapshot(id, companyId, lang);
   if (snapshot.fileUrl) await del(snapshot.fileUrl, { token: getBlobToken(lang) });
-  await snapshot.deleteOne();
+  await withCompanyLogAfterCommit<boolean>(
+    deleted => deleted ? snapshotLog(snapshot, 'deleted', actorId) : null,
+    async session => (await ReportSnapshot.deleteOne({ _id: snapshot._id, companyId }, { session })).deletedCount === 1
+  );
 }
 
 export async function getSnapshotFile(

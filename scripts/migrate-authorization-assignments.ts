@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { AuthorizationAssignment, AuthorizationRole } from '../models/authorizationModels.js';
 import { Company } from '../models/companyModel.js';
 import { User } from '../models/userModel.js';
-import { getPolicyResponse } from '../services/authorizationService.js';
 
 interface AssignmentRow {
   email: string;
@@ -40,7 +39,6 @@ async function main() {
 
   await mongoose.connect(uri);
   try {
-    await getPolicyResponse();
     const [users, roles] = await Promise.all([
       User.find({ companyIds: { $exists: true, $ne: [] } }).select('_id email companyIds').lean(),
       AuthorizationRole.find({ active: true }).select('key').lean(),

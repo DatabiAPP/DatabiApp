@@ -21,6 +21,7 @@ import * as userService from './userService.js';
 import { issueVerificationEmail } from './emailVerificationService.js';
 import { isMailConfigured } from '../utils/mailer.js';
 import { isSessionRevoked, SESSION_TTL_MS } from '../utils/sessionRevocation.js';
+import { recordUserActivity } from './userActivityLogService.js';
 import {
   getCompanyIdsForUser,
   getPlatformCapabilities,
@@ -79,12 +80,25 @@ export async function getAccountOverview(userId: string, lang?: string): Promise
 
 export async function updateAccountName(userId: string, name: string, lang?: string): Promise<void> {
   const t = getServerTexts(lang);
-  const user = await User.findByIdAndUpdate(
-    userId,
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: userId },
     { $set: { name: name.trim() } },
-    { runValidators: true }
-  ).select('_id').exec();
-  assertOrThrow(user, 401, t.AUTH_SESSION_REQUIRED);
+    { runValidators: true, new: false }
+  ).select('_id name').exec();
+  assertOrThrow(updatedUser, 401, t.AUTH_SESSION_REQUIRED);
+  if (updatedUser.name !== name.trim()) {
+    void recordUserActivity({
+      targetUserId: userId,
+      actor: { type: 'user', id: userId },
+      actionCode: 'managed_user.updated',
+      changes: [{
+        id: 'name',
+        field: 'name',
+        before: updatedUser.name,
+        after: name.trim(),
+      }],
+    });
+  }
 }
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
@@ -155,7 +169,14 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
 
   const user = await User.findOne({ email });
   assertOrThrow(user, 401, t.AUTH_INVALID_CREDENTIALS);
-  assertOrThrow(user.passwordHash, 401, t.AUTH_INVALID_CREDENTIALS);
+  if (!user.passwordHash) {
+    void recordUserActivity({
+      targetUserId: String(user._id),
+      actionCode: 'auth.login.failed',
+      result: 'failure',
+    });
+    assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
+  }
 
   // Incrementar intentos fallidos antes de verificar
   const isValid = await bcrypt.compare(password, user.passwordHash!);
@@ -163,12 +184,22 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   if (!isValid) {
     user.loginTries += 1;
     await user.save();
+    void recordUserActivity({
+      targetUserId: String(user._id),
+      actionCode: 'auth.login.failed',
+      result: 'failure',
+    });
     assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
   }
 
   // Solo se revela que falta verificar a quien demostró conocer la contraseña: así este mensaje
   // no sirve para averiguar qué correos están registrados.
   if (user.emailVerified === false) {
+    void recordUserActivity({
+      targetUserId: String(user._id),
+      actionCode: 'auth.login.failed',
+      result: 'failure',
+    });
     throw new AppError(t.AUTH_EMAIL_NOT_VERIFIED, 403, { code: 'AUTH_EMAIL_NOT_VERIFIED' });
   }
 
@@ -176,7 +207,14 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   user.loginTries = 0;
   await user.save();
 
-  return { ok: true, session: await buildSession(user) };
+  const session = await buildSession(user);
+  void recordUserActivity({
+    targetUserId: String(user._id),
+    actor: { type: 'user', id: String(user._id) },
+    actionCode: 'auth.login.succeeded',
+    result: 'success',
+  });
+  return { ok: true, session };
 }
 
 export async function registerUserAccount(

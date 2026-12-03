@@ -54,6 +54,7 @@ export const authorizationSchemas = {
   },
   updatePolicy: {
     body: z.object({
+      companyId: objectIdSchema,
       expectedRevision: z.number().int().positive(),
       grants: z.array(
         z.object({
@@ -66,6 +67,6 @@ export const authorizationSchemas = {
   },
   restorePolicy: {
     params: z.object({ revision: z.coerce.number().int().positive() }),
-    body: z.object({ expectedRevision: z.number().int().positive() }),
+    body: z.object({ companyId: objectIdSchema, expectedRevision: z.number().int().positive() }),
   },
 };

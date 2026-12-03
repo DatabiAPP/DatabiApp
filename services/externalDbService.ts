@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Types, type FilterQuery, type UpdateQuery } from 'mongoose';
 import mongoose from 'mongoose';
 import type { z } from 'zod';
@@ -9,6 +10,8 @@ import {
   type DataSourceDetailResponse,
   type SyncRunSummary,
   type IExternalDb,
+  type ITable,
+  type LogChange,
   type TypeOfOrigin,
   type LogicalRuleExpression,
   defaultTablesByExternalDb,
@@ -22,9 +25,10 @@ import DeletionQueue from '../utils/deletionQueue.js';
 import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { createSyncRun } from './syncRunService.js';
-import { recordDataSourceConfigurationUpdate } from './dataSourceActivityService.js';
+import { dataSourceConfigurationLog } from './dataSourceActivityService.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
 import type { externalDbSchemas, tableSchema } from '../schemas/externalDb.js';
+import { runWithCompanyLogs, withCompanyLogAfterCommit, type AddCompanyLog } from './logService.js';
 
 type ExternalDbCreateFields = Omit<z.output<typeof externalDbSchemas.create.body>, 'companyId'>;
 type ExternalDbCreate = Pick<ExternalDbCreateFields, 'name' | 'endpointUrl'> &
@@ -120,13 +124,25 @@ export const createExternalDb = async (
     companyId: string | Types.ObjectId;
     tables?: never;
   },
-  session?: mongoose.ClientSession
+  actorId?: string,
+  transaction?: { session: mongoose.ClientSession; addEvent: AddCompanyLog }
 ) => {
-  if (session) {
-    const [created] = await ExternalDb.create([configuration], { session });
+  const create = async (activeSession: mongoose.ClientSession, emit: AddCompanyLog) => {
+    const [created] = await ExternalDb.create([configuration], { session: activeSession });
+    emit({
+      companyId: String(configuration.companyId),
+      category: 'data_sources',
+      actionCode: 'data_source.created',
+      result: 'success',
+      actor: actorId ? { type: 'user', id: actorId } : { type: 'system' },
+      entity: { type: 'data_source', id: String(created._id) },
+      changes: [{ id: 'name', field: 'name', after: created.name }],
+    });
     return created;
-  }
-  return await new ExternalDb(configuration).save();
+  };
+  return transaction
+    ? create(transaction.session, transaction.addEvent)
+    : runWithCompanyLogs(create);
 };
 
 export const updateExternalDb = async (
@@ -134,43 +150,43 @@ export const updateExternalDb = async (
   updates: ExternalDbUpdate,
   updatedBy?: string
 ) => {
-  const session = await mongoose.startSession();
-  assertOrThrow(session, 503, getServerTexts().ERR_SESSION_FAILED);
   let updated: IExternalDb | null = null;
-  try {
-    await session.withTransaction(async () => {
-      const existing = await ExternalDb.findById(oid(id)).session(session).exec();
-      assertOrThrow(existing, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
-      const previous = existing.toObject() as Record<string, unknown>;
-      const changedFields = Object.entries(updates)
-        .filter(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value))
-        .map(([key]) => key);
+  await runWithCompanyLogs(async (session, addEvent) => {
+    const existing = await ExternalDb.findById(oid(id)).session(session).exec();
+    assertOrThrow(existing, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+    const previous = existing.toObject() as Record<string, unknown>;
 
-      updated = await ExternalDb.findByIdAndUpdate(id, updates, {
-        new: true,
-        runValidators: true,
-        session,
-      }).exec();
-      assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
-      if (changedFields.length > 0) {
-        await recordDataSourceConfigurationUpdate({
-          externalDbId: String(updated._id),
-          companyId: String(updated.companyId),
-          changedFields,
-          ...(updatedBy ? { executedBy: updatedBy } : {}),
-          session,
-        });
-      }
-    });
-  } finally {
-    await session.endSession();
-  }
+    updated = await ExternalDb.findByIdAndUpdate(id, updates, {
+      new: true,
+      runValidators: true,
+      session,
+    }).exec();
+    assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+    const updatedValues = updated.toObject() as Record<string, unknown>;
+    const changedFields = Object.keys(updates)
+      .filter(key => !isDeepStrictEqual(previous[key], updatedValues[key]));
+    if (changedFields.length > 0) {
+      const event = dataSourceConfigurationLog({
+        externalDbId: String(updated._id),
+        externalDbName: updated.name,
+        companyId: String(updated.companyId),
+        changedFields,
+        changes: changedFields.map(field => ({
+          field,
+          before: previous[field],
+          after: updatedValues[field],
+        })),
+        ...(updatedBy ? { executedBy: updatedBy } : {}),
+      });
+      if (event) addEvent(event);
+    }
+  });
 
   assertOrThrow(updated, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
   return serializeExternalDb(updated);
 };
 
-export const deleteExternalDb = async (id: string) => {
+export const deleteExternalDb = async (id: string, actorId?: string) => {
   const db = await ExternalDb.findById(id).exec();
   assertOrThrow(db, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
 
@@ -184,7 +200,20 @@ export const deleteExternalDb = async (id: string) => {
     await DynamicModelRegistry.getInstance().dropCollectionsForDb(tenantConn, id, db.tables);
   }
 
-  await ExternalDb.findByIdAndDelete(id).exec();
+  await runWithCompanyLogs(async (session, addEvent) => {
+    const current = await ExternalDb.findById(id).session(session).exec();
+    assertOrThrow(current, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+    await ExternalDb.deleteOne({ _id: current._id }, { session }).exec();
+    addEvent({
+      companyId: String(current.companyId),
+      category: 'data_sources',
+      actionCode: 'data_source.deleted',
+      result: 'success',
+      actor: actorId ? { type: 'user', id: actorId } : { type: 'system' },
+      entity: { type: 'data_source', id: String(current._id) },
+      changes: [{ id: 'name', field: 'name', before: current.name }],
+    });
+  });
   return db;
 };
 
@@ -192,7 +221,7 @@ type DeleteResult =
   | { queued: true }
   | { queued: false; deleted: DataSourceDetailResponse };
 
-export const requestDeleteExternalDb = async (id: string): Promise<DeleteResult> => {
+export const requestDeleteExternalDb = async (id: string, actorId?: string): Promise<DeleteResult> => {
   const lockManager = SyncLockManager.getInstance();
   const deletionQueue = DeletionQueue.getInstance();
 
@@ -201,18 +230,80 @@ export const requestDeleteExternalDb = async (id: string): Promise<DeleteResult>
     return { queued: true };
   }
 
-  const deleted = serializeExternalDb(await deleteExternalDb(id));
+  const deleted = serializeExternalDb(await deleteExternalDb(id, actorId));
   return { queued: false, deleted };
 };
 
 // Operaciones sobre tablas --------------------------------------
 
+function tableAuditFields(table: ITable) {
+  return {
+    name: table.name,
+    alias: table.alias,
+    progressiveSyncField: table.progressiveSyncField,
+    params: table.params?.map(({ name, type, isKey, visible, configurationParam, populationMethod }) => ({
+      name, type, isKey, visible, configurationParam, populationMethod,
+    })),
+  };
+}
+
+async function withTableAudit(
+  externalDbId: string,
+  action: 'created' | 'updated' | 'deleted' | 'upserted',
+  tableNames: readonly string[],
+  actorId: string | undefined,
+  mutate: (session: mongoose.ClientSession, previous: IExternalDb) => Promise<IExternalDb>,
+) {
+  const { updated } = await withCompanyLogAfterCommit<{ updated: IExternalDb; changes: LogChange[] }>(
+    ({ updated, changes }) => changes.length ? {
+      companyId: String(updated.companyId),
+      category: 'data_sources',
+      actionCode: `data_source.tables.${action}`,
+      result: 'success',
+      actor: actorId ? { type: 'user', id: actorId } : { type: 'system' },
+      entity: { type: 'data_source', id: externalDbId, label: updated.name },
+      context: {
+        dataSource: { type: 'data_source', id: externalDbId, label: updated.name },
+        ...(changes.length === 1 && changes[0].entity?.id ? {
+          table: changes[0].entity.label ?? changes[0].entity.id,
+        } : {}),
+      },
+      bulk: action === 'upserted' && changes.length > 1,
+      changes,
+    } : null,
+    async session => {
+      const previous: IExternalDb | null = await ExternalDb.findById(oid(externalDbId)).session(session).exec();
+      assertOrThrow(previous, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+      const oldTables = new Map(previous.tables.map(table => [table.name, tableAuditFields(table)]));
+      const updated = await mutate(session, previous);
+      const newTables = new Map(updated.tables.map(table => [table.name, tableAuditFields(table)]));
+      const changes: LogChange[] = [];
+      for (const name of new Set(tableNames)) {
+        const before = oldTables.get(name);
+        const after = newTables.get(name);
+        if (isDeepStrictEqual(before, after)) continue;
+        changes.push({
+          id: name,
+          entity: { type: 'data_source_table', id: name, label: newTables.get(name)?.alias ?? oldTables.get(name)?.alias ?? name },
+          field: 'configuration',
+          ...(before ? { before } : {}), ...(after ? { after } : {}),
+        });
+      }
+      return { updated, changes };
+    }
+  );
+  return updated;
+}
+
 // Crear tabla
 export const addTableToExternalDb = async (
   externalDbId: string,
   table: TableCreate,
-  session?: mongoose.ClientSession
-) => {
+  session?: mongoose.ClientSession,
+  actorId?: string
+): Promise<IExternalDb> => {
+  if (!session) return withTableAudit(externalDbId, 'created', [table.name], actorId,
+    active => addTableToExternalDb(externalDbId, table, active));
   const query = ExternalDb.findById(oid(externalDbId)).select('typeOfOrigin');
   if (session) query.session(session);
   const db = await query.exec();
@@ -241,12 +332,17 @@ export const addTableToExternalDb = async (
 export const updateTableToExternalDb = async (
   externalDbId: string,
   tableName: string,
-  updates: TableUpdate
-) => {
+  updates: TableUpdate,
+  actorId?: string,
+  session?: mongoose.ClientSession
+): Promise<IExternalDb> => {
+  if (!session) return withTableAudit(externalDbId, 'updated', [tableName], actorId,
+    active => updateTableToExternalDb(externalDbId, tableName, updates, actorId, active));
   // Si el payload incluye cambios en params, validar uniqueKey
   if (updates.params) {
-    const db = await getExternalDbOrThrow(externalDbId);
-    const origin = db.typeOfOrigin;
+    const db = await ExternalDb.findById(oid(externalDbId)).session(session).exec();
+    assertOrThrow(db, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+    const origin = normalizeTypeOfOrigin(db.typeOfOrigin) as TypeOfOrigin | undefined;
     if (origin && getOriginHandler(origin).imports?.some(route => route.storageTable === tableName)) {
       const definition = defaultTablesByExternalDb[TypeOfOriginEnum[origin]]?.find(candidate => candidate.table === tableName);
       assertOrThrow(definition, 400, getServerTexts().ERR_TABLE_NOT_FOUND(tableName));
@@ -263,33 +359,30 @@ export const updateTableToExternalDb = async (
     }
   }
 
-  return atomicTableUpdate(externalDbId, { 'tables.name': tableName }, { $set: set });
+  return atomicTableUpdate(externalDbId, { 'tables.name': tableName }, { $set: set }, session);
 };
 
 // Eliminar tabla
-export const removeTableFromExternalDb = async (externalDbId: string, tableName: string) => {
-  return atomicTableUpdate(
+export const removeTableFromExternalDb = (externalDbId: string, tableName: string, actorId?: string) =>
+  withTableAudit(externalDbId, 'deleted', [tableName], actorId, session => atomicTableUpdate(
     externalDbId,
     { 'tables.name': tableName },
-    { $pull: { tables: { name: tableName } } }
-  );
-};
+    { $pull: { tables: { name: tableName } } },
+    session
+  ));
 
-// Upsert incremental por lote: crea o actualiza (por `name`) solo las tablas
-// recibidas, sin tocar el resto del array `tables`. Reutiliza las mismas
-// operaciones atómicas por tabla que usan add/updateTableToExternalDb.
-export const upsertTablesBatch = async (externalDbId: string, tables: TableCreate[]) => {
-  const db = await getExternalDbOrThrow(externalDbId);
-  const existingNames = new Set(db.tables.map(table => table.name));
-
-  let updated: IExternalDb | null = null;
-  for (const table of tables) {
-    updated = existingNames.has(table.name)
-      ? await updateTableToExternalDb(externalDbId, table.name, table)
-      : await addTableToExternalDb(externalDbId, table);
-  }
-
-  return updated;
+// Cambiar solo las tablas del lote y registrar la operacion en la misma transaccion.
+export const upsertTablesBatch = (externalDbId: string, tables: TableCreate[], actorId?: string) => {
+  if (!tables.length) return Promise.resolve(null);
+  return withTableAudit(externalDbId, 'upserted', tables.map(table => table.name), actorId, async (session, previous) => {
+    let updated = previous;
+    for (const table of tables) {
+      updated = updated.tables.some(current => current.name === table.name)
+        ? await updateTableToExternalDb(externalDbId, table.name, table, actorId, session)
+        : await addTableToExternalDb(externalDbId, table, session);
+    }
+    return updated;
+  });
 };
 
 // Crear base externa con tablas en una sola operación atómica
@@ -302,72 +395,65 @@ export const createExternalDbWithTables = async (
   // enrutar a la BD correcta del tenant desde el primer momento.
   const payloadWithOwner = { ...configuration, companyId: oid(companyId) };
 
-  const session = await mongoose.startSession();
   const t = getServerTexts();
-  assertOrThrow(session, 503, t.ERR_SESSION_FAILED);
+  const persistedDb = await runWithCompanyLogs(async (session, addEvent) => {
+    // Paso 1: Crear la base externa sin tablas (con companyId)
+    const newDb = await createExternalDb(payloadWithOwner, requestedBy, { session, addEvent });
+    assertOrThrow(newDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
 
-  try {
-    const persistedDb = await session.withTransaction(async () => {
-      // Paso 1: Crear la base externa sin tablas (con companyId)
-      const newDb = await createExternalDb(payloadWithOwner, session);
-      assertOrThrow(newDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
+    const dbId = String(newDb._id);
 
-      const dbId = String(newDb._id);
-
-      // Paso 2: Agregar cada tabla usando el método existente
-      if (tables && tables.length > 0) {
-        for (const table of tables) {
-          await addTableToExternalDb(dbId, table, session);
-        }
+    // Paso 2: Agregar cada tabla usando el método existente
+    if (tables && tables.length > 0) {
+      for (const table of tables) {
+        await addTableToExternalDb(dbId, table, session);
       }
+    }
 
-      // Paso 3: Asociar a la compañía
-      await Company.findByIdAndUpdate(
-        companyId,
-        { $addToSet: { externalDbs: newDb._id } },
-        { session }
-      ).exec();
-
-      // Obtener el documento final
-      const createdDb: IExternalDb | null = await ExternalDb.findById(newDb._id).session(session).exec();
-      assertOrThrow(createdDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
-      return createdDb;
-    });
-
-    const syncRun = await createSyncRun({
-      externalDbId: String(persistedDb._id),
+    // Paso 3: Asociar a la compañía
+    await Company.findByIdAndUpdate(
       companyId,
-      tableNames: persistedDb.tables.map(table => table.name),
-      trigger: 'initial',
-      ...(requestedBy ? { requestedBy } : {}),
-    });
+      { $addToSet: { externalDbs: newDb._id } },
+      { session }
+    ).exec();
 
-    void syncSingleDB(persistedDb, {
-      runId: syncRun.id,
-      companyId,
-      trigger: 'initial',
-      ...(requestedBy ? { requestedBy } : {}),
-    }).catch(err => {
-      console.error(
-        `[createExternalDbWithTables] Error en sync inicial de "${persistedDb.name}":`,
-        err
-      );
-    });
+    // Obtener el documento final
+    const createdDb: IExternalDb | null = await ExternalDb.findById(newDb._id).session(session).exec();
+    assertOrThrow(createdDb, 500, t.ERR_EXTERNAL_DB_CREATE_FAILED);
+    return createdDb;
+  });
 
-    // Crear VirtualParams por defecto para las tablas que los tengan definidos.
-    autoCreateDefaultVirtualParams(persistedDb).catch(err => {
-      console.warn('[createExternalDbWithTables] Error creando VirtualParams por defecto:', err);
-    });
+  const syncRun = await createSyncRun({
+    externalDbId: String(persistedDb._id),
+    companyId,
+    tableNames: persistedDb.tables.map(table => table.name),
+    trigger: 'initial',
+    ...(requestedBy ? { requestedBy } : {}),
+  });
 
-    return {
-      ...serializeExternalDb(persistedDb),
-      status: 'syncing',
-      sync: syncRun,
-      syncRunId: syncRun.id,
-    };
-  } finally {
-    session.endSession();
-  }
+  void syncSingleDB(persistedDb, {
+    runId: syncRun.id,
+    companyId,
+    trigger: 'initial',
+    ...(requestedBy ? { requestedBy } : {}),
+  }).catch(err => {
+    console.error(
+      `[createExternalDbWithTables] Error en sync inicial de "${persistedDb.name}":`,
+      err
+    );
+  });
+
+  // Crear VirtualParams por defecto para las tablas que los tengan definidos.
+  autoCreateDefaultVirtualParams(persistedDb).catch(err => {
+    console.warn('[createExternalDbWithTables] Error creando VirtualParams por defecto:', err);
+  });
+
+  return {
+    ...serializeExternalDb(persistedDb),
+    status: 'syncing',
+    sync: syncRun,
+    syncRunId: syncRun.id,
+  };
 };
 
 // ── Auto-creación de VirtualParams por defecto ────────────────────────────────

@@ -11,7 +11,9 @@ import { type companySchemas } from '../schemas/company.js';
 
 export const getCompanyById = asyncHandler(async (req: Request, res: Response) => {
   getValidated<typeof companySchemas.byId>(req);
-  res.json(await companyService.getCompanyById(getAuthorizedCompanyId(res)));
+  const companyId = getAuthorizedCompanyId(res);
+  const company = await companyService.getCompanyById(companyId);
+  res.json(company);
 });
 
 export const createCompany = asyncHandler(async (req: Request, res: Response) => {
@@ -35,12 +37,21 @@ export const getCompaniesByIds = asyncHandler(async (req: Request, res: Response
 export const updateCompany = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof companySchemas.update>(req);
   // Solo el nombre es editable: la identidad, el tenant (dataDbName) y las relaciones no se tocan.
-  res.json(await companyService.updateCompany(getAuthorizedCompanyId(res), { name: body.name }));
+  res.json(await companyService.updateCompany(
+    getAuthorizedCompanyId(res),
+    { name: body.name },
+    getRequestSession(req).user.id
+  ));
 });
 
 export const updateCompanyProfile = asyncHandler(async (req: Request, res: Response) => {
   const { params, body } = getValidated<typeof companySchemas.updateProfile>(req);
-  res.json(await companyService.updateCompanyProfile(params.id, body, res.locals?.lang));
+  res.json(await companyService.updateCompanyProfile(
+    params.id,
+    body,
+    getRequestSession(req).user.id,
+    res.locals?.lang
+  ));
 });
 
 export const deleteCompany = asyncHandler(async (req: Request, res: Response) => {

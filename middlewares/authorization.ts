@@ -27,6 +27,21 @@ export type AuthorizationTargetResolver = (
   req: Request
 ) => Promise<CompanyAuthorizationTarget | null>;
 
+async function authorizeCompanyRequest(
+  req: Request,
+  res: Response,
+  target: CompanyAuthorizationTarget,
+  requirement: Parameters<typeof companyAuthorizationFacade.authorize>[0]['requirement'],
+  actorId: string
+) {
+  return companyAuthorizationFacade.authorize({
+    actorId,
+    target,
+    requirement,
+    lang: res.locals?.lang,
+  });
+}
+
 const value = (input: unknown) =>
   typeof input === 'string' && input.length > 0 ? input : undefined;
 
@@ -152,12 +167,13 @@ export function requireCompanyPermission(
     assertOrThrow(session, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
     const target = await resolveTarget(req);
     assertOrThrow(target, 400, getServerTexts(res.locals?.lang).AUTHORIZATION_INVALID_INPUT);
-    res.locals.authorizedCompany = await companyAuthorizationFacade.authorize({
-      actorId: session.user.id,
+    res.locals.authorizedCompany = await authorizeCompanyRequest(
+      req,
+      res,
       target,
-      requirement: { kind: 'one', permission: { resource, action } },
-      lang: res.locals?.lang,
-    });
+      { kind: 'one', permission: { resource, action } },
+      session.user.id
+    );
     next();
   });
 }
@@ -171,15 +187,16 @@ export function requireAnyCompanyPermission(
     assertOrThrow(session, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
     const target = await resolveTarget(req);
     assertOrThrow(target, 400, getServerTexts(res.locals?.lang).AUTHORIZATION_INVALID_INPUT);
-    res.locals.authorizedCompany = await companyAuthorizationFacade.authorize({
-      actorId: session.user.id,
+    res.locals.authorizedCompany = await authorizeCompanyRequest(
+      req,
+      res,
       target,
-      requirement: {
+      {
         kind: 'anyOf',
         permissions: nonEmptyPermissions(permissions, res.locals?.lang),
       },
-      lang: res.locals?.lang,
-    });
+      session.user.id
+    );
     next();
   });
 }
@@ -193,15 +210,16 @@ export function requireAllCompanyPermissions(
     assertOrThrow(session, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
     const target = await resolveTarget(req);
     assertOrThrow(target, 400, getServerTexts(res.locals?.lang).AUTHORIZATION_INVALID_INPUT);
-    res.locals.authorizedCompany = await companyAuthorizationFacade.authorize({
-      actorId: session.user.id,
+    res.locals.authorizedCompany = await authorizeCompanyRequest(
+      req,
+      res,
       target,
-      requirement: {
+      {
         kind: 'allOf',
         permissions: nonEmptyPermissions(permissions, res.locals?.lang),
       },
-      lang: res.locals?.lang,
-    });
+      session.user.id
+    );
     next();
   });
 }

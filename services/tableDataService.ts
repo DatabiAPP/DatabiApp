@@ -4,7 +4,7 @@ import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
-import { getVirtualParamsByTable, resolveTenantModel } from './virtualParamService.js';
+import { getRecordNameField, getVirtualParamsByTable, resolveTenantModel } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
 import {
@@ -33,6 +33,51 @@ import { getServerTexts } from '../i18n/index.js';
 
 export interface TableDataQuery extends ITableDataRequest {
   filters?: Record<string, unknown>;
+}
+
+export async function getDataRecordReadTarget(
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  lang?: string
+) {
+  const { externalDb, table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+  const key = table.params?.find(param => param.isKey);
+  assertOrThrow(key, 400, getServerTexts(lang).VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
+  const aliases = getTableAliasEntry(resolveOriginKey(String(externalDb.typeOfOrigin)), table.name, lang);
+  const nameField = getRecordNameField(table, aliases?.fields, aliases?.paramAliases);
+  const row = await dataModel.findOne({ [key.name]: rowKey })
+    .select(nameField ? { [nameField]: 1 } : { _id: 1 })
+    .lean()
+    .exec();
+  assertOrThrow(row, 404, getServerTexts(lang).VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+  const label = nameField && typeof row[nameField] === 'string' ? row[nameField].trim() : '';
+  return {
+    companyId: String(externalDb.companyId),
+    entity: { type: 'data_record', id: rowKey, ...(label ? { label } : {}) },
+    context: {
+      dataSource: { type: 'data_source', id: externalDbId, label: externalDb.name },
+      table: aliases?.alias ?? table.name,
+    },
+  };
+}
+
+export async function getDataTableExportTarget(
+  externalDbId: string,
+  tableName: string,
+  lang?: string
+) {
+  const { externalDb, table } = await resolveTenantModel(externalDbId, tableName, lang);
+  const aliases = getTableAliasEntry(resolveOriginKey(String(externalDb.typeOfOrigin)), table.name, lang);
+  const tableLabel = aliases?.alias ?? table.name;
+  return {
+    companyId: String(externalDb.companyId),
+    entity: { type: 'data_source_table', id: table.name, label: tableLabel },
+    context: {
+      dataSource: { type: 'data_source', id: externalDbId, label: externalDb.name },
+      table: tableLabel,
+    },
+  };
 }
 
 export async function getParamSuggestions(

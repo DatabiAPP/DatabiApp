@@ -1,6 +1,9 @@
 import mongoose from 'mongoose';
+import { isDeepStrictEqual } from 'node:util';
 import ExcelJS from 'exceljs';
 import type {
+  LogActor,
+  LogChange,
   VirtualParam,
   VirtualParameterType,
   ITable,
@@ -52,11 +55,139 @@ import {
   getCalculatedLogicalRules,
   getSharedLogicalRuleParams,
 } from '../utils/logicalRuleMetadata.js';
+import { recordCompanyLog, runWithCompanyLogs, withCompanyLog } from './logService.js';
+import type { CompanyLogInput } from './logService.js';
+import { withCompanyLogAfterCommit } from './logService.js';
+import { isResourceNameLabel } from '../utils/logSafety.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
 const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
 const CONSOLIDATED_CUSTOMER_PARAMETER_TYPE = 'text';
 const CUSTOMER_TABLE_NAME_NORMALIZED = CUSTOMER_TABLE_NAME.toLowerCase();
+
+export interface VirtualParamAuditContext {
+  actorId?: string;
+  correlationId?: string;
+  lang?: string;
+  suppressLog?: boolean;
+}
+
+const VIRTUAL_PARAM_AUDIT_FIELDS = [
+  ['name', 'name'],
+  ['parameterType', 'type'],
+  ['populationMethod', 'populationMethod'],
+  ['syncMethod', 'syncMethod'],
+  ['categories', 'categories'],
+  ['discreteCount', 'discreteCount'],
+  ['defaultValue', 'defaultValue'],
+  ['expression', 'expression'],
+  ['status', 'status'],
+] as const;
+
+function virtualParamChanges(
+  before: Partial<VirtualParam> | null,
+  after: Partial<VirtualParam> | null
+): LogChange[] {
+  const beforeRecord = before as unknown as Record<string, unknown> | null;
+  const afterRecord = after as unknown as Record<string, unknown> | null;
+  return VIRTUAL_PARAM_AUDIT_FIELDS.flatMap(([source, field]) => {
+    const hasBefore = Boolean(
+      beforeRecord && source in beforeRecord && beforeRecord[source] !== undefined
+    );
+    const hasAfter = Boolean(
+      afterRecord && source in afterRecord && afterRecord[source] !== undefined
+    );
+    const beforeValue = hasBefore ? beforeRecord![source] : undefined;
+    const afterValue = hasAfter ? afterRecord![source] : undefined;
+    if (!hasBefore && !hasAfter) return [];
+    if (hasBefore && hasAfter && isDeepStrictEqual(beforeValue, afterValue)) return [];
+    return [
+      {
+        id: field,
+        field,
+        ...(hasBefore ? { before: beforeValue } : {}),
+        ...(hasAfter ? { after: afterValue } : {}),
+      },
+    ];
+  });
+}
+
+async function getDataImportAuditInput(
+  externalDbId: string,
+  tableName: string,
+  context: VirtualParamAuditContext = {}
+): Promise<CompanyLogInput & { category: 'data' }> {
+  const externalDb = await ExternalDb.findById(externalDbId)
+    .select('companyId name typeOfOrigin')
+    .lean<{ companyId?: unknown; name?: string; typeOfOrigin?: string } | null>()
+    .exec();
+  assertOrThrow(externalDb?.companyId, 500, getServerTexts(context.lang).ERR_COMPANY_NOT_FOUND);
+  const alias = getTableAliasEntry(
+    resolveOriginKey(String(externalDb.typeOfOrigin)),
+    tableName,
+    context.lang
+  );
+  return {
+    companyId: String(externalDb.companyId),
+    category: 'data',
+    actionCode: 'data_record.imported',
+    result: 'success',
+    actor: context.actorId
+      ? { type: 'user', id: context.actorId }
+      : { type: 'system' },
+    correlationId: context.correlationId,
+    entity: { type: 'data_record' },
+    context: {
+      dataSource: {
+        type: 'data_source',
+        id: externalDbId,
+        ...(externalDb.name ? { label: externalDb.name } : {}),
+      },
+      table: alias?.alias ?? tableName,
+    },
+    logWithoutChanges: true,
+  };
+}
+
+async function withVirtualParamAudit<T extends Pick<VirtualParam, 'id' | 'externalDbId' | 'tableName' | 'name'>>(
+  externalDbId: string,
+  action: 'created' | 'updated' | 'deleted',
+  context: VirtualParamAuditContext,
+  mutate: (session: mongoose.ClientSession) => Promise<T>,
+  changes: (result: T) => LogChange[]
+): Promise<T> {
+  if (context.suppressLog) return runWithCompanyLogs(mutate);
+  const externalDb = await ExternalDb.findById(externalDbId)
+    .select('companyId name')
+    .lean<{ companyId?: unknown; name?: string } | null>()
+    .exec();
+  assertOrThrow(externalDb?.companyId, 500, getServerTexts().ERR_COMPANY_NOT_FOUND);
+  const actor: LogActor = context.actorId
+    ? { type: 'user', id: context.actorId }
+    : { type: 'system' };
+  return withCompanyLogAfterCommit(result => {
+    const changesForResult = changes(result);
+    if (!changesForResult.length) return null;
+    return {
+      companyId: String(externalDb.companyId),
+      category: 'parameters',
+      actionCode: `virtual_parameter.${action}`,
+      result: 'success',
+      actor,
+      correlationId: context.correlationId,
+      entity: { type: 'virtual_parameter', id: result.id, label: result.name },
+      context: {
+        dataSource: {
+          type: 'data_source',
+          id: externalDbId,
+          ...(externalDb.name ? { label: externalDb.name } : {}),
+        },
+        table: result.tableName,
+      },
+      changes: changesForResult,
+    };
+  }, mutate);
+}
 
 function getDefaultParamsWithCustomerConsolidation(
   defaultParams: Array<Partial<VirtualParam>>,
@@ -145,6 +276,188 @@ function getEffectiveDefaultParams(
       },
     ];
   });
+}
+
+interface ImportedParameterValue {
+  rowKey: unknown;
+  sourceRow: number;
+  parameterId: string;
+  parameterName: string;
+  value: unknown;
+}
+
+interface PreparedImportedParameterValues {
+  operations: Parameters<mongoose.Model<Record<string, unknown>>['bulkWrite']>[0];
+  changes: Array<LogChange & { groupId: string }>;
+  resourceCount: number;
+}
+
+interface ImportedParameterFailure {
+  name: string;
+  message: string;
+}
+
+function rejectedImportedParameterChange(
+  parameterId: string,
+  parameterName: string,
+  sourceRow: number | 'file',
+  index: number,
+  parameterAliases?: Record<string, string>
+): LogChange & { groupId: string } {
+  return {
+    id: `rejected:${index}`,
+    groupId: sourceRow === 'file' ? 'excel-file' : `excel-row:${sourceRow}`,
+    entity: { type: 'virtual_parameter_value', id: parameterId },
+    field: 'value',
+    label: getAliasForColumnName(parameterAliases, parameterName) ?? parameterName,
+    outcome: 'rejected',
+  };
+}
+
+function rejectedAttemptedChange(
+  change: LogChange & { groupId: string },
+  index: number
+): LogChange & { groupId: string } {
+  return {
+    id: `rejected:${index}`,
+    groupId: change.groupId,
+    ...(change.entity ? {
+      entity: {
+        type: change.entity.type,
+        ...(change.entity.id ? { id: change.entity.id } : {}),
+      },
+    } : {}),
+    field: change.field,
+    ...(change.label ? { label: change.label } : {}),
+    outcome: 'rejected',
+  };
+}
+
+const failedBulkImportChanges = new WeakMap<object, readonly (LogChange & { groupId?: string })[]>();
+
+function importKey(value: unknown): string {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toHexString' in value &&
+    typeof value.toHexString === 'function'
+  ) {
+    return `objectId:${value.toHexString()}`;
+  }
+  return `${typeof value}:${JSON.stringify(value) ?? String(value)}`;
+}
+
+export function getRecordNameField(
+  table: ITable,
+  fieldAliases?: Record<string, string>,
+  parameterAliases?: Record<string, string>
+) {
+  return table.params?.find(param => {
+    if (param.isKey) return false;
+    const configuredLabel = param.alias ?? fieldAliases?.[param.name] ?? parameterAliases?.[param.name];
+    return isResourceNameLabel(configuredLabel ?? param.name);
+  })?.name;
+}
+
+function recordName(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+async function prepareImportedParameterValues(
+  dataModel: mongoose.Model<Record<string, unknown>>,
+  uniqueKeyName: string,
+  updates: ImportedParameterValue[],
+  displayNameField?: string,
+  parameterAliases?: Record<string, string>
+): Promise<PreparedImportedParameterValues> {
+  const deduplicated = new Map<string, ImportedParameterValue>();
+  for (const update of updates) {
+    deduplicated.set(JSON.stringify([importKey(update.rowKey), update.parameterName]), update);
+  }
+  const effectiveUpdates = [...deduplicated.values()];
+  const updatedRecordNames = new Map<string, unknown>();
+  if (displayNameField) {
+    for (const update of effectiveUpdates) {
+      if (update.parameterName === displayNameField) {
+        updatedRecordNames.set(importKey(update.rowKey), update.value);
+      }
+    }
+  }
+  const projection = Object.fromEntries(
+    [uniqueKeyName, ...(displayNameField ? [displayNameField] : []),
+      ...new Set(effectiveUpdates.map(update => update.parameterName))].map(field => [
+      field,
+      1,
+    ])
+  );
+  const rows = new Map<string, Record<string, unknown>>();
+  const uniqueKeys = [
+    ...new Map(effectiveUpdates.map(update => [importKey(update.rowKey), update.rowKey])).values(),
+  ];
+  for (let index = 0; index < uniqueKeys.length; index += 500) {
+    const keys = uniqueKeys.slice(index, index + 500);
+    const batch = await dataModel.collection
+      .find({ [uniqueKeyName]: { $in: keys } }, { projection: { _id: 0, ...projection } })
+      .toArray();
+    for (const row of batch)
+      rows.set(importKey(row[uniqueKeyName]), row as Record<string, unknown>);
+  }
+
+  const operations: PreparedImportedParameterValues['operations'] = [];
+  const changes: Array<LogChange & { groupId: string }> = [];
+  const changedRows = new Set<string>();
+  for (const update of effectiveUpdates) {
+    const row = rows.get(importKey(update.rowKey));
+    if (!row) continue;
+    const hasBefore = Object.prototype.hasOwnProperty.call(row, update.parameterName);
+    const before = hasBefore ? row[update.parameterName] : undefined;
+    if (hasBefore && isDeepStrictEqual(before, update.value)) continue;
+    const filter: Record<string, unknown> = {
+      [uniqueKeyName]: update.rowKey,
+      [update.parameterName]: hasBefore ? { $eq: before } : { $exists: false },
+    };
+    operations.push({
+      updateOne: {
+        filter,
+        update: { $set: { [update.parameterName]: update.value } },
+        upsert: false,
+      },
+    });
+    changedRows.add(importKey(update.rowKey));
+    const rowKey = importKey(update.rowKey);
+    const rowName = displayNameField && updatedRecordNames.has(rowKey)
+      ? updatedRecordNames.get(rowKey)
+      : displayNameField ? row[displayNameField] : undefined;
+    const resourceLabel = recordName(rowName);
+    changes.push({
+      id: `${update.parameterId}:${changes.length}`,
+      groupId: `excel-row:${update.sourceRow}`,
+      entity: {
+        type: 'virtual_parameter_value',
+        id: update.parameterId,
+        ...(resourceLabel ? { label: resourceLabel } : {}),
+      },
+      field: 'value',
+      label: getAliasForColumnName(parameterAliases, update.parameterName) ?? update.parameterName,
+      ...(hasBefore ? { before } : {}),
+      after: update.value,
+    });
+  }
+
+  return { operations, changes, resourceCount: changedRows.size };
+}
+
+async function applyImportedParameterValues(
+  dataModel: mongoose.Model<Record<string, unknown>>,
+  session: mongoose.ClientSession,
+  prepared: PreparedImportedParameterValues
+): Promise<LogChange[]> {
+  if (!prepared.operations.length) return prepared.changes;
+  const result = await dataModel.bulkWrite(prepared.operations, { strict: false, session });
+  if (result.matchedCount !== prepared.operations.length) {
+    throw new AppError(getServerTexts().VIRTUALPARAM_EXCEL_CONCURRENT_CHANGE, 409);
+  }
+  return prepared.changes;
 }
 
 interface TenantModelContext {
@@ -251,7 +564,8 @@ async function invalidateTenantCache(
  */
 export const createVirtualParam = async (
   payload: Partial<VirtualParam>,
-  lang?: string
+  lang?: string,
+  auditContext?: VirtualParamAuditContext
 ): Promise<VirtualParam> => {
   const t = getServerTexts(lang);
 
@@ -284,39 +598,48 @@ export const createVirtualParam = async (
       ...safeUpdates
     } = payload;
 
-    const reusedParam = await VirtualParamModel.findByIdAndUpdate(
-      existing._id,
-      { ...safeUpdates, status: 'configuring', errorMessage: undefined },
-      { new: true }
-    ).exec();
+    const reusedParam = await withVirtualParamAudit(
+      String(payload.externalDbId),
+      'updated',
+      auditContext ?? {},
+      async session => {
+        const updated = await VirtualParamModel.findByIdAndUpdate(
+          existing._id,
+          { ...safeUpdates, status: 'configuring', errorMessage: undefined },
+          { new: true, session }
+        ).exec();
+        assertOrThrow(updated, 404, t.VIRTUALPARAM_NOT_FOUND);
+        return updated;
+      },
+      updated => virtualParamChanges(existing, updated)
+    );
 
     await invalidateTenantCache(String(payload.externalDbId), payload.tableName as string, lang);
-    return reusedParam!;
+    return reusedParam;
   }
 
-  const session = await mongoose.startSession();
-  let createdParam: VirtualParam | undefined;
-
-  try {
-    await session.withTransaction(async () => {
+  const createdParam = await withVirtualParamAudit(
+    String(payload.externalDbId),
+    'created',
+    auditContext ?? {},
+    async session => {
       const [virtualParam] = await VirtualParamModel.create(
         [{ ...payload, status: 'configuring' }],
         { session }
       );
-      createdParam = virtualParam;
 
       await ExternalDb.updateOne(
         { _id: payload.externalDbId, 'tables.name': payload.tableName },
         { $push: { 'tables.$.virtualParamIds': virtualParam._id } },
         { session }
       );
-    });
-  } finally {
-    await session.endSession();
-  }
+      return virtualParam;
+    },
+    virtualParam => virtualParamChanges(null, virtualParam)
+  );
 
   await invalidateTenantCache(String(payload.externalDbId), payload.tableName as string, lang);
-  return createdParam!;
+  return createdParam;
 };
 
 /**
@@ -432,7 +755,8 @@ export const getVirtualParamsByDbs = async (externalDbIds: string[]) => {
 export const updateVirtualParam = async (
   id: string,
   updates: Partial<VirtualParam>,
-  lang?: string
+  lang?: string,
+  auditContext?: VirtualParamAuditContext
 ) => {
   const t = getServerTexts(lang);
 
@@ -477,10 +801,20 @@ export const updateVirtualParam = async (
       );
     }
 
-    const updatedParam = await VirtualParamModel.findByIdAndUpdate(id, filteredUpdates, {
-      new: true,
-    }).exec();
-    assertOrThrow(updatedParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+    const updatedParam = await withVirtualParamAudit(
+      String(currentParam.externalDbId),
+      'updated',
+      auditContext ?? {},
+      async session => {
+        const updated = await VirtualParamModel.findByIdAndUpdate(id, filteredUpdates, {
+          new: true,
+          session,
+        }).exec();
+        assertOrThrow(updated, 404, t.VIRTUALPARAM_NOT_FOUND);
+        return updated;
+      },
+      updated => virtualParamChanges(currentParam, updated)
+    );
     return updatedParam;
   }
 
@@ -495,10 +829,20 @@ export const updateVirtualParam = async (
     );
   }
 
-  const updatedParam = await VirtualParamModel.findByIdAndUpdate(id, safeUpdates, {
-    new: true,
-  }).exec();
-  assertOrThrow(updatedParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  const updatedParam = await withVirtualParamAudit(
+    String(currentParam.externalDbId),
+    'updated',
+    auditContext ?? {},
+    async session => {
+      const updated = await VirtualParamModel.findByIdAndUpdate(id, safeUpdates, {
+        new: true,
+        session,
+      }).exec();
+      assertOrThrow(updated, 404, t.VIRTUALPARAM_NOT_FOUND);
+      return updated;
+    },
+    updated => virtualParamChanges(currentParam, updated)
+  );
 
   await invalidateTenantCache(String(updatedParam!.externalDbId), updatedParam!.tableName, lang);
   return updatedParam;
@@ -510,25 +854,31 @@ export const updateVirtualParam = async (
  * 2. $unset de la columna física en la colección del tenant (best-effort, otra conexión).
  * 3. Invalida el cache del esquema dinámico.
  */
-export const deleteVirtualParam = async (id: string, lang?: string) => {
+export const deleteVirtualParam = async (
+  id: string,
+  lang?: string,
+  auditContext?: VirtualParamAuditContext
+) => {
   const t = getServerTexts(lang);
 
   const virtualParam = await VirtualParamModel.findById(id).exec();
   assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
 
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(async () => {
+  const deletedParam = await withVirtualParamAudit(
+    String(virtualParam.externalDbId),
+    'deleted',
+    auditContext ?? {},
+    async session => {
       await VirtualParamModel.deleteOne({ _id: virtualParam!._id }, { session });
       await ExternalDb.updateOne(
         { _id: virtualParam!.externalDbId, 'tables.name': virtualParam!.tableName },
         { $pull: { 'tables.$.virtualParamIds': virtualParam!._id } },
         { session }
       );
-    });
-  } finally {
-    await session.endSession();
-  }
+      return virtualParam;
+    },
+    () => virtualParamChanges(virtualParam, null)
+  );
 
   // Remover la columna física en la BD del tenant (conexión distinta, sin transacción cruzada).
   try {
@@ -546,7 +896,7 @@ export const deleteVirtualParam = async (id: string, lang?: string) => {
     );
   }
 
-  return virtualParam;
+  return deletedParam;
 };
 
 /**
@@ -613,7 +963,8 @@ export const generateParameterTemplate = async (
     const rowData: Record<string, unknown> = {};
     for (const col of tableColumns) {
       const value = row[col.key];
-      rowData[col.key] = getTableValueAlias(aliasEntry?.valueAliases?.[col.key], value) ?? value ?? '';
+      rowData[col.key] =
+        getTableValueAlias(aliasEntry?.valueAliases?.[col.key], value) ?? value ?? '';
     }
     for (const col of paramCols) {
       if (parameterType === 'geolocation') {
@@ -639,13 +990,14 @@ export const generateParameterTemplate = async (
 export const startExcelUpload = async (
   virtualParamId: string,
   excelBuffer: ExcelJS.Buffer,
-  lang?: string
+  lang?: string,
+  auditContext?: VirtualParamAuditContext
 ): Promise<VirtualParam> => {
   const t = getServerTexts(lang);
   const virtualParam = await VirtualParamModel.findById(virtualParamId).exec();
   assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
 
-  return processExcelUpload(virtualParamId, excelBuffer, lang);
+  return processExcelUpload(virtualParamId, excelBuffer, lang, auditContext);
 };
 
 /**
@@ -655,13 +1007,24 @@ export const startExcelUpload = async (
 async function processExcelUpload(
   virtualParamId: string,
   excelBuffer: ExcelJS.Buffer,
-  lang?: string
+  lang?: string,
+  auditContext?: VirtualParamAuditContext
 ): Promise<VirtualParam> {
   const t = getServerTexts(lang);
 
+  let write: () => Promise<VirtualParam>;
+  let auditInput: (CompanyLogInput & { category: 'data' }) | undefined;
+  const rejectedChanges: Array<LogChange & { groupId: string }> = [];
+  let attemptedChanges: Array<LogChange & { groupId: string }> = [];
   try {
     const virtualParam = await VirtualParamModel.findById(virtualParamId).exec();
     assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+    auditInput = await getDataImportAuditInput(
+      String(virtualParam.externalDbId),
+      virtualParam.tableName,
+      auditContext
+    );
+    const auditForUpload = auditInput;
 
     const { externalDb, table, dataModel, tenantConn, registry, collectionName } =
       await resolveTenantModel(String(virtualParam!.externalDbId), virtualParam!.tableName, lang);
@@ -672,6 +1035,7 @@ async function processExcelUpload(
 
     const origin = resolveOriginKey(String(externalDb.typeOfOrigin));
     const aliasEntry = getTableAliasEntry(origin, virtualParam!.tableName, lang);
+    const displayNameField = getRecordNameField(table, aliasEntry?.fields, aliasEntry?.paramAliases);
 
     // Parsear el Excel.
     const workbook = await loadWorkbookFromBuffer(excelBuffer);
@@ -690,7 +1054,7 @@ async function processExcelUpload(
     );
 
     // Construir operaciones bulkWrite validando cada valor.
-    const operations: Parameters<typeof dataModel.bulkWrite>[0] = [];
+    const updates: ImportedParameterValue[] = [];
     const invalidRows: number[] = [];
 
     const columnIndex = getColumnIndexByAliasOrName(
@@ -698,6 +1062,15 @@ async function processExcelUpload(
       virtualParam!.name,
       aliasEntry?.paramAliases
     );
+    if (columnIndex === undefined) {
+      rejectedChanges.push(rejectedImportedParameterChange(
+        String(virtualParam!._id),
+        virtualParam!.name,
+        'file',
+        rejectedChanges.length,
+        aliasEntry?.paramAliases
+      ));
+    }
     assertOrThrow(
       columnIndex !== undefined,
       400,
@@ -722,21 +1095,23 @@ async function processExcelUpload(
         const districtId = parseInt(codeStr, 10);
         if (isNaN(districtId)) {
           invalidRows.push(rowNumber);
+          rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam!._id), virtualParam!.name, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
           return;
         }
 
         const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
         if (!geoRef) {
           invalidRows.push(rowNumber);
+          rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam!._id), virtualParam!.name, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
           return;
         }
 
-        operations.push({
-          updateOne: {
-            filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
-            update: { $set: { [virtualParam!.name]: geoRef } },
-            upsert: false,
-          },
+        updates.push({
+          rowKey: uniqueKeyValue,
+          sourceRow: rowNumber,
+          parameterId: String(virtualParam!._id),
+          parameterName: virtualParam!.name,
+          value: geoRef,
         });
       });
     } else {
@@ -765,15 +1140,16 @@ async function processExcelUpload(
           )
         ) {
           invalidRows.push(rowNumber);
+          rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam!._id), virtualParam!.name, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
           return;
         }
 
-        operations.push({
-          updateOne: {
-            filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
-            update: { $set: { [virtualParam!.name]: paramValue } },
-            upsert: false,
-          },
+        updates.push({
+          rowKey: uniqueKeyValue,
+          sourceRow: rowNumber,
+          parameterId: String(virtualParam!._id),
+          parameterName: virtualParam!.name,
+          value: paramValue,
         });
       });
     }
@@ -784,17 +1160,33 @@ async function processExcelUpload(
       throw new AppError(t.VIRTUALPARAM_EXCEL_INVALID_VALUES(sample + more), 400);
     }
 
-    assertOrThrow(operations.length > 0, 400, t.VIRTUALPARAM_EXCEL_NO_VALID_VALUES);
+    assertOrThrow(updates.length > 0, 400, t.VIRTUALPARAM_EXCEL_NO_VALID_VALUES);
 
     // strict:false para permitir escribir la columna del parámetro enriquecido, que aún
     // no forma parte de table.params y sería descartada por el esquema estricto (dejando
     // un $set vacío -> "Update document requires atomic operators").
-    await dataModel.bulkWrite(operations, { strict: false });
-
     const finalParam = await VirtualParamModel.findById(virtualParamId).exec();
-
-    registry.removeModel(tenantConn, collectionName);
-    return finalParam!;
+    const prepared = await prepareImportedParameterValues(
+      dataModel, uniqueKeyParam!.name, updates, displayNameField, aliasEntry?.paramAliases
+    );
+    attemptedChanges = prepared.changes.map(rejectedAttemptedChange);
+    write = async () => {
+      try {
+        await withCompanyLog(
+          {
+            ...auditForUpload,
+            result: 'success',
+            bulk: true,
+            logWithoutChanges: true,
+          },
+          session => applyImportedParameterValues(dataModel, session, prepared),
+          changes => [...changes, ...rejectedChanges]
+        );
+      } finally {
+        registry.removeModel(tenantConn, collectionName);
+      }
+      return finalParam!;
+    };
   } catch (err) {
     const errorMsg =
       (err as { message?: string })?.message || 'Error desconocido al procesar el Excel';
@@ -805,7 +1197,24 @@ async function processExcelUpload(
     ).exec();
     console.error(`[virtualParam] Error procesando Excel para ${virtualParamId}:`, errorMsg);
     assertOrThrow(errorParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+    if (auditInput) {
+      await recordCompanyLog({ ...auditInput, result: 'failure', bulk: true, logWithoutChanges: true, changes: rejectedChanges });
+    }
     return errorParam!;
+  }
+  try {
+    return await write();
+  } catch (error: unknown) {
+    if (auditInput) {
+      await recordCompanyLog({
+        ...auditInput,
+        result: 'failure',
+        bulk: true,
+        logWithoutChanges: true,
+        changes: [...rejectedChanges, ...attemptedChanges],
+      });
+    }
+    throw error;
   }
 }
 
@@ -862,7 +1271,9 @@ export const generateAllParamsTemplate = async (
   const aliasEntry = getTableAliasEntry(origin, tableName, lang);
 
   const geoCache = GeoDataCache.getInstance();
-  await geoCache.ensureLoaded();
+  if (templateParams.some(param => param.parameterType === 'geolocation')) {
+    await geoCache.ensureLoaded();
+  }
 
   const rows = (await dataModel.find({}).limit(TEMPLATE_ROW_LIMIT).lean().exec()) as Record<
     string,
@@ -901,7 +1312,8 @@ export const generateAllParamsTemplate = async (
     const rowData: Record<string, unknown> = {};
     for (const col of refColumns) {
       const value = row[col.key];
-      rowData[col.key] = getTableValueAlias(aliasEntry?.valueAliases?.[col.key], value) ?? value ?? '';
+      rowData[col.key] =
+        getTableValueAlias(aliasEntry?.valueAliases?.[col.key], value) ?? value ?? '';
     }
     for (const col of allColumns) {
       const dp = templateParams.find(p => p.name === col.key);
@@ -939,8 +1351,36 @@ export const processAllParamsUpload = async (
   externalDbId: string,
   tableName: string,
   excelBuffer: ExcelJS.Buffer,
-  lang?: string
+  lang?: string,
+  auditContext?: VirtualParamAuditContext
 ): Promise<AllParamsUploadResult> => {
+  const auditInput = await getDataImportAuditInput(externalDbId, tableName, auditContext);
+  try {
+    return await processAllParamsUploadInternal(
+      externalDbId,
+      tableName,
+      excelBuffer,
+      lang,
+      auditContext,
+      auditInput
+    );
+  } catch (error: unknown) {
+    const changes = error && typeof error === 'object'
+      ? failedBulkImportChanges.get(error)
+      : undefined;
+    await recordCompanyLog({ ...auditInput, result: 'failure', bulk: true, logWithoutChanges: true, changes: changes ?? [] });
+    throw error;
+  }
+};
+
+async function processAllParamsUploadInternal(
+  externalDbId: string,
+  tableName: string,
+  excelBuffer: ExcelJS.Buffer,
+  lang: string | undefined,
+  auditContext: VirtualParamAuditContext | undefined,
+  auditInput: CompanyLogInput & { category: 'data' }
+): Promise<AllParamsUploadResult> {
   const t = getServerTexts(lang);
 
   const { externalDb, table, dataModel, tenantConn, registry, collectionName } =
@@ -975,6 +1415,7 @@ export const processAllParamsUpload = async (
 
   const origin = resolveOriginKey(String(externalDb.typeOfOrigin));
   const aliasEntry = getTableAliasEntry(origin, tableName, lang);
+  const displayNameField = getRecordNameField(table, aliasEntry?.fields, aliasEntry?.paramAliases);
 
   const workbook = await loadWorkbookFromBuffer(excelBuffer);
   const worksheet = workbook.worksheets[0];
@@ -992,6 +1433,8 @@ export const processAllParamsUpload = async (
   );
 
   const result: AllParamsUploadResult = { processed: [], errors: [] };
+  const importedValues: ImportedParameterValue[] = [];
+  const rejectedChanges: Array<LogChange & { groupId: string }> = [];
 
   for (const dp of uploadParams) {
     try {
@@ -1006,13 +1449,17 @@ export const processAllParamsUpload = async (
           categories: dp.categories,
           discreteCount: dp.discreteCount,
         },
-        lang
+        lang,
+        { ...auditContext, suppressLog: true }
       );
 
-      const operations: Parameters<typeof dataModel.bulkWrite>[0] = [];
+      const parameterValues: ImportedParameterValue[] = [];
       const invalidRows: number[] = [];
 
       const colIdx = getColumnIndexByAliasOrName(worksheet, dp.name, aliasEntry?.paramAliases);
+      if (colIdx === undefined) {
+        rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam.id), dp.name!, 'file', rejectedChanges.length, aliasEntry?.paramAliases));
+      }
       assertOrThrow(colIdx !== undefined, 400, t.VIRTUALPARAM_EXCEL_COLUMN_NOT_FOUND(dp.name));
 
       if (dp.parameterType === 'geolocation') {
@@ -1032,21 +1479,23 @@ export const processAllParamsUpload = async (
           const districtId = parseInt(codeStr, 10);
           if (isNaN(districtId)) {
             invalidRows.push(rowNumber);
+              rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam.id), dp.name!, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
             return;
           }
 
           const geoRef = geoCache.resolveGeoRefByDistrictId(districtId);
           if (!geoRef) {
             invalidRows.push(rowNumber);
+              rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam.id), dp.name!, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
             return;
           }
 
-          operations.push({
-            updateOne: {
-              filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
-              update: { $set: { [dp.name!]: geoRef } },
-              upsert: false,
-            },
+          parameterValues.push({
+            rowKey: uniqueKeyValue,
+            sourceRow: rowNumber,
+            parameterId: String(virtualParam.id),
+            parameterName: dp.name!,
+            value: geoRef,
           });
         });
       } else {
@@ -1074,20 +1523,16 @@ export const processAllParamsUpload = async (
                 );
           if (!isValidValue) {
             invalidRows.push(rowNumber);
+            rejectedChanges.push(rejectedImportedParameterChange(String(virtualParam.id), dp.name!, rowNumber, rejectedChanges.length, aliasEntry?.paramAliases));
             return;
           }
 
-          operations.push({
-            updateOne: {
-              filter: { [uniqueKeyParam!.name]: uniqueKeyValue },
-              update: {
-                $set: {
-                  [dp.name!]:
-                    dp.name === CUSTOMER_COUNTRY_PARAM ? normalizedCountryValue : paramValue,
-                },
-              },
-              upsert: false,
-            },
+          parameterValues.push({
+            rowKey: uniqueKeyValue,
+            sourceRow: rowNumber,
+            parameterId: String(virtualParam.id),
+            parameterName: dp.name!,
+            value: dp.name === CUSTOMER_COUNTRY_PARAM ? normalizedCountryValue : paramValue,
           });
         });
       }
@@ -1098,9 +1543,7 @@ export const processAllParamsUpload = async (
         throw new Error(t.VIRTUALPARAM_EXCEL_INVALID_VALUES(sample + more));
       }
 
-      if (operations.length > 0) {
-        await dataModel.bulkWrite(operations, { strict: false });
-      }
+      importedValues.push(...parameterValues);
 
       // Reversión temporal: activar para pasar el parámetro exitoso a running.
       // await VirtualParamModel.findByIdAndUpdate(
@@ -1126,9 +1569,37 @@ export const processAllParamsUpload = async (
     }
   }
 
-  registry.removeModel(tenantConn, collectionName);
-  return result;
-};
+  const prepared = await prepareImportedParameterValues(
+    dataModel,
+    uniqueKeyParam!.name,
+    importedValues,
+    displayNameField,
+    aliasEntry?.paramAliases
+  );
+  try {
+    await withCompanyLog(
+      {
+        ...auditInput,
+        result: result.errors.length ? 'failure' : 'success',
+        bulk: true,
+        logWithoutChanges: true,
+      },
+      session => applyImportedParameterValues(dataModel, session, prepared),
+      changes => [...changes, ...rejectedChanges]
+    );
+    return result;
+  } catch (error: unknown) {
+    if (error && typeof error === 'object') {
+      failedBulkImportChanges.set(error, [
+        ...rejectedChanges,
+        ...prepared.changes.map(rejectedAttemptedChange),
+      ]);
+    }
+    throw error;
+  } finally {
+    registry.removeModel(tenantConn, collectionName);
+  }
+}
 
 // ── countMissingParamValues ───────────────────────────────────────────────────
 
@@ -1174,7 +1645,8 @@ export const updateRowParamValues = async (
   tableName: string,
   rowKey: string,
   values: Record<string, unknown>,
-  lang?: string
+  lang?: string,
+  audit: VirtualParamAuditContext = {}
 ): Promise<RowParamUpdateResult> => {
   const t = getServerTexts(lang);
 
@@ -1204,15 +1676,18 @@ export const updateRowParamValues = async (
     tableName,
     lang
   );
+  const displayNameField = getRecordNameField(table, aliasEntry?.fields, aliasEntry?.paramAliases);
   const paramNameByAlias = new Map(
     Object.entries(aliasEntry?.paramAliases ?? {}).map(([name, alias]) => [alias, name])
   );
 
   const existingRow = await dataModel
     .findOne({ [uniqueKeyParam.name]: rowKey })
-    .select(
-      `${countryParamName ?? CUSTOMER_COUNTRY_PARAM} ${clientTypeParamName ?? CUSTOMER_TYPE_PARAM}`
-    )
+    .select(Object.fromEntries([...new Set([
+      countryParamName ?? CUSTOMER_COUNTRY_PARAM,
+      clientTypeParamName ?? CUSTOMER_TYPE_PARAM,
+      ...(displayNameField ? [displayNameField] : []),
+    ])].map(name => [name, 1])))
     .lean()
     .exec();
   const canonicalValues = new Map<string, unknown>();
@@ -1328,12 +1803,60 @@ export const updateRowParamValues = async (
 
   assertOrThrow(result.updated.length > 0, 400, t.VIRTUALPARAM_NO_VALID_VALUES_ROW);
 
-  const updateResult = await dataModel.updateOne(
-    { [uniqueKeyParam!.name]: rowKey },
-    { $set: setOps },
-    { strict: false }
+  const companyId = String(externalDb.companyId);
+  await withCompanyLog<LogChange[]>(
+    {
+      companyId,
+      category: 'data',
+      dataDbName: tenantConn.name,
+      actionCode: 'data_record.updated',
+      result: 'success',
+      actor: audit.actorId ? { type: 'user', id: audit.actorId } : { type: 'system' },
+      correlationId: audit.correlationId,
+      context: {
+        dataSource: { type: 'data_source', id: externalDbId, label: externalDb.name },
+        table: aliasEntry?.alias ?? tableName,
+      },
+      entity: { type: 'data_record', id: rowKey },
+    },
+    async session => {
+      const previous = await dataModel
+        .findOneAndUpdate(
+          { [uniqueKeyParam.name]: rowKey },
+          { $set: setOps },
+          { session, strict: false, returnDocument: 'before' }
+        )
+        .lean()
+        .exec();
+      assertOrThrow(previous, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+      return Object.entries(setOps).flatMap(([name, value]) => {
+        if (isDeepStrictEqual(previous[name], value)) return [];
+        const parameterLabel = getAliasForColumnName(aliasEntry?.paramAliases, name);
+        const resourceName = displayNameField
+          ? recordName(Object.prototype.hasOwnProperty.call(setOps, displayNameField)
+            ? setOps[displayNameField]
+            : previous[displayNameField])
+          : undefined;
+        return [
+          {
+            id: name,
+            entity: {
+              type: 'virtual_parameter_value',
+              id: paramsByName.get(name)?.id ?? name,
+              ...(resourceName ? { label: resourceName } : {}),
+            },
+            field: 'value',
+            label: parameterLabel,
+            ...(Object.prototype.hasOwnProperty.call(previous, name)
+              ? { before: previous[name] }
+              : {}),
+            after: value,
+          },
+        ];
+      });
+    },
+    changes => changes
   );
-  assertOrThrow(updateResult.matchedCount > 0, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
 
   const calculatedFields = getCalculatedLogicalRules(
     externalDb.typeOfOrigin,

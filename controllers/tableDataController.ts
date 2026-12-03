@@ -6,11 +6,14 @@ import {
   countMissingParamValues,
   updateRowParamValues,
 } from '../services/virtualParamService.js';
-import { asyncHandler } from '../utils/errorHandlerUtils.js';
+import { assertOrThrow, asyncHandler } from '../utils/errorHandlerUtils.js';
 import { setExcelDownloadHeaders } from '../utils/fileUtils.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type tableDataSchemas } from '../schemas/tableData.js';
+import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizationUtils.js';
 import { pickDefined } from '../schemas/common.js';
+import { recordCompanyLogWithLowLatency } from '../services/logService.js';
+import { getServerTexts } from '../i18n/index.js';
 
 // Los parámetros de la URL y de la query llegan validados y tipados (schemas/tableData.ts).
 
@@ -39,6 +42,32 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
   );
 
   res.json(result);
+});
+
+export const recordRowRead = asyncHandler(async (req: Request, res: Response) => {
+  const { params } = getValidated<typeof tableDataSchemas.recordRead>(req);
+  const target = await tableDataService.getDataRecordReadTarget(
+    params.externalDbId,
+    params.tableName,
+    params.rowKey,
+    res.locals.lang
+  );
+  assertOrThrow(
+    target.companyId === getAuthorizedCompanyId(res),
+    403,
+    getServerTexts(res.locals.lang).ERR_COMPANY_ACCESS_DENIED
+  );
+  recordCompanyLogWithLowLatency({
+    companyId: target.companyId,
+    category: 'data',
+    actionCode: 'data_record.read',
+    result: 'success',
+    actor: { type: 'user', id: getRequestSession(req).user.id },
+    entity: target.entity,
+    context: target.context,
+    correlationId: res.locals.requestId,
+  });
+  res.status(202).json({ accepted: true });
 });
 
 /**
@@ -111,8 +140,28 @@ export const getAllParamsTemplate = asyncHandler(async (req: Request, res: Respo
     params.tableName,
     res.locals.lang
   );
+  const target = await tableDataService.getDataTableExportTarget(
+    params.externalDbId,
+    params.tableName,
+    res.locals.lang
+  );
+  assertOrThrow(
+    target.companyId === getAuthorizedCompanyId(res),
+    403,
+    getServerTexts(res.locals.lang).ERR_COMPANY_ACCESS_DENIED
+  );
   setExcelDownloadHeaders(res, `${params.tableName}_params_template`);
   res.send(Buffer.from(buffer));
+  recordCompanyLogWithLowLatency({
+    companyId: target.companyId,
+    category: 'data',
+    actionCode: 'data_record.exported',
+    result: 'success',
+    actor: { type: 'user', id: getRequestSession(req).user.id },
+    entity: target.entity,
+    context: target.context,
+    correlationId: res.locals.requestId,
+  });
 });
 
 /**
@@ -163,7 +212,8 @@ export const updateRowParams = asyncHandler(async (req: Request, res: Response) 
     params.tableName,
     params.rowKey,
     body.values,
-    res.locals.lang
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
   res.json(result);
 });

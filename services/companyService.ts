@@ -1,7 +1,6 @@
 import { Company } from '../models/companyModel.js';
 import {
   AuthorizationAssignment,
-  AuthorizationAssignmentAudit,
 } from '../models/authorizationModels.js';
 import { getExternalDbStatusText } from '../utils/externalDbStatusUtils.js';
 import {
@@ -24,6 +23,7 @@ import * as authorizationService from './authorizationService.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { getLatestSyncSummary } from './syncRunService.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
+import { companyAssignmentLog, runWithCompanyLogs } from './logService.js';
 
 // Payload type aliases
 export type CompanyPayload = Partial<ICompany>;
@@ -136,29 +136,37 @@ export async function createCompanyForOperator(
   lang?: string
 ) {
   await authorizationService.requirePlatformCapability(userId, 'companies:create', lang);
-  const session = await mongoose.startSession();
   let created: Awaited<ReturnType<typeof createCompany>> | undefined;
-  try {
-    await session.withTransaction(async () => {
-      created = await createCompany({
-        name: payload.name,
-        businesses: [createBusinessRecord(payload.business)],
-      }, session);
-      created.set(
-        'businesses.0.companyType',
-        CompanyTypeEnum[payload.business.companyType]
-      );
-      await created.save({ session });
-      await authorizationService.assignInitialCompanyAdmin(
-        userId,
-        String(created._id),
-        lang,
-        session
-      );
+  await runWithCompanyLogs(async (session, addEvent) => {
+    created = await createCompany({
+      name: payload.name,
+      businesses: [createBusinessRecord(payload.business)],
+    }, session);
+    created.set(
+      'businesses.0.companyType',
+      CompanyTypeEnum[payload.business.companyType]
+    );
+    await created.save({ session });
+    await authorizationService.assignInitialCompanyAdmin(
+      userId,
+      String(created._id),
+      lang,
+      session,
+      addEvent
+    );
+    addEvent({
+      companyId: String(created._id),
+      category: 'companies',
+      actionCode: 'company.created',
+      result: 'success',
+      actor: { type: 'user', id: userId },
+      entity: { type: 'company_profile', id: String(created._id) },
+      changes: [
+        { id: 'name', field: 'name', after: created.name },
+        { id: 'economicActivity', field: 'economicActivity', after: payload.business.economicActivity },
+      ],
     });
-  } finally {
-    await session.endSession();
-  }
+  });
   assertOrThrow(created, 500, getServerTexts(lang).AUTH_REGISTER_FAILED);
   return created;
 }
@@ -166,74 +174,109 @@ export async function createCompanyForOperator(
 export async function updateCompanyProfile(
   companyId: string,
   payload: CompanyProfileInput,
+  actorId: string,
   lang?: string
 ) {
   const t = getServerTexts(lang);
-  const company = await Company.findById(companyId).exec();
-  assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
-  assertOrThrow(
-    !company.businesses.some(
-      (business, index) => index > 0 && business.name === payload.business.name
-    ),
-    409,
-    t.ERR_DUPLICATE_ENTITY
-  );
+  await runWithCompanyLogs(async (session, addEvent) => {
+    const company = await Company.findById(companyId).session(session).exec();
+    assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
+    assertOrThrow(
+      !company.businesses.some(
+        (business, index) => index > 0 && business.name === payload.business.name
+      ),
+      409,
+      t.ERR_DUPLICATE_ENTITY
+    );
+    const previousName = company.name;
+    const previousActivity = company.businesses[0]?.economicActivity;
 
-  company.name = payload.name;
-  if (company.businesses.length === 0) {
-    company.businesses.push(createBusinessRecord(payload.business));
-  } else {
-    company.set('businesses.0.name', payload.business.name);
-    company.set('businesses.0.phone', payload.business.phone);
-    company.set('businesses.0.idNumber', payload.business.idNumber);
-    company.set('businesses.0.economicActivity', payload.business.economicActivity);
-    company.set('businesses.0.geo', payload.business.geo);
-  }
-  company.set(
-    'businesses.0.companyType',
-    CompanyTypeEnum[payload.business.companyType]
-  );
-  await company.save();
+    company.name = payload.name;
+    if (company.businesses.length === 0) {
+      company.businesses.push(createBusinessRecord(payload.business));
+    } else {
+      company.set('businesses.0.name', payload.business.name);
+      company.set('businesses.0.phone', payload.business.phone);
+      company.set('businesses.0.idNumber', payload.business.idNumber);
+      company.set('businesses.0.economicActivity', payload.business.economicActivity);
+      company.set('businesses.0.geo', payload.business.geo);
+    }
+    company.set('businesses.0.companyType', CompanyTypeEnum[payload.business.companyType]);
+    await company.save({ session });
+    addEvent({
+      companyId,
+      category: 'companies',
+      actionCode: 'company.updated',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'company_profile', id: companyId },
+      changes: [
+        { id: 'name', field: 'name', before: previousName, after: payload.name },
+        { id: 'economicActivity', field: 'economicActivity', before: previousActivity, after: payload.business.economicActivity },
+      ],
+    });
+  });
   return getCompanyById(companyId);
 }
 
-export const updateCompany = async (id: string, updates: CompanyPayload) => {
-  const updated = await Company.findByIdAndUpdate(id, updates, {
-    new: true,
-    runValidators: true,
-  }).exec();
+export const updateCompany = async (id: string, updates: CompanyPayload, actorId: string) => {
+  let updated: ICompany | null = null;
+  await runWithCompanyLogs(async (session, addEvent) => {
+    const current = await Company.findById(id).session(session).exec();
+    assertOrThrow(current, 404, t.ERR_COMPANY_NOT_FOUND);
+    updated = await Company.findByIdAndUpdate(id, updates, {
+      new: true,
+      runValidators: true,
+      session,
+    }).exec();
+    assertOrThrow(updated, 404, t.ERR_COMPANY_NOT_FOUND);
+    addEvent({
+      companyId: id,
+      category: 'companies',
+      actionCode: 'company.updated',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'company_profile', id },
+      changes: [{ id: 'name', field: 'name', before: current.name, after: updated.name }],
+    });
+  });
 
   assertOrThrow(updated, 404, t.ERR_COMPANY_NOT_FOUND);
   return updated;
 };
 
 export const deleteCompany = async (id: string, actorId: string, lang?: string) => {
-  const session = await mongoose.startSession();
   let deleted: ICompany | null = null;
-  try {
-    await session.withTransaction(async () => {
-      const company = await Company.findById(id).session(session).exec();
-      assertOrThrow(company, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
-      const assignments = await AuthorizationAssignment.find({ companyId: id }).session(session).lean().exec();
-      if (assignments.length > 0) {
-        await AuthorizationAssignmentAudit.create(
-          assignments.map(assignment => ({
-            actorId,
-            targetUserId: assignment.userId,
-            companyId: id,
-            action: 'revoke' as const,
-            oldRoleKey: assignment.roleKey,
-          })),
-          { session }
-        );
-        await AuthorizationAssignment.deleteMany({ companyId: id }, { session }).exec();
+  await runWithCompanyLogs(async (session, addEvent) => {
+    const company = await Company.findById(id).session(session).exec();
+    assertOrThrow(company, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
+    const assignments = await AuthorizationAssignment.find({ companyId: id }).session(session).lean().exec();
+    if (assignments.length > 0) {
+      for (const assignment of assignments) {
+        addEvent(companyAssignmentLog({
+          actorId,
+          targetUserId: String(assignment.userId),
+          companyId: id,
+          dataDbName: company.dataDbName || defaultTenantDbName(id),
+          action: 'revoke',
+          oldRoleKey: assignment.roleKey,
+        }));
       }
-      deleted = await Company.findByIdAndDelete(id, { session }).exec();
-      assertOrThrow(deleted, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
+      await AuthorizationAssignment.deleteMany({ companyId: id }, { session }).exec();
+    }
+    deleted = await Company.findByIdAndDelete(id, { session }).exec();
+    assertOrThrow(deleted, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
+    addEvent({
+      companyId: id,
+      category: 'companies',
+      actionCode: 'company.deleted',
+      dataDbName: company.dataDbName || defaultTenantDbName(id),
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'company_profile', id },
+      changes: [{ id: 'name', field: 'name', before: deleted.name }],
     });
-  } finally {
-    await session.endSession();
-  }
+  });
   return deleted;
 };
 

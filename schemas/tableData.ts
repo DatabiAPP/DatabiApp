@@ -73,7 +73,14 @@ export const tableDataSchemas = {
         .refine(
           values => Object.keys(values).length > 0 && Object.keys(values).length <= 200,
           'sin valores'
-        ),
+      ),
+    }),
+  },
+  recordRead: {
+    params: z.object({
+      externalDbId: objectIdSchema,
+      tableName: tableNameSchema,
+      rowKey: rowKeySchema,
     }),
   },
 };

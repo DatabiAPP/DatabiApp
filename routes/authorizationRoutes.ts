@@ -14,6 +14,7 @@ router.get('/permissions', validateRequest(authorizationSchemas.companyId), cont
 router.get(
   '/policy',
   requirePlatformCapability('memberships:manage:any_company'),
+  validateRequest(authorizationSchemas.companyId),
   controller.getPolicy
 );
 router.put(

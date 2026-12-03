@@ -43,12 +43,13 @@ export const getPlatformCapabilities = asyncHandler(async (req, res) => {
 
 export const getPolicy = asyncHandler(async (req, res) => {
   noStore(res);
+  const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
   await authorizationService.requirePlatformCapability(
     actorId(req, res),
     'policy:manage',
     res.locals?.lang
   );
-  res.json(await authorizationService.getPolicyResponse());
+  res.json(await authorizationService.getPolicyResponse(query.companyId));
 });
 
 export const updatePolicy = asyncHandler(async (req, res) => {
@@ -62,6 +63,7 @@ export const updatePolicy = asyncHandler(async (req, res) => {
   res.json(
     await authorizationService.updatePolicy(
       actorId(req, res),
+      body.companyId,
       body.expectedRevision,
       body.grants,
       res.locals?.lang
@@ -80,6 +82,7 @@ export const restorePolicy = asyncHandler(async (req, res) => {
   res.json(
     await authorizationService.restorePolicyRevision(
       actorId(req, res),
+      body.companyId,
       params.revision,
       body.expectedRevision,
       res.locals?.lang
@@ -100,7 +103,7 @@ export const listRoles = asyncHandler(async (req, res) => {
     },
     lang: res.locals?.lang,
   });
-  const policy = await authorizationService.getPolicyResponse();
+  const policy = await authorizationService.getPolicyResponse(query.companyId);
   res.json(policy.roles);
 });
 

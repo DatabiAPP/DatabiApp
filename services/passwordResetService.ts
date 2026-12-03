@@ -12,6 +12,7 @@ import {
 import { passwordChangedEmail, passwordResetEmail } from '../utils/emailTemplates.js';
 import { sendMail } from '../utils/mailer.js';
 import { assertPasswordPolicy } from '../utils/passwordGuard.js';
+import { recordUserActivity } from './userActivityLogService.js';
 
 // Un enlace de restablecimiento da acceso a la cuenta: vive mucho menos que el de verificación.
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
@@ -129,6 +130,12 @@ export async function changePassword(
     });
   }
 
+  void recordUserActivity({
+    targetUserId: userId,
+    actor: { type: 'user', id: userId },
+    actionCode: 'auth.password.changed',
+  });
+
   try {
     await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }, lang) });
   } catch (error) {
@@ -179,6 +186,11 @@ export async function resetPassword(token: unknown, password: unknown, lang?: st
     { $set: changes, $unset: { passwordReset: 1, ...(user.emailVerified === false ? { emailVerification: 1 } : {}) } }
   );
   if (!updated) return invalid();
+
+  void recordUserActivity({
+    targetUserId: String(user._id),
+    actionCode: 'auth.password.reset',
+  });
 
   try {
     await sendMail({ to: user.email, ...passwordChangedEmail({ name: user.name }, lang) });

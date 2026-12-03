@@ -9,10 +9,35 @@ import { getValidated } from '../middlewares/validateRequest.js';
 import { reportSchemas } from '../schemas/report.js';
 import { pickDefined } from '../schemas/common.js';
 import { type z } from 'zod';
+import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
+import {
+  recordCommittedCompanyLog,
+  type CompanyLogInput,
+} from '../services/logService.js';
 
 // Los datos llegan validados (schemas/report.ts): los filtros son JSON acotado y `filterBy` solo
 // admite valores escalares, así que ninguno puede llevar operadores de MongoDB.
 type ReportRequest = z.output<typeof reportSchemas.run.body>;
+
+export function reportExportLog(input: {
+  companyId: string;
+  actorId: string;
+  reportKey: string;
+  externalDbId: string;
+  requestId?: string;
+  result: 'success' | 'failure';
+}): CompanyLogInput {
+  return {
+    companyId: input.companyId,
+    category: 'reports',
+    actionCode: input.result === 'success' ? 'report.export.completed' : 'report.export.failed',
+    result: input.result,
+    actor: { type: 'user', id: input.actorId },
+    entity: { type: 'report', id: input.reportKey },
+    context: { dataSource: { type: 'data_source', id: input.externalDbId } },
+    correlationId: input.requestId,
+  };
+}
 
 function getReportFilters(payload: ReportRequest): Record<string, unknown> {
   return {
@@ -92,30 +117,52 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
 
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
-  const result = await reportService.executeReport(
-    params.reportKey,
-    body.externalDbId,
-    session.user.id,
-    getReportFilters(body),
-    res.locals.lang,
-    { paginate: false }
-  );
-  const definition = await reportService.getAuthorizedReportDefinition(
-    params.reportKey,
-    body.externalDbId,
-    session.user.id,
-    res.locals.lang
-  );
-  const file = await generateReportFile(
-    definition,
-    result,
-    body.format,
-    body.visibleColumns,
-    undefined,
-    res.locals.lang,
-    undefined,
-    body.sections
-  );
+  const companyId = getAuthorizedCompanyId(res);
+  let file: Awaited<ReturnType<typeof generateReportFile>>;
+  try {
+    const result = await reportService.executeReport(
+      params.reportKey,
+      body.externalDbId,
+      session.user.id,
+      getReportFilters(body),
+      res.locals.lang,
+      { paginate: false }
+    );
+    const definition = await reportService.getAuthorizedReportDefinition(
+      params.reportKey,
+      body.externalDbId,
+      session.user.id,
+      res.locals.lang
+    );
+    file = await generateReportFile(
+      definition,
+      result,
+      body.format,
+      body.visibleColumns,
+      undefined,
+      res.locals.lang,
+      undefined,
+      body.sections
+    );
+  } catch (error) {
+    await recordCommittedCompanyLog(reportExportLog({
+      companyId,
+      actorId: session.user.id,
+      reportKey: params.reportKey,
+      externalDbId: body.externalDbId,
+      requestId: res.locals.requestId,
+      result: 'failure',
+    }));
+    throw error;
+  }
+  await recordCommittedCompanyLog(reportExportLog({
+    companyId,
+    actorId: session.user.id,
+    reportKey: params.reportKey,
+    externalDbId: body.externalDbId,
+    requestId: res.locals.requestId,
+    result: 'success',
+  }));
   res.status(200).set({
     'Content-Type': file.contentType,
     'Content-Disposition': `${body.format === 'print' ? 'inline' : 'attachment'}; filename="${file.fileName}"`,

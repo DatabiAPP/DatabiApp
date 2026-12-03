@@ -1,4 +1,5 @@
-import mongoose from 'mongoose';
+import { recordCompanyLogWithLowLatency, runWithCompanyLogs } from './logService.js';
+import { recordUserActivity } from './userActivityLogService.js';
 import { User } from '../models/userModel.js';
 import { PendingCompanyInvitation } from '../models/pendingCompanyInvitationModel.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -97,6 +98,15 @@ export async function issueCompanyUserInvitation(
     throw error;
   }
 
+  recordCompanyLogWithLowLatency({
+    companyId: input.companyId,
+    category: 'users',
+    actionCode: 'managed_user.invited',
+    result: 'success',
+    actor: { type: 'user', id: input.actorId },
+    entity: { type: 'managed_user', id: invitationId, label: input.name },
+  });
+
   return { email, expiresAt: expiresAt.toISOString() };
 }
 
@@ -174,7 +184,12 @@ export async function verifyEmailToken(token: unknown, lang?: string): Promise<v
     },
     { $set: { emailVerified: true, emailVerifiedAt: now }, $unset: { emailVerification: 1 } }
   );
-  if (!user) invalid();
+  if (!user) return invalid();
+  void recordUserActivity({
+    targetUserId: String(user._id),
+    actor: { type: 'user', id: String(user._id) },
+    actionCode: 'managed_user.email.verified',
+  });
 }
 
 /** Consume una invitación y crea la contraseña antes de activar la cuenta. */
@@ -206,32 +221,36 @@ export async function acceptAccountInvitation(
       password,
       lang
     );
-    const session = await mongoose.startSession();
-    try {
-      await session.withTransaction(async () => {
-        const consumed = await PendingCompanyInvitation.findOneAndDelete({
-          _id: companyInvitation._id,
-          tokenHash,
-          expiresAt: { $gt: new Date() },
-        })
-          .session(session)
-          .lean()
-          .exec();
-        if (!consumed) return invalid();
-        await authorizationService.createVerifiedCompanyUser(
-          String(companyInvitation.requestedBy),
-          String(companyInvitation.companyId),
-          companyInvitation.email,
-          companyInvitation.name,
-          companyInvitation.roleKey,
-          passwordHash,
-          session,
-          lang
-        );
+    await runWithCompanyLogs(async (session, addEvent) => {
+      const consumed = await PendingCompanyInvitation.findOneAndDelete({
+        _id: companyInvitation._id,
+        tokenHash,
+        expiresAt: { $gt: new Date() },
+      })
+        .session(session)
+        .lean()
+        .exec();
+      if (!consumed) return invalid();
+      const createdUser = await authorizationService.createVerifiedCompanyUser(
+        String(companyInvitation.requestedBy),
+        String(companyInvitation.companyId),
+        companyInvitation.email,
+        companyInvitation.name,
+        companyInvitation.roleKey,
+        passwordHash,
+        session,
+        addEvent,
+        lang
+      );
+      addEvent({
+        companyId: String(companyInvitation.companyId),
+        category: 'users',
+        actionCode: 'managed_user.invitation.accepted',
+        result: 'success',
+        actor: { type: 'user', id: String(createdUser._id) },
+        entity: { type: 'managed_user', id: String(createdUser._id), label: createdUser.name },
       });
-    } finally {
-      await session.endSession();
-    }
+    });
     return;
   }
 

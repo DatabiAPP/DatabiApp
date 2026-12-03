@@ -10,6 +10,7 @@ import reportRoutes from './reportRoutes.js';
 import reportTemplateRoutes from './reportTemplateRoutes.js';
 import userViewPreferenceRoutes from './userViewPreferenceRoutes.js';
 import countryRoutes from './countryRoutes.js';
+import logRoutes from './logRoutes.js';
 import authorizationRoutes from './authorizationRoutes.js';
 import { requireAuth } from '../middlewares/requireAuth.js';
 
@@ -39,6 +40,7 @@ router.use('/reports', requireAuth, reportRoutes);
 router.use('/report-templates', requireAuth, reportTemplateRoutes);
 router.use('/reports/templates', requireAuth, reportTemplateRoutes);
 router.use('/view-preferences', requireAuth, userViewPreferenceRoutes);
+router.use('/logs', logRoutes);
 router.use('/countries', requireAuth, countryRoutes);
 
 // GET para devolver toda la lista

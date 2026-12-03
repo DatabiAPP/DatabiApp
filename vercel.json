@@ -20,6 +20,10 @@
     {
       "path": "/external-dbs/cron/full-sync",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/logs/cron/retention",
+      "schedule": "0 7 * * *"
     }
   ]
 }

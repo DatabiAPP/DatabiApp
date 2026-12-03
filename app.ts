@@ -12,7 +12,6 @@ import { initGeoDb } from './models/Geographic.js';
 import { buildAllowedOrigins, createCorsOptions } from './utils/corsConfig.js';
 import { csrfGuard } from './middlewares/csrfGuard.js';
 import { sanitizeRequest } from './middlewares/sanitizeRequest.js';
-import { redactUrl } from './utils/logSafety.js';
 import {
   globalLimiter,
   googleAuthLimiter,
@@ -29,10 +28,13 @@ import {
 import { getServerTexts } from './i18n/index.js';
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import dns from 'node:dns';
+import { requestLogging } from './middlewares/requestLogging.js';
+import { logger } from './utils/logger.js';
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
 const app = express();
 app.set('trust proxy', 1); // Confiar en el proxy de Vercel (necesario para rate-limit y IPs reales)
+app.use(requestLogging);
 const port = process.env.PORT || 3001;
 
 // Validar y obtener mongoUri de forma type-safe
@@ -68,14 +70,14 @@ async function ensureMongoConnection(): Promise<void> {
 
   // Reutilizar promesa si ya hay una conexión en progreso (evitar conexiones paralelas)
   if (!mongoConnectionPromise) {
-    console.log('[MongoDB] Iniciando conexión...');
+    logger.info({ event: 'mongodb.connect.start' });
     mongoConnectionPromise = mongoose.connect(mongoUri, mongoClientOptions).finally(() => {
       mongoConnectionPromise = null;
     });
   }
 
   await mongoConnectionPromise;
-  console.log('[MongoDB] Conexión activa');
+  logger.info({ event: 'mongodb.connect.ready' });
 }
 
 // Middlewares de seguridad
@@ -111,7 +113,7 @@ app.use(async (req: any, res: any, next: any) => {
     await ensureMongoConnection();
     next();
   } catch (err) {
-    console.error('[MongoDB] No se pudo establecer conexión:', err);
+    logger.error({ event: 'mongodb.connect.failed', code: (err as { code?: string })?.code });
     res.status(503).json({ error: 'Base de datos temporalmente no disponible' });
   }
 });
@@ -167,14 +169,12 @@ app.get('/', (req, res) => {
 
 app.use('/', routes);
 
-// Middleware de logging
-app.use((req, res, next) => {
-  console.log(`${req.method} request for ${redactUrl(req.url)}`);
-  next();
-});
-
 // Error handler (último middleware)
 app.use((err: any, req: any, res: any, next: any) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
   const t = getServerTexts(res.locals?.lang);
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -186,12 +186,10 @@ app.use((err: any, req: any, res: any, next: any) => {
     message = t.ERR_DUPLICATE_ENTITY;
   }
 
-  // Log del error en servidor (sin exponer detalles al cliente).
-  // 4xx son errores de validación esperados (input del cliente); 5xx son los
-  // que de verdad ameritan investigación.
-  const logLabel = status >= 500 ? 'Unhandled error' : 'Client error';
-  const logFn = status >= 500 ? console.error : console.warn;
-  logFn(`${logLabel} on ${req.method} ${redactUrl(req.originalUrl)}:`, err);
+  res.locals.logErrorCode =
+    typeof err?.code === 'string' && /^[A-Z0-9_-]{1,80}$/i.test(err.code)
+      ? err.code
+      : `HTTP_${status}`;
 
   // En producción, ocultar detalles técnicos
   if (isProduction && status === 500) {
@@ -239,8 +237,14 @@ async function startServer() {
 
     // Servidor escuchando (solo localmente — en Vercel usa el middleware)
     app.listen(port, () => {
-      console.log(`Server listening on port ${port}`);
-      initGeoDb().catch(error => console.error('[initGeoDb] Error:', error));
+      logger.info({ event: 'server.listening', port });
+      initGeoDb().catch(error =>
+        logger.error({
+          event: 'startup.operation.failed',
+          operation: 'init_geo_db',
+          code: (error as { code?: string })?.code,
+        })
+      );
       // TEMP DEBUG — SOLO PARA TESTING, ELIMINAR DESPUÉS.
       // Desactivado temporalmente: con ~20 conexiones de prueba locales,
       // este sync automático al arrancar satura la BD del tenant compartido
@@ -250,7 +254,7 @@ async function startServer() {
       // syncAllDatabases();
     });
   } catch (err) {
-    console.error('No se logró conexión a MongoDB', err);
+    logger.error({ event: 'server.start.failed', code: (err as { code?: string })?.code });
     process.exit(1);
   }
 }

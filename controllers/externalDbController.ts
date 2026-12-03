@@ -2,6 +2,7 @@ import { type Request, type Response } from 'express';
 import * as externalDbService from '../services/externalDbService.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import { logger } from '../utils/logger.js';
 import { type TypeOfOrigin } from '@ikxvxn/databi-sharedtypes';
 import {
   runAutomaticFullOverwriteSync,
@@ -25,12 +26,14 @@ import { serializeExternalDb } from '../utils/externalDbResponse.js';
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.byId>(req);
-  res.json(await externalDbService.getExternalDbById(params.id));
+  const source = await externalDbService.getExternalDbById(params.id);
+  res.json(source);
 });
 
 export const createExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof externalDbSchemas.create>(req);
   const companyId = getAuthorizedCompanyId(res);
+  const requestedBy = getRequestSession(req).user.id;
 
   const created = await externalDbService.createExternalDb({
     name: body.name,
@@ -43,7 +46,7 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
       automaticSyncMode: body.automaticSyncMode,
     }),
     companyId,
-  });
+  }, requestedBy);
   res.status(201).json(serializeExternalDb(created));
 });
 
@@ -84,11 +87,11 @@ export const runScheduledFullOverwriteSync = asyncHandler(async (req: Request, r
   const t = getServerTexts(res.locals.lang);
 
   const expectedAuth = process.env.CRON_SECRET ? `Bearer ${process.env.CRON_SECRET}` : undefined;
-  assertOrThrow(
-    expectedAuth && req.headers.authorization === expectedAuth,
-    401,
-    t.ERR_CRON_UNAUTHORIZED
-  );
+  if (!expectedAuth || req.headers.authorization !== expectedAuth) {
+    logger.warn({ event: 'sync.cron.denied', result: 'denied', requestId: res.locals.requestId });
+    assertOrThrow(false, 401, t.ERR_CRON_UNAUTHORIZED);
+  }
+  logger.info({ event: 'sync.cron.started', result: 'success', requestId: res.locals.requestId });
 
   const result = await runAutomaticFullOverwriteSync();
 
@@ -187,7 +190,7 @@ export const updateExternalDb = asyncHandler(async (req: Request, res: Response)
       automaticSyncMode: body.automaticSyncMode,
       tables: body.tables,
     }),
-    getRequestSession(req).user.email
+    getRequestSession(req).user.id
   );
   res.json(updated);
 });
@@ -196,7 +199,10 @@ export const deleteExternalDb = asyncHandler(async (req: Request, res: Response)
   const t = getServerTexts(res.locals.lang);
   const { params } = getValidated<typeof externalDbSchemas.byId>(req);
 
-  const result = await externalDbService.requestDeleteExternalDb(params.id);
+  const result = await externalDbService.requestDeleteExternalDb(
+    params.id,
+    getRequestSession(req).user.id
+  );
 
   result.queued
     ? res.status(202).json({ queued: true, message: t.ERR_DELETION_QUEUED })
@@ -207,7 +213,8 @@ export const addTableToExternalDb = asyncHandler(async (req: Request, res: Respo
   const { params, body } = getValidated<typeof externalDbSchemas.addTable>(req);
   const updated = await externalDbService.addTableToExternalDb(
     params.externalDbId,
-    { ...pickDefined(body), name: body.name }
+    { ...pickDefined(body), name: body.name },
+    undefined, getRequestSession(req).user.id
   );
   res.json(serializeExternalDb(updated));
 });
@@ -218,7 +225,8 @@ export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Re
   const updated = await externalDbService.updateTableToExternalDb(
     params.externalDbId,
     params.tableName,
-    pickDefined(body)
+    pickDefined(body),
+    getRequestSession(req).user.id
   );
 
   res.json(serializeExternalDb(updated));
@@ -226,7 +234,7 @@ export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Re
 
 export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.removeTable>(req);
-  const updated = await externalDbService.removeTableFromExternalDb(params.externalDbId, params.tableName);
+  const updated = await externalDbService.removeTableFromExternalDb(params.externalDbId, params.tableName, getRequestSession(req).user.id);
   res.json(serializeExternalDb(updated));
 });
 
@@ -240,7 +248,8 @@ export const upsertTablesBatch = asyncHandler(async (req: Request, res: Response
   const { params, body } = getValidated<typeof externalDbSchemas.upsertTables>(req);
   const updated = await externalDbService.upsertTablesBatch(
     params.id,
-    body.tables.map(table => ({ ...pickDefined(table), name: table.name }))
+    body.tables.map(table => ({ ...pickDefined(table), name: table.name })),
+    getRequestSession(req).user.id
   );
   res.json(updated === null ? null : serializeExternalDb(updated));
 });

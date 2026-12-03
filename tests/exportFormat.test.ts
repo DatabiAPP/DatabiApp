@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { type TestContext } from 'node:test';
+import test, { beforeEach, type TestContext } from 'node:test';
 import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
 import express from 'express';
@@ -26,6 +26,14 @@ const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const { createSnapshot, processSnapshot, getSnapshotFile, snapshotResponse } = await import(
   '../services/reportTemplateService.js'
 );
+
+beforeEach(context => {
+  const session = {
+    withTransaction: async (run: () => Promise<unknown>) => run(),
+    endSession: async () => undefined,
+  };
+  context.mock.method(mongoose, 'startSession', async () => session);
+});
 
 const NBSP = '\u00a0';
 const columns = [
@@ -403,12 +411,11 @@ test('la creación persiste una sola representación del contenido y responde so
   context.mock.method(
     ReportSnapshot,
     'create',
-    async input =>
-      new ReportSnapshot({
-        ...input,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
+    async ([input]) => [new ReportSnapshot({
+      ...input,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })]
   );
   const created = await createSnapshot(
     {

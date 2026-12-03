@@ -22,7 +22,15 @@ globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.win
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let containerHeight = 480;
+let tableWidth = 0;
+let tableGutter = 0;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => containerHeight });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() {
+  return this.getAttribute('data-slot') === 'table-container' ? tableWidth : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() {
+  return this.getAttribute('data-slot') === 'table-container' ? tableWidth + tableGutter : 0;
+} });
 const resizeCallbacks = new Set();
 globalThis.ResizeObserver = class {
   constructor(callback) { this.callback = callback; }
@@ -69,7 +77,7 @@ function resize(height) {
     window.dispatchEvent(new Event('resize'));
   });
 }
-afterEach(() => { cleanup(); containerHeight = 480; });
+afterEach(() => { cleanup(); containerHeight = 480; tableWidth = 0; tableGutter = 0; });
 
 test('column sizing updates only its consumers without rerendering the screen or formatting cells', () => {
   const locale = getLocaleTexts();
@@ -103,6 +111,34 @@ test('column sizing updates only its consumers without rerendering the screen or
   assert.deepEqual(widths(view), fittedWidths);
   assert.equal(screenRenders, 1);
   assert.equal(formattedValues, initialCalls);
+});
+
+test('a nested viewer can start with unfitted columns independently of its parent', () => {
+  const locale = getLocaleTexts();
+  function SizingControl({ label }) {
+    const { fitted, onFittedChange } = useColumnSizing();
+    return React.createElement('button', { onClick: () => onFittedChange(!fitted) },
+      `${label}: ${fitted}`);
+  }
+  const view = render(React.createElement(DataViewerProvider, null,
+    React.createElement(SizingControl, { label: 'page' }),
+    React.createElement(DataViewerProvider, { defaultFitted: false },
+      React.createElement(SizingControl, { label: 'modal' }),
+      React.createElement(DataViewer, {
+        ...props({ columns: [{ key: 'name', label: 'Nombre', type: 'string' }], data: [{ name: 'Ana' }] }),
+        pagination: { currentPage: 1, totalPages: 1, onPageChange: () => {},
+          ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+          nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage },
+      }))));
+  const unfittedWidths = widths(view);
+  assert.deepEqual(unfittedWidths, ['256px']);
+  fireEvent.click(view.getByRole('button', { name: 'page: true' }));
+  assert.ok(view.getByRole('button', { name: 'modal: false' }));
+  assert.deepEqual(widths(view), unfittedWidths);
+  fireEvent.click(view.getByRole('button', { name: 'modal: false' }));
+  assert.ok(view.getByRole('button', { name: 'page: false' }));
+  assert.ok(view.getByRole('button', { name: 'modal: true' }));
+  assert.notDeepEqual(widths(view), unfittedWidths);
 });
 
 for (const indicatorPosition of [undefined, 'right']) {
@@ -334,7 +370,7 @@ test('detail controls use the same row density as report cells', () => {
   const row = view.container.querySelector('tbody tr');
   const button = view.getByRole('button', { name: texts.rowDetailTooltip });
   assert.ok(row.classList.contains('h-[37px]'));
-  assert.ok(button.classList.contains('size-5'));
+  assert.ok(button.classList.contains('!size-7'));
   assert.equal(button.classList.contains('p-1'), false);
 });
 
@@ -362,15 +398,64 @@ test('generated columns and auxiliary actions retain minimum widths in every siz
   for (const mode of [true, false]) {
     view.rerender(React.createElement(DataTable, { ...initial, fitColumnWidths: mode }));
     assert.ok(parseFloat(widths(view)[0]) >= 80);
-    assert.equal(parseFloat(widths(view)[1]), 48);
-    assert.ok(view.getAllByRole('columnheader')[1].classList.contains('min-w-12'));
-    assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-12'));
+    assert.equal(parseFloat(widths(view)[1]), 96);
+    assert.equal(view.getAllByRole('columnheader')[1].textContent, texts.actions);
+    assert.ok(view.getAllByRole('columnheader')[1].classList.contains('min-w-24'));
+    assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-24'));
     view.rerender(React.createElement(DataTable, {
       ...initial, fitColumnWidths: mode, loading: true, data: [],
     }));
-    assert.equal(parseFloat(widths(view)[1]), 48);
-    assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-12'));
+    assert.equal(parseFloat(widths(view)[1]), 96);
+    assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-24'));
   }
+});
+
+test('column growth stays within the available viewport and the fixed separator follows scrolling', () => {
+  tableWidth = 1383;
+  tableGutter = 15;
+  const logColumns = [
+    { key: 'date', label: 'Fecha' }, { key: 'time', label: 'Hora' },
+    { key: 'category', label: 'Tipo' }, { key: 'action', label: 'Acción' },
+    { key: 'actor', label: 'Usuario' }, { key: 'entity', label: 'Recurso' },
+    { key: 'details', label: 'Detalles' },
+  ];
+  const rows = [{ date: '1/12/2026', time: '1:49:36 a. m.', category: 'Rol',
+    action: 'Actualización', actor: 'Dylan Rodriguez Barboza 2', entity: 'Matriz de permisos', details: '✓' }];
+  const view = render(React.createElement(DataTable, props({
+    columns: logColumns, data: rows,
+    onRowDetail() {}, fitColumnWidths: true,
+  })));
+  const sumWidths = () => widths(view).reduce((sum, width) => sum + parseFloat(width), 0);
+  assert.ok(sumWidths() <= tableWidth + 0.001);
+  const region = view.container.querySelector('[data-slot="table-container"]');
+  region.parentElement.getBoundingClientRect = () => ({ right: 1465 });
+  view.container.querySelector('[data-action-column]').getBoundingClientRect = () => ({ left: 1354 });
+  act(() => resizeCallbacks.forEach(callback => callback()));
+  const separator = view.container.querySelector('[data-slot="action-column-separator"]');
+  assert.ok(separator);
+  assert.equal(parseFloat(separator.style.right), 110);
+  assert.ok(separator.classList.contains('inset-y-0'));
+  view.container.querySelector('[data-action-column]').getBoundingClientRect = () => ({ left: 1344 });
+  fireEvent.scroll(region);
+  assert.equal(parseFloat(separator.style.right), 120);
+  tableWidth = 500;
+  act(() => resizeCallbacks.forEach(callback => callback()));
+  assert.ok(sumWidths() > tableWidth);
+  view.rerender(React.createElement(DataTable, props({
+    columns: logColumns, data: rows,
+    onRowDetail() {}, fitColumnWidths: true, stickyActionColumn: false,
+  })));
+  assert.equal(view.container.querySelector('[data-slot="action-column-separator"]'), null);
+});
+
+test('measures the table after an initial loading state', () => {
+  tableWidth = 1383;
+  const initial = props({ data: [], loading: true, onRowDetail() {} });
+  const view = render(React.createElement(DataTable, initial));
+  assert.equal(view.container.querySelector('[data-slot="table-container"]'), null);
+  view.rerender(React.createElement(DataTable, { ...initial, data: [{ customer: 'Ana', amount: 10 }], loading: false }));
+  assert.equal(widths(view).reduce((sum, width) => sum + parseFloat(width), 0), tableWidth);
+  assert.ok(view.container.querySelector('[data-slot="action-column-separator"]'));
 });
 
 test('only columns animate widths so the table follows their layout without a competing transition', () => {

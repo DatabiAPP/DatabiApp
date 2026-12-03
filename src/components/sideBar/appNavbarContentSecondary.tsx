@@ -27,16 +27,23 @@ function NavbarItemContent({
 export function AppNavbarContentSecondary({
   localeItems,
   configItems,
+  customMenuItems,
 }: {
   localeItems: NavbarLocaleItem[];
   configItems: NavbarConfigItem[];
+  customMenuItems?: Partial<Record<string, React.ReactNode>>;
 } & React.ComponentPropsWithoutRef<typeof SidebarGroup>) {
   return (
     <SidebarGroup>
       <SidebarGroupContent>
         <SidebarMenu>
-          {(configItems ?? []).map((item, i) => {
-            const localeItem = localeItems[i];
+          {(configItems ?? []).map((item) => {
+            const customMenuItem = customMenuItems?.[item.key];
+            if (customMenuItem) {
+              return <React.Fragment key={item.key}>{customMenuItem}</React.Fragment>;
+            }
+
+            const localeItem = localeItems.find(({ key }) => key === item.key);
             if (!localeItem) return null;
 
             return (

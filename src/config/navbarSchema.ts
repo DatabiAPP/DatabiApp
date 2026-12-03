@@ -34,6 +34,7 @@ export type User = {
 export const navbarSchema = {
   secondaryMenu: [
     { key: 'reports', href: REPORTS_PATH, icon: NotepadText },
+    { key: 'activityRecords' },
     { key: 'configuration', href: CONFIGURATION_CENTER_BASE_PATH, icon: Cog },
   ],
 

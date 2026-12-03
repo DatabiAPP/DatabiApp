@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   getAuthorizationPolicy,
@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/dialog';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
+import { useAppSelector } from '@/hooks/useStore';
+import { selectCurrentCompanyId } from '@/store/authSlice';
 import { History, Info } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type {
@@ -48,6 +50,9 @@ export default function MatrizDePermisosPage() {
   const locale = getLocaleTexts();
   const text = locale.pages.authorizationAdmin;
   const accountText = locale.pages.account;
+  const companyId = useAppSelector(selectCurrentCompanyId);
+  const companyIdRef = useRef(companyId);
+  companyIdRef.current = companyId;
   const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
   const [policy, setPolicy] = useState<AuthorizationPolicyResponse | null>(null);
   const [draft, setDraft] = useState<AuthorizationGrant[]>([]);
@@ -61,6 +66,18 @@ export default function MatrizDePermisosPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setAccess('loading');
+    setPolicy(null);
+    setDraft([]);
+    setEditingRoleKey(null);
+    setViewingPlatformPermissions(false);
+    setHistoryOpen(false);
+    setRevisionToRestore(null);
+    setError(null);
+    if (!companyId) {
+      setAccess('error');
+      return () => controller.abort();
+    }
     getPlatformCapabilities(controller.signal)
       .then(async ({ capabilities }) => {
         if (controller.signal.aborted) return;
@@ -71,7 +88,7 @@ export default function MatrizDePermisosPage() {
           setAccess('denied');
           return;
         }
-        const current = await getAuthorizationPolicy(controller.signal);
+        const current = await getAuthorizationPolicy(companyId, controller.signal);
         if (controller.signal.aborted) return;
         setPolicy(current);
         setDraft(current.grants);
@@ -81,7 +98,7 @@ export default function MatrizDePermisosPage() {
         if (!controller.signal.aborted) setAccess('error');
       });
     return () => controller.abort();
-  }, []);
+  }, [companyId]);
 
   const savedKeys = useMemo(
     () => new Set(policy?.grants.map(grantKey) ?? []),
@@ -167,20 +184,23 @@ export default function MatrizDePermisosPage() {
   };
 
   const saveRolePermissions = async () => {
-    if (!policy || !editingRoleKey || !hasChanges || saving) return;
+    if (!companyId || !policy || !editingRoleKey || !hasChanges || saving) return;
     setSaving(true);
     setError(null);
     try {
       const updated = await updateAuthorizationPolicy({
+        companyId,
         expectedRevision: policy.revision,
         grants: draft,
       });
+      if (companyIdRef.current !== companyId) return;
       setPolicy(updated);
       setDraft(updated.grants);
       setHistoryPage(1);
       setEditingRoleKey(null);
       toast.success(text.matrixSaved);
     } catch (requestError: unknown) {
+      if (companyIdRef.current !== companyId) return;
       setError(
         requestError instanceof ApiError && requestError.status === 409
           ? text.matrixConflict
@@ -194,17 +214,19 @@ export default function MatrizDePermisosPage() {
   };
 
   const restore = async (revision: number) => {
-    if (!policy) return;
+    if (!companyId || !policy) return;
     setSaving(true);
     setError(null);
     try {
-      const updated = await restoreAuthorizationPolicy(revision, policy.revision);
+      const updated = await restoreAuthorizationPolicy(companyId, revision, policy.revision);
+      if (companyIdRef.current !== companyId) return;
       setPolicy(updated);
       setDraft(updated.grants);
       setHistoryPage(1);
       toast.success(text.matrixSaved);
       setHistoryOpen(false);
     } catch (requestError: unknown) {
+      if (companyIdRef.current !== companyId) return;
       setError(
         requestError instanceof ApiError && requestError.status === 409
           ? text.matrixConflict
@@ -219,6 +241,7 @@ export default function MatrizDePermisosPage() {
 
   if (access === 'loading') return <LoadingState label={text.loading} className="p-6" />;
   if (access === 'denied') return <p role="alert" className="p-6">{text.denied}</p>;
+  if (!companyId) return <p role="alert" className="p-6">{text.companyRequired}</p>;
   if (access === 'error' || !policy) return <p role="alert" className="p-6">{text.loadError}</p>;
 
   return (

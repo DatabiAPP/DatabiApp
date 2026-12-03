@@ -37,6 +37,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
@@ -44,7 +45,7 @@ import { ColumnVisibilityModal } from '@/components/columnVisibility/ColumnVisib
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
 import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
-import { downloadAllParamsTemplate } from '@/api/tableDataService';
+import { downloadAllParamsTemplate, recordTableRowRead } from '@/api/tableDataService';
 import { toast } from 'sonner';
 import { TypeOfOriginEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
 import type { TableColumn } from '@/types/tableViewer';
@@ -186,6 +187,10 @@ function DataViewerPageContent() {
   // Handler de detalle de fila: todos los campos del row (virtualParams ya están cargados por tabla).
   const handleRowDetail = useCallback(
     (row: Record<string, unknown>) => {
+      const rowKey = viewerResult.keyField ? row[viewerResult.keyField] : undefined;
+      if (selectedDbId && selectedTableName && rowKey !== undefined && rowKey !== null) {
+        void recordTableRowRead(selectedDbId, selectedTableName, String(rowKey)).catch(() => undefined);
+      }
       setDetailRow(row);
       setDetailModalOpen(true);
 
@@ -213,7 +218,7 @@ function DataViewerPageContent() {
               .map((k) => ({ key: k, label: k, type: 'string' }));
       setDetailColumns(allCols);
     },
-    [selectedDb, selectedTableName, viewerResult.columns]
+    [selectedDb, selectedDbId, selectedTableName, viewerResult.columns, viewerResult.keyField]
   );
 
   // Clave única de la fila en detalle (según campo isKey del schema de la tabla)
@@ -393,13 +398,8 @@ function DataViewerPageContent() {
   }, [columnPreference]);
 
   const columnLayoutKey = useMemo(
-    () => JSON.stringify([
-      selectedDbId,
-      resolvedTableName,
-      viewerResult.searchQuery,
-      visibleColumns.map(({ key, label, type }) => [key, label, type]),
-    ]),
-    [selectedDbId, resolvedTableName, viewerResult.searchQuery, visibleColumns]
+    () => JSON.stringify([selectedDbId, resolvedTableName]),
+    [selectedDbId, resolvedTableName]
   );
 
   return (
@@ -416,6 +416,7 @@ function DataViewerPageContent() {
               </ActionButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuLabel>{common.viewerMenu}</DropdownMenuLabel>
               <DropdownMenuItem
                 disabled={!columnOptions.length || columnPreference.loading}
                 onSelect={() => setColumnVisibilityModalOpen(true)}
@@ -426,6 +427,8 @@ function DataViewerPageContent() {
               <ColumnSizingMenu
                 labels={common}
                 disabled={!visibleColumns.length}
+                showLabel={false}
+                showActionColumnControl
               />
             </DropdownMenuContent>
           </DropdownMenu>

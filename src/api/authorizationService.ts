@@ -46,8 +46,9 @@ export function getCompanyPermissions(companyId: string, signal?: AbortSignal) {
   return apiFetch<CompanyPermissionsResponse>(`${BASE_PATH}/permissions?${query}`, { signal });
 }
 
-export function getAuthorizationPolicy(signal?: AbortSignal) {
-  return apiFetch<AuthorizationPolicyResponse>(`${BASE_PATH}/policy`, { signal });
+export function getAuthorizationPolicy(companyId: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ companyId });
+  return apiFetch<AuthorizationPolicyResponse>(`${BASE_PATH}/policy?${query}`, { signal });
 }
 
 export function updateAuthorizationPolicy(payload: UpdateAuthorizationPolicyPayload) {
@@ -57,10 +58,14 @@ export function updateAuthorizationPolicy(payload: UpdateAuthorizationPolicyPayl
   });
 }
 
-export function restoreAuthorizationPolicy(revision: number, expectedRevision: number) {
+export function restoreAuthorizationPolicy(
+  companyId: string,
+  revision: number,
+  expectedRevision: number
+) {
   return apiFetch<AuthorizationPolicyResponse>(`${BASE_PATH}/policy/${revision}/restore`, {
     method: 'POST',
-    body: JSON.stringify({ expectedRevision }),
+    body: JSON.stringify({ companyId, expectedRevision }),
   });
 }
 

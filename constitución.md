@@ -32,6 +32,9 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [x] Guardar y reutilizar recetas (plantillas) ([flujo de reportes](./docs/2026-11-28-Plantillas-y-exportacion/requerimientos.md), ERS §3.7).
 - [x] Descargar archivos generados, separados de las plantillas ([exportación](./docs/2026-11-28-Plantillas-y-exportacion/requerimientos.md), ERS §3.7).
 - [ ] Cambiar de empresa durante una carga del visor: no debe aparecer ninguna fila de la empresa anterior (ERS §3.10).
+- [x] Implementar el visor de [Registros de actividad](./docs/2026-11-28-Loggers/requerimientos.md) con acceso lateral condicionado, categoría, detalle paginado, valores/trazas autorizados, confirmación de restauración y catálogo español.
+- [x] Añadir al Centro de Ajustes la consulta y configuración autorizada de la retención del detalle y del log por empresa.
+- [ ] Completar selección de empresa propia del visor, validar los cambios de contexto en navegador y ampliar restauración a entidades soportadas cuando el Servidor las implemente.
 - [ ] **Pendiente aprobado:** previsualizar gráficos que respondan a los filtros del reporte (ERS §3.9).
 - [ ] **Pendiente aprobado:** conservar los gráficos al exportar el reporte (ERS §3.9).
 - [ ] **Pendiente aprobado:** mostrar el resultado del envío de reportes por correo (ERS §3.8).

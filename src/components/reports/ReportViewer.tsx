@@ -1047,29 +1047,10 @@ function ReportViewerContent({
   const reportColumnLayoutKey = useMemo(
     () =>
       stableSerialize({
-        reportQueryKey,
-        search: debouncedSearch,
-        filters: filterStates,
-        groupBy: activeGroupBy,
-        pivotBy,
-        pivotAggregation,
-        pivotRowMode,
-        ranking,
-        rowVisibility,
-        columns: visibleReportColumns.map(({ key, label, type }) => [key, label, type]),
+        sourceId: selectedSourceId,
+        reportKey: selectedReportKey,
       }),
-    [
-      reportQueryKey,
-      debouncedSearch,
-      filterStates,
-      activeGroupBy,
-      pivotBy,
-      pivotAggregation,
-      pivotRowMode,
-      ranking,
-      rowVisibility,
-      visibleReportColumns,
-    ]
+    [selectedSourceId, selectedReportKey]
   );
 
   useEffect(() => {
@@ -2306,106 +2287,10 @@ function ReportViewerContent({
               </p>
             )}
 
-            <div className="space-y-1">
-              <SubseccionTitleGroup
-                title={labels.selectFilters}
-                ordinal={3}
-                action={filterActions}
-              />
-              <div
-                className={`grid items-end gap-3 ${
-                  dateFilters.length > 0
-                    ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
-                    : ''
-                }`}
-              >
-                {dateFilters.length > 0 && (
-                  <div className="min-w-0 space-y-2 min-[1281px]:col-span-3">
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                      <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
-                        <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
-                        <Select
-                          value={datePreset || '__none__'}
-                          onValueChange={handleDatePresetChange}
-                          disabled={!selectedSourceId || !selectedReportKey || loading}
-                        >
-                          <SelectTrigger id={`${idPrefix}-date-preset`}>
-                            <SelectValue placeholder={labels.datePresetPlaceholder} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
-                            {getAvailableDatePresetKeys().map((preset) => (
-                              <SelectItem key={preset} value={preset}>
-                                {labels.datePresets[preset]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
-                          {labels.startDate}
-                        </Label>
-                        <Input
-                          id={`${idPrefix}-start-date`}
-                          type="date"
-                          value={startDate}
-                          className="font-light"
-                          onChange={(event) => handleDateInputChange('start', event.target.value)}
-                          disabled={
-                            !selectedSourceId ||
-                            !selectedReportKey ||
-                            loading ||
-                            Boolean(datePreset)
-                          }
-                        />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
-                          {labels.endDate}
-                        </Label>
-                        <Input
-                          id={`${idPrefix}-end-date`}
-                          type="date"
-                          value={endDate}
-                          className="font-light"
-                          onChange={(event) => handleDateInputChange('end', event.target.value)}
-                          disabled={
-                            !selectedSourceId ||
-                            !selectedReportKey ||
-                            loading ||
-                            Boolean(datePreset)
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-                <div
-                  className={`grid min-w-0 items-end gap-3 ${
-                    availableCurrencies.length > 0
-                      ? 'min-[480px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
-                      : ''
-                  } ${
-                    dateFilters.length > 0
-                      ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1'
-                      : ''
-                  }`}
-                >
-                  {availableCurrencies.length > 0 && (
-                    <CurrencySelector
-                      options={availableCurrencies}
-                      value={currencyFilter}
-                      label={labels.currency}
-                      allLabel={labels.allCurrencies}
-                      className="w-full"
-                      disabled={loading || !selectedSourceId || !selectedReportKey}
-                      onChange={(value) => {
-                        setCurrencyFilter(value);
-                        setCurrentPage(1);
-                      }}
-                    />
-                  )}
+            <search className="space-y-1" aria-label={labels.selectFilters}>
+              <SubseccionTitleGroup title={labels.selectFilters} ordinal={3} />
+              <div className="space-y-3">
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
                   <div className="min-w-0 space-y-1">
                     <Label htmlFor={`${idPrefix}-search`}>{commonLabels.search}</Label>
                     <SearchInput
@@ -2419,9 +2304,88 @@ function ReportViewerContent({
                       className="w-full min-w-0"
                     />
                   </div>
+                  {filterActions}
+                </div>
+                <div className="flex min-w-0 flex-wrap items-end gap-3">
+                  {dateFilters.length > 0 && (
+                    <>
+                      <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                        <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
+                        <Select
+                          value={datePreset || '__none__'}
+                          onValueChange={handleDatePresetChange}
+                          disabled={!selectedSourceId || !selectedReportKey || loading}
+                        >
+                          <SelectTrigger id={`${idPrefix}-date-preset`} className="w-full">
+                            <SelectValue placeholder={labels.datePresetPlaceholder} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">{labels.datePresetClear}</SelectItem>
+                            {getAvailableDatePresetKeys().map((preset) => (
+                              <SelectItem key={preset} value={preset}>
+                                {labels.datePresets[preset]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                        <Label htmlFor={`${idPrefix}-start-date`} className="font-light">
+                          {labels.startDate}
+                        </Label>
+                        <Input
+                          id={`${idPrefix}-start-date`}
+                          type="date"
+                          value={startDate}
+                          className="w-full font-light"
+                          onChange={(event) => handleDateInputChange('start', event.target.value)}
+                          disabled={
+                            !selectedSourceId ||
+                            !selectedReportKey ||
+                            loading ||
+                            Boolean(datePreset)
+                          }
+                        />
+                      </div>
+                      <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                        <Label htmlFor={`${idPrefix}-end-date`} className="font-light">
+                          {labels.endDate}
+                        </Label>
+                        <Input
+                          id={`${idPrefix}-end-date`}
+                          type="date"
+                          value={endDate}
+                          className="w-full font-light"
+                          onChange={(event) => handleDateInputChange('end', event.target.value)}
+                          disabled={
+                            !selectedSourceId ||
+                            !selectedReportKey ||
+                            loading ||
+                            Boolean(datePreset)
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+                  {availableCurrencies.length > 0 && (
+                    <div className="min-w-0 flex-[1_1_12rem]">
+                      <CurrencySelector
+                        options={availableCurrencies}
+                        value={currencyFilter}
+                        label={labels.currency}
+                        allLabel={labels.allCurrencies}
+                        className="w-full"
+                        disabled={loading || !selectedSourceId || !selectedReportKey}
+                        onChange={(value) => {
+                          setCurrencyFilter(value);
+                          setCurrentPage(1);
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
+            </search>
           </div>
         </ReportControls>
 

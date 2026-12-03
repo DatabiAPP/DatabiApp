@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/sidebar';
 import { getLocaleTexts } from '@/i18n';
 import { navbarSchema } from '@/config/navbarSchema';
+import { AppLogsNavLink } from './AppLogsNavLink';
 
 export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const locale = getLocaleTexts();
@@ -37,6 +38,7 @@ export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <AppNavbarContentSecondary
           localeItems={locale.navbar.secondaryMenu}
           configItems={navbarSchema.secondaryMenu}
+          customMenuItems={{ activityRecords: <AppLogsNavLink /> }}
         />
         <Separator />
         <AppNavbarUserInfo

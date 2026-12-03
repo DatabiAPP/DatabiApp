@@ -24,6 +24,9 @@ export const TABLE_ALL_PARAMS_TEMPLATE_PATH = (externalDbId: string, tableName: 
 export const TABLE_ROW_PARAMS_PATH = (externalDbId: string, tableName: string, rowKey: string) =>
   `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/${encodeURIComponent(rowKey)}/params`;
 
+export const TABLE_ROW_READ_PATH = (externalDbId: string, tableName: string, rowKey: string) =>
+  `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/${encodeURIComponent(rowKey)}/consulted`;
+
 export const TABLE_PARAM_SUGGESTIONS_PATH = (
   externalDbId: string,
   tableName: string,

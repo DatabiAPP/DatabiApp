@@ -1,10 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 type SeccionTitleGroupProps = {
   title: string;
   description?: ReactNode;
   Icon?: LucideIcon;
+  iconTooltip?: string;
   ordinal?: number;
   action?: ReactNode;
   iconColor?: 'primary' | 'foreground';
@@ -23,6 +25,7 @@ function TitleGroup({
   title,
   description,
   Icon,
+  iconTooltip,
   ordinal,
   action,
   balancedSpacing = false,
@@ -40,7 +43,16 @@ function TitleGroup({
     >
       <div className={`flex shrink-0 items-start justify-between gap-4 ${balancedSpacing ? 'h-auto' : 'h-9'}`}>
         <div className="flex min-w-0 items-center gap-2">
-          {Icon && <Icon className={iconClassName} />}
+          {Icon && (iconTooltip ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span role="img" aria-label={iconTooltip} tabIndex={0} className="inline-flex shrink-0 items-center justify-center">
+                  <Icon className={iconClassName} aria-hidden="true" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top">{iconTooltip}</TooltipContent>
+            </Tooltip>
+          ) : <Icon className={iconClassName} aria-hidden="true" />)}
           {ordinal !== undefined && <span className={ordinalClassName}>{ordinal}</span>}
           <Heading className={titleClassName}>{title}</Heading>
         </div>

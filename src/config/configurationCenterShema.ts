@@ -7,6 +7,7 @@ import {
   KeyRound,
   Bell,
   FileText,
+  ScrollText,
   LucideIcon,
 } from 'lucide-react';
 import { CONFIGURATION_CENTER_BASE_PATH } from './navbarSchema';
@@ -48,6 +49,11 @@ export const configurationCenterSchema: ConfigurationCenterItem[] = [
     key: 'permissionMatrix',
     icon: KeyRound,
     href: `${CONFIGURATION_CENTER_BASE_PATH}/matriz-de-permisos`,
+  },
+  {
+    key: 'logsRetention',
+    icon: ScrollText,
+    href: `${CONFIGURATION_CENTER_BASE_PATH}/retencion-de-registros-de-actividad`,
   },
   {
     key: 'notifications',

@@ -63,6 +63,25 @@ test('lists one actionable row per run after connection creation, without expand
   assert.equal(queryByText('Sincronización iniciada'), null);
 });
 
+test('source activity never displays unknown event or field keys as technical text', () => {
+  const { getByText, queryByText } = render(createElement(StepLog, {
+    ...props,
+    items: [{
+      kind: 'event',
+      event: {
+        id: 'unknown-event',
+        eventType: 'unmapped_event_code',
+        timestamp,
+        changedFields: ['unmappedFieldName'],
+      },
+    }],
+  }));
+  assert.ok(getByText('Evento'));
+  assert.ok(getByText('Detalles: Campo'));
+  assert.equal(queryByText('unmapped_event_code'), null);
+  assert.equal(queryByText('unmappedFieldName'), null);
+});
+
 test('the open dialog applies each new table count and then shows the final mixed outcome', () => {
   const run = {
     id: 'active', status: 'syncing', trigger: 'manual', startedAt: timestamp,

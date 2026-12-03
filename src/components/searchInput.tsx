@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 
 interface SearchInputProps {
   id?: string;
+  name?: string;
+  type?: 'text' | 'search';
   placeholder: string;
   ariaLabel: string;
   clearAriaLabel: string;
@@ -11,10 +13,13 @@ interface SearchInputProps {
   onChange?: (value: string) => void;
   className?: string;
   disabled?: boolean;
+  maxLength?: number;
 }
 
 export function SearchInput({
   id,
+  name,
+  type = 'text',
   placeholder,
   ariaLabel,
   clearAriaLabel,
@@ -22,6 +27,7 @@ export function SearchInput({
   onChange,
   className = '',
   disabled = false,
+  maxLength,
 }: SearchInputProps) {
   const handleChange = (newValue: string) => {
     onChange?.(newValue);
@@ -39,11 +45,13 @@ export function SearchInput({
       />
       <Input
         id={id}
-        type="text"
+        name={name}
+        type={type}
         placeholder={placeholder}
-        className="pl-9 pr-9"
+        className="appearance-none pl-9 pr-9 [&::-webkit-search-cancel-button]:appearance-none"
         aria-label={ariaLabel}
         value={value}
+        maxLength={maxLength}
         onChange={(e) => handleChange(e.target.value)}
         disabled={disabled}
       />

@@ -160,7 +160,7 @@ const StepLog = ({
     opensDetails = false,
     spinning = false
   ) => {
-    const config = EVENT_CONFIG[eventType];
+    const config = EVENT_CONFIG[eventType] ?? EVENT_CONFIG[LogEventType.ConfigUpdated];
     const Icon = config.icon;
     return (
       <span className="grid w-full min-w-0 grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2">
@@ -191,13 +191,13 @@ const StepLog = ({
   };
 
   const renderEvent = (entry: LogEntry) => {
-    const changedFields = entry.changedFields?.map(field => logFields[field] ?? field).join(', ');
+    const changedFields = entry.changedFields?.map(field => logFields[field] ?? modal.logLabels.unknownField).join(', ');
     const details = changedFields ? `${modal.logLabels.details}: ${changedFields}` : entry.details;
     return (
       <div key={entry.id} className={rowClassName}>
         {renderRowContent(
           entry.eventType,
-          logEvents[entry.eventType] ?? entry.eventType,
+          logEvents[entry.eventType] ?? modal.logLabels.event,
           entry.timestamp,
           [details, entry.executedBy].filter(Boolean).join(' · ')
         )}
@@ -385,7 +385,7 @@ const StepLog = ({
 
         {historyError && (
           <p className="text-sm text-[var(--color-error)]" role="status">
-            {modal.saveMessages?.syncHistoryError ?? 'No se pudo cargar el historial de actividad.'}
+            {modal.saveMessages?.syncHistoryError ?? 'No se pudieron cargar los registros de actividad.'}
           </p>
         )}
 

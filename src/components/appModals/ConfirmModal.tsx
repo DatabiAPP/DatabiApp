@@ -22,6 +22,7 @@ interface ConfirmModalProps {
   title?: string;
   description?: string;
   confirmText?: string;
+  confirmDisabled?: boolean;
   cancelText?: string;
   onConfirm: () => Promise<void | boolean> | void | boolean;
 }
@@ -41,6 +42,7 @@ export default function ConfirmModal({
   confirmText = intent === ConfirmModalIntent.Delete
     ? locale.common.confirmModal.deleteConfirm
     : locale.common.confirmModal.confirm,
+  confirmDisabled = false,
   cancelText = locale.common.confirmModal.cancel,
   onConfirm,
   children,
@@ -85,6 +87,7 @@ export default function ConfirmModal({
           onPrimary={handleConfirm}
           onSecondary={handleCancel}
           primaryLoading={loading}
+          primaryDisabled={confirmDisabled}
           primaryColor={intent === ConfirmModalIntent.Action ? 'primary' : 'danger'}
           secondaryColor="primary"
         />

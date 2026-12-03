@@ -1,9 +1,11 @@
 # Plan: Visor de datos y parámetros
 
-[plan](plan.md) · [requerimientos](requerimientos.md) · [validación](validacion.md) · [Constitución](../../constitución.md)
+[Plan](plan.md) · [Requerimientos](requerimientos.md) · [Validación](validacion.md) · [Constitución](../../constitución.md)
 
-## Implementación vigente
+## Implementación
 
-1. El [hook del visor](../../src/hooks/useTableViewer.ts) prepara consultas y el [estado Redux](../../src/store/tableViewerSlice.ts) gestiona caché y carga.
-2. La [tabla](../../src/components/tableViewer/DataTable.tsx) renderiza filas, columnas y paginación.
-3. El [modal](../../src/components/appModals/ParameterModal.tsx) configura parámetros; el [cliente HTTP](../../src/api/virtualParamService.ts) comunica los cambios al servidor.
+1. [x] Mantener la consulta y la caché en cada consumidor; reutilizar el estado, los estados de carga y la paginación de [DataViewer](../../src/components/tableViewer/DataViewer.tsx).
+2. [x] Mantener las reglas de [ancho y acciones](requerimientos.md#ancho-y-acciones-de-fila) compartidas en el visor y las reglas de consulta propias en cada consumidor. La búsqueda paginada se aplica en el servidor antes del conteo.
+3. [x] Integrar parámetros virtuales con el [editor](../../src/lib/virtualParamEditorRules.ts), el [contrato](../../../../DATABI-SharedTypes/src/logicalRule.ts) y el [compilador](../../../../Servidor/utils/logicalRuleCompiler.ts).
+4. [ ] Cerrar la verificación de consultas, anchos, acciones, accesibilidad y diseño responsive según [Validación](validacion.md).
+5. [x] Inicializar el visor del detalle masivo en un [contexto independiente](../../src/components/tableViewer/DataViewerContext.tsx), sin ajuste automático.

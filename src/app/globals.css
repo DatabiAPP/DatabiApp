@@ -440,6 +440,10 @@
   @apply text-xs text-muted-foreground mt-0.5 flex items-center gap-1;
 }
 
+.activity-detail-stats .text-detail {
+  @apply gap-1.5;
+}
+
 .hint-error-text {
   @apply text-xs mt-1 font-medium;
   color: var(--color-error);

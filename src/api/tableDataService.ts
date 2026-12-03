@@ -4,6 +4,7 @@ import {
   TABLE_PARAMETER_TEMPLATE_PATH,
   TABLE_ALL_PARAMS_TEMPLATE_PATH,
   TABLE_ROW_PARAMS_PATH,
+  TABLE_ROW_READ_PATH,
   TABLE_PARAM_SUGGESTIONS_PATH,
 } from '@/config/api';
 import { buildQueryString } from '@/lib/utils';
@@ -61,6 +62,12 @@ export async function fetchTableData(
     queryString ? `?${queryString}` : ''
   }`;
   return apiFetch(endpoint);
+}
+
+export function recordTableRowRead(externalDbId: string, tableName: string, rowKey: string) {
+  return apiFetch<{ accepted: boolean }>(TABLE_ROW_READ_PATH(externalDbId, tableName, rowKey), {
+    method: 'POST',
+  });
 }
 
 /**

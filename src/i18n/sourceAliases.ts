@@ -49,7 +49,11 @@ function resolveTableEntry(
   const exactMatch = tables[tableName];
   if (exactMatch) return exactMatch;
 
-  return findByNormalizedKey(Object.entries(tables), tableName);
+  return findByNormalizedKey(Object.entries(tables), tableName) ??
+    findByNormalizedKey(
+      Object.values(tables).map(entry => [entry.alias, entry] as [string, ITableAliasEntry]),
+      tableName
+    );
 }
 
 export function getTableAliasForSource(

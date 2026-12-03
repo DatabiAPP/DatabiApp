@@ -1,14 +1,34 @@
 # Requerimientos: Visor de datos y parámetros
 
-[plan](plan.md) · [requerimientos](requerimientos.md) · [validación](validacion.md) · [Constitución](../../constitución.md)
+[Plan](plan.md) · [Requerimientos](requerimientos.md) · [Validación](validacion.md) · [Constitución](../../constitución.md)
 
 ## Alcance, decisiones y contexto
 
-El visor usa la fuente y tabla elegidas en el contexto de la empresa activa. La configuración de parámetros virtuales se refleja a través del servidor. Caché local y permisos son responsabilidades distintas.
+El visor presenta tablas de la fuente elegida para la empresa activa y permite configurar parámetros virtuales a través del Servidor. No define permisos, endpoints ni un catálogo propio de campos físicos. Trazabilidad: ERS §3.5–3.6. Para Customer e Items, consultar el [inventario del Servidor](../../../../Servidor/docs/2026-11-28-Clientes-y-articulos/requerimientos.md#inventario-vigente) y el [contrato de campos y alias de SharedTypes](../../../../DATABI-SharedTypes/docs/2026-11-28-Contratos-de-QuickBooks/requerimientos.md).
 
-Para `Customer` e `Items`, consulta el [inventario técnico del Servidor](../../../../Servidor/docs/2026-11-28-Clientes-y-articulos/requerimientos.md#inventario-vigente) y el [contrato de campos y alias de SharedTypes](../../../../DATABI-SharedTypes/docs/2026-11-28-Contratos-de-QuickBooks/requerimientos.md). El visor no define otro catálogo de campos físicos.
+### Consulta, estado y caché
 
-- La [caché del visor](../../src/store/tableViewerSlice.ts) separa datos y esquema. Las claves de datos abarcan fuente, tabla y consulta; la invalidación conserva esa granularidad y descarta respuestas obsoletas sin volver a poblar la caché. Los límites de tamaño y caducidad se controlan por separado.
-- Para fórmulas, el [editor](../../src/lib/virtualParamEditorRules.ts), el [contrato compartido](../../../../DATABI-SharedTypes/src/logicalRule.ts) y el [compilador](../../../../Servidor/utils/logicalRuleCompiler.ts) deben coincidir en sintaxis, operandos, tipos de resultado y agregaciones. Se preservan las restricciones de campos y las reglas de dependencias; las expresiones no se ejecutan como JavaScript.
+- [DataViewer](../../src/components/tableViewer/DataViewer.tsx) recibe columnas, filas, carga y error; conserva la estructura de la tabla y la paginación al cambiar de estado.
+- Cada consumidor consulta y mantiene la caché en la capa que conoce su contexto. Las claves incluyen todos los criterios que cambian el resultado y la autorización. Cambiar empresa, fuente, tabla o filtro descarta respuestas obsoletas; cambiar de página no repite solicitudes ya resueltas.
+- El detalle adicional se consulta al abrirlo, salvo que el contrato del consumidor lo incluya en la respuesta inicial. El contenedor limita el desplazamiento de la tabla a su área.
+- La caché del visor separa datos y esquema. Las claves de datos abarcan fuente, tabla y consulta; la invalidación conserva esa granularidad y evita volver a poblar la caché con respuestas tardías.
 
-Trazabilidad: ERS §3.5–3.6.
+### Parámetros virtuales
+
+Las reglas de fórmula deben coincidir entre el [editor](../../src/lib/virtualParamEditorRules.ts), el [contrato compartido](../../../../DATABI-SharedTypes/src/logicalRule.ts) y el [compilador del Servidor](../../../../Servidor/utils/logicalRuleCompiler.ts): sintaxis, operandos, tipos de resultado y agregaciones. Se preservan las restricciones de campos y dependencias; las fórmulas no se ejecutan como JavaScript.
+
+### Filtros y personalización
+
+Los filtros pertenecen a cada consumidor y se presentan antes del visor. Todo filtro que cambie el resultado forma parte de la consulta y la clave de caché y reinicia la página a 1. Para conjuntos paginados, el servidor filtra antes de contar y paginar; el cliente no descarga el historial completo para filtrarlo. Si una búsqueda solo cubre la página actual, la interfaz lo indica.
+
+Para ocultar columnas y ajustar su espacio, reutilizar [ColumnVisibilityModal](../../src/components/columnVisibility/ColumnVisibilityModal.tsx), [ColumnSizingMenu](../../src/components/tableViewer/ColumnSizingMenu.tsx) y [DataViewerProvider](../../src/components/tableViewer/DataViewerContext.tsx). Mantener al menos una columna visible, preservar el orden y significado de las columnas y permitir el desplazamiento cuando no caben.
+
+Los visores en modales comienzan con el ajuste automático de columnas desactivado y mantienen su configuración independiente del visor de la página.
+
+### Ancho y acciones de fila
+
+La última columna se llama **Acciones** y solo aparece cuando alguna fila ofrece una acción. Sus acciones se centran; la columna queda fijada a la derecha de forma predeterminada y puede fijarse o liberarse desde el menú del visor. Su encabezado permanece en la primera fila durante el desplazamiento vertical. Al fijarla, mantiene fondo opaco y un único separador izquierdo que llega desde el encabezado hasta el pie del área de tabla, incluso si hay pocas filas.
+
+El ancho de **Acciones** tiene un mínimo de 96 px. El espacio restante se reparte entre las columnas de datos según su tipo y sus límites, sin superar el espacio disponible; el sobrante final se asigna a **Acciones**. Cada columna conserva su primera medición por tabla aunque cambien la página o los valores. Si los anchos calculados caben, la tabla no añade desplazamiento horizontal; si no caben, el desplazamiento permanece disponible.
+
+La acción de ver detalle reutiliza el componente Button con variante ghost y el patrón accesible de las acciones existentes. Los textos, tooltips y etiquetas accesibles usan el catálogo español.

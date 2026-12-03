@@ -92,6 +92,9 @@ export default function CentroDeAjustesPage() {
     if (key === 'parameters') {
       return hasPermission('virtual_parameter', 'read');
     }
+    if (key === 'logsRetention') {
+      return hasPermission('log', 'read_retention');
+    }
     return true;
   };
 

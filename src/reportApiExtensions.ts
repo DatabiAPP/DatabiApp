@@ -37,6 +37,7 @@ declare module "@ikxvxn/databi-sharedtypes-base" {
 
   interface ReportColumnDefinition {
     format?: ExportValueFormat;
+    defaultVisible?: boolean;
   }
 
   interface ReportSummary {
@@ -113,9 +114,9 @@ const esReportTexts: ReportTextCatalog = {
       name: "Facturación y pagos por cliente",
       columns: {
         customer: "Cliente",
-        totalBilling: "Facturación total",
-        paymentsReceived: "Pagos recibidos",
-        paymentRelationPercentage: "Relación de pagos (%)",
+        totalBilling: "Monto facturado",
+        paymentsReceived: "Monto pagado",
+        paymentRelationPercentage: "Tasa pagos",
       },
       columnDescriptions: {
         totalBilling: "Σ({totalBilling})",
@@ -161,16 +162,17 @@ const esReportTexts: ReportTextCatalog = {
         customerName: "Cliente",
         executive: "Ejecutivo",
         lastPurchaseDate: "Última compra",
+        lastPurchaseAmount: "Monto última compra",
       },
     },
     "item-list": {
       name: "Listado de artículos",
       columns: {
-        code: "Código",
-        salesDescription: "Descripción de venta",
-        availableQuantity: "Cantidad disponible",
-        price: "Precio",
-        suggestedPrice: "Precio sugerido",
+        code: "Código Articulo",
+        salesDescription: "Descripción de Venta",
+        availableQuantity: "Cantidad en Inventario",
+        price: "Precio de Venta",
+        suggestedPrice: "Precio Público",
         iva: "IVA",
       },
     },
@@ -189,7 +191,10 @@ const esReportTexts: ReportTextCatalog = {
       columns: {
         code: "Código",
         description: "Descripción",
-        lastSaleDate: "Última venta",
+        lastSaleDate: "Fecha última venta",
+        lastSaleQuantity: "Cantidad última venta",
+        lastPurchaseDate: "Fecha última compra",
+        lastPurchaseQuantity: "Cantidad última compra",
       },
     },
   },

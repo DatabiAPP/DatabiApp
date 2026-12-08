@@ -37,6 +37,7 @@ export interface ReportColumnDefinition {
   description?: string;
   type?: string;
   format?: "currency" | "number" | "percent";
+  defaultVisible?: boolean;
   logicalExpression?: string;
   dependsOn?: string[];
   pivotable?: boolean;
@@ -51,6 +52,18 @@ export interface ReportFilterDefinition {
   key: string;
   type: "date" | "text" | "number" | "boolean";
   required: boolean;
+}
+
+export interface ReportViewFeatures {
+  totals?: boolean;
+  pivot?: boolean;
+  ranking?: boolean;
+}
+
+declare module "@ikxvxn/databi-sharedtypes-base" {
+  interface ReportDefinition {
+    viewFeatures?: ReportViewFeatures;
+  }
 }
 
 export interface ReportParameterDefinition {
@@ -296,6 +309,7 @@ export interface ReportDefinition {
   parameterTables?: string[];
   parameters?: ReportParameterDefinition[];
   columns?: ReportColumnDefinition[];
+  viewFeatures?: ReportViewFeatures;
 }
 
 export interface ClientReportsResponse {

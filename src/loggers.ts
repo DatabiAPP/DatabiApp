@@ -6,6 +6,7 @@ export const LOG_CATEGORIES = [
   'roles',
   'reports',
   'data',
+  'advanced_activity',
   'activity_records',
 ] as const;
 
@@ -18,6 +19,7 @@ export const LOG_CATEGORY_PERMISSION = {
   roles: 'read_roles',
   reports: 'read_reports',
   data: 'read_data',
+  advanced_activity: 'read_advanced_activity',
   activity_records: 'read_activity_records',
 } as const satisfies Record<LogCategory, string>;
 
@@ -37,6 +39,7 @@ export const LOG_ACTION_CODES = [
   'company_membership.revoke',
   'company_membership.restored',
   'data_record.read',
+  'data_record.detail_viewed',
   'data_record.updated',
   'data_record.exported',
   'data_record.imported',
@@ -59,6 +62,7 @@ export const LOG_ACTION_CODES = [
   'managed_user.email.verified',
   'report.export.completed',
   'report.export.failed',
+  'report.query.executed',
   'report_template.created',
   'report_template.updated',
   'report_template.deleted',
@@ -66,6 +70,7 @@ export const LOG_ACTION_CODES = [
   'report_snapshot.completed',
   'report_snapshot.failed',
   'report_snapshot.downloaded',
+  'report_snapshot.previewed',
   'report_snapshot.deleted',
   'virtual_parameter.created',
   'virtual_parameter.updated',
@@ -149,6 +154,11 @@ export interface LogChangeRow {
   id: string;
   entity?: LogEntityReference;
   changes: LogChange[];
+}
+
+/** Current, authorized values reconstructed from a viewed-row reference, not a historical snapshot. */
+export interface LogViewedRow {
+  fields: Array<{ label: string; value: unknown }>;
 }
 
 export interface LogSummary {

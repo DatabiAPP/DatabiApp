@@ -23,6 +23,7 @@ export const quickBooksDesktopNonSelectableFields: Record<string, readonly strin
   ItemService: ['Desc'],
   ItemNonInventory: ['Desc'],
   ItemOtherCharge: ['Desc'],
+  ReceivePayment: ['TotalAmountInHomeCurrency'],
 };
 
 export const itemTypes = [
@@ -876,6 +877,34 @@ export const defaultTablesByExternalDb: Record<TypeOfOriginEnum, ITablexParamsSu
         { name: "UnbilledQuantity", type: "number" },
         { name: "IsBilled", type: "boolean" },
         { name: "IsManuallyClosed", type: "boolean" },
+      ],
+    },
+    {
+      table: "ReceivePayment",
+      alias: "Pago recibido",
+      progressiveSyncField: "TimeModified",
+      fields: [
+        { name: "Id", type: "string", isKey: true },
+        { name: "TimeCreated", type: "date" },
+        { name: "TimeModified", type: "date" },
+        { name: "EditSequence", type: "string" },
+        { name: "TxnNumber", type: "number" },
+        { name: "CustomerId", type: "string" },
+        { name: "CustomerName", type: "string" },
+        { name: "ARAccountId", type: "string" },
+        { name: "ARAccountName", type: "string" },
+        { name: "TxnDate", type: "date" },
+        { name: "RefNumber", type: "string" },
+        { name: "TotalAmount", type: "number" },
+        { name: "CurrencyId", type: "string" },
+        { name: "CurrencyName", type: "string" },
+        { name: "ExchangeRate", type: "number" },
+        { name: "TotalAmountInHomeCurrency", type: "number" },
+        { name: "PaymentMethodId", type: "string" },
+        { name: "PaymentMethodName", type: "string" },
+        { name: "DepositToAccountId", type: "string" },
+        { name: "DepositToAccountName", type: "string" },
+        { name: "Memo", type: "string" },
       ],
     },
     {

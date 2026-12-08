@@ -30,6 +30,7 @@ const es = {
     read_roles: 'Leer registros de roles',
     read_reports: 'Leer registros de reportes',
     read_data: 'Leer registros de datos',
+    read_advanced_activity: 'Ver actividad avanzada',
     read_activity_records: 'Leer registros de actividad',
     read_detail: 'Leer valores anteriores y nuevos',
     read_traces: 'Leer trazas técnicas',

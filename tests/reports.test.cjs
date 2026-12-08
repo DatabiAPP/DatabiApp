@@ -33,6 +33,37 @@ test("report vocabulary is shared and keeps labels specific to each report", () 
   );
 });
 
+test("QuickBooks exposes ReceivePayment fields required by billing and payments", () => {
+  const definition = defaultTablesByExternalDb[TypeOfOriginEnum.quickbooks_desktop]
+    .find(({ table }) => table === "ReceivePayment");
+  assert.ok(definition);
+  assert.deepEqual(
+    definition.fields
+      .filter(({ name }) => [
+        "TxnDate",
+        "CustomerId",
+        "CustomerName",
+        "TotalAmount",
+        "CurrencyName",
+        "ExchangeRate",
+        "TotalAmountInHomeCurrency",
+      ].includes(name))
+      .map(({ name }) => name),
+    [
+      "CustomerId",
+      "CustomerName",
+      "TxnDate",
+      "TotalAmount",
+      "CurrencyName",
+      "ExchangeRate",
+      "TotalAmountInHomeCurrency",
+    ]
+  );
+  const aliases = getTableAliasesForOrigin(TypeOfOriginEnum.quickbooks_desktop).ReceivePayment;
+  assert.equal(aliases.alias, "Pago recibido");
+  for (const field of definition.fields) assert.ok(aliases.fields[field.name], field.name);
+});
+
 test("export currency symbols and Excel formats use the same currency definitions", () => {
   for (const [currency, symbol] of [
     ["CRC", "₡"],

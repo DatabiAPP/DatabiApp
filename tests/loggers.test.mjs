@@ -23,10 +23,12 @@ test('activity contracts export the resource categories and their permission map
     'roles',
     'reports',
     'data',
+    'advanced_activity',
     'activity_records',
   ]);
   assert.deepEqual(Object.keys(LOG_CATEGORY_PERMISSION), LOG_CATEGORIES);
   assert.equal(LOG_CATEGORY_PERMISSION.activity_records, 'read_activity_records');
+  assert.equal(LOG_CATEGORY_PERMISSION.advanced_activity, 'read_advanced_activity');
 });
 
 test('activity action keys include the feature actions emitted by domain producers', () => {
@@ -37,9 +39,12 @@ test('activity action keys include the feature actions emitted by domain produce
     'auth.password.changed',
     'company_membership.change',
     'data_record.read',
+    'data_record.detail_viewed',
     'data_record.imported',
+    'report.query.executed',
     'report_template.updated',
     'report_snapshot.downloaded',
+    'report_snapshot.previewed',
     'logs.retention.updated',
   ]) {
     assert.ok(LOG_ACTION_CODES.includes(action), action);

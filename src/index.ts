@@ -51,6 +51,7 @@ export {
 } from "./tableAliases";
 export type { ITableAliasEntry } from "./tableAliases";
 export { CLIENT_REPORT_SOURCE_TABLE } from "./reports";
+export type { ReportViewFeatures } from "./reports";
 export {
   defaultTablesByExternalDb,
   quickBooksDesktopNonSelectableFields,

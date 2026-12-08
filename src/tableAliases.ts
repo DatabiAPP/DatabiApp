@@ -714,6 +714,32 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           IsManuallyClosed: "Cerrada Manualmente",
         },
       },
+      ReceivePayment: {
+        alias: "Pago recibido",
+        fields: {
+          Id: "Id Pago",
+          TimeCreated: "Fecha Creación",
+          TimeModified: "Fecha Modificación",
+          EditSequence: "Secuencia Edición",
+          TxnNumber: "Número Transacción",
+          CustomerId: "Id Cliente",
+          CustomerName: "Cliente",
+          ARAccountId: "Id Cuenta por Cobrar",
+          ARAccountName: "Cuenta por Cobrar",
+          TxnDate: "Fecha Transacción",
+          RefNumber: "Número Referencia",
+          TotalAmount: "Monto Total",
+          CurrencyId: "Id Moneda",
+          CurrencyName: "Moneda",
+          ExchangeRate: "Tipo de Cambio",
+          TotalAmountInHomeCurrency: "Monto Total en Moneda Local",
+          PaymentMethodId: "Id Método de Pago",
+          PaymentMethodName: "Método de Pago",
+          DepositToAccountId: "Id Cuenta de Depósito",
+          DepositToAccountName: "Cuenta de Depósito",
+          Memo: "Nota",
+        },
+      },
       SalesReceipt: {
         alias: "Recibo de venta",
         fields: {
@@ -1096,6 +1122,7 @@ const quickBooksDesktopAliases: Record<string, ITableAliasEntry> = {
     },
   },
   Items: tableAliasesByExternalDb.es[origin].Items,
+  ReceivePayment: tableAliasesByExternalDb.es[origin].ReceivePayment,
 };
 
 /** Devuelve todas las entradas de alias de un origen para un idioma dado. */

@@ -155,7 +155,11 @@ export const getReportFilterOperators = (type: string): readonly ReportFilterOpe
 
 export const isValidReportFilter = (filter: ReportFilterState, type?: string): boolean => {
   if (!filter.key.trim()) return false;
-  if (filter.operator === ReportFilterOperatorEnum.isEmpty || filter.operator === ReportFilterOperatorEnum.isNotEmpty) return true;
+  if (
+    filter.operator === ReportFilterOperatorEnum.isEmpty ||
+    filter.operator === ReportFilterOperatorEnum.isNotEmpty
+  )
+    return true;
   if (!filter.value.trim()) return false;
   const operators: readonly ReportFilterOperator[] = type
     ? getReportFilterOperators(type)
@@ -269,17 +273,29 @@ export const normalizeReportViewConfiguration = (
     ),
   ];
   const rankingValue = filters.ranking;
-  const ranking: ReportRanking = isRecord(rankingValue) &&
+  const ranking: ReportRanking =
+    isRecord(rankingValue) &&
     (rankingValue.mode === "top" || rankingValue.mode === "bottom") &&
-    typeof rankingValue.key === "string" && Boolean(rankingValue.key.trim()) &&
-    typeof rankingValue.count === "number" && Number.isInteger(rankingValue.count) && rankingValue.count > 0
-    ? { mode: rankingValue.mode, key: rankingValue.key, count: rankingValue.count }
-    : { mode: "none", key: "", count: 10 };
+    typeof rankingValue.key === "string" &&
+    Boolean(rankingValue.key.trim()) &&
+    typeof rankingValue.count === "number" &&
+    Number.isInteger(rankingValue.count) &&
+    rankingValue.count > 0
+      ? { mode: rankingValue.mode, key: rankingValue.key, count: rankingValue.count }
+      : { mode: "none", key: "", count: 10 };
   const hiddenColumnKeys = Array.isArray(filters.hiddenColumnKeys)
-    ? [...new Set(filters.hiddenColumnKeys.filter((key): key is string => typeof key === "string" && Boolean(key.trim())))]
+    ? [
+        ...new Set(
+          filters.hiddenColumnKeys.filter(
+            (key): key is string => typeof key === "string" && Boolean(key.trim())
+          )
+        ),
+      ]
     : [];
-  const rowVisibility = filters.rowVisibility === "totals" || filters.rowVisibility === "subtotals"
-    ? filters.rowVisibility : "all";
+  const rowVisibility =
+    filters.rowVisibility === "totals" || filters.rowVisibility === "subtotals"
+      ? filters.rowVisibility
+      : "all";
   return {
     ranking,
     hiddenColumnKeys,
@@ -381,12 +397,15 @@ export const billingReportKeys = {
 
 export type DatedReportFilters = ReportFilters & Record<string, unknown>;
 
+export type SalesCustomerMode = "customerCurrency" | "consolidated";
+
+export interface SalesReportFilters extends DatedReportFilters {
+  salesCustomerMode?: SalesCustomerMode;
+}
+
 export interface SalesReportRow {
-  date: Date;
-  invoiceBilling: number;
-  salesReceiptBilling: number;
-  creditMemoBilling: number;
-  netSales: number;
+  customerName: string;
+  netSales: number | null;
   currency: string;
 }
 
@@ -469,7 +488,9 @@ function canonicalizeDecimal(coefficient: bigint, scale: number) {
   if (scale > 0) {
     digits = digits.padStart(scale + 1, "0");
     const point = digits.length - scale;
-    digits = `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/0+$/, "").replace(/\.$/, "");
+    digits = `${digits.slice(0, point)}.${digits.slice(point)}`
+      .replace(/0+$/, "")
+      .replace(/\.$/, "");
   }
   const value = negative ? `-${digits}` : digits;
   return value.length > maxDecimalLength ? null : value;
@@ -493,8 +514,8 @@ export function sumReportHomeCurrencyRows(
   rows: readonly ReportHomeCurrencyRow[]
 ): ReportHomeCurrencyValues | undefined {
   const metadataRows = rows
-    .filter(row => !syntheticHomeCurrencyRowTypes.has(row.rowType ?? ""))
-    .map(row => row._homeCurrency)
+    .filter((row) => !syntheticHomeCurrencyRowTypes.has(row.rowType ?? ""))
+    .map((row) => row._homeCurrency)
     .filter((metadata): metadata is ReportHomeCurrencyValues => Boolean(metadata));
   if (metadataRows.length === 0) return undefined;
 
@@ -502,10 +523,12 @@ export function sumReportHomeCurrencyRows(
   const currenciesMatch =
     typeof currency === "string" &&
     currency.trim().length > 0 &&
-    metadataRows.every(metadata => metadata.currency === currency);
-  const keys = new Set(metadataRows.flatMap(metadata =>
-    isRecord(metadata.values) ? Object.keys(metadata.values) : []
-  ));
+    metadataRows.every((metadata) => metadata.currency === currency);
+  const keys = new Set(
+    metadataRows.flatMap((metadata) =>
+      isRecord(metadata.values) ? Object.keys(metadata.values) : []
+    )
+  );
   const values = new Map<string, string | null>();
   const reasons = new Map<string, ReportHomeCurrencyReason>();
 
@@ -528,9 +551,14 @@ export function sumReportHomeCurrencyRows(
      * Los motivos desconocidos se consideran invalid-data para no ocultar datos inválidos.
      */
     const fail = (reason: unknown) => {
-      const validReason = reason === "missing-data" || reason === "unsupported" || reason === "invalid-data"
-        ? reason : "invalid-data";
-      if (!failureReason || homeCurrencyReasonPriority[validReason] > homeCurrencyReasonPriority[failureReason]) {
+      const validReason =
+        reason === "missing-data" || reason === "unsupported" || reason === "invalid-data"
+          ? reason
+          : "invalid-data";
+      if (
+        !failureReason ||
+        homeCurrencyReasonPriority[validReason] > homeCurrencyReasonPriority[failureReason]
+      ) {
         failureReason = validReason;
       }
     };

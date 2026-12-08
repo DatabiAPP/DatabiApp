@@ -6,19 +6,17 @@ import {
   reportColumnKeys,
   type ReportAliasDefinition,
 } from "@ikxvxn/databi-sharedtypes-base";
+import { sumReportHomeCurrencyRows } from "./reports";
+import type { ReportHomeCurrencyValues } from "./reports";
+
+export { sumReportHomeCurrencyRows };
+export type {
+  ReportHomeCurrencyReason,
+  ReportHomeCurrencyRow,
+  ReportHomeCurrencyValues,
+} from "./reports";
 
 export type ExportValueFormat = "currency" | "number" | "percent";
-export type ReportHomeCurrencyReason = "missing-data" | "unsupported" | "invalid-data";
-
-export interface ReportHomeCurrencyValues {
-  currency: string;
-  values: Record<string, string | null>;
-  reasons?: Record<string, ReportHomeCurrencyReason>;
-}
-
-export interface ReportHomeCurrencyRow {
-  _homeCurrency?: ReportHomeCurrencyValues;
-}
 
 export interface ReportTextCatalog {
   consolidatedHomeCurrency: string;
@@ -50,7 +48,7 @@ const invoiceTotalFormula = "Σ({subtotal} + {iva})";
 const esReportTexts: ReportTextCatalog = {
   consolidatedHomeCurrency: "Total consolidado en CRC",
   consolidatedHomeCurrencyApproximate: "Total consolidado en CRC (aproximado)",
-  consolidatedHomeCurrencyApproximateCalculation: formula => `${formula} − Σ(Excluidos)`,
+  consolidatedHomeCurrencyApproximateCalculation: (formula) => `${formula} − Σ(Excluidos)`,
   consolidatedHomeCurrencyCalculation: "Σ(Importe CRC) + Σ(Importe USD × Tipo de cambio)",
   unavailableAmount: "No disponible",
   columnLabels: {
@@ -61,7 +59,7 @@ const esReportTexts: ReportTextCatalog = {
     [reportColumnKeys.subtotal]: "Subtotal",
     [reportColumnKeys.tax]: "IVA",
     [reportColumnKeys.total]: "Total",
-    [reportColumnKeys.netSales]: "Ventas netas",
+    [reportColumnKeys.netSales]: "Monto Venta",
     [billingDocuments.invoice.amountField]: "Facturas",
     [billingDocuments.creditMemo.amountField]: "Notas de Crédito",
     [billingDocuments.salesReceipt.amountField]: "Recibos de Venta",
@@ -96,19 +94,23 @@ const esReportTexts: ReportTextCatalog = {
       aggregateColumns: [reportColumnKeys.tax],
     },
     [billingReportKeys.sales]: {
-      name: "Ventas netas",
+      name: "Ventas por cliente",
       columns: {
-        [reportColumnKeys.date]: "Fecha",
-        [billingDocuments.invoice.amountField]: "Facturas",
-        [billingDocuments.salesReceipt.amountField]: "Recibos de venta",
-        [billingDocuments.creditMemo.amountField]: "Notas de crédito",
-        [reportColumnKeys.netSales]: "Ventas netas",
+        [reportColumnKeys.currency]: "Moneda",
+        [reportColumnKeys.customerName]: "Cliente",
+        [reportColumnKeys.netSales]: "Monto Venta",
       },
-      aggregateColumns: [
-        billingDocuments.invoice.amountField,
-        billingDocuments.salesReceipt.amountField,
-        billingDocuments.creditMemo.amountField,
-      ],
+      formulaOperands: {
+        [`${billingDocuments.invoice.tableName}.${billingDocuments.invoice.amountField}`]:
+          "Facturas",
+        [`${billingDocuments.salesReceipt.tableName}.${billingDocuments.salesReceipt.amountField}`]:
+          "Recibos de venta",
+        [`${billingDocuments.creditMemo.tableName}.${billingDocuments.creditMemo.amountField}`]:
+          "Notas de crédito",
+        "Invoice.Subtotal": "Subtotal de facturas",
+        "SalesReceipt.Subtotal": "Subtotal de recibos de venta",
+        "CreditMemo.Subtotal": "Subtotal de notas de crédito",
+      },
     },
     "billing-payments-by-customer": {
       name: "Facturación y pagos por cliente",
@@ -200,112 +202,6 @@ const esReportTexts: ReportTextCatalog = {
   },
 };
 
-const reasonRank: Record<ReportHomeCurrencyReason, number> = {
-  "missing-data": 1,
-  unsupported: 2,
-  "invalid-data": 3,
-};
-
-function canonicalDecimal(value: unknown): string | undefined {
-  const text =
-    typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
-  if (!text || text.length > 128) return undefined;
-  const match = /^(-?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
-  if (!match) return undefined;
-
-  const exponent = Number(match[4] ?? 0);
-  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 128) return undefined;
-  const digits = match[2] + (match[3] ?? "");
-  const point = match[2].length + exponent;
-  const integer = (
-    point <= 0 ? "0" : digits.slice(0, point) + "0".repeat(Math.max(0, point - digits.length))
-  ).replace(/^0+(?=\d)/, "");
-  const fraction = (point <= 0 ? "0".repeat(-point) + digits : digits.slice(point)).replace(/0+$/, "");
-  const sign = match[1] && (integer !== "0" || fraction) ? "-" : "";
-  const result = sign + integer + (fraction ? "." + fraction : "");
-  return fraction.length > 30 || result.length > 128 ? undefined : result;
-}
-
-function decimalParts(value: string): { coefficient: bigint; scale: number } {
-  const negative = value.startsWith("-");
-  const unsigned = negative ? value.slice(1) : value;
-  const [integer, fraction = ""] = unsigned.split(".");
-  const digits = `${integer}${fraction}`;
-  const coefficient = BigInt(`${negative ? "-" : ""}${digits}`);
-  return { coefficient, scale: fraction.length };
-}
-
-function formatDecimal(coefficient: bigint, scale: number): string {
-  const negative = coefficient < 0n;
-  const digits = (negative ? -coefficient : coefficient).toString().padStart(scale + 1, "0");
-  const integer = scale ? digits.slice(0, -scale) : digits;
-  const fraction = scale ? digits.slice(-scale).replace(/0+$/, "") : "";
-  return `${negative ? "-" : ""}${integer}${fraction ? `.${fraction}` : ""}`;
-}
-
-export function sumReportHomeCurrencyRows(
-  rows: readonly ReportHomeCurrencyRow[]
-): ReportHomeCurrencyValues | undefined {
-  const entries = rows.flatMap(row => (row._homeCurrency ? [row._homeCurrency] : []));
-  if (entries.length === 0) return undefined;
-
-  const currency = entries[0].currency;
-  const keys = new Set(entries.flatMap(entry => Object.keys(entry.values)));
-  const values: Record<string, string | null> = {};
-  const reasons: Record<string, ReportHomeCurrencyReason> = {};
-
-  for (const key of keys) {
-    let coefficient = 0n;
-    let scale = 0;
-    let hasValue = false;
-    let highestReasonRank = 0;
-    let highestReason: ReportHomeCurrencyReason | undefined;
-
-    const recordReason = (reason: ReportHomeCurrencyReason) => {
-      if (reasonRank[reason] > highestReasonRank) {
-        highestReasonRank = reasonRank[reason];
-        highestReason = reason;
-      }
-    };
-
-    for (const entry of entries) {
-      const value = entry.values[key];
-      if (value === undefined) continue;
-      if (entry.currency !== currency) {
-        recordReason("unsupported");
-        continue;
-      }
-      if (value === null) {
-        recordReason(entry.reasons?.[key] ?? "missing-data");
-        continue;
-      }
-
-      const normalized = canonicalDecimal(value);
-      if (normalized === undefined) {
-        recordReason("invalid-data");
-        continue;
-      }
-      const parts = decimalParts(normalized);
-      const nextScale = Math.max(scale, parts.scale);
-      coefficient =
-        coefficient * 10n ** BigInt(nextScale - scale) +
-        parts.coefficient * 10n ** BigInt(nextScale - parts.scale);
-      scale = nextScale;
-      hasValue = true;
-      if (entry.reasons?.[key]) recordReason(entry.reasons[key]);
-    }
-
-    values[key] = hasValue ? formatDecimal(coefficient, scale) : null;
-    if (highestReason) reasons[key] = highestReason;
-  }
-
-  return {
-    currency,
-    values,
-    ...(Object.keys(reasons).length ? { reasons } : {}),
-  };
-}
-
 export function getReportTexts(_locale: string = "es"): ReportTextCatalog {
   return esReportTexts;
 }
@@ -316,17 +212,14 @@ export function currencyCode(row: Record<string, unknown>): string | undefined {
 
 export function getCurrencySymbol(value: unknown): string {
   const code = normalizeCurrencyCode(value);
-  return currencyDefinitions.find(currency => currency.code === code)?.symbol ?? "";
+  return currencyDefinitions.find((currency) => currency.code === code)?.symbol ?? "";
 }
 
 export function currencySymbol(row: Record<string, unknown>): string {
   return getCurrencySymbol(row.currency);
 }
 
-export function excelNumberFormat(
-  format: ExportValueFormat,
-  row: Record<string, unknown>
-): string {
+export function excelNumberFormat(format: ExportValueFormat, row: Record<string, unknown>): string {
   if (format === "percent") return '0.00"%"';
   if (format === "number") return "#,##0.00";
   const symbol = currencySymbol(row);
@@ -343,7 +236,7 @@ export function splitComparisonColumns<TColumn extends { key: string; label: str
 ): ComparisonColumnGroup<TColumn>[] {
   const metricPattern = /^(current|previous|changePercent|change)_(.+)$/;
   const grouped = new Map<string, ComparisonColumnGroup<TColumn>>();
-  const identifiers = columns.filter(column => !metricPattern.test(column.key));
+  const identifiers = columns.filter((column) => !metricPattern.test(column.key));
 
   for (const column of columns) {
     const match = metricPattern.exec(column.key);
@@ -361,7 +254,7 @@ export function splitComparisonColumns<TColumn extends { key: string; label: str
       (kind === "current"
         ? "Actual"
         : kind === "previous"
-          ? year ?? "Anterior"
+          ? (year ?? "Anterior")
           : kind === "changePercent"
             ? year
               ? `% ${year}`

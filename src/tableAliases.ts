@@ -1109,16 +1109,32 @@ function resolveAliasLang(lang?: string): SupportedAliasLang {
 }
 
 const origin = TypeOfOriginEnum.quickbooks_desktop;
-const { ItemInventory: _legacyInventoryAlias, ...quickBooksAliases } = getBaseTableAliasesForOrigin(origin) ?? {};
+const { ItemInventory: _legacyInventoryAlias, ...quickBooksAliases } =
+  getBaseTableAliasesForOrigin(origin) ?? {};
 const localCustomerAliases = tableAliasesByExternalDb.es[origin].Customer;
+const localCreditMemoAliases = tableAliasesByExternalDb.es[origin].CreditMemo;
 const quickBooksDesktopAliases: Record<string, ITableAliasEntry> = {
   ...quickBooksAliases,
   Customer: {
     ...localCustomerAliases,
     ...quickBooksAliases.Customer,
     paramAliases: {
+      ...localCustomerAliases.paramAliases,
       ...quickBooksAliases.Customer?.paramAliases,
-      [CUSTOMER_CONTACT_EMAIL_PARAM]: localCustomerAliases.paramAliases![CUSTOMER_CONTACT_EMAIL_PARAM],
+      [CUSTOMER_CONTACT_EMAIL_PARAM]:
+        localCustomerAliases.paramAliases![CUSTOMER_CONTACT_EMAIL_PARAM],
+    },
+  },
+  CreditMemo: {
+    ...localCreditMemoAliases,
+    ...quickBooksAliases.CreditMemo,
+    fields: {
+      ...localCreditMemoAliases.fields,
+      ...quickBooksAliases.CreditMemo?.fields,
+    },
+    paramAliases: {
+      ...localCreditMemoAliases.paramAliases,
+      ...quickBooksAliases.CreditMemo?.paramAliases,
     },
   },
   Items: tableAliasesByExternalDb.es[origin].Items,

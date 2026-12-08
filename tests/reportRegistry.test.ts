@@ -116,20 +116,27 @@ test('valida fechas compartidas en formato DD-MM-YYYY', () => {
   assert.throws(() => parseReportDate('31-02-2026', 'startDate'));
 });
 
-test('el catálogo deriva los operandos necesarios desde la regla compuesta', () => {
+test('el catálogo mantiene las columnas estándar y no ofrece parámetros sin soporte en Ventas', async () => {
   const catalog = getReportCatalog();
   const sales = catalog.find(report => report.key === 'sales');
   const billing = catalog.find(report => report.key === 'total-billing');
-  assert.deepEqual(sales?.columns?.find(column => column.key === 'netSales')?.dependsOn, [
-    'invoiceBilling',
-    'salesReceiptBilling',
-    'creditMemoBilling',
+  assert.deepEqual(sales?.columns?.map(column => column.key), [
+    'currency',
+    'customerName',
+    'netSales',
   ]);
+  assert.equal(sales?.viewFeatures?.pivot, false);
+  const provider = getReportProvider(quickBooksDesktopOrigin)!;
+  const enriched = await provider.enrichReportCatalog!(
+    catalog,
+    { typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop } as ReportContext['externalDb'],
+    []
+  );
+  assert.deepEqual(enriched.find(report => report.key === 'sales')?.parameters, []);
   assert.deepEqual(billing?.columns?.find(column => column.key === 'total')?.dependsOn, [
     'subtotal',
     'iva',
   ]);
-  assert.deepEqual(sales?.columns?.find(column => column.key === 'invoiceBilling')?.dependsOn, []);
 });
 
 test('la ayuda de facturas refleja la fórmula configurada sin mutar el catálogo', async () => {
@@ -159,6 +166,9 @@ test('la ayuda de facturas refleja la fórmula configurada sin mutar el catálog
   assert.equal(enriched.find(report => report.key === 'billing-payments-by-customer')?.columns
     ?.find(column => column.key === 'totalBilling')?.description,
     'Σ({Subtotal} + {SalesTaxTotal}) + Σ({TotalAmount} * 2) − Σ({Subtotal})');
+  assert.equal(enriched.find(report => report.key === 'sales')?.columns
+    ?.find(column => column.key === 'netSales')?.description,
+    'Σ({Invoice.Subtotal}) + Σ({SalesReceipt.Subtotal}) − Σ({CreditMemo.Subtotal})');
 });
 
 test('el listado de clientes enriquece columnas sin ampliar los filtros reportables', async () => {
@@ -218,11 +228,11 @@ test('filtra el catálogo según las tablas de la fuente', () => {
 
   assert.deepEqual(
     catalog.map(report => report.key),
-    ['invoices', 'accounts-receivable-aging']
+    ['invoices', 'sales', 'accounts-receivable-aging']
   );
   assert.deepEqual(
     getReportCatalogForTables(['Invoice', 'ReceivePayment']).map(report => report.key),
-    ['invoices', 'billing-payments-by-customer', 'accounts-receivable-aging']
+    ['invoices', 'sales', 'billing-payments-by-customer', 'accounts-receivable-aging']
   );
 
   assert.ok(
@@ -230,9 +240,8 @@ test('filtra el catálogo según las tablas de la fuente', () => {
       report => report.key === 'total-billing'
     )
   );
-  assert.equal(
-    getReportCatalogForTables(['Invoice', 'CreditMemo']).some(report => report.key === 'sales'),
-    false
+  assert.ok(
+    getReportCatalogForTables(['Invoice', 'CreditMemo']).some(report => report.key === 'sales')
   );
   assert.ok(
     getReportCatalogForTables(['Invoice', 'SalesReceipt', 'CreditMemo']).some(
@@ -291,7 +300,7 @@ test('valida los filtros de facturación total', () => {
   );
 });
 
-test('valida los filtros de Ventas Netas', () => {
+test('valida el criterio de cliente de Ventas por cliente', () => {
   const strategy = getReportStrategy('sales');
 
   assert.deepEqual(
@@ -302,7 +311,27 @@ test('valida los filtros de Ventas Netas', () => {
     {
       startDate: '01-01-2026',
       endDate: '31-01-2026',
+      salesCustomerMode: 'customerCurrency',
     }
+  );
+  assert.deepEqual(
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+      salesCustomerMode: 'consolidated',
+    }),
+    {
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+      salesCustomerMode: 'consolidated',
+    }
+  );
+  assert.throws(() =>
+    strategy.validateFilters({
+      startDate: '01-01-2026',
+      endDate: '31-01-2026',
+      salesCustomerMode: 'invalid',
+    })
   );
 });
 

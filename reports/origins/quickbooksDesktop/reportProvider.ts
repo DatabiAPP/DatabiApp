@@ -2,6 +2,7 @@ import type { ReportDefinition } from '@ikxvxn/databi-sharedtypes';
 import {
   billingReportKeys,
   billingDocuments,
+  billingSourceFields,
   defaultTablesByExternalDb,
   getGeneralInfoSchema,
   getReportableParamNames,
@@ -22,7 +23,7 @@ import {
 import type { ReportProvider, ReportStrategy } from '../../reportTypes.js';
 import invoiceReportStrategy from '../../strategies/invoiceReportStrategy.js';
 import totalBillingReportStrategy from '../../strategies/totalBillingReportStrategy.js';
-import salesReportStrategy from '../../strategies/salesReportStrategy.js';
+import salesReportStrategy, { salesCompositeTerms } from '../../strategies/salesReportStrategy.js';
 import billingPaymentsByCustomerReportStrategy, {
   billingPaymentsExpression,
 } from '../../strategies/billingPaymentsByCustomerReportStrategy.js';
@@ -131,36 +132,61 @@ async function enrichReportCatalog(
       'Invoice',
       virtualParameters.filter(parameter => parameter.tableName === 'Invoice')
     ).get(billingDocuments.invoice.amountField) ?? defaultInvoiceExpression;
-  const formatCalculatedExpression = (expression: string) =>
-    `Σ(${expression.replace(
+  const formatCalculatedExpression = (expression: string, tableName?: string, aggregate = true) => {
+    const formatted = expression.replace(
       /\b[A-Za-z_][A-Za-z0-9_]*\b/g,
-      fieldName => `{${fieldName}}`
-    )})`;
+      fieldName => `{${tableName ? `${tableName}.` : ''}${fieldName}}`
+    );
+    return aggregate ? `Σ(${formatted})` : formatted;
+  };
   const invoiceFormula = formatCalculatedExpression(invoiceExpression);
   const billingFormula = getAggregateSignedOperands(
     compileAggregateLogicalRule(billingPaymentsExpression)
-  ).map((term, index) => {
-    const defaultDocument = Object.values(billingDocuments).find(
-      document => document.tableName === term.tableName && document.amountField === term.fieldName
-    );
-    const expression = getCalculatedLogicalRules(
-      externalDb.typeOfOrigin,
-      term.tableName,
-      virtualParameters.filter(parameter => parameter.tableName === term.tableName)
-    ).get(term.fieldName) ?? defaultDocument?.expression ?? term.fieldName;
-    const prefix = term.sign === -1 ? '− ' : index === 0 ? '' : '+ ';
-    return `${prefix}${formatCalculatedExpression(expression)}`;
-  }).join(' ');
+  )
+    .map((term, index) => {
+      const defaultDocument = Object.values(billingDocuments).find(
+        document => document.tableName === term.tableName && document.amountField === term.fieldName
+      );
+      const expression =
+        getCalculatedLogicalRules(
+          externalDb.typeOfOrigin,
+          term.tableName,
+          virtualParameters.filter(parameter => parameter.tableName === term.tableName)
+        ).get(term.fieldName) ??
+        defaultDocument?.expression ??
+        term.fieldName;
+      const prefix = term.sign === -1 ? '− ' : index === 0 ? '' : '+ ';
+      return `${prefix}${formatCalculatedExpression(expression)}`;
+    })
+    .join(' ');
+  const salesDocumentSigns = new Map<string, 1 | -1>();
+  for (const term of salesCompositeTerms) {
+    if (!salesDocumentSigns.has(term.tableName)) {
+      salesDocumentSigns.set(term.tableName, term.sign);
+    }
+  }
+  const salesFormula = [...salesDocumentSigns]
+    .map(([tableName, sign], index) => {
+      const prefix = index === 0 ? (sign === -1 ? '− ' : '') : sign === -1 ? ' − ' : ' + ';
+      return `${prefix}Σ({${tableName}.${billingSourceFields.subtotal}})`;
+    })
+    .join('');
 
   return reports.map(report => {
-    const formulaDescription = report.key === 'billing-payments-by-customer'
-      ? billingFormula
-      : report.key === 'invoices'
+    const formulaDescription =
+      report.key === 'billing-payments-by-customer'
+        ? billingFormula
+        : report.key === 'sales'
+        ? salesFormula
+        : report.key === 'invoices'
         ? invoiceFormula
         : undefined;
-    const formulaColumn = report.key === 'billing-payments-by-customer'
-      ? 'totalBilling'
-      : report.key === 'invoices'
+    const formulaColumn =
+      report.key === 'billing-payments-by-customer'
+        ? 'totalBilling'
+        : report.key === 'sales'
+        ? 'netSales'
+        : report.key === 'invoices'
         ? 'total'
         : undefined;
     if (formulaDescription && formulaColumn) {
@@ -170,23 +196,31 @@ async function enrichReportCatalog(
           column.key === formulaColumn
             ? { ...column, description: formulaDescription }
             : report.key === 'billing-payments-by-customer' &&
-                column.key === 'paymentRelationPercentage'
-              ? {
-                  ...column,
-                  description: getServerTexts(lang).REPORT_PAYMENT_RATE_DESCRIPTION,
-                }
-              : column
+              column.key === 'paymentRelationPercentage'
+            ? {
+                ...column,
+                description: getServerTexts(lang).REPORT_PAYMENT_RATE_DESCRIPTION,
+              }
+            : column
         ),
       };
     }
     const tableNames = report.parameterTables ?? [];
-    const listingTable = report.key === 'customer-list' ? 'Customer'
-      : report.key === 'item-list' ? 'Items' : undefined;
-    const sourceFieldByColumn = listingTable === 'Customer'
-      ? customerReportColumnSourceFields : itemReportColumnSourceFields;
-    const columnKeyBySourceField = listingTable === 'Customer'
-      ? customerReportColumnKeysBySourceField : itemReportColumnKeysBySourceField;
-    const listingAliases = listingTable ? getTableAliasEntry(origin, listingTable, lang) : undefined;
+    const listingTable =
+      report.key === 'customer-list'
+        ? 'Customer'
+        : report.key === 'item-list'
+        ? 'Items'
+        : undefined;
+    const sourceFieldByColumn =
+      listingTable === 'Customer' ? customerReportColumnSourceFields : itemReportColumnSourceFields;
+    const columnKeyBySourceField =
+      listingTable === 'Customer'
+        ? customerReportColumnKeysBySourceField
+        : itemReportColumnKeysBySourceField;
+    const listingAliases = listingTable
+      ? getTableAliasEntry(origin, listingTable, lang)
+      : undefined;
     const reportWithAliases: ReportDefinition =
       listingTable && report.columns
         ? {
@@ -257,15 +291,17 @@ async function enrichReportCatalog(
           columnKeys.add(key);
           const format = isNumericParameterType(field.type ?? '')
             ? field.name === 'Balance' || field.name === 'CreditLimit'
-              ? 'currency' as const
-              : 'number' as const
+              ? ('currency' as const)
+              : ('number' as const)
             : undefined;
-          return [{
-            key,
-            label: listingAliases?.fields?.[field.name] ?? field.name,
-            type: field.type,
-            ...(format ? { format } : {}),
-          }];
+          return [
+            {
+              key,
+              label: listingAliases?.fields?.[field.name] ?? field.name,
+              type: field.type,
+              ...(format ? { format } : {}),
+            },
+          ];
         });
       const defaultParams = listingSchema?.defaultParams ?? [];
       const configuredParams = (sourceTable?.params ?? []).filter(
@@ -279,11 +315,9 @@ async function enrichReportCatalog(
       const listingVirtualParams = virtualParameters.filter(
         parameter => parameter.tableName === listingTable
       );
-      const physicalFieldNames = new Set(
-        (listingSchema?.fields ?? []).map(field => field.name)
-      );
+      const physicalFieldNames = new Set((listingSchema?.fields ?? []).map(field => field.name));
       const parameterNames = new Set([
-        ...defaultParams.flatMap(parameter => parameter.name ? [parameter.name] : []),
+        ...defaultParams.flatMap(parameter => (parameter.name ? [parameter.name] : [])),
         ...configuredParams
           .map(parameter => parameter.name)
           .filter(name => !physicalFieldNames.has(name)),
@@ -306,16 +340,15 @@ async function enrichReportCatalog(
         const persisted = listingVirtualParams.find(parameter => parameter.name === name);
         const defaultParam = defaultParams.find(parameter => parameter.name === name);
         const type =
-          persisted?.parameterType ??
-          defaultParam?.parameterType ??
-          configured?.type ??
-          'text';
-        return [{
-          key,
-          label: paramAliases[name] ?? name,
-          type,
-          ...(isNumericParameterType(type) ? { format: 'number' as const } : {}),
-        }];
+          persisted?.parameterType ?? defaultParam?.parameterType ?? configured?.type ?? 'text';
+        return [
+          {
+            key,
+            label: paramAliases[name] ?? name,
+            type,
+            ...(isNumericParameterType(type) ? { format: 'number' as const } : {}),
+          },
+        ];
       });
       columns = [...columns, ...listingFields, ...parameterColumns];
     }
@@ -361,11 +394,9 @@ function getReportCatalogForTables(
     report =>
       (!report.requiredSourceTable || availableTables.has(report.requiredSourceTable)) &&
       (report.requiredSourceTables ?? []).every(tableName => availableTables.has(tableName)) &&
-      (
-        report.key !== 'billing-payments-by-customer' ||
+      (report.key !== 'billing-payments-by-customer' ||
         (selectedTables.has('Invoice') &&
-          paymentTableCandidates.some(tableName => selectedTables.has(tableName)))
-      )
+          paymentTableCandidates.some(tableName => selectedTables.has(tableName))))
   );
 }
 
@@ -378,9 +409,12 @@ export const quickBooksDesktopReportProvider: ReportProvider = {
   getReportCatalog,
   getReportCatalogForTables,
   getCatalogEnrichmentTables(reports) {
-    return reports.some(report => report.key === billingPaymentsByCustomerReportStrategy.definition.key)
-      ? getAggregateRuleOperands(compileAggregateLogicalRule(billingPaymentsExpression))
-          .map(operand => operand.tableName)
+    return reports.some(
+      report => report.key === billingPaymentsByCustomerReportStrategy.definition.key
+    )
+      ? getAggregateRuleOperands(compileAggregateLogicalRule(billingPaymentsExpression)).map(
+          operand => operand.tableName
+        )
       : [];
   },
   enrichReportCatalog,

@@ -12,6 +12,7 @@ import {
   buildHomeCurrencyGroupFields,
   buildHomeCurrencyProjection,
   canonicalizeReportDecimal,
+  getCompleteHomeCurrencyAmount,
   normalizeReportHomeCurrencyValues,
 } from '../reports/homeCurrency.js';
 import { compileCalculatedField } from '../utils/logicalRuleCompiler.js';
@@ -40,6 +41,26 @@ test('canonicaliza decimales Mongo sin aceptar NaN, infinitos ni escalas fuera d
       reasons: { tax: 'invalid-data' },
     }
   );
+});
+
+test('solo devuelve importes base completos y numéricos', () => {
+  const metadata = {
+    currency: 'CRC',
+    values: {
+      totalBilling: '123.45',
+      netSales: '0',
+      partial: '20',
+      missing: null,
+      invalid: 'not-a-number',
+    },
+    reasons: { partial: 'missing-data' as const },
+  };
+
+  assert.equal(getCompleteHomeCurrencyAmount(metadata, 'totalBilling'), 123.45);
+  assert.equal(getCompleteHomeCurrencyAmount(metadata, 'netSales'), 0);
+  assert.equal(getCompleteHomeCurrencyAmount(metadata, 'partial'), null);
+  assert.equal(getCompleteHomeCurrencyAmount(metadata, 'missing'), null);
+  assert.equal(getCompleteHomeCurrencyAmount(metadata, 'invalid'), null);
 });
 
 test('QuickBooks recupera por documento y conserva parciales sin ceros artificiales', async context => {
@@ -125,7 +146,10 @@ test('QuickBooks recupera por documento y conserva parciales sin ceros artificia
     await valued('balance', 'BalanceRemaining', 'Invoice', 'BalanceRemainingInHomeCurrency'),
     '5100'
   );
-  assert.equal(await valued('native', 'TotalAmount', 'Invoice', 'BalanceRemainingInHomeCurrency'), '5000');
+  assert.equal(
+    await valued('native', 'TotalAmount', 'Invoice', 'BalanceRemainingInHomeCurrency'),
+    '5000'
+  );
   assert.equal(await valued('payment', 'TotalAmount', 'ReceivePayment'), '4900');
   assert.equal(await valued('unknown', 'TotalAmount'), null);
   assert.equal(await valued('nan', 'TotalAmount'), null);
@@ -144,29 +168,44 @@ test('QuickBooks recupera por documento y conserva parciales sin ceros artificia
     .toArray();
   assert.equal(customRow.value, '10000');
   for (const document of Object.values(billingDocuments)) {
-    const compile = (rules: Map<string, string>) => compileCalculatedField(document.amountField, rules, {
-      databaseId: 'test', tableName: document.tableName, ...quickBooksAmountCompilation,
-    });
+    const compile = (rules: Map<string, string>) =>
+      compileCalculatedField(document.amountField, rules, {
+        databaseId: 'test',
+        tableName: document.tableName,
+        ...quickBooksAmountCompilation,
+      });
     const defaultRules = new Map([[document.amountField, document.expression]]);
     const amount = compile(defaultRules);
-    const valuation = buildQuickBooksHomeCurrencyValuation(document.tableName, amount, '$CurrencyName');
-    const [recovered] = await collection.aggregate([
-      { $match: { name: 'totalOnly' } },
-      { $project: { amount: { $toString: amount }, home: { $toString: valuation.value } } },
-    ]).toArray();
+    const valuation = buildQuickBooksHomeCurrencyValuation(
+      document.tableName,
+      amount,
+      '$CurrencyName'
+    );
+    const [recovered] = await collection
+      .aggregate([
+        { $match: { name: 'totalOnly' } },
+        { $project: { amount: { $toString: amount }, home: { $toString: valuation.value } } },
+      ])
+      .toArray();
     assert.equal(recovered.amount, '10');
     assert.equal(recovered.home, '5000');
     for (const rules of [
       new Map([[document.amountField, 'Subtotal * 2']]),
       new Map([...defaultRules, ['Subtotal', 'SalesTaxTotal * 2']]),
     ]) {
-      const [customMissing] = await collection.aggregate([
-        { $match: { name: 'totalOnly' } },
-        { $project: { amount: { $toString: compile(rules) } } },
-      ]).toArray();
-      assert.equal(customMissing.amount,
-        document.expression === 'TotalAmount' && rules.get(document.amountField) === document.expression
-          ? '10' : null);
+      const [customMissing] = await collection
+        .aggregate([
+          { $match: { name: 'totalOnly' } },
+          { $project: { amount: { $toString: compile(rules) } } },
+        ])
+        .toArray();
+      assert.equal(
+        customMissing.amount,
+        document.expression === 'TotalAmount' &&
+          rules.get(document.amountField) === document.expression
+          ? '10'
+          : null
+      );
     }
   }
   async function summed(names: string[]) {

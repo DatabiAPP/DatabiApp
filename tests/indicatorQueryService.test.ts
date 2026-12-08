@@ -28,6 +28,9 @@ const { default: totalBillingReportStrategy } = await import(
 const { default: billingPaymentsStrategy } = await import(
   '../reports/strategies/billingPaymentsByCustomerReportStrategy.js'
 );
+const { default: salesReportStrategy } = await import(
+  '../reports/strategies/salesReportStrategy.js'
+);
 const { queryReportAvailableYears: queryReportAvailableYearsForOrigin } = await import(
   '../reports/reportModelUtils.js'
 );
@@ -763,6 +766,140 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
   const zeroReceipts = source('zero_receipts', ['SalesReceipt']);
   await seed(zeroReceipts, 'SalesReceipt', [{ CurrencyName: 'CRC', TotalAmount: 0 }]);
   assert.equal((await queryNetSalesTotals([zeroReceipts], connection, start, end)).CRC.netSales, 0);
+});
+
+test('Ventas por cliente recupera total o impuesto faltante en ambos criterios', async context => {
+  context.mock.method(VirtualParamModel, 'find', () => ({
+    lean: async () => [],
+  }) as unknown as ReturnType<typeof VirtualParamModel.find>);
+  const server = await MongoMemoryServer.create();
+  context.after(() => server.stop());
+  const connection = await mongoose
+    .createConnection(server.getUri(), { dbName: 'sales_by_customer_tests' })
+    .asPromise();
+  context.after(() => connection.close());
+
+  const externalDb = source('sales_by_customer', [
+    'Invoice',
+    'SalesReceipt',
+    'CreditMemo',
+    'Customer',
+  ]);
+  const registry = DynamicModelRegistry.getInstance();
+  const collection = (tableName: string) =>
+    connection.collection(registry.getCollectionName(tableName, String(externalDb._id)));
+  const start = new Date('2026-01-01T00:00:00.000Z');
+  const end = new Date('2026-01-31T00:00:00.000Z');
+
+  await collection('Invoice').insertMany([
+    {
+      TxnDate: start,
+      CustomerId: 'customer-1',
+      CustomerName: 'Acme',
+      CurrencyName: 'CRC',
+      // Synthetic case: total reflects a 10 discount; net pre-tax amount is 103 - 13 = 90.
+      Subtotal: 100,
+      SalesTaxTotal: 13,
+      TotalAmount: 103,
+    },
+    {
+      TxnDate: start,
+      CustomerId: 'customer-1',
+      CustomerName: 'Acme',
+      CurrencyName: 'USD',
+      Subtotal: 8,
+      SalesTaxTotal: 1,
+      TotalAmount: 9,
+      ExchangeRate: 500,
+    },
+    {
+      TxnDate: new Date('2026-02-01T00:00:00.000Z'),
+      CustomerId: 'customer-1',
+      CustomerName: 'Acme',
+      CurrencyName: 'CRC',
+      Subtotal: 900,
+    },
+  ]);
+  await collection('SalesReceipt').insertOne({
+    TxnDate: start,
+    CustomerId: 'customer-1',
+    CustomerName: 'Acme',
+    CurrencyName: 'CRC',
+    Subtotal: 20,
+    TotalAmount: 23,
+  });
+  await collection('CreditMemo').insertOne({
+    TxnDate: start,
+    CustomerId: 'customer-1',
+    CustomerName: 'Acme',
+    CurrencyName: 'CRC',
+    Subtotal: 5,
+    SalesTaxTotal: 1,
+  });
+  await collection('Customer').insertOne({
+    Id: 'customer-1',
+    FullName: 'Acme',
+    consolidatedCustomer: 'Grupo Acme',
+  });
+
+  const reportContext = {
+    companyId: 'company-1',
+    externalDb,
+    externalDbs: [externalDb],
+    tenantConnection: connection,
+  } as unknown as import('../reports/reportTypes.js').ReportContext;
+  const filters = {
+    startDate: '01-01-2026',
+    endDate: '31-01-2026',
+  };
+  const nativeFilters = salesReportStrategy.validateFilters({
+    ...filters,
+    salesCustomerMode: 'customerCurrency',
+  });
+  const native = await salesReportStrategy.execute(nativeFilters, reportContext);
+  assert.deepEqual(
+    native.data.map(row => [row.currency, row.customerName, row.netSales]),
+    [
+      ['CRC', 'Acme', 105],
+      ['USD', 'Acme', 8],
+    ]
+  );
+  assert.deepEqual(native.data.map(row => row._homeCurrency), [
+    { currency: 'CRC', values: { netSales: '105' } },
+    { currency: 'CRC', values: { netSales: '4000' } },
+  ]);
+  const { buildReportSummary } = await import('../reports/reportSummary.js');
+  assert.deepEqual(buildReportSummary(native.data, {
+    label: 'Total', numericKeys: ['netSales'],
+  }).homeCurrency, { currency: 'CRC', values: { netSales: '4105' } });
+
+  const consolidatedFilters = salesReportStrategy.validateFilters({
+    ...filters,
+    salesCustomerMode: 'consolidated',
+  });
+  const consolidated = await salesReportStrategy.execute(consolidatedFilters, reportContext);
+  assert.equal(consolidated.data.length, 1);
+  assert.equal(consolidated.data[0]?.currency, 'CRC');
+  assert.equal(consolidated.data[0]?.customerName, 'Grupo Acme');
+  assert.equal(consolidated.data[0]?.netSales, 4105);
+  assert.equal(consolidated.data[0]?._homeCurrency?.values.netSales, '4105');
+
+  await collection('Invoice').insertOne({
+    TxnDate: start, CustomerId: 'customer-1', CustomerName: 'Acme',
+    CurrencyName: 'USD', Subtotal: 4, SalesTaxTotal: 0, TotalAmount: 4,
+  });
+  const partial = await salesReportStrategy.execute(nativeFilters, reportContext);
+  assert.equal(partial.data.find(row => row.currency === 'USD')?.netSales, 12);
+  assert.deepEqual(buildReportSummary(partial.data, {
+    label: 'Total', numericKeys: ['netSales'],
+  }).homeCurrency, {
+    currency: 'CRC', values: { netSales: '4105' }, reasons: { netSales: 'missing-data' },
+  });
+  const partialConsolidated = await salesReportStrategy.execute(consolidatedFilters, reportContext);
+  assert.equal(partialConsolidated.data[0]?.netSales, null);
+  assert.deepEqual(partialConsolidated.data[0]?._homeCurrency, {
+    currency: 'CRC', values: { netSales: '4105' }, reasons: { netSales: 'missing-data' },
+  });
 });
 
 test('articulos sin ventas agrupa lineas por factura y consulta la actividad una sola vez', async context => {

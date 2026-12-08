@@ -15,7 +15,7 @@ export interface CustomerConsolidationMap {
   byName: Map<string, string>;
 }
 
-function normalizeCustomerLookup(value: unknown): string | undefined {
+export function normalizeCustomerLookup(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   const normalized = String(value).trim().toLocaleLowerCase();
   return normalized || undefined;

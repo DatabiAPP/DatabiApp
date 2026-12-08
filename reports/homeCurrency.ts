@@ -38,6 +38,16 @@ export function normalizeReportHomeCurrencyValues(
   ])!;
 }
 
+export function getCompleteHomeCurrencyAmount(
+  metadata: ReportHomeCurrencyValues,
+  key: string
+): number | null {
+  const value = metadata.values[key];
+  if (value === null || metadata.reasons?.[key]) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
 export function homeCurrencyFailureReason(rank: unknown) {
   return {
     $switch: {

@@ -1,6 +1,25 @@
-import { getReportTexts } from '@ikxvxn/databi-sharedtypes';
+import { getReportTexts, type ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
 
 const reportTexts = getReportTexts('es');
+const reportAliases: Record<string, ReportAliasDefinition> = {
+  ...reportTexts.reportAliases,
+  sales: {
+    ...reportTexts.reportAliases.sales,
+    name: 'Ventas por cliente',
+    columns: {
+      ...reportTexts.reportAliases.sales.columns,
+      currency: 'Moneda',
+      customerName: 'Cliente',
+      netSales: 'Monto Venta',
+    },
+    formulaOperands: {
+      ...reportTexts.reportAliases.sales.formulaOperands,
+      'Invoice.Subtotal': 'Subtotal de facturas',
+      'SalesReceipt.Subtotal': 'Subtotal de recibos de venta',
+      'CreditMemo.Subtotal': 'Subtotal de notas de crédito',
+    },
+  },
+};
 
 export const es = {
   // Errores de validación genéricos
@@ -383,7 +402,7 @@ export const es = {
     `${field}: ${count} documento(s) con monto ausente o no numérico (${currency}). Verifica los campos configurados y sincroniza la fuente.`,
   REPORT_NO_CUSTOMER: 'Sin cliente',
   REPORT_COLUMN_LABELS: reportTexts.columnLabels,
-  REPORT_ALIASES: reportTexts.reportAliases,
+  REPORT_ALIASES: reportAliases,
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',
   REPORT_PAYMENT_TABLE_NOT_FOUND:
     'No se encontró una tabla de pagos configurada para ejecutar este reporte',
@@ -391,6 +410,7 @@ export const es = {
     'La tabla de pagos no tiene configurados fecha, cliente y monto',
   REPORT_PAYMENT_RATE_DESCRIPTION:
     '({Monto pagado} ÷ {Monto facturado}) × 100. Queda vacía si la facturación es cero o no se pudo recuperar cualquiera de los montos.',
+  REPORT_SALES_CUSTOMER_MODE_INVALID: 'Seleccione un criterio de cliente válido para Ventas por cliente',
   REPORT_CUSTOMER_TABLE_NOT_FOUND:
     'No se encontró una tabla de clientes configurada para ejecutar este reporte',
   REPORT_CUSTOMER_FIELDS_NOT_CONFIGURED:

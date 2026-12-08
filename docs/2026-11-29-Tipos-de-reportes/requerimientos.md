@@ -28,15 +28,15 @@ This feature owns report meaning and catalog declarations; it does not own the t
 | Sections | Customers, Items | Customers, Items | Customers | Customers | Pending |
 | Period (start and end date) | No | Yes | Yes | Yes | Pending |
 | Comparison years | No | No | Pending | Yes | Pending |
-| Filter by parameters | Yes | Yes | Pending | Yes | Pending |
-| Group by parameters | Yes | Yes | Pending | Yes | Pending |
+| Filter by parameters | Yes | Yes | Pending | No | Pending |
+| Group by parameters | Yes | Yes | Pending | No | Pending |
 | Column pivot | No | No | Pending | No | Pending |
 | Totals | No | No | Yes | Yes | Pending |
 | Top N | No | No | Yes | Yes | Pending |
 | Visible columns | Fields and parameters | Fields and parameters | Pending | Standard columns only | Pending |
 
 - **Fields and parameters** means that visible-column choices include every non-configuration field and every reportable parameter of the report's main table, not just the default columns.
-- Filter and group options include at least the parameters of the report's main table. Sales should also offer Customer and Items parameters when both tables are available.
+- Parameter filters and grouping are only offered when the strategy can apply the dimension and include it in report rows; numeric measures alone are not grouping dimensions.
 
 ### Listing
 
@@ -66,12 +66,17 @@ Customer section only. Columns: Customer, Billed amount, Paid amount, and Paymen
 
 Customer section only. Columns: Currency, Customer, and Sales amount.
 
-- **Sales amount** equals the invoice and sales receipt subtotals, excluding taxes and minus discounts, minus credit memos dated in the period.
+- The published Spanish name is **Ventas por cliente**.
+- **Sales amount** equals the net pre-tax amount of invoices and sales receipts minus credit memos dated in the period.
+- Calculate each document's pre-tax amount from its final total, then add invoices and sales receipts and subtract credit memos. Discounts already reflected in the final amount count once; do not deduct them again.
+- QuickBooks documents transaction totals as including allowances and taxes, and its discount guidance confirms that discounts reduce the amount due ([transaction totals](https://static.developer.intuit.com/sdkdocs/qbv3doc/ippdotnetdevkitv3/html/e8c2a0c6-db71-bae2-037b-7c22765cf169.htm), [discount items](https://quickbooks.intuit.com/learn-support/en-us/help-article/accounting-bookkeeping/using-discount-item-invoice/L3qcpBFDR_US_en_US)). The report recovers a missing amount component when the available transaction fields allow it; the connector mapping still needs validation with representative imported documents.
 - The user selects the customer criterion before running the report:
   - **Consolidated customer:** one row per consolidated customer, converted to CRC.
   - **Customer (Currency):** one row per customer and original currency, without conversion.
-- Advanced filters include the period, start and end dates, comparison years, and any parameter included in the report.
+- Both customer criteria retain document-based CRC valuation in `_homeCurrency`. In Customer (Currency), this metadata feeds the independent **Totals → Consolidated (CRC)** row without changing native row amounts or customer grouping. Recoverable partial amounts retain their missing-conversion reasons; no average exchange rate is invented.
+- For now, the report has no additional parameter-based filters or grouping. The period and existing currency/search controls remain available; customer and currency remain the report's fixed row dimensions.
 - Visible columns are limited to the standard report columns; parameters are not added as columns.
+- The Monto Venta tooltip uses the compact technical label **Subtotal** for each document type. This describes the net pre-tax amount; it does not imply that execution relies on the imported `Subtotal` field.
 
 ### Top N
 
@@ -102,4 +107,3 @@ Transaction reports include all concepts and parameters for Customers or Items. 
 
 - Which reports are Transaction reports, and what controls do they allow?
 - Which reports belong to Purchases?
-- How do QuickBooks discount lines map to the discount deduction in Sales?

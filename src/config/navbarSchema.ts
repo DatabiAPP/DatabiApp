@@ -1,4 +1,5 @@
 import {
+  List,
   NotepadText,
   Cog,
   UserPen,
@@ -8,7 +9,7 @@ import {
 
 export const CONFIGURATION_CENTER_BASE_PATH = '/centro-de-ajustes';
 export const REPORTS_PATH = '/reportes';
-export const DATA_VIEWER_PATH = '/visor-datos';
+export const DATA_VIEWER_PATH = '/inicio';
 export const ACCOUNT_PATH = '/cuenta';
 
 export type NavbarLocaleItem = {
@@ -23,6 +24,7 @@ export type NavbarConfigItem = {
   href?: string;
   submenu?: NavbarConfigItem[];
   disabled?: boolean;
+  separatorBefore?: boolean;
 };
 
 export type User = {
@@ -33,9 +35,15 @@ export type User = {
 
 export const navbarSchema = {
   secondaryMenu: [
+    { key: 'dataViewer', href: DATA_VIEWER_PATH, icon: List },
     { key: 'reports', href: REPORTS_PATH, icon: NotepadText },
     { key: 'activityRecords' },
-    { key: 'configuration', href: CONFIGURATION_CENTER_BASE_PATH, icon: Cog },
+    {
+      key: 'configuration',
+      href: CONFIGURATION_CENTER_BASE_PATH,
+      icon: Cog,
+      separatorBefore: true,
+    },
   ],
 
   userMenu: [

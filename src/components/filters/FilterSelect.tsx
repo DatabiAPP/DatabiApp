@@ -34,7 +34,7 @@ export function FilterSelect({
       onValueChange={(selectedValue) =>
         onChange(selectedValue === ALL_FILTER_VALUE ? '' : selectedValue)
       }
-      disabled={disabled}
+      disabled={disabled || options.length === 0}
     >
       <SelectTrigger className="w-full" aria-label={label}>
         <SelectValue placeholder={label} />

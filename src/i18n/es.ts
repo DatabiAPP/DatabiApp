@@ -1,7 +1,11 @@
-import { getAuthorizationTexts, getReportTexts } from '@ikxvxn/databi-sharedtypes';
+import {
+  getAuthorizationTexts,
+  getReportTexts,
+} from '@ikxvxn/databi-sharedtypes';
 
 const reportTexts = getReportTexts('es');
 const authorizationTexts = getAuthorizationTexts('es');
+const reportAliases = reportTexts.reportAliases;
 
 const DATA_SOURCES_COMMMON_TITLE = 'Fuentes de datos';
 const DATA_SOURCES_COMMON_DESCRIPTION =
@@ -99,6 +103,7 @@ export const es = {
     currentSession: 'Sesión actual',
     secondaryMenu: [
       { key: 'reports', label: 'Reportes' },
+      { key: 'dataViewer', label: 'Listados generales' },
       { key: 'configuration', label: 'Centro de ajustes' },
     ],
 
@@ -972,31 +977,28 @@ export const es = {
     reports: {
       title: 'Reportes',
       description: 'Accede a los diferentes reportes disponibles',
-      availableReports: [
-        {
-          key: 'customers',
-          title: 'Clientes',
+      availableReports: {
+        clients: {
+          title: 'Clientes - Ventas',
           description:
-            'Información general y crediticia de clientes, sus cuentas por cobrar así como clientes sin ventas en un periodo.',
+            'Ventas, facturación, cuentas por cobrar e información general de clientes.',
           actionLabel: 'Explorar',
         },
-        {
-          key: 'inventory',
-          title: 'Inventario',
-          description: 'Información comercial y de disponibilidad de artículos.',
+        articles: {
+          title: 'Artículos',
+          description: 'Listado, costos y disponibilidad de artículos.',
           actionLabel: 'Explorar',
         },
-        {
-          key: 'providers',
-          title: 'Proveedores',
-          description: 'Información general y comercial de los proveedores registrados.',
+        providers: {
+          title: 'Proveedores - Compras',
+          description: 'Reportes de compras e información comercial de proveedores.',
           actionLabel: 'Explorar',
         },
-      ],
+      },
     },
     clientReports: {
-      title: 'Reportes de clientes',
-      description: 'Consulta reportes agrupados de clientes',
+      title: 'Clientes - Ventas',
+      description: 'Consulta reportes de ventas, facturación y cuentas por cobrar de clientes.',
       selectSource: 'Seleccione fuente de datos',
       sourcePlaceholder: 'Seleccionar fuente...',
       selectReport: 'Seleccione reporte',
@@ -1271,7 +1273,12 @@ export const es = {
         };
         return operations[aggregation] ?? operations.sum;
       },
-      reportAliases: reportTexts.reportAliases,
+      reportAliases,
+      salesCustomerMode: 'Criterio de cliente',
+      salesCustomerModes: {
+        customerCurrency: 'Cliente (Moneda)',
+        consolidated: 'Cliente consolidado',
+      },
       customer: 'Cliente',
       subtotal: 'Subtotal',
       iva: 'IVA',
@@ -1290,7 +1297,6 @@ export const es = {
     dataViewer: {
       title: 'Listados generales',
       description: 'Consulta los datos importados de tus bases de datos externas',
-      loadingAccess: 'Comprobando acceso al visor de datos…',
       accessDenied: 'No tienes permiso para consultar el visor de datos en esta empresa.',
       selectDb: 'Seleccione base de datos',
       selectTable: 'Seleccione tabla',

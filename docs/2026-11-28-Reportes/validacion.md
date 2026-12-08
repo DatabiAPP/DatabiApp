@@ -4,6 +4,16 @@
 
 ## Evidencia y criterios de aceptación
 
+### Selección automática 2026-12-07
+
+- [x] Primera fuente al terminar la carga, primer reporte permitido al recibir el catálogo y consulta automática: [prueba del visor](../../tests/reportAdvancedFiltersModal.test.cjs), con APIs simuladas y jsdom.
+- [x] Elección manual conservada, actualización sin refetch por metadatos, cambio de fuente, cancelación y descarte de respuestas tardías, y catálogo vacío inhabilitado: la misma prueba verifica selecciones y solicitudes, no solo la presencia de controles.
+- [x] En Windows, `node --test --test-name-pattern='shared selects disable|shared filters disable|report viewer automatically|general listings select|Viewer starts unfiltered|report selectors retain|item listing keeps search first|change-role select is disabled|an entrepreneur can only' tests\reportAdvancedFiltersModal.test.cjs tests\createCompanyUser.test.cjs` pasó 9/9. Incluye selectores compartidos, roles y compatibilidad del listado de artículos.
+- [x] `npx tsc --noEmit --pretty false` pasó. ESLint de los archivos modificados no encontró errores; mantiene una advertencia preexistente por `getGroupColumnKey` sin usar en la prueba del modal. El detector mecánico de interfaz no encontró incidencias.
+- [x] `node --test tests\featureDocs.test.cjs` pasó 2/2; los paquetes de Reportes y Visor contienen exactamente los tres documentos y sus enlaces locales resuelven.
+- [ ] La ejecución ampliada que incluía `source revalidation keeps the report` se interrumpió tras superar 120 segundos; no se acredita esa prueba ni la suite completa.
+- [ ] Navegador autenticado y percepción visual de fluidez: no ejecutados. El navegador local en `http://localhost:3000` redirigió a `/login`; no se introdujeron credenciales ni se comprobó el flujo con fuentes reales.
+
 ### Redistribución documental
 
 - [x] Revisión estática de la matriz de responsabilidades en [requerimientos](requerimientos.md) y contraste con Tipos de reportes, Visor y parámetros y Plantillas y exportación. Se corrigieron los enlaces a los paquetes de Servidor y SharedTypes.

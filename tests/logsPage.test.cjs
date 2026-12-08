@@ -22,6 +22,7 @@ for (const name of [
   globalThis[name] = name === 'window' ? dom.window : dom.window[name];
 }
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+globalThis.self = dom.window;
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -39,7 +40,9 @@ const LogsPage = require('../src/app/(dashboard)/registros-de-actividad/page').d
 const LogRetentionPage = require('../src/app/(dashboard)/centro-de-ajustes/retencion-de-registros-de-actividad/page').default;
 const { ActivityResultIndicator } = require('../src/components/logActivity/ActivityResultIndicator');
 const { TooltipContent, TooltipTrigger } = require('../src/components/ui/tooltip');
-const { getActivityCategoryLabel, getResourceIcon } = require('../src/components/logActivity/activityRecordPresentation');
+const {
+  createActivityChangeOptionLabels, getActivityCategoryLabel, getResourceIcon, localizeActivityChangeValue,
+} = require('../src/components/logActivity/activityRecordPresentation');
 const { FileText, NotepadText, ScrollText } = require('lucide-react');
 const logApi = require('../src/api/logService');
 const permissionHook = require('../src/hooks/useCompanyPermissions');
@@ -120,15 +123,16 @@ test('breadcrumbs localize activity records and retention routes', () => {
   assert.equal(getBreadcrumbLabel('/reportes', 'reportes', locale), 'Reportes');
 });
 
-test('sidebar link uses the public activity-records label and route', context => {
-  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+test('sidebar links use their public labels and routes', () => {
+  const permissions = {
     status: 'ready',
     hasPermission: () => true,
-  }));
+  };
   const Module = require('node:module');
   const originalLoad = Module._load;
-  function SidebarWrapper({ children }) {
-    return React.createElement(React.Fragment, null, children);
+  function SidebarWrapper({ children, ...props }) {
+    delete props.asChild;
+    return React.createElement('div', props, children);
   }
   function NextLinkStub({ href, children, ...props }) {
     return React.createElement('a', { href, ...props }, children);
@@ -149,15 +153,101 @@ test('sidebar link uses the public activity-records label and route', context =>
     return originalLoad.call(this, request, parent, isMain);
   };
   let AppLogsNavLink;
+  let AppDataViewerNavLink;
+  try {
+    AppLogsNavLink = require('../src/components/sideBar/AppLogsNavLink').AppLogsNavLink;
+    AppDataViewerNavLink = require('../src/components/sideBar/AppDataViewerNavLink').AppDataViewerNavLink;
+  } finally {
+    Module._load = originalLoad;
+  }
+  const view = render(React.createElement(React.Fragment, null,
+    React.createElement(AppDataViewerNavLink, { permissions }),
+    React.createElement(AppLogsNavLink, { permissions })
+  ));
+  const listingsLink = view.getByRole('link', { name: 'Listados generales' });
+  assert.equal(listingsLink.getAttribute('href'), '/inicio');
+  assert.equal(view.getByRole('link', { name: 'Registros de actividad' }).getAttribute('href'), '/registros-de-actividad');
+  assert.equal(view.queryByText('Logs'), null);
+});
+
+test('permission-gated sidebar links show animated skeletons while permissions load', () => {
+  const permissions = {
+    status: 'loading',
+    hasPermission: () => false,
+  };
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  function SidebarWrapper({ children, ...props }) {
+    delete props.asChild;
+    return React.createElement('div', props, children);
+  }
+  function NextLinkStub({ href, children, ...props }) {
+    return React.createElement('a', { href, ...props }, children);
+  }
+  Module._load = function(request, parent, isMain) {
+    if (request === 'next/link') {
+      return NextLinkStub;
+    }
+    if (request.includes('components/ui/sidebar')) {
+      return {
+        SidebarMenuButton: SidebarWrapper,
+        SidebarMenuItem: SidebarWrapper,
+      };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  let AppLogsNavLink;
   try {
     AppLogsNavLink = require('../src/components/sideBar/AppLogsNavLink').AppLogsNavLink;
   } finally {
     Module._load = originalLoad;
   }
-  const view = render(React.createElement(AppLogsNavLink));
-  const link = view.getByRole('link', { name: 'Registros de actividad' });
-  assert.equal(link.getAttribute('href'), '/registros-de-actividad');
-  assert.equal(view.queryByText('Logs'), null);
+
+  const view = render(React.createElement(AppLogsNavLink, { permissions }));
+  const skeleton = view.container.querySelector('[data-slot="skeleton"]');
+  assert.ok(skeleton);
+  assert.match(skeleton.className, /animate-pulse/);
+  assert.equal(skeleton.closest('[aria-hidden="true"]')?.getAttribute('aria-hidden'), 'true');
+  assert.equal(view.queryByRole('link'), null);
+});
+
+test('sidebar shows four loading placeholders then orders and separates navigation', () => {
+  const { AppNavbarContentSecondary } = require('../src/components/sideBar/appNavbarContentSecondary');
+  const { navbarSchema } = require('../src/config/navbarSchema');
+  const { AppDataViewerNavLink } = require('../src/components/sideBar/AppDataViewerNavLink');
+  const { AppLogsNavLink } = require('../src/components/sideBar/AppLogsNavLink');
+  const { SidebarProvider } = require('../src/components/ui/sidebar');
+  const permissions = { status: 'ready', hasPermission: () => true };
+  const props = {
+    localeItems: locale.navbar.secondaryMenu,
+    configItems: navbarSchema.secondaryMenu,
+    customMenuItems: {
+      dataViewer: React.createElement(AppDataViewerNavLink, { permissions }),
+      activityRecords: React.createElement(AppLogsNavLink, { permissions }),
+    },
+  };
+  const content = loading => React.createElement(SidebarProvider, null,
+    React.createElement(AppNavbarContentSecondary, { ...props, loading })
+  );
+  const view = render(content(true));
+  assert.equal(view.container.querySelectorAll('[data-slot="skeleton"]').length, 8);
+  assert.equal(view.queryAllByRole('link').length, 0);
+  view.rerender(content(false));
+  assert.deepEqual(view.getAllByRole('link').map(link => link.textContent), [
+    'Listados generales', 'Reportes', 'Registros de actividad', 'Centro de ajustes',
+  ]);
+  const separator = view.container.querySelector('[data-slot="separator"]');
+  assert.ok(separator);
+  assert.ok(separator.compareDocumentPosition(view.getByRole('link', { name: 'Centro de ajustes' })) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const denied = { status: 'ready', hasPermission: () => false };
+  props.customMenuItems = {
+    dataViewer: React.createElement(AppDataViewerNavLink, { permissions: denied }),
+    activityRecords: React.createElement(AppLogsNavLink, { permissions: denied }),
+  };
+  view.rerender(content(false));
+  assert.deepEqual(view.getAllByRole('link').map(link => link.textContent), [
+    'Reportes', 'Centro de ajustes',
+  ]);
 });
 
 test('logs page keeps its viewer and pagination mounted while fetching, hides empty details, and uses the app modal', async context => {
@@ -577,6 +667,7 @@ test('advanced activity permission alone shows sensitive report details and its 
           after: {
             customerName: 'Cliente sensible',
             currency: 'ALL',
+            salesCustomerMode: 'customerCurrency',
             datePreset: 'previousYear',
             sortDirection: 'desc',
             filterBy: [{ operator: 'greaterThan', value: 'free text' }],
@@ -600,6 +691,8 @@ test('advanced activity permission alone shows sensitive report details and its 
   assert.ok(await within(dialog).findByText('Filtros de consulta'));
   assert.ok(await within(dialog).findByText(/Cliente sensible/));
   assert.ok(within(dialog).getByText(locale.pages.clientReports.allCurrencies));
+  assert.ok(within(dialog).getByText(locale.pages.clientReports.salesCustomerMode));
+  assert.ok(within(dialog).getByText(locale.pages.clientReports.salesCustomerModes.customerCurrency));
   assert.ok(within(dialog).getByText(locale.pages.clientReports.datePresets.previousYear));
   assert.ok(within(dialog).getByText(locale.common.ariaLabels.sortDescending));
   assert.ok(within(dialog).getByText(locale.pages.clientReports.filterOperators.greaterThan));
@@ -610,6 +703,15 @@ test('advanced activity permission alone shows sensitive report details and its 
   assert.equal(within(dialog).queryByText(pageText.after), null);
   assert.ok(dialog.querySelector('.lucide-eye'));
   assert.ok(await within(dialog).findByText('Audit Actor'));
+});
+
+test('report activity localizes the consolidated customer mode without altering unknown values', () => {
+  const options = createActivityChangeOptionLabels(locale);
+  assert.equal(
+    localizeActivityChangeValue('consolidated', 'report', 'salesCustomerMode', options),
+    locale.pages.clientReports.salesCustomerModes.consolidated
+  );
+  assert.equal(localizeActivityChangeValue('customMode', 'report', 'salesCustomerMode', options), 'customMode');
 });
 
 test('viewed row opens its current data without requiring ordinary detail permission', async context => {

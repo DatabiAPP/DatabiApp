@@ -174,7 +174,10 @@ export function ActivityLogDetail({
     fallbackLabel: string,
   ) => (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      {getViewedFields(value, '', fieldLabels, localizeValue, '').map((field, index) => (
+      {getViewedFields(value, '', {
+        ...fieldLabels,
+        salesCustomerMode: locale.pages.clientReports.salesCustomerMode,
+      }, localizeValue, '').map((field, index) => (
         <DetailField key={`${field.label}:${index}`} label={field.label || fallbackLabel} value={field.value} />
       ))}
     </div>

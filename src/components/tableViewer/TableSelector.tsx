@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import {
   Select,
   SelectContent,
@@ -11,16 +11,14 @@ import {
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AlertCircle } from 'lucide-react';
-import type { DataSourceListTable } from '@ikxvxn/databi-sharedtypes';
-import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import type { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { getTableAliasForSource } from '@/i18n/sourceAliases';
-
-type TableOption = Pick<DataSourceListTable, 'name' | 'alias' | 'initiallySynced'>;
+import { getSourceTableOptions, type SourceTableOption } from '@/config/visibleSchema';
 
 interface DataSourceItem {
   id: string;
   name: string;
-  tables: TableOption[] | null;
+  tables: SourceTableOption[] | null;
   typeOfOrigin?: TypeOfOriginEnum;
 }
 
@@ -58,37 +56,7 @@ function TableSelector({
     [dataSources, selectedDbId]
   );
 
-  const tableOptions = useMemo<TableOption[]>(() => {
-    const tables = selectedDb?.tables ?? [];
-    if (tables.length > 0) {
-      return tables;
-    }
-
-    if (selectedDb?.typeOfOrigin == null) {
-      return [];
-    }
-
-    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
-    const fallbackTables =
-      (defaultTablesByExternalDb as Record<string, Array<{ table: string; alias?: string }>>)[
-        String(origin)
-      ] ?? [];
-
-    return fallbackTables.map((table) => ({
-      name: table.table,
-      alias: table.alias,
-      initiallySynced: true,
-    }));
-  }, [selectedDb]);
-
-  useEffect(() => {
-    if (!selectedTableName) return;
-
-    const isStillAvailable = tableOptions.some((table) => table.name === selectedTableName);
-    if (!isStillAvailable) {
-      onTableChange('');
-    }
-  }, [onTableChange, selectedTableName, tableOptions]);
+  const tableOptions = useMemo(() => getSourceTableOptions(selectedDb), [selectedDb]);
 
   return (
     <div className="flex flex-col sm:flex-row gap-4">
@@ -112,7 +80,7 @@ function TableSelector({
         <SubseccionTitleGroup title={labels.selectTable} ordinal={labels.tableOrdinal} />
         <Select
           key={selectedDbId}
-          value={selectedTableName || undefined}
+          value={selectedTableName}
           onValueChange={onTableChange}
           disabled={disabled || !selectedDbId || tableOptions.length === 0}
         >

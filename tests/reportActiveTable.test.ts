@@ -15,6 +15,7 @@ import {
   getDefaultHiddenReportColumnKeys,
 } from '../src/components/reports/reportColumnUtils';
 import {
+  filterReportCatalog,
   getReportFieldLabel,
   buildReportConfigurationSummary,
   restoreReportTemplateConfiguration,
@@ -22,6 +23,7 @@ import {
   getReportSummaryFieldLabel,
   mapReportAliases,
 } from '../src/components/reports/reportCatalogUtils';
+import { reportsSchema, reportCategoryKeys } from '../src/config/reportsSchema';
 import {
   defaultTablesByExternalDb,
   getTableAliasesForOrigin,
@@ -61,6 +63,30 @@ test('el cliente reutiliza el vocabulario compartido de reportes', () => {
     texts.consolidatedHomeCurrencyApproximateCalculation
   );
   assert.equal(labels.consolidatedHomeCurrency, texts.consolidatedHomeCurrency);
+});
+
+test('las categorías de reportes clasifican clientes y artículos por clave de reporte', () => {
+  const reports = [
+    { key: 'sales', name: 'Ventas', endpoint: '', filters: [] },
+    { key: 'item-list', name: 'Listado de artículos', endpoint: '', filters: [] },
+    { key: 'items-without-sales', name: 'Artículos sin ventas', endpoint: '', filters: [] },
+  ];
+
+  assert.deepEqual(reportCategoryKeys, ['clients', 'articles', 'providers']);
+  assert.deepEqual(
+    filterReportCatalog(reports, reportsSchema.clients.reportKeys).map(({ key }) => key),
+    ['sales']
+  );
+  assert.deepEqual(
+    filterReportCatalog(reports, reportsSchema.articles.reportKeys).map(({ key }) => key),
+    ['item-list', 'items-without-sales']
+  );
+  assert.equal(getLocaleTexts().pages.reports.availableReports.clients.title, 'Clientes - Ventas');
+  assert.equal(getLocaleTexts().pages.reports.availableReports.articles.title, 'Artículos');
+  assert.equal(
+    getLocaleTexts().pages.reports.availableReports.providers.title,
+    'Proveedores - Compras'
+  );
 });
 
 test('No Ventas y Facturación Pagos localizan los encabezados del catálogo', () => {
@@ -1851,6 +1877,37 @@ test('la ayuda de cálculo se localiza y se conserva en detalle, comparación y 
   assert.equal(
     'totalPayments' in (labels.reportAliases['accounts-receivable-aging']?.columnDescriptions ?? {}),
     false
+  );
+});
+
+test('localiza los subtotales de cada tabla en la ayuda del Composite de ventas', () => {
+  const aliases = getLocaleTexts().pages.clientReports.reportAliases.sales;
+  const report = {
+    key: 'sales',
+    name: 'Sales',
+    endpoint: '',
+    filters: [],
+    columns: [
+      {
+        key: 'netSales',
+        label: 'Sales amount',
+        type: 'number',
+        description:
+          'Σ({Invoice.Subtotal}) + Σ({SalesReceipt.Subtotal}) − Σ({CreditMemo.Subtotal})',
+      },
+    ],
+  };
+  const localized = mapReportAliases(report, aliases);
+  const description = localized.columns?.[0].description;
+
+  assert.equal(
+    description,
+    'Σ(Subtotal de facturas) + Σ(Subtotal de recibos de venta) − Σ(Subtotal de notas de crédito)'
+  );
+  assert.equal(
+    buildReportColumns(localized, [], new Intl.NumberFormat('es-CR'), true)
+      .find((column) => column.key === 'netSales')?.description,
+    description
   );
 });
 

@@ -6,6 +6,13 @@
 
 La disponibilidad de reportes depende de la fuente y el catálogo. La interfaz ofrece filtros, agrupaciones y comparación donde el reporte lo admite. El resultado vacío no equivale a error. Véase [API de reportes](../../../../Servidor/docs/2026-11-28-Reportes/requerimientos.md). El gráfico de ejemplo no acredita integración con el reporte; envío y gráficos son [pendientes aprobados](../../constitución.md#roadmap-de-implementación).
 
+### Selección inicial y actualización de fuentes
+
+- Cuando se cargan las fuentes y se confirma el permiso de lectura, se selecciona la primera disponible; al recibir su catálogo, se selecciona el primer reporte permitido en la sección y se conserva la consulta automática del visor.
+- Una selección manual válida se conserva al actualizar las fuentes o el catálogo. Si la fuente o el reporte deja de existir, se usa el primero disponible; sin opciones, el selector permanece inhabilitado.
+- El selector de reportes no presenta opciones del catálogo de otra fuente. Las consultas de catálogo obsoletas se cancelan y sus respuestas tardías no sustituyen la selección actual.
+- Refrescar las fuentes sin cambiar su esquema no repite la consulta del catálogo ni borra la selección. No se añaden esperas artificiales ni animaciones de layout.
+
 ### Matriz de responsabilidades
 
 Este paquete gobierna la experiencia específica de reportes en el cliente. El visor genérico y las demás capacidades no deben asumir reglas de negocio del reporte.

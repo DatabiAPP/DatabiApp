@@ -62,7 +62,6 @@ const { buildReportColumns } = require('../src/components/reports/reportColumnUt
 const {
   applyLocalFilters,
   buildLocalReportRows,
-  getGroupColumnKey,
 } = require('../src/components/reports/reportViewUtils');
 const { getLocaleTexts } = require('../src/i18n');
 const texts = getLocaleTexts().pages.clientReports;
@@ -89,14 +88,14 @@ const filterParameters = [
 
 afterEach(cleanup);
 
-function mockReportViewerCompany(context, getSources, permissionKeys) {
+function mockReportViewerCompany(context, getSources, permissionKeys, dataSourcesState = { loading: false }) {
   const authorization = require('../src/api/authorizationService');
   const storeHooks = require('../src/hooks/useStore');
   const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
   const companyId = 'company-a';
   const state = {
     auth: { session: { expiresAt: '2026-12-01', user: { id: 'user-a', companyIds: [companyId] } } },
-    dataSources: { loading: false },
+    dataSources: dataSourcesState,
   };
   context.mock.method(storeHooks, 'useAppSelector', (selector) =>
     selector === selectNormalizedDataSources ? getSources() : selector(state));
@@ -121,6 +120,207 @@ function deferredResult() {
   });
   return { promise, resolve, reject };
 }
+
+test('shared selects disable empty and unavailable options and re-enable when options arrive', () => {
+  const { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } =
+    require('../src/components/ui/select');
+  function control(options, disabled = false) {
+    return React.createElement(Select, { disabled },
+      React.createElement(SelectTrigger, { 'aria-label': 'Opciones' },
+        React.createElement(SelectValue, { placeholder: 'Seleccione' })),
+      React.createElement(SelectContent, null,
+        React.createElement(SelectGroup, null,
+          React.createElement(SelectLabel, null, 'Grupo'),
+          React.createElement(React.Fragment, null,
+            options.map(option => React.createElement(SelectItem, {
+              key: option.value, value: option.value, disabled: option.disabled,
+            }, option.value))))));
+  }
+  const view = render(control([]));
+  assert.equal(view.getByRole('combobox').disabled, true);
+  view.rerender(control([{ value: 'a', disabled: true }]));
+  assert.equal(view.getByRole('combobox').disabled, true);
+  view.rerender(control([{ value: 'a' }]));
+  assert.equal(view.getByRole('combobox').disabled, false);
+  view.rerender(control([{ value: 'a' }], true));
+  assert.equal(view.getByRole('combobox').disabled, true);
+  view.rerender(control([]));
+  assert.equal(view.getByRole('combobox').disabled, true);
+});
+
+test('shared filters disable empty datasets even when they include an all option', () => {
+  const { FilterSelect } = require('../src/components/filters/FilterSelect');
+  const { StatusFilter } = require('../src/components/dataSources/filters/StatusFilter');
+  const { SelectOptions } = require('../src/components/SelectOptions');
+  function controls(hasOptions) {
+    const props = {
+      value: '', options: hasOptions ? ['active'] : [], onChange() {},
+      allLabel: 'Todos', label: 'Filtro', placeholder: 'Estado', statusLabels: {},
+    };
+    return React.createElement(React.Fragment, null,
+      React.createElement(FilterSelect, props),
+      React.createElement(StatusFilter, props),
+      React.createElement(SelectOptions, {
+        options: hasOptions ? new Map([[0, 'Activo']]) : new Map(),
+        onChange() {}, allLabel: 'Todos', placeholder: 'Origen',
+      }));
+  }
+  const view = render(controls(false));
+  assert.ok(view.getAllByRole('combobox').every(control => control.disabled));
+  view.rerender(controls(true));
+  assert.ok(view.getAllByRole('combobox').every(control => !control.disabled));
+});
+
+test('report viewer automatically selects the first source and report and ignores stale catalogs', async context => {
+  const services = require('../src/api/reportServices');
+  const preferences = require('../src/api/viewPreferenceService');
+  const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  const { FileText } = require('lucide-react');
+  let sources = [];
+  const sourceState = { loading: true };
+  mockReportViewerCompany(context, () => sources, ['report:read', 'report:run'], sourceState);
+  const firstCatalog = deferredResult();
+  const secondCatalog = deferredResult();
+  const obsoleteCatalog = deferredResult();
+  const catalogs = [firstCatalog, secondCatalog, obsoleteCatalog];
+  const fetchCatalog = context.mock.method(services, 'fetchReports', () => catalogs.shift().promise);
+  context.mock.method(services, 'fetchReportTemplates', async () => []);
+  context.mock.method(services, 'fetchReportSnapshots', async () => []);
+  context.mock.method(preferences, 'getViewPreference', async () => ({ hiddenColumnKeys: [] }));
+  const run = context.mock.fn(async () => ({ data: [] }));
+  const locale = getLocaleTexts();
+  const element = React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
+    labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
+    reportAliases: {}, allowedReportKeys: ['first', 'second', 'other'],
+    createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport: run,
+  }));
+  const view = render(element);
+  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).disabled, true);
+  assert.equal(fetchCatalog.mock.callCount(), 0);
+  sources = [
+    { id: 'source-a', name: 'Fuente A', typeOfOrigin: 0, tables: [] },
+    { id: 'source-b', name: 'Fuente B', typeOfOrigin: 0, tables: [] },
+  ];
+  sourceState.loading = false;
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 1));
+  assert.equal(fetchCatalog.mock.calls[0].arguments[0], 'source-a');
+  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente A');
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
+  const report = key => ({
+    key, name: key, endpoint: '/run', filters: [], parameters: [],
+    columns: [{ key: 'name', label: 'Nombre' }],
+  });
+  await act(async () => firstCatalog.resolve({
+    reports: [report('excluded'), report('first'), report('second')],
+  }));
+  await waitFor(() => assert.equal(run.mock.callCount(), 1));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'first');
+  fireEvent.keyDown(view.getByRole('combobox', { name: texts.selectReport }), { key: 'ArrowDown' });
+  fireEvent.click(await view.findByRole('option', { name: 'second' }));
+  await waitFor(() => assert.equal(run.mock.callCount(), 2));
+  sourceState.loading = true;
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'second');
+  assert.equal(fetchCatalog.mock.callCount(), 1);
+  sourceState.loading = false;
+  sources = sources.map(source => ({ ...source, lastSync: '2026-12-07' }));
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(fetchCatalog.mock.callCount(), 1);
+  assert.equal(run.mock.callCount(), 2);
+  sources = sources.map(source => ({ ...source, tables: [{ name: 'Customer', params: [] }] }));
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 2));
+  await act(async () => secondCatalog.resolve({ reports: [report('first'), report('second')] }));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'second');
+  fireEvent.keyDown(view.getByRole('combobox', { name: texts.selectSource }), { key: 'ArrowDown' });
+  fireEvent.click(await view.findByRole('option', { name: 'Fuente B' }));
+  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 3));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
+  const replacementCatalog = deferredResult();
+  catalogs.push(replacementCatalog);
+  sources = [sources[0]];
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 4));
+  assert.equal(fetchCatalog.mock.calls[2].arguments[1].aborted, true);
+  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente A');
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
+  await act(async () => replacementCatalog.resolve({ reports: [report('other')] }));
+  await waitFor(() => assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'other'));
+  await act(async () => obsoleteCatalog.resolve({ reports: [report('second')] }));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'other');
+  const emptyCatalog = deferredResult();
+  catalogs.push(emptyCatalog);
+  sources = sources.map(source => ({ ...source, tables: [] }));
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 5));
+  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente A');
+  await act(async () => emptyCatalog.resolve({ reports: [] }));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
+  sources = [];
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).disabled, true);
+});
+
+test('sales totals menu displays consolidated CRC without converting native customer rows', async context => {
+  const services = require('../src/api/reportServices');
+  const preferences = require('../src/api/viewPreferenceService');
+  const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  const { FileText } = require('lucide-react');
+  const sources = [{ id: 'source-a', name: 'Fuente', typeOfOrigin: 0, tables: [] }];
+  mockReportViewerCompany(context, () => sources, ['report:read', 'report:run']);
+  const report = {
+    key: 'sales', name: 'Ventas por cliente', endpoint: '/sales/run', filters: [], parameters: [],
+    viewFeatures: { totals: true, pivot: false },
+    columns: [
+      { key: 'currency', label: 'Moneda' },
+      { key: 'customerName', label: 'Cliente' },
+      { key: 'netSales', label: 'Monto Venta', type: 'number' },
+    ],
+  };
+  context.mock.method(services, 'fetchReports', async () => ({ reports: [report] }));
+  context.mock.method(services, 'fetchReportTemplates', async () => []);
+  context.mock.method(services, 'fetchReportSnapshots', async () => []);
+  context.mock.method(preferences, 'getViewPreference', async () => ({ hiddenColumnKeys: [] }));
+  const run = context.mock.fn(async () => ({
+    data: [
+      { customerName: 'Cliente CRC', currency: 'CRC', netSales: 105,
+        _homeCurrency: { currency: 'CRC', values: { netSales: '105' } } },
+      { customerName: 'Cliente USD', currency: 'USD', netSales: 8,
+        _homeCurrency: { currency: 'CRC', values: { netSales: '4000' } } },
+    ],
+    summary: {
+      label: 'Total', values: {}, valuesByCurrency: { CRC: { netSales: 105 }, USD: { netSales: 8 } },
+      homeCurrency: { currency: 'CRC', values: { netSales: '4105' } },
+    },
+  }));
+  const locale = getLocaleTexts();
+  const view = render(React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
+    labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
+    reportAliases: {}, createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport: run,
+  })));
+  await waitFor(() => assert.ok(view.getByText('Cliente USD')));
+  assert.equal(run.mock.calls[0].arguments[1].filters.salesCustomerMode, 'customerCurrency');
+  const tableRows = () => [...view.container.querySelectorAll('.report-screen-only tbody tr')];
+  const nativeRows = tableRows().map(row => row.textContent);
+  assert.equal(nativeRows.length, 2);
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerColumnsRows }), { key: 'ArrowRight' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.totalsMenu }), { key: 'ArrowRight' });
+  const consolidatedControl = view.getByRole('menuitemcheckbox', { name: texts.totalOptions.consolidated });
+  fireEvent.click(consolidatedControl);
+  await waitFor(() => assert.equal(tableRows().length, 3));
+  assert.ok(tableRows()[0].textContent.includes(texts.consolidatedHomeCurrency));
+  assert.ok(tableRows()[0].textContent.includes(
+    new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(4105)
+  ));
+  assert.deepEqual(tableRows().slice(1).map(row => row.textContent), nativeRows);
+  assert.equal(run.mock.callCount(), 1);
+  fireEvent.click(consolidatedControl);
+  assert.deepEqual(tableRows().map(row => row.textContent), nativeRows);
+});
 
 test('report preferences accept rapid changes in order and restore the last saved value on failure', async (context) => {
   const preferences = require('../src/api/viewPreferenceService');
@@ -299,7 +499,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   fireEvent.click(view.getByRole('button', { name: texts.confirmLoadTemplate }));
   assert.equal(view.getByRole('status').textContent, texts.loading);
   assert.equal(view.queryByText(texts.noResults), null);
-  await waitFor(() => assert.equal(reportRequests, 1));
+  await waitFor(() => assert.equal(reportRequests, 2));
   const rows = Array.from({ length: 120 }, (_, index) => ({
     name: index === 0 ? 'Ana' : `Cliente ${index}`,
     balance: index === 0 ? -9000.5 : 10,
@@ -423,7 +623,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   assert.equal(controls.hasAttribute('inert'), true);
   fireEvent.click(view.getByRole('button', { name: texts.showControls }));
   assert.equal(controls.getAttribute('data-state'), 'open');
-  assert.equal(reportRequests, 1);
+  assert.equal(reportRequests, 2);
   fireEvent.click(view.getByRole('button', { name: texts.advancedFilters }));
   const beforeRefresh = catalogRequests;
   sources = sources.map((source) => ({ ...source, tables: source.tables.map((table) => ({ ...table, lastSync: '2026-10-14' })) }));
@@ -433,12 +633,12 @@ test('source revalidation keeps the report and filter modal stable and local vis
   assert.equal(view.queryByText(texts.rankingTitle), null);
   assert.equal(view.queryByRole('button', { name: texts.pivotBy }), null);
   assert.equal(catalogRequests, beforeRefresh);
-  assert.equal(reportRequests, 1);
+  assert.equal(reportRequests, 2);
   expandSection(view, texts.columnVisibility);
   fireEvent.click(view.getByRole('checkbox', { name: 'Nombre' }));
   fireEvent.click(view.getByRole('button', { name: texts.applyFilters }));
   await act(async () => {});
-  assert.equal(reportRequests, 1);
+  assert.equal(reportRequests, 2);
   catalogReports = [];
   sources = sources.map((source) => ({ ...source, tables: [] }));
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));

@@ -1,10 +1,13 @@
 import type { ClientReportDefinition } from '@/api/reportServices';
 
-import { getTableAliasesForOrigin, isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
+import {
+  getTableAliasesForOrigin,
+  isNumericParameterType,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import type {
   ReportAliasDefinition,
   ReportSortState,
-  TypeOfOriginEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { currentLang, getLocaleTexts } from '@/i18n';
 import { getParamAliasForSource } from '@/i18n/sourceAliases';
@@ -18,6 +21,15 @@ import {
   type DatePresetKey,
 } from '@/components/reports/reportDatePresets';
 import { getGroupColumnKey } from '@/components/reports/reportViewUtils';
+
+export const filterReportCatalog = (
+  reports: readonly ClientReportDefinition[],
+  allowedReportKeys?: readonly string[]
+): ClientReportDefinition[] => {
+  if (!allowedReportKeys) return [...reports];
+  const allowedKeys = new Set(allowedReportKeys);
+  return reports.filter((report) => allowedKeys.has(report.key));
+};
 
 export const sanitizeReportTemplateFilters = (
   filters: Record<string, unknown>,
@@ -263,8 +275,16 @@ export function getReportFieldLabel(
   const parameter = report?.parameters?.find((candidate) => candidate.key === key);
   const column = report?.columns?.find((candidate) => candidate.key === key);
   const tableAliases = getTableAliasesForOrigin(origin, currentLang) ?? {};
-  const getFieldAlias = (tableName: string) =>
-    tableAliases[tableName]?.fields?.[key] ?? tableAliases[tableName]?.paramAliases?.[key];
+  const getFieldAlias = (tableName: string) => {
+    const aliasTableName =
+      origin === TypeOfOriginEnum.quickbooks_desktop && tableName === 'ItemInventory'
+        ? 'Items'
+        : tableName;
+    return (
+      tableAliases[aliasTableName]?.fields?.[key] ??
+      tableAliases[aliasTableName]?.paramAliases?.[key]
+    );
+  };
   const tableNames = [
     ...new Set([
       ...(parameter ? [parameter.tableName] : []),
@@ -290,11 +310,12 @@ export function getReportFieldLabel(
 /** Traduce operandos para presentacion; nunca modifica la formula enviada al servidor. */
 function localizeAggregateExpression(
   expression: string,
-  resolveOperand: (fieldName: string) => string
+  resolveOperand: (fieldName: string, tableName?: string) => string
 ): string {
   return expression.replace(
-    /\bsum\(\s*[A-Za-z_][A-Za-z0-9_]*\.([A-Za-z_][A-Za-z0-9_]*)\s*\)/g,
-    (_match, fieldName: string) => `Σ(${resolveOperand(fieldName)})`
+    /\bsum\(\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\)/g,
+    (_match, tableName: string, fieldName: string) =>
+      `Σ(${resolveOperand(fieldName, tableName)})`
   );
 }
 
@@ -304,7 +325,8 @@ export function mapReportAliases(
   aliases: ReportAliasDefinition | undefined,
   origin?: TypeOfOriginEnum
 ): ClientReportDefinition {
-  const resolveOperand = (fieldName: string) =>
+  const resolveOperand = (fieldName: string, tableName?: string) =>
+    (tableName ? aliases?.formulaOperands?.[`${tableName}.${fieldName}`] : undefined) ??
     (report.columns?.some((candidate) => candidate.key === fieldName)
       ? getReportFieldLabel(report, aliases, fieldName, origin)
       : aliases?.formulaOperands?.[fieldName]) ??
@@ -325,10 +347,13 @@ export function mapReportAliases(
       return {
         ...column,
         label: usesOperandLabel ? logicalExpression! : label,
-        description: description?.replace(
-          /\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
-          (_match, fieldName: string) => resolveOperand(fieldName)
-        ),
+        description: description
+          ? localizeAggregateExpression(description, resolveOperand).replace(
+              /\{(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\}/g,
+              (_match, tableName: string | undefined, fieldName: string) =>
+                resolveOperand(fieldName, tableName)
+            )
+          : undefined,
         logicalExpression: isSum ? undefined : logicalExpression,
       };
     }),

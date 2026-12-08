@@ -1,7 +1,7 @@
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { reportsSchema, type ReportItem } from '@/config/reportsSchema';
+import { reportCategoryKeys, reportsSchema } from '@/config/reportsSchema';
 import { getLocaleTexts } from '@/i18n';
 import Link from 'next/link';
 import { NotepadText } from 'lucide-react';
@@ -19,12 +19,13 @@ export default function ReportesPage() {
         Icon={NotepadText}
       />
       <div className="grid auto-rows-fr gap-4 sm:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
-        {reportsSchema.map((item: ReportItem, i: number) => {
-          const config = Object.values(cardsConfig)[i];
+        {reportCategoryKeys.map((key) => {
+          const item = reportsSchema[key];
+          const config = cardsConfig[key];
           const Icon = item.icon;
 
           return (
-            <Card key={item.key} className="w-full flex flex-col">
+            <Card key={key} className="w-full flex flex-col">
               <CardHeader className="items-center flex-1">
                 <CardTitle className="text-lg flex items-center gap-4 font-semibold tracking-tight">
                   <div

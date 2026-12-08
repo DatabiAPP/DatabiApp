@@ -22,6 +22,7 @@ for (const name of [
   globalThis[name] = name === 'window' ? dom.window : dom.window[name];
 }
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+globalThis.self = dom.window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
@@ -83,6 +84,7 @@ const {
 } = require('../src/components/companies/CompanyBusinessProfileFields');
 const RolesPage = require('../src/app/(dashboard)/centro-de-ajustes/roles-de-usuario/page.tsx').default;
 const DataViewerPage = require('../src/app/(dashboard)/inicio/page.tsx').default;
+const ConfigurationCenterPage = require('../src/app/(dashboard)/centro-de-ajustes/page.tsx').default;
 const MatrixPage = require('../src/app/(dashboard)/centro-de-ajustes/matriz-de-permisos/page.tsx').default;
 const ReportTemplatesList = require('../src/components/reports/ReportTemplatesList').default;
 const ReportFilesList = require('../src/components/reports/ReportFilesList').default;
@@ -142,8 +144,8 @@ test('viewer waits for session restore and checks only the saved active company 
     React.createElement(AppRouterContext.Provider, { value: { replace() {} } }, React.createElement(Startup))
   ));
   const labels = locale.pages.dataViewer;
-  assert.ok(screen.getByText(labels.loadingAccess));
-  assert.equal(screen.queryByText(labels.accessDenied), null);
+  assert.ok(screen.getByRole('heading', { name: labels.title }));
+  assert.ok(screen.getByRole('status').textContent.includes(labels.loadingText));
   assert.equal(permissions.mock.callCount(), 0);
 
   await act(async () => resolveSession({
@@ -155,23 +157,80 @@ test('viewer waits for session restore and checks only the saved active company 
   }));
   assert.deepEqual([...new Set(companiesObserved)], ['company-allowed']);
   assert.deepEqual(permissions.mock.calls.map(call => call.arguments[0]), ['company-allowed']);
-  assert.ok(await screen.findByText(labels.title));
-  assert.equal(screen.queryByText(labels.accessDenied), null);
+  await waitFor(() => assert.equal(screen.queryByText(labels.loadingText), null));
+  assert.ok(screen.getByRole('heading', { name: labels.title }));
 });
 
 test('report-only company permissions do not open the data viewer', async context => {
   state.auth.selectedCompanyId = 'company-a';
-  context.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
-    companyId,
-    permissions: [{ resource: 'report', action: 'read' }],
+  let resolvePermissions;
+  context.mock.method(authorization, 'getCompanyPermissions', companyId => new Promise(resolve => {
+    resolvePermissions = () => resolve({
+      companyId,
+      permissions: [{ resource: 'report', action: 'read' }],
+    });
   }));
   const dataViewerText = locale.pages.dataViewer;
 
   render(React.createElement(DataViewerPage));
 
-  assert.ok(screen.getByText(dataViewerText.loadingAccess));
-  assert.ok(await screen.findByText(dataViewerText.accessDenied));
-  assert.equal(screen.queryByText(dataViewerText.title), null);
+  assert.ok(screen.getByRole('status').textContent.includes(dataViewerText.loadingText));
+  await act(async () => resolvePermissions());
+  assert.ok(!screen.queryByRole('status'));
+  assert.ok(screen.getByRole('heading', { name: dataViewerText.title }));
+  assert.equal(screen.queryByText(dataViewerText.accessDenied), null);
+  assert.equal(screen.queryByText(dataViewerText.noSelection), null);
+  assert.equal(screen.getAllByRole('combobox').every(input => input.disabled), true);
+});
+
+test('viewer displays permission loading errors inside its empty viewer', async context => {
+  state.auth.selectedCompanyId = 'company-a';
+  context.mock.method(authorization, 'getCompanyPermissions', async () => {
+    throw new Error('Permission request failed');
+  });
+
+  render(React.createElement(DataViewerPage));
+
+  assert.equal((await screen.findByRole('alert')).textContent, text.loadError);
+  assert.ok(screen.getByRole('heading', { name: locale.pages.dataViewer.title }));
+  assert.equal(screen.getAllByRole('combobox').every(input => input.disabled), true);
+});
+
+test('configuration center shows skeletons until permissions and capabilities resolve', async context => {
+  state.auth.selectedCompanyId = 'company-a';
+  let resolveCapabilities;
+  let resolvePermissions;
+  context.mock.method(authorization, 'getPlatformCapabilities', () => new Promise(resolve => {
+    resolveCapabilities = resolve;
+  }));
+  context.mock.method(authorization, 'getCompanyPermissions', () => new Promise(resolve => {
+    resolvePermissions = resolve;
+  }));
+
+  const view = render(React.createElement(ConfigurationCenterPage));
+  assert.ok(screen.getByRole('status'));
+  assert.ok(view.container.querySelector('[data-slot="skeleton"]'));
+  assert.equal(screen.queryByRole('link'), null);
+
+  await act(async () => resolveCapabilities({ capabilities: ['users:manage'] }));
+  assert.ok(screen.getByRole('status'));
+  await act(async () => resolvePermissions({ companyId: 'company-a', permissions: [] }));
+  assert.equal(screen.queryByRole('status'), null);
+  assert.ok(screen.getByRole('link', { name: /gestión de usuarios/i }));
+});
+
+test('configuration center replaces its skeletons with an error on failure', async context => {
+  state.auth.selectedCompanyId = 'company-a';
+  context.mock.method(authorization, 'getPlatformCapabilities', async () => {
+    throw new Error('Capability request failed');
+  });
+  context.mock.method(authorization, 'getCompanyPermissions', () => new Promise(() => {}));
+
+  const view = render(React.createElement(ConfigurationCenterPage));
+  assert.ok(screen.getByRole('status'));
+  assert.equal((await screen.findByRole('alert')).textContent, text.loadError);
+  assert.equal(screen.queryByRole('status'), null);
+  assert.equal(view.container.querySelectorAll('[data-slot="skeleton"]').length, 0);
 });
 
 test('required parameters show only eligible tables, with independent bulk selection and saves', async t => {
@@ -305,6 +364,85 @@ test('platform parameter capability does not enable configuration without an act
   assert.equal(load.mock.callCount(), 0);
 });
 
+test('general listings select the first loaded source and table and retain valid manual choices', async t => {
+  const { TooltipProvider } = require('../src/components/ui/tooltip');
+  const viewerHook = require('../src/hooks/useTableViewer');
+  const labels = locale.pages.dataViewer;
+  state.auth.selectedCompanyId = 'company-a';
+  t.mock.method(storeHooks, 'useAppSelector', selector => selector({ ...state }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId, permissions: [{ resource: 'data_viewer', action: 'read' }],
+  }));
+  state.dataSources = {
+    items: [], loadedCompanyId: null, activeRequestId: 'loading', error: null,
+  };
+  t.mock.method(require('../src/api/virtualParamService'), 'getVirtualParamsByTable', async () => []);
+  t.mock.method(viewPreferences, 'getViewPreference', async () => ({ hiddenColumnKeys: [] }));
+  const result = {
+    columns: [], data: [], page: 1, totalPages: 1, totalItems: 0,
+    searchQuery: '', loading: false, search() {}, goToPage() {}, refresh() {},
+  };
+  const requests = [];
+  t.mock.method(viewerHook, 'useTableViewer', options => {
+    requests.push(options);
+    return result;
+  });
+  const element = React.createElement(TooltipProvider, null, React.createElement(DataViewerPage));
+  const view = render(element);
+  await waitFor(() => assert.equal(view.getAllByRole('combobox').length, 2));
+  assert.ok(view.getAllByRole('combobox').every(control => control.disabled));
+  assert.equal(requests.at(-1).externalDbId, '');
+  const sources = [
+    { id: 'source-a', name: 'Fuente A', typeOfOrigin: -1, tables: [
+      { name: 'First', alias: 'Primera' }, { name: 'Second', alias: 'Segunda' },
+    ] },
+    { id: 'source-b', name: 'Fuente B', typeOfOrigin: -1, tables: [{ name: 'Other', alias: 'Otra' }] },
+  ];
+  state.dataSources = {
+    items: sources, loadedCompanyId: 'company-a', activeRequestId: null, error: null,
+  };
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  await waitFor(() => assert.equal(requests.at(-1).tableName, 'First'));
+  assert.equal(requests.at(-1).externalDbId, 'source-a');
+  assert.equal(view.getAllByRole('combobox')[0].textContent, 'Fuente A');
+  assert.equal(view.getAllByRole('combobox')[1].textContent, 'Primera');
+  fireEvent.keyDown(view.getAllByRole('combobox')[1], { key: 'ArrowDown' });
+  fireEvent.click(await view.findByRole('option', { name: 'Segunda' }));
+  assert.equal(requests.at(-1).tableName, 'Second');
+  state.dataSources.items = sources.map(source => ({ ...source }));
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(requests.at(-1).tableName, 'Second');
+  state.dataSources.activeRequestId = 'refresh';
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(requests.at(-1).tableName, 'Second');
+  assert.ok(view.getAllByRole('combobox').every(control => control.disabled));
+  state.dataSources.activeRequestId = null;
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(requests.at(-1).tableName, 'Second');
+  fireEvent.keyDown(view.getAllByRole('combobox')[0], { key: 'ArrowDown' });
+  fireEvent.click(await view.findByRole('option', { name: 'Fuente B' }));
+  assert.equal(requests.at(-1).externalDbId, 'source-b');
+  assert.equal(requests.at(-1).tableName, 'Other');
+  state.dataSources.items = [{ ...sources[0], tables: [sources[0].tables[0]] }];
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(requests.at(-1).externalDbId, 'source-a');
+  assert.equal(requests.at(-1).tableName, 'First');
+  state.dataSources.items = [{ ...sources[0], tables: [] }];
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(view.getAllByRole('combobox')[1].disabled, true);
+  assert.equal(requests.at(-1).tableName, '');
+  state.dataSources.items = [{ ...sources[0], typeOfOrigin: 0, tables: [] }];
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.equal(requests.at(-1).tableName, 'Account');
+  assert.equal(view.getAllByRole('combobox')[1].disabled, false);
+  state.dataSources.items = [];
+  view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
+  assert.ok(view.getAllByRole('combobox').every(control => control.disabled));
+  assert.equal(requests.at(-1).externalDbId, '');
+  assert.ok(view.getByText(labels.noSelection));
+  await act(async () => {});
+});
+
 test('Viewer starts unfiltered and keeps its incomplete notice until a fresh count reaches zero', async t => {
   const { TypeOfOriginEnum } = require('@ikxvxn/databi-sharedtypes');
   const viewerHook = require('../src/hooks/useTableViewer');
@@ -351,7 +489,7 @@ test('Viewer starts unfiltered and keeps its incomplete notice until a fresh cou
     return result;
   });
   const { container, rerender } = render(React.createElement(DataViewerPage));
-  fireEvent.click(await screen.findByRole('button', { name: 'QuickBooks' }));
+  await screen.findByRole('button', { name: 'QuickBooks' });
   const notice = labels.incompleteRowsNotice(3, 'Cliente');
   assert.ok(await screen.findByText(notice));
   const incompleteCheckbox = screen.getByRole('checkbox', { name: labels.incompleteOnly });
@@ -1144,6 +1282,32 @@ test('an entrepreneur can only choose strictly lower roles in the change-role fo
   const dialog = within(await screen.findByRole('dialog'));
   const select = dialog.getByLabelText(text.selectRole);
   assert.deepEqual(Array.from(select.options).map(option => option.value), ['', 'analyst']);
+});
+
+test('change-role select is disabled when no alternative role can be assigned', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId, permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'update' },
+    ],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [
+    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
+    { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+  ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async companyId => [
+    { userId: 'operator', companyId, roleKey: 'client', name: 'Operador' },
+    { userId: 'employee', companyId, roleKey: 'employee', name: 'Empleado' },
+  ]);
+  t.mock.method(companies, 'getCompanies', async id => [{ id: id[0], name: 'Company A' }]);
+  render(React.createElement(RolesPage));
+  fireEvent.click(await screen.findByRole('button', { name: `${text.changeRole}: Empleado` }));
+  const select = within(screen.getByRole('dialog')).getByLabelText(text.selectRole);
+  assert.equal(select.disabled, true);
+  assert.deepEqual(Array.from(select.options).map(option => option.value), ['']);
 });
 
 test('role management leaves account creation and company linking to user management', async t => {

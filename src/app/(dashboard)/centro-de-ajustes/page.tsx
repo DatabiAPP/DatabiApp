@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   configurationCenterSchema,
   type ConfigurationCenterItem,
@@ -108,9 +109,28 @@ export default function CentroDeAjustesPage() {
           {locale.pages.authorizationAdmin.loadError}
         </p>
       ) : null}
+      {loading && !loadError ? (
+        <span role="status" className="sr-only">{locale.common.ariaLabels.loading}</span>
+      ) : null}
       <div className="grid auto-rows-fr gap-4 sm:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
-        {loading || loadError
+        {loadError
           ? null
+          : loading
+          ? Array.from({ length: 3 }, (_, index) => (
+            <Card key={index} aria-hidden="true" className="flex w-full flex-col">
+              <CardHeader className="flex-1 gap-4">
+                <div className="flex items-center gap-4">
+                  <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+                  <Skeleton className="h-5 w-36" />
+                </div>
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-3/4" />
+              </CardHeader>
+              <CardFooter className="pt-0 mt-auto">
+                <Skeleton className="h-10 w-full" />
+              </CardFooter>
+            </Card>
+          ))
           : configurationCenterSchema.filter(item => canShowItem(item.key)).map((item: ConfigurationCenterItem) => {
           const config = cardsConfig.find(card => card.key === item.key);
           if (!config) return null;

@@ -227,6 +227,7 @@ export function createActivityChangeOptionLabels(
     },
     report: {
       currency: { ALL: locale.pages.clientReports.allCurrencies },
+      salesCustomerMode: locale.pages.clientReports.salesCustomerModes,
       datePreset: locale.pages.clientReports.datePresets,
       sortDirection: {
         asc: locale.common.ariaLabels.sortAscending,

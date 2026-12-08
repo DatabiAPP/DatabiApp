@@ -1,5 +1,6 @@
+'use client';
+
 import Image from 'next/image';
-import Link from 'next/link';
 import { AppNavbarContentSecondary } from '@/components/sideBar/appNavbarContentSecondary';
 import { AppNavbarUserInfo } from './appNavbarUserInfo';
 import { Separator } from '@/components/ui/separator';
@@ -12,9 +13,12 @@ import {
 import { getLocaleTexts } from '@/i18n';
 import { navbarSchema } from '@/config/navbarSchema';
 import { AppLogsNavLink } from './AppLogsNavLink';
+import { AppDataViewerNavLink } from './AppDataViewerNavLink';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 
 export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const locale = getLocaleTexts();
+  const permissions = useCompanyPermissions();
   return (
     <Sidebar
       collapsible="offcanvas"
@@ -22,23 +26,25 @@ export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       {...props}
     >
       <SidebarHeader className="flex items-center pt-[var(--header-height)]">
-        <Link href="/inicio" className="cursor-pointer">
-          <Image
-            src="/databilogodark.svg"
-            className="select-none"
-            alt="Databi logo"
-            width={120}
-            height={100}
-            priority
-          />
-        </Link>
+        <Image
+          src="/databilogodark.svg"
+          className="select-none"
+          alt="Databi logo"
+          width={120}
+          height={100}
+          priority
+        />
       </SidebarHeader>
       <SidebarContent />
       <SidebarFooter>
         <AppNavbarContentSecondary
           localeItems={locale.navbar.secondaryMenu}
           configItems={navbarSchema.secondaryMenu}
-          customMenuItems={{ activityRecords: <AppLogsNavLink /> }}
+          loading={!permissions.userId || permissions.status === 'loading'}
+          customMenuItems={{
+            dataViewer: <AppDataViewerNavLink permissions={permissions} />,
+            activityRecords: <AppLogsNavLink permissions={permissions} />,
+          }}
         />
         <Separator />
         <AppNavbarUserInfo

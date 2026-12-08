@@ -45,7 +45,7 @@ export function SelectOptions({
         const n = Number(v);
         onChange(Number.isNaN(n) ? undefined : n);
       }}
-      disabled={disabled || loading}
+      disabled={disabled || loading || options.size === 0}
     >
       <SelectTrigger
         className={className || 'w-full'}

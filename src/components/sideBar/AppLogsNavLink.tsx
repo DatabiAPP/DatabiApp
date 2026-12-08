@@ -1,29 +1,29 @@
 'use client';
 
 import { LOG_CATEGORY_PERMISSION } from '@ikxvxn/databi-sharedtypes';
-import Link from 'next/link';
 import { ScrollText } from 'lucide-react';
-import { SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
+import { AppPermissionNavItem } from '@/components/sideBar/AppPermissionNavItem';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { getLocaleTexts } from '@/i18n';
 
 const CATEGORY_PERMISSIONS = Object.values(LOG_CATEGORY_PERMISSION);
 
-export function AppLogsNavLink() {
+export function AppLogsNavLink({
+  permissions,
+}: {
+  permissions: ReturnType<typeof useCompanyPermissions>;
+}) {
   const locale = getLocaleTexts();
-  const { hasPermission, status } = useCompanyPermissions();
+  const { hasPermission, status } = permissions;
   const canReadLogs = CATEGORY_PERMISSIONS.some(action => hasPermission('log', action));
 
-  if (status !== 'ready' || !canReadLogs) return null;
-
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton asChild size="sm">
-        <Link href="/registros-de-actividad" className="navbar-item">
-          <ScrollText aria-hidden="true" />
-          <span>{locale.pages.activityRecords.title}</span>
-        </Link>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
+    <AppPermissionNavItem
+      status={status}
+      canAccess={canReadLogs}
+      href="/registros-de-actividad"
+      label={locale.pages.activityRecords.title}
+      Icon={ScrollText}
+    />
   );
 }

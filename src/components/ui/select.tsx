@@ -6,8 +6,28 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
-function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+function hasEnabledSelectItem(children: React.ReactNode): boolean {
+  return React.Children.toArray(children).some((child) => {
+    if (!React.isValidElement<{ children?: React.ReactNode; disabled?: boolean }>(child)) {
+      return false;
+    }
+    if (child.type === SelectItem || child.type === SelectPrimitive.Item) {
+      return !child.props.disabled;
+    }
+    return hasEnabledSelectItem(child.props.children);
+  });
+}
+
+function Select({ children, disabled, ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
+  return (
+    <SelectPrimitive.Root
+      data-slot="select"
+      {...props}
+      disabled={disabled || !hasEnabledSelectItem(children)}
+    >
+      {children}
+    </SelectPrimitive.Root>
+  );
 }
 
 function SelectGroup({ ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {

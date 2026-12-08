@@ -72,6 +72,12 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
   const showCustomRoles = canAdministerCompanyRoles && activeTab === 'customRoles';
   const highestRoleLevel = Math.max(...roles.map(role => role.hierarchyLevel), 0);
   const isTopLevelRole = actorRole?.hierarchyLevel === highestRoleLevel && highestRoleLevel > 0;
+  const assignableRoles = roles.filter(role =>
+    role.key !== editing?.roleKey &&
+    actorRole !== undefined &&
+    (role.hierarchyLevel < actorRole.hierarchyLevel ||
+      (editing && isTopLevelRole && role.hierarchyLevel === highestRoleLevel))
+  );
   const canManageRole = (roleKey: string) => {
     const targetRole = roles.find(role => role.key === roleKey);
     return !!actorRole && !!targetRole &&
@@ -355,18 +361,13 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
               {text.selectRole}
               <select
                 required
-                disabled={savingUserId !== null}
+                disabled={savingUserId !== null || assignableRoles.length === 0}
                 value={roleKey}
                 onChange={event => setRoleKey(event.target.value)}
                 className="h-10 rounded-md border bg-background px-3"
               >
                 <option value="">{text.selectRole}</option>
-                {roles.filter(role =>
-                  role.key !== editing?.roleKey &&
-                  actorRole !== undefined &&
-                  (role.hierarchyLevel < actorRole.hierarchyLevel ||
-                    (editing && isTopLevelRole && role.hierarchyLevel === highestRoleLevel))
-                ).map(role => <option key={role.key} value={role.key}>{role.name}</option>)}
+                {assignableRoles.map(role => <option key={role.key} value={role.key}>{role.name}</option>)}
               </select>
             </label>
             {error ? (

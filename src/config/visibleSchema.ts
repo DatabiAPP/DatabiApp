@@ -6,7 +6,7 @@
  * Fuente de verdad: `defaultTablesByExternalDb` de @ikxvxn/databi-sharedtypes.
  */
 import { defaultTablesByExternalDb, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
-import type { IParam, ITablexParamsSuggestions } from '@ikxvxn/databi-sharedtypes';
+import type { DataSourceListTable, IParam, ITablexParamsSuggestions } from '@ikxvxn/databi-sharedtypes';
 import { toEnumValue, findByNormalizedKey } from '@/lib/utils';
 
 /** Información de un campo dentro de una tabla visible. */
@@ -81,6 +81,22 @@ export const visibleSchemaByOrigin: ReadonlyMap<TypeOfOriginEnum, OriginTableMap
 // ---------------------------------------------------------------------------
 // Helpers de conveniencia
 // ---------------------------------------------------------------------------
+
+export type SourceTableOption = Pick<DataSourceListTable, 'name' | 'alias' | 'initiallySynced'>;
+
+export function getSourceTableOptions(source?: {
+  tables: SourceTableOption[] | null;
+  typeOfOrigin?: number;
+} | null): SourceTableOption[] {
+  if (source?.tables?.length) return source.tables;
+  const origin = resolveOriginKey(source?.typeOfOrigin);
+  if (origin === undefined) return [];
+  return (defaultTablesByExternalDb[origin] ?? []).map((table) => ({
+    name: table.table,
+    alias: table.alias,
+    initiallySynced: true,
+  }));
+}
 
 /**
  * Devuelve la info de una tabla según su origen, o `undefined` si no existe.

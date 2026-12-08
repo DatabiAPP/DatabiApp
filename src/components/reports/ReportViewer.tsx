@@ -146,6 +146,7 @@ import {
   getReportSummaryFieldLabel,
   mapReportAliases,
   restoreReportTemplateConfiguration,
+  filterReportCatalog,
   sanitizeReportTemplateFilters,
 } from '@/components/reports/reportCatalogUtils';
 import {
@@ -175,6 +176,13 @@ import type { getLocaleTexts } from '@/i18n';
 
 const ITEMS_PER_PAGE = 50;
 const EMPTY_REPORT_TOTALS: ReportTotalKind[] = [];
+const SALES_CUSTOMER_MODES = ['customerCurrency', 'consolidated'] as const;
+const DEFAULT_SALES_CUSTOMER_MODE = SALES_CUSTOMER_MODES[0];
+type SalesCustomerMode = (typeof SALES_CUSTOMER_MODES)[number];
+
+function isSalesCustomerMode(value: unknown): value is SalesCustomerMode {
+  return SALES_CUSTOMER_MODES.some(mode => mode === value);
+}
 
 type ReportViewerLabels = ReturnType<typeof getLocaleTexts>['pages']['clientReports'];
 type ReportViewerCommonLabels = Pick<
@@ -195,6 +203,7 @@ interface ReportViewerProps {
   commonLabels: ReportViewerCommonLabels;
   icon: LucideIcon;
   reportAliases?: Record<string, ReportAliasDefinition>;
+  allowedReportKeys?: readonly string[];
   idPrefix?: string;
   createValidator: () => ReportValidator;
   runReport: (
@@ -291,6 +300,7 @@ function ReportViewerContent({
   commonLabels,
   icon: Icon,
   reportAliases = {},
+  allowedReportKeys,
   idPrefix = 'report',
   createValidator,
   runReport,
@@ -345,6 +355,9 @@ function ReportViewerContent({
   const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>([]);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
+  const [salesCustomerMode, setSalesCustomerMode] = useState<SalesCustomerMode>(
+    DEFAULT_SALES_CUSTOMER_MODE
+  );
   const [datePreset, setDatePreset] = useState<DatePresetKey | ''>('');
   const [customPeriodActive, setCustomPeriodActive] = useState(false);
   const [datePresetRefreshKey, setDatePresetRefreshKey] = useState(0);
@@ -527,7 +540,9 @@ function ReportViewerContent({
     [catalogSourceId, reports, selectedReportKey, selectedSourceId]
   );
   const selectedSource = dataSources.find((source) => source.id === selectedSourceId);
+  const hasSelectedSource = Boolean(selectedSource);
   const selectedSourceOrigin = selectedSource?.typeOfOrigin;
+  const isSalesReport = selectedReport?.key === 'sales';
   const supportsTotals = selectedReport?.viewFeatures?.totals !== false;
   const supportsPivot = selectedReport?.viewFeatures?.pivot !== false;
   const supportsRanking = selectedReport?.viewFeatures?.ranking !== false;
@@ -559,12 +574,15 @@ function ReportViewerContent({
   );
   const requestSignature = stableSerialize({
     externalDbId: selectedSourceId,
-    filters: selectedReport?.filters.some((filter) => filter.type === 'date')
-      ? {
+    filters: {
+      ...(selectedReport?.filters.some((filter) => filter.type === 'date')
+        ? {
           startDate: toBackendDate(startDate),
           endDate: toBackendDate(endDate),
         }
-      : {},
+        : {}),
+      ...(isSalesReport ? { salesCustomerMode } : {}),
+    },
     currency: currencyFilter,
     ...(comparisonYears.length > 0 &&
     isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
@@ -865,7 +883,12 @@ function ReportViewerContent({
   ]);
 
   useEffect(() => {
-    if (!selectedSourceId || !permissionsReady || !canReadReports) {
+    if (
+      !selectedSourceId ||
+      !hasSelectedSource ||
+      !permissionsReady ||
+      !canReadReports
+    ) {
       setReports([]);
       setReportsLoading(false);
       return;
@@ -882,12 +905,18 @@ function ReportViewerContent({
           const localizedReports = catalog.reports.map((report) =>
             mapReportAliases(report, reportAliases[report.key], selectedSourceOrigin)
           );
-          setReports(localizedReports);
+          const visibleReports = filterReportCatalog(localizedReports, allowedReportKeys);
+          setReports(visibleReports);
           setCatalogSourceId(selectedSourceId);
           setSelectedReportKey((currentKey) =>
-            localizedReports.some((report) => report.key === currentKey) ? currentKey : ''
+            visibleReports.some((report) => report.key === currentKey)
+              ? currentKey
+              : visibleReports[0]?.key ?? ''
           );
-          setTemplateCatalogs((current) => ({ ...current, [selectedSourceId]: localizedReports }));
+          setTemplateCatalogs((current) => ({
+            ...current,
+            [selectedSourceId]: visibleReports,
+          }));
         }
       })
       .catch((requestError: unknown) => {
@@ -907,11 +936,13 @@ function ReportViewerContent({
     clearCatalogError,
     handleCatalogError,
     reportAliases,
+    allowedReportKeys,
     selectedSourceId,
     selectedSourceOrigin,
     sourceSchemaKey,
     permissionsReady,
     canReadReports,
+    hasSelectedSource,
   ]);
 
   useEffect(() => {
@@ -968,8 +999,9 @@ function ReportViewerContent({
   ]);
 
   useEffect(() => {
-    if (selectedSourceId && !dataSources.some((source) => source.id === selectedSourceId)) {
-      setSelectedSourceId('');
+    if (dataSourcesLoading || !permissionsReady || !canReadReports) return;
+    if (!dataSources.some((source) => source.id === selectedSourceId)) {
+      setSelectedSourceId(dataSources[0]?.id ?? '');
       setSelectedReportKey('');
       setAllRows([]);
       setPivotBy('');
@@ -977,7 +1009,7 @@ function ReportViewerContent({
       setPivotRowMode('detail');
       setSummary(null);
     }
-  }, [dataSources, selectedSourceId]);
+  }, [dataSources, dataSourcesLoading, selectedSourceId, permissionsReady, canReadReports]);
 
   useEffect(() => {
     if (!selectedReportKey || !selectedReport) return;
@@ -1331,6 +1363,7 @@ function ReportViewerContent({
       ranking: activeRanking,
       hiddenColumnKeys,
       rowVisibility: activeRowVisibility,
+      ...(isSalesReport ? { salesCustomerMode } : {}),
       comparison:
         comparisonYears.length > 0 ? { enabled: true, years: comparisonYears } : { enabled: false },
     },
@@ -1514,6 +1547,11 @@ function ReportViewerContent({
     setCustomPeriodActive(configuration.customPeriodActive);
     setStartDate(configuration.startDate);
     setEndDate(configuration.endDate);
+    setSalesCustomerMode(
+      isSalesCustomerMode(filters.salesCustomerMode)
+        ? filters.salesCustomerMode
+        : DEFAULT_SALES_CUSTOMER_MODE
+    );
     setCurrencyFilter(
       typeof filters.currency === 'string' ? filters.currency : ALL_CURRENCIES_VALUE
     );
@@ -1728,6 +1766,7 @@ function ReportViewerContent({
     setPivotRowMode('detail');
     setDatePreset('');
     setCustomPeriodActive(false);
+    setSalesCustomerMode(DEFAULT_SALES_CUSTOMER_MODE);
     setComparisonYears([]);
     setCurrencyFilter(ALL_CURRENCIES_VALUE);
     setAvailableComparisonYears([]);
@@ -1843,7 +1882,8 @@ function ReportViewerContent({
     hiddenColumnKeys.length > 0 ||
     activeRowVisibility !== 'all' ||
     comparisonYears.length > 0 ||
-    sortState
+    sortState ||
+    (isSalesReport && salesCustomerMode !== DEFAULT_SALES_CUSTOMER_MODE)
   );
 
   const getDraftColumns = useCallback(
@@ -2545,7 +2585,7 @@ function ReportViewerContent({
               dataSources={dataSources}
               selectedSourceId={selectedSourceId}
               selectedReportKey={selectedReportKey}
-              reports={reports}
+              reports={catalogSourceId === selectedSourceId ? reports : []}
               labels={{
                 ...labels,
                 sourcePlaceholder:
@@ -2594,13 +2634,19 @@ function ReportViewerContent({
               <div
                 className={`grid min-w-0 items-end gap-3 ${
                   dateFilters.length > 0
-                    ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
+                    ? isSalesReport
+                      ? 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(12rem,1fr)_minmax(16rem,4fr)]'
+                      : 'min-[1281px]:grid-cols-[minmax(11rem,0.8fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(16rem,4fr)]'
                     : ''
                 }`}
               >
                 {dateFilters.length > 0 && (
                   <div
-                    className={`min-w-0 space-y-2 ${availableCurrencies.length > 0 ? 'min-[1281px]:col-span-3' : 'min-[1281px]:col-span-4'}`}
+                    className={`min-w-0 space-y-2 ${
+                      isSalesReport || availableCurrencies.length > 0
+                        ? 'min-[1281px]:col-span-3'
+                        : 'min-[1281px]:col-span-4'
+                    }`}
                   >
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                       <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
@@ -2642,9 +2688,44 @@ function ReportViewerContent({
                     </div>
                   </div>
                 )}
+                {isSalesReport && (
+                  <div className="min-w-0 space-y-1 min-[1281px]:col-start-4 min-[1281px]:row-start-1">
+                    <Label htmlFor={`${idPrefix}-sales-customer-mode`}>
+                      {labels.salesCustomerMode}
+                    </Label>
+                    <Select
+                      value={salesCustomerMode}
+                      onValueChange={(value) => {
+                        if (!isSalesCustomerMode(value)) return;
+                        setSalesCustomerMode(value);
+                        setCurrencyFilter(ALL_CURRENCIES_VALUE);
+                        setCurrentPage(1);
+                      }}
+                      disabled={loading || !selectedSourceId || !selectedReportKey}
+                    >
+                      <SelectTrigger id={`${idPrefix}-sales-customer-mode`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={DEFAULT_SALES_CUSTOMER_MODE}>
+                          {labels.salesCustomerModes.customerCurrency}
+                        </SelectItem>
+                        <SelectItem value={SALES_CUSTOMER_MODES[1]}>
+                          {labels.salesCustomerModes.consolidated}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 {availableCurrencies.length > 0 && (
                   <div
-                    className={`min-w-0 ${dateFilters.length > 0 ? 'min-[1281px]:col-start-4 min-[1281px]:row-start-1' : ''}`}
+                    className={`min-w-0 ${
+                      dateFilters.length > 0
+                        ? isSalesReport
+                          ? 'min-[1281px]:col-start-5 min-[1281px]:row-start-1'
+                          : 'min-[1281px]:col-start-4 min-[1281px]:row-start-1'
+                        : ''
+                    }`}
                   >
                     <CurrencySelector
                       options={availableCurrencies}

@@ -32,7 +32,7 @@ export const StatusFilter: React.FC<StatusFilterProps> = ({
     onValueChange={(selectedValue) =>
       onChange(selectedValue === ALL_FILTER_VALUE ? '' : selectedValue)
     }
-    disabled={disabled}
+    disabled={disabled || options.length === 0}
   >
     <SelectTrigger className="w-full" aria-label={placeholder}>
       <SelectValue placeholder={placeholder} />

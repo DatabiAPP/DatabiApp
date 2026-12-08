@@ -350,12 +350,20 @@ function areColumnLayoutsEqual(
   left: (ColumnLayoutWidths & { rowCount: number; paginated: boolean }) | undefined,
   right: ColumnLayoutWidths & { rowCount: number; paginated: boolean }
 ): boolean {
-  if (!left || left.hasActions !== right.hasActions || left.rowCount !== right.rowCount || left.paginated !== right.paginated) {
+  if (
+    !left ||
+    left.hasActions !== right.hasActions ||
+    !Object.is(left.rowCount, right.rowCount) ||
+    left.paginated !== right.paginated
+  ) {
     return false;
   }
   const keys = new Set([...Object.keys(left.fittedWidths), ...Object.keys(right.fittedWidths)]);
   for (const key of keys) {
-    if (left.fittedWidths[key] !== right.fittedWidths[key] || left.baseWidths[key] !== right.baseWidths[key]) {
+    if (
+      !Object.is(left.fittedWidths[key], right.fittedWidths[key]) ||
+      !Object.is(left.baseWidths[key], right.baseWidths[key])
+    ) {
       return false;
     }
   }

@@ -18,3 +18,5 @@
 12. [ ] Verificar indicadores, guardado e impresión y archivos con datos reales en navegador autenticado conforme a [validación](validacion.md).
 13. [x] Enlazar el [estándar integral de reportes](../../../../Servidor/docs/2026-11-28-Reportes/requerimientos.md#estándar-integral-para-reportes) con este paquete, preservando los contratos del visor.
 14. [x] Redistribuir la documentación: navegación y presentación específicas quedan aquí; tipos en el spec homólogo, tabla genérica en Visor y parámetros, persistencia/exportación en Plantillas.
+15. [x] Seleccionar automáticamente la primera fuente y el primer reporte disponible en [ReportViewer](../../src/components/reports/ReportViewer.tsx), conservar elecciones válidas y excluir catálogos obsoletos del [selector](../../src/components/reports/ReportSelector.tsx).
+16. [ ] Verificar visualmente la selección inicial y los cambios de fuente en navegador autenticado, conforme a [validación](validacion.md#selección-automática-2026-12-07).

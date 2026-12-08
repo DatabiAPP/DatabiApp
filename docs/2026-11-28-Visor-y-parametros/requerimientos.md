@@ -14,8 +14,9 @@ El visor presenta tablas de la fuente elegida para la empresa activa y permite c
 
 ### Consulta, estado y caché
 
-El visor no se monta hasta confirmar `data_viewer:read` para la empresa activa. El permiso de lectura de reportes no da acceso al visor.
-Al recargar, se muestra un indicador de carga mientras se restaura la sesión y se verifican los permisos de la empresa guardada, si sigue asignada al usuario.
+En Listados generales se muestra la estructura con selectores inhabilitados mientras se restaura la sesión y se comprueba el acceso; el mensaje de carga aparece dentro del espacio del visor. Las consultas y los datos del visor no se montan hasta confirmar `data_viewer:read` para la empresa activa. Sin permiso, el espacio queda vacío; un error al consultar permisos se muestra en ese espacio. El permiso de lectura de reportes no da acceso al visor.
+
+En **Listados generales**, al cargar las fuentes de la empresa activa se elige la primera disponible y su primera tabla. Una elección manual válida se conserva; al desaparecer la fuente o tabla, se elige la primera alternativa. Los selectores sin opciones permanecen inhabilitados, incluidos filtros con «Todos» sin valores reales. La tabla mostrada y la consultada usan las mismas [opciones de fuente](../../src/config/visibleSchema.ts), incluido el catálogo predeterminado por origen cuando corresponde. Una actualización de fuentes en curso no desmonta el resultado existente de la misma empresa.
 
 - [DataViewer](../../src/components/tableViewer/DataViewer.tsx) recibe columnas, filas, carga y error; conserva la estructura de la tabla y la paginación al cambiar de estado.
 - Cada consumidor consulta y mantiene la caché en la capa que conoce su contexto. Las claves incluyen todos los criterios que cambian el resultado y la autorización. Cambiar empresa, fuente, tabla o filtro descarta respuestas obsoletas; cambiar de página no repite solicitudes ya resueltas.

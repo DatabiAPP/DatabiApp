@@ -4,6 +4,20 @@
 
 ## Criterios y evidencia
 
+### Acceso y carga de ajustes
+
+- [x] La [prueba de autorización](../../tests/createCompanyUser.test.cjs) verifica en jsdom la restauración de sesión, carga en el visor, ausencia de datos sin permiso y errores de autorización, además de skeleton y error del Centro de ajustes. En Windows, `node --test --test-name-pattern='viewer waits|report-only company|viewer displays permission|configuration center' tests\createCompanyUser.test.cjs` pasó 5/5.
+- [ ] Inspección visual autenticada de estos estados y anchos: pendiente; la página de navegador disponible redirigió a `/login`.
+
+### Selectores y selección inicial 2026-12-07
+
+- [x] El [Select compartido](../../src/components/ui/select.tsx) permanece inhabilitado sin items habilitados, incluso con grupos y fragmentos, y se rehabilita al recibir opciones. Los filtros con «Todos» sin opciones reales también se inhabilitan: [pruebas de interacción](../../tests/reportAdvancedFiltersModal.test.cjs).
+- [x] El selector nativo de cambio de rol queda inhabilitado cuando no hay alternativas asignables y conserva las restricciones jerárquicas: [pruebas de roles](../../tests/createCompanyUser.test.cjs).
+- [x] Listados generales selecciona la primera fuente y tabla al terminar la carga, conserva elecciones manuales y el resultado durante actualizaciones, cambia a una alternativa cuando desaparece la selección e inhabilita controles vacíos. La [prueba del consumidor](../../tests/createCompanyUser.test.cjs) comprueba también que el origen numérico `0` resuelve la misma tabla predeterminada que el selector.
+- [x] Se conserva el aviso de registros incompletos hasta recibir un conteo nuevo. En Windows con jsdom y servicios simulados, la ejecución focalizada pasó 9/9; comando y checks de tipos/lint en [validación de Reportes](../2026-11-28-Reportes/validacion.md#selección-automática-2026-12-07).
+- [x] `node --test tests\featureDocs.test.cjs` pasó 2/2; el paquete conserva sus tres documentos y todos sus enlaces locales resuelven.
+- [ ] Verificación visual autenticada, responsive y de teclado de la selección inicial: pendiente; el navegador local está en `/login`. jsdom no acredita fluidez percibida ni tiempos de red con datos reales.
+
 ### Menús del visor
 
 - [x] La inspección de código confirma tres acciones de columnas con iconos en datos y actividad, y submenús de formato y columnas/filas con iconos en reportes. La [prueba de interacción](../../tests/reportAdvancedFiltersModal.test.cjs) abre submenús con teclado y comprueba foco, selecciones e iconos; su comando y resultado se detallan en [validación de Reportes](../2026-11-28-Reportes/validacion.md#formato-y-escala).

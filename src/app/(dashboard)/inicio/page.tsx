@@ -52,7 +52,7 @@ import {
 import { RowDetailModal } from '@/components/appModals/RowDetailModal';
 import { ColumnVisibilityModal } from '@/components/columnVisibility/ColumnVisibilityModal';
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
-import { getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
+import { getSourceTableOptions, getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { getParamAliasForSource, getTableAliasForSource } from '@/i18n/sourceAliases';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { downloadAllParamsTemplate, recordTableRowRead } from '@/api/tableDataService';
@@ -139,40 +139,23 @@ function DataViewerPageContent({
     [importDate, viewerTimeZone]
   );
 
-  const availableTables = useMemo(() => {
-    const tables = selectedDb?.tables ?? [];
-    if (tables.length > 0) {
-      return tables;
-    }
+  const availableTables = useMemo(() => getSourceTableOptions(selectedDb), [selectedDb]);
 
-    if (!selectedDb?.typeOfOrigin) {
-      return [];
-    }
-
-    const origin = selectedDb.typeOfOrigin as TypeOfOriginEnum;
-    const fallbackTables =
-      (defaultTablesByExternalDb as Record<string, Array<{ table: string; alias?: string }>>)[
-        String(origin)
-      ] ?? [];
-
-    return fallbackTables.map((table) => ({
-      name: table.table,
-      alias: table.alias,
-      initiallySynced: true,
-    }));
-  }, [selectedDb]);
-
-  const resolvedTableName = selectedTableName || availableTables[0]?.name || '';
+  const resolvedTableName = availableTables.some((table) => table.name === selectedTableName)
+    ? selectedTableName
+    : availableTables[0]?.name ?? '';
 
   // Determinar si hay selección válida
-  const canLoadData = Boolean(selectedDbId && resolvedTableName);
+  const canLoadData =
+    dataSourcesState.loadedCompanyId === selectedCompanyId &&
+    Boolean(selectedDb && resolvedTableName);
 
   // Hook del visor. Se llama incondicionalmente (reglas de hooks), pero se le
   // pasan strings vacíos hasta tener selección real para que sus guards internos
   // (`if (!externalDbId || !tableName) return`) eviten disparar fetch/schema.
   const viewerResult = useTableViewer({
-    externalDbId: selectedDbId,
-    tableName: resolvedTableName,
+    externalDbId: canLoadData ? selectedDbId : '',
+    tableName: canLoadData ? resolvedTableName : '',
     sourceKey: selectedDb?.typeOfOrigin,
     limit: ITEMS_PER_PAGE,
     importDate: importDateFilter,
@@ -272,10 +255,19 @@ function DataViewerPageContent({
   }, []);
 
   useEffect(() => {
-    if (!selectedDbId || selectedTableName || availableTables.length === 0) return;
+    if (dataSourcesDisabled) return;
+    if (!dataSources.some((source) => source.id === selectedDbId)) {
+      handleDbChange(dataSources[0]?.id ?? '');
+    }
+  }, [dataSources, dataSourcesDisabled, handleDbChange, selectedDbId]);
 
-    setSelectedTableName(availableTables[0].name);
-  }, [selectedDbId, selectedTableName, availableTables]);
+  useEffect(() => {
+    if (dataSourcesDisabled || !selectedDb) return;
+    if (selectedTableName !== resolvedTableName) {
+      if (!selectedTableName) setSelectedTableName(resolvedTableName);
+      else handleTableChange(resolvedTableName);
+    }
+  }, [dataSourcesDisabled, handleTableChange, resolvedTableName, selectedDb, selectedTableName]);
 
   // Cargar VirtualParams UNA vez por tabla (no por fila), apenas se selecciona la tabla,
   // para que ya estén listos cuando el usuario abra el primer detalle de fila.
@@ -660,7 +652,7 @@ function DataViewerPageContent({
         <TableSelector
           dataSources={dataSources}
           selectedDbId={selectedDbId}
-          selectedTableName={selectedTableName}
+          selectedTableName={resolvedTableName}
           onDbChange={handleDbChange}
           onTableChange={handleTableChange}
           labels={selectorLabels}
@@ -962,22 +954,49 @@ export default function DataViewerPage() {
   const { companyId, userId, status, hasPermission } = useCompanyPermissions();
   const { pages } = getLocaleTexts();
 
-  if (!userId || status === 'loading') {
+  if (!userId || status !== 'ready' || !hasPermission('data_viewer', 'read')) {
+    const loading = !userId || status === 'loading';
     return (
-      <div role="status" className="flex items-center gap-2 p-4">
-        <Spinner aria-hidden="true" />
-        {pages.dataViewer.loadingAccess}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
+        <SeccionTitleGroup
+          title={pages.dataViewer.title}
+          description={pages.dataViewer.description}
+          Icon={List}
+        />
+        <Card className="relative flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
+          <TableSelector
+            dataSources={[]}
+            selectedDbId=""
+            selectedTableName=""
+            onDbChange={() => {}}
+            onTableChange={() => {}}
+            labels={{
+              selectDb: pages.dataViewer.selectDb,
+              selectTable: pages.dataViewer.selectTable,
+              dbPlaceholder: pages.dataViewer.dbPlaceholder,
+              tablePlaceholder: pages.dataViewer.tablePlaceholder,
+              notSyncedTooltip: pages.dataViewer.notSyncedTooltip,
+              dbOrdinal: 1,
+              tableOrdinal: 2,
+            }}
+            disabled
+          />
+          <div
+            className="flex min-h-[400px] flex-1 items-center justify-center rounded-lg border"
+            aria-busy={loading}
+          >
+            {loading ? (
+              <div role="status">
+                <TableState icon={<Spinner />} text={pages.dataViewer.loadingText} />
+              </div>
+            ) : status === 'error' ? (
+              <p role="alert" className="p-4 text-center text-sm text-destructive">
+                {pages.authorizationAdmin.loadError}
+              </p>
+            ) : null}
+          </div>
+        </Card>
       </div>
-    );
-  }
-
-  if (status !== 'ready' || !hasPermission('data_viewer', 'read')) {
-    return (
-      <p role={status === 'error' ? 'alert' : undefined} className="p-4 text-sm">
-        {status === 'error'
-          ? pages.authorizationAdmin.loadError
-          : pages.dataViewer.accessDenied}
-      </p>
     );
   }
 

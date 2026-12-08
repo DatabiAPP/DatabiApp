@@ -15,3 +15,7 @@
 9. [x] Organizar los menús de datos, actividad y [reportes](../../src/components/reports/ReportViewer.tsx) con iconos y submenús pertinentes; mantener menú y foco en los ajustes, incluidos ancho y fijación de [ColumnSizingMenu](../../src/components/tableViewer/ColumnSizingMenu.tsx).
 10. [ ] Comprobar los menús en navegador autenticado según [validación](validacion.md).
 11. [x] Mantener en este paquete solo los componentes genéricos del visor; documentar que catálogo y filtros de tipo pertenecen a Tipos de reportes y reglas de reportes.
+12. [x] Inhabilitar selectores sin opciones en [Select](../../src/components/ui/select.tsx) y filtros compartidos; comprobar los roles disponibles en el selector nativo.
+13. [x] Seleccionar la primera fuente y tabla en [Listados generales](<../../src/app/(dashboard)/inicio/page.tsx>), reutilizar [opciones por fuente](../../src/config/visibleSchema.ts) y conservar elecciones y resultados válidos durante actualizaciones.
+14. [ ] Verificar visualmente los selectores y la carga inicial autenticada conforme a [validación](validacion.md#selectores-y-selección-inicial-2026-12-07).
+15. [x] Mostrar la carga y los errores de autorización en el espacio de [Listados generales](<../../src/app/(dashboard)/inicio/page.tsx>), sin montar datos antes de verificar permisos; añadir skeleton de carga al [Centro de ajustes](<../../src/app/(dashboard)/centro-de-ajustes/page.tsx>).

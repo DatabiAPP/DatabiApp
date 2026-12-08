@@ -12,6 +12,7 @@ import {
   buildReportColumns,
   buildPivotReport,
   buildReportGroupingOptions,
+  getDefaultHiddenReportColumnKeys,
 } from '../src/components/reports/reportColumnUtils';
 import {
   getReportFieldLabel,
@@ -62,6 +63,27 @@ test('el cliente reutiliza el vocabulario compartido de reportes', () => {
   assert.equal(labels.consolidatedHomeCurrency, texts.consolidatedHomeCurrency);
 });
 
+test('No Ventas y Facturación Pagos localizan los encabezados del catálogo', () => {
+  const aliases = getLocaleTexts().pages.clientReports.reportAliases;
+  for (const [key, columns, expected] of [
+    ['customers-without-sales',
+      ['alias', 'customerName', 'lastPurchaseDate', 'lastPurchaseAmount'],
+      ['Alias', 'Cliente', 'Última compra', 'Monto última compra']],
+    ['items-without-sales',
+      ['code', 'description', 'lastSaleDate', 'lastSaleQuantity', 'lastPurchaseDate', 'lastPurchaseQuantity'],
+      ['Código', 'Descripción', 'Fecha última venta', 'Cantidad última venta', 'Fecha última compra', 'Cantidad última compra']],
+    ['billing-payments-by-customer',
+      ['customer', 'totalBilling', 'paymentsReceived', 'paymentRelationPercentage'],
+      ['Cliente', 'Monto facturado', 'Monto pagado', 'Tasa pagos']],
+  ] as const) {
+    const localized = mapReportAliases({
+      key, name: key, endpoint: '', filters: [],
+      columns: columns.map(column => ({ key: column, label: column })),
+    }, aliases[key]);
+    assert.deepEqual(localized.columns?.map(column => column.label), [...expected]);
+  }
+});
+
 test('el formato de cifras se aplica al render de importes sin modificar el total exportado', () => {
   const report = {
     key: 'invoices',
@@ -74,14 +96,46 @@ test('el formato de cifras se aplica al render de importes sin modificar el tota
   for (const [format, display] of [
     ['whole', '₡-9\u00a0001'],
     ['accounting', '(₡9\u00a0000,50)'],
+    ['whole-accounting', '(₡9\u00a0001)'],
   ] as const) {
     const columns = buildReportColumns(report, [], createReportAmountFormatter(format));
     assert.equal(columns[0].render?.(row.total, row), display);
     const [section] = buildExportSections([row], null, null, columns, [], {
       title: 'Facturas', comparison: '',
     });
+
     assert.equal(section.rows[0].total, -9000.5);
   }
+});
+
+test('la escala cambia importes, no cantidades ni porcentajes y conserva los valores exportados', () => {
+  const report = {
+    key: 'items', name: 'Artículos', endpoint: '', filters: [],
+    columns: [
+      { key: 'price', label: 'Precio', type: 'number', format: 'currency' },
+      { key: 'quantity', label: 'Cantidad', type: 'number', format: 'number' },
+      { key: 'rate', label: 'Tasa', type: 'number', format: 'percent' },
+    ],
+  } satisfies Parameters<typeof buildReportColumns>[0];
+  const row = { currency: 'CRC', price: 1250000, quantity: 3000, rate: 10 };
+  const formatter = createReportAmountFormatter('standard', 'millions');
+  const columns = buildReportColumns(report, [], formatter);
+  assert.equal(columns[0].render?.(row.price, row), '₡1,25');
+  const wholeAccountingColumns = buildReportColumns(report, [], createReportAmountFormatter('whole-accounting', 'millions'));
+  assert.equal(wholeAccountingColumns[0].render?.(-1250000, row), '(₡1)');
+  assert.equal(columns[1].render, undefined);
+  assert.equal(columns[2].render?.(row.rate, row), '10.00%');
+  const [section] = buildExportSections([row], null, null, columns, [], { title: 'Artículos', comparison: '' });
+  assert.equal(section.rows[0].price, 1250000);
+  const pivot = buildPivotReport(
+    [{ ...row, segment: 'A' }], { key: 'segment', label: 'Segmento' }, [], report.columns,
+    'Sin grupo', 'Total', 'sum', false, formatter
+  );
+  const amount = pivot.columns.find(column => column.key === 'pivot_A_price');
+  const quantity = pivot.columns.find(column => column.key === 'pivot_A_quantity');
+  assert.equal(amount?.render?.(1250000, row), '₡1,25');
+  assert.equal(quantity?.render?.(3000, row), '3\u00a0000,00');
+  assert.equal(quantity?.exportFormat, 'number');
 });
 
 test('total visibility independently selects currency and consolidated rows without hiding details', () => {
@@ -806,6 +860,11 @@ test('normal report keeps using the existing column filters', () => {
   );
 });
 
+test('unfiltered reports reuse their rows without scanning or copying them', () => {
+  const rows = [{ customer: 'Ana' }];
+  assert.equal(applyLocalFilters(rows, { filters: [], search: ' ' }), rows);
+});
+
 test('advanced filters combine multiple conditions on the same field with AND', () => {
   assert.deepEqual(
     applyLocalFilters([{ total: 75 }, { total: 100 }, { total: 125 }], {
@@ -817,6 +876,20 @@ test('advanced filters combine multiple conditions on the same field with AND', 
     }),
     [{ total: 100 }, { total: 125 }]
   );
+});
+
+test('search skips rows rejected by advanced filters', () => {
+  const rejected = {
+    amount: 1,
+    get expensiveField(): string {
+      throw new Error('Rejected rows must not be searched');
+    },
+  };
+  const matching = { amount: 2, expensiveField: 'Café' };
+  assert.deepEqual(applyLocalFilters([rejected, matching], {
+    filters: [{ key: 'amount', operator: 'greaterThan', value: '1' }],
+    search: 'cafe',
+  }), [matching]);
 });
 
 test('published template normalization preserves repeated conditions through save and load', () => {
@@ -918,6 +991,15 @@ test('category values include nested current and historical fields without total
     ),
     ['CR', 'US']
   );
+});
+
+test('category values preserve direct and nested row precedence over filter metadata', () => {
+  assert.deepEqual(getReportFilterValues([
+    { 'location.country': 'direct', location: { country: 'row' }, filterValues: { 'location.country': 'metadata' } },
+    { location: { country: 'row' }, filterValues: { 'location.country': 'metadata' } },
+    { location: undefined, filterValues: { location: { country: 'hidden' } } },
+    { filterValues: { location: { country: 'fallback' } } },
+  ], 'location.country'), ['direct', 'fallback', 'metadata']);
 });
 
 test('hiding descriptive columns does not overwrite monetary totals with their label', () => {
@@ -1834,6 +1916,73 @@ test('las ayudas resuelven los nombres actuales y las monedas no tienen ayuda', 
   assert.equal(
     pivot.columns.find((column) => column.key === 'currency')?.logicalExpression,
     undefined
+  );
+});
+
+test('el listado de artículos muestra sus columnas predeterminadas y parámetros adicionales', () => {
+  const defaultKeys = [
+    'Id', 'code', 'salesDescription', 'price', 'availableQuantity',
+    'IsActive', 'suggestedPrice', 'totalQuantity',
+  ];
+  const report = {
+    key: 'item-list', name: 'Artículos', endpoint: '', filters: [],
+    parameters: [{ key: 'family', name: 'Familia', type: 'category', tableName: 'Items' }],
+    columns: [
+      ...defaultKeys.map(key => ({ key, label: key, defaultVisible: true })),
+      ...['family', 'PurchaseDesc'].map(key => ({ key, label: key })),
+    ],
+  };
+  assert.deepEqual(
+    buildReportColumns(report, [], new Intl.NumberFormat('es-CR')).map(column => column.key),
+    [...defaultKeys, 'family', 'PurchaseDesc']
+  );
+  assert.deepEqual(
+    getDefaultHiddenReportColumnKeys(report, TypeOfOriginEnum.quickbooks_desktop),
+    ['family', 'PurchaseDesc']
+  );
+  assert.deepEqual(
+    getDefaultHiddenReportColumnKeys({ ...report, columns: [{ key: 'code', label: 'Código' }] }, undefined),
+    []
+  );
+  const localized = mapReportAliases(
+    { ...report, requiredSourceTable: 'Items' },
+    getLocaleTexts().pages.clientReports.reportAliases['item-list'],
+    TypeOfOriginEnum.quickbooks_desktop
+  );
+  assert.equal(localized.columns?.find(column => column.key === 'price')?.label, 'Precio de Venta');
+  assert.equal(localized.columns?.find(column => column.key === 'suggestedPrice')?.label, 'Precio Público');
+  assert.equal(localized.columns?.find(column => column.key === 'totalQuantity')?.label, 'Cantidad Total');
+});
+
+test('el listado de clientes muestra columnas dinámicas y usa los defaults compartidos', () => {
+  const report = {
+    key: 'customer-list',
+    name: 'Listado de Clientes',
+    endpoint: '',
+    filters: [],
+    parameters: [
+      { key: 'country', name: 'País', type: 'string', tableName: 'Customer' },
+      { key: 'customSegment', name: 'Segmento', type: 'string', tableName: 'Customer' },
+    ],
+    columns: [
+      { key: 'Id', label: 'Id Cliente', type: 'string' },
+      { key: 'Name', label: 'Código Cliente', type: 'string' },
+      { key: 'FullName', label: 'Nombre Completo', type: 'string' },
+      { key: 'IsActive', label: 'Activo', type: 'boolean' },
+      { key: 'Phone', label: 'Teléfono', type: 'string' },
+      { key: 'Email', label: 'Correo Facturación', type: 'string' },
+      { key: 'currency', label: 'Moneda', type: 'string' },
+      { key: 'customSegment', label: 'Segmento', type: 'string' },
+    ],
+  } satisfies Parameters<typeof buildReportColumns>[0];
+
+  assert.deepEqual(
+    buildReportColumns(report, [], new Intl.NumberFormat('es-CR')).map((column) => column.key),
+    ['Id', 'Name', 'FullName', 'IsActive', 'Phone', 'Email', 'customSegment']
+  );
+  assert.deepEqual(
+    getDefaultHiddenReportColumnKeys(report, TypeOfOriginEnum.quickbooks_desktop),
+    ['customSegment']
   );
 });
 

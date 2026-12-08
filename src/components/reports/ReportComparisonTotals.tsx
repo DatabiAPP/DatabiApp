@@ -122,7 +122,10 @@ export default function ReportComparisonTotals({
               return (
                 <Card key={key} className="min-w-0 gap-3 rounded-lg py-4 shadow-none">
                   <CardHeader className="px-4 pb-0">
-                    <CardTitle className="text-sm">{currentColumn.label.split(' (')[0]}</CardTitle>
+                    <CardTitle className="text-sm">
+                      {currentColumn.label.split(' (')[0]}
+                      {currentColumn.headerAdornment && <span className="print:hidden"> {currentColumn.headerAdornment}</span>}
+                    </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 px-4">
                     <div className="space-y-3 text-sm">

@@ -189,8 +189,10 @@ interface ReportAdvancedFiltersModalProps {
   filters: ReportFilterState[];
   pivot: ReportPivotFilterValue;
   pivotOptions: ReportParameterDefinition[];
+  showPivot?: boolean;
   onPivotChange: (pivot: ReportPivotFilterValue) => void;
   ranking?: ReportRanking;
+  showRanking?: boolean;
   onRankingChange?: (ranking: ReportRanking) => void;
   columns?: { key: string; label: string }[];
   getColumns?: (
@@ -338,8 +340,10 @@ export default function ReportAdvancedFiltersModal({
   filters,
   pivot,
   pivotOptions,
+  showPivot = true,
   onPivotChange,
   ranking = DEFAULT_REPORT_RANKING,
+  showRanking = true,
   onRankingChange,
   columns = [],
   hiddenColumnKeys = [],
@@ -396,7 +400,7 @@ export default function ReportAdvancedFiltersModal({
   const hasInvalidGroups = groupBy.some((group) =>
     !parameters.some((parameter) => parameter.key === group.key)
   );
-  const pivotValid = !pivot.key || (
+  const pivotValid = !showPivot || !pivot.key || (
     pivotOptions.some((option) => option.key === pivot.key) &&
     pivot.aggregation === 'sum' && ['detail', 'columnTotals'].includes(pivot.rowMode)
   );
@@ -417,13 +421,13 @@ export default function ReportAdvancedFiltersModal({
   const columnOptions = columns;
   const rankingFieldValid = ranking.mode === 'none' ||
     numericParameters.some((parameter) => parameter.key === ranking.key);
+  const rankingValid =
+    !showRanking || (rankingValidation.success && rankingFieldValid);
   const canApply =
     (dateValidation?.success ?? true) && !hasInvalidFilters &&
-    rankingValidation.success && columnValidation.success && rankingFieldValid &&
+    rankingValid && columnValidation.success &&
     !hasInvalidGroups && pivotValid;
-  if (
-    !rankingFieldValid
-  ) {
+  if (showRanking && !rankingFieldValid) {
     rankingErrors.key = presentationTexts.filterValidation.fieldRequired;
   }
 
@@ -1076,7 +1080,7 @@ export default function ReportAdvancedFiltersModal({
               </div>
             </ExpandableReportSection>
           )}
-          <ExpandableReportSection
+          {showRanking && <ExpandableReportSection
               {...getSectionProps('ranking')}
                 title={presentationTexts.rankingTitle}
                 description={presentationTexts.rankingDescription}
@@ -1189,8 +1193,8 @@ export default function ReportAdvancedFiltersModal({
                   />
                 </div>
               </div>
-          </ExpandableReportSection>
-          {(pivotOptions.length > 0 || pivot.key) && comparisonYears.length === 0 && (
+          </ExpandableReportSection>}
+          {showPivot && (pivotOptions.length > 0 || pivot.key) && comparisonYears.length === 0 && (
             <ExpandableReportSection
               {...getSectionProps('pivot')}
                 title={labels.pivotBy}
@@ -1429,6 +1433,7 @@ export function ReportAdvancedFilters({
         dateFilters={modalProps.dateFilters}
         parameters={modalProps.parameters}
         pivotOptions={modalProps.pivotOptions}
+        showPivot={modalProps.showPivot}
         pivot={draft.pivot}
         onPivotChange={(pivot) =>
           setDraft((current) => ({
@@ -1438,6 +1443,7 @@ export function ReportAdvancedFilters({
           }))
         }
         ranking={draft.ranking ?? DEFAULT_REPORT_RANKING}
+        showRanking={modalProps.showRanking}
         onRankingChange={(ranking) => setDraft((current) => ({ ...current, ranking }))}
         columns={columns}
         hiddenColumnKeys={draft.hiddenColumnKeys ?? []}
@@ -1470,7 +1476,10 @@ export function ReportAdvancedFilters({
           if (
             (!modalProps.dateFilters.length ||
               validateReportDateRange(draft.startDateInput, draft.endDateInput).success) &&
-            ranking.success &&
+            (modalProps.showRanking === false || ranking.success) &&
+            (modalProps.showPivot !== false ||
+              !draft.pivot.key ||
+              modalProps.pivotOptions.some((option) => option.key === draft.pivot.key)) &&
             validateReportVisibleColumns(draft.hiddenColumnKeys ?? [], columns ?? []).success &&
             (!draft.comparisonYears.length ||
               isCurrentYearDateRange(draft.startDateInput, draft.endDateInput)) &&
@@ -1484,12 +1493,20 @@ export function ReportAdvancedFilters({
           ) {
             onApply({
               ...draft,
-              ranking: ranking.data,
+              ranking:
+                modalProps.showRanking === false || !ranking.success
+                  ? DEFAULT_REPORT_RANKING
+                  : ranking.data,
               filters,
               groupBy: draft.comparisonYears.length
                 ? []
-                : groups.filter((group) => group.key !== draft.pivot.key),
-              pivot: draft.comparisonYears.length ? { ...draft.pivot, key: '' } : draft.pivot,
+                : modalProps.showPivot === false
+                  ? groups
+                  : groups.filter((group) => group.key !== draft.pivot.key),
+              pivot:
+                modalProps.showPivot === false || draft.comparisonYears.length
+                  ? { ...draft.pivot, key: '' }
+                  : draft.pivot,
             });
             setOpen(false);
           }

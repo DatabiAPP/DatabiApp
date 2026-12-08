@@ -36,10 +36,11 @@ const React = require('react');
 const { render, cleanup, act, fireEvent, waitFor, within } = require('@testing-library/react');
 const { getBreadcrumbLabel } = require('../src/components/dynamicBreadcrumb');
 const LogsPage = require('../src/app/(dashboard)/registros-de-actividad/page').default;
+const LogRetentionPage = require('../src/app/(dashboard)/centro-de-ajustes/retencion-de-registros-de-actividad/page').default;
 const { ActivityResultIndicator } = require('../src/components/logActivity/ActivityResultIndicator');
 const { TooltipContent, TooltipTrigger } = require('../src/components/ui/tooltip');
 const { getActivityCategoryLabel, getResourceIcon } = require('../src/components/logActivity/activityRecordPresentation');
-const { FileText, NotepadText } = require('lucide-react');
+const { FileText, NotepadText, ScrollText } = require('lucide-react');
 const logApi = require('../src/api/logService');
 const permissionHook = require('../src/hooks/useCompanyPermissions');
 const storeHooks = require('../src/hooks/useStore');
@@ -97,7 +98,8 @@ test('user security actions have localized activity labels', () => {
   assert.equal(pageText.actionCodes['auth.password.changed'], 'Contraseña cambiada');
   assert.equal(pageText.actionCodes['auth.password.reset'], 'Contraseña restablecida');
   assert.deepEqual(Object.values(pageText.categories), [
-    'Parámetro', 'Fuente de datos', 'Empresa', 'Usuario', 'Rol', 'Reporte', 'Plantilla', 'Dato', 'Actividad',
+    'Parámetro', 'Fuente de datos', 'Empresa', 'Usuario', 'Rol', 'Reporte', 'Plantilla', 'Dato',
+    'Actividad', 'Retención',
   ]);
   assert.equal(pageText.actionCodes['managed_user.invited'], 'Invitación de usuario enviada');
   assert.equal(pageText.actionCodes['managed_user.invitation.accepted'], 'Invitación de usuario aceptada');
@@ -110,7 +112,7 @@ test('parameter localization accepts the localized table alias stored by activit
 
 test('breadcrumbs localize activity records and retention routes', () => {
   assert.equal(locale.pages.activityRecords.title, 'Registros de actividad');
-  assert.equal(pageText.categories.activity_records, 'Actividad');
+  assert.equal(pageText.categories.activity_records, 'Retención');
   assert.equal(getBreadcrumbLabel('/registros-de-actividad', 'registros-de-actividad', locale), locale.pages.activityRecords.title);
   assert.equal(getBreadcrumbLabel('/registros-de-actividad/', 'registros-de-actividad', locale), locale.pages.activityRecords.title);
   assert.equal(getBreadcrumbLabel('/centro-de-ajustes/retencion-de-registros-de-actividad', 'retencion-de-registros-de-actividad', locale), locale.pages.logRetention.title);
@@ -318,6 +320,180 @@ test('only bulk details paginate and keep the viewer mounted while loading the n
   assert.ok(await within(dialog).findByText('Cliente 26'));
   assert.ok(within(dialog).getByText('old'));
   assert.ok(within(dialog).getByText('new'));
+  fireEvent.click(within(dialog).getByRole('link', { name: `${locale.common.ariaLabels.goToPage} 1` }));
+  assert.ok(await within(dialog).findByText('Cliente 1'));
+  fireEvent.click(within(dialog).getByRole('link', { name: `${locale.common.ariaLabels.goToPage} 2` }));
+  assert.ok(await within(dialog).findByText('Cliente 26'));
+  assert.equal(detailPageRequests, 1, 'subsequent change pages are cached while the detail is open');
+});
+
+test('revoking advanced activity aborts a pending row and never reopens its old selection or cache', async context => {
+  mockDataSourceStore(context);
+  const advanced = { resource: 'log', action: 'read_advanced_activity' };
+  const ordinary = { resource: 'log', action: 'read_data_sources' };
+  let permissions = [ordinary, advanced];
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+    companyId: 'company-a', userId: 'user-a', status: 'ready', permissions,
+  }));
+  const item = {
+    ...logItem('pending-view', false),
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+  };
+  let listRequests = 0;
+  context.mock.method(logApi, 'getLogs', async () => {
+    listRequests += 1;
+    return {
+      page: 1, pageSize: 25, total: permissions.includes(advanced) ? 1 : 0,
+      categories: ['data_sources', 'advanced_activity'],
+      items: permissions.includes(advanced) ? [item] : [],
+    };
+  });
+  const pending = deferred();
+  let rowSignal;
+  context.mock.method(logApi, 'getViewedRow', (_companyId, _id, signal) => {
+    rowSignal = signal;
+    return pending.promise;
+  });
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  assert.ok(await view.findByRole('dialog'));
+  assert.equal(rowSignal.aborted, false);
+
+  permissions = [ordinary];
+  view.rerender(React.createElement(LogsPage));
+  assert.equal(view.queryByRole('dialog'), null);
+  assert.equal(rowSignal.aborted, true);
+  await act(async () => pending.resolve({ fields: [{ label: 'Nombre', value: 'Respuesta anterior sensible' }] }));
+  assert.equal(view.queryByText('Respuesta anterior sensible'), null);
+
+  permissions = [ordinary, advanced];
+  view.rerender(React.createElement(LogsPage));
+  assert.ok(await view.findByRole('button', { name: pageText.details }));
+  assert.equal(view.queryByRole('dialog'), null, 'restoring the scope must not restore a previous selection');
+  assert.equal(listRequests, 3, 'a previous permission scope must be fetched again');
+});
+
+test('restoring from an extracted detail refreshes the list without losing its result', async context => {
+  mockDataSourceStore(context);
+  const permissions = [
+    { resource: 'log', action: 'read_data' },
+    { resource: 'log', action: 'read_detail' },
+    { resource: 'log', action: 'restore' },
+  ];
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+    companyId: 'company-a', userId: 'user-a', status: 'ready', permissions,
+  }));
+  const item = { ...logItem('restore-event', true), category: 'data', actionCode: 'data_record.updated' };
+  const detail = {
+    item, detailStatus: 'available',
+    changes: [{ id: 'restore-event:0', field: 'name', before: 'Antes', after: 'Después' }],
+    capabilities: { readChanges: true, readTraces: false, restore: true },
+  };
+  let listRequests = 0;
+  context.mock.method(logApi, 'getLogs', async () => {
+    listRequests += 1;
+    return { page: 1, pageSize: 25, total: 1, categories: ['data'], items: [item], details: { [item.id]: detail } };
+  });
+  context.mock.method(logApi, 'previewLogRestore', async (companyId, eventId) => {
+    assert.equal(companyId, 'company-a');
+    assert.equal(eventId, item.id);
+    return {
+      previewId: 'preview-1', companyId, eventId, modeOptions: ['single'],
+      eligibleCount: 1, conflictCount: 0, rows: [],
+    };
+  });
+  const confirmations = [];
+  context.mock.method(logApi, 'confirmLogRestore', async (...args) => {
+    confirmations.push(args);
+    return { eventId: item.id, mode: 'single', appliedCount: 1, skippedCount: 0, rows: [] };
+  });
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  fireEvent.click(await view.findByRole('button', { name: pageText.restoreAction }));
+  const confirmation = await view.findByRole('dialog', { name: pageText.restorePreviewTitle });
+  assert.equal(confirmations.length, 0);
+  fireEvent.click(within(confirmation).getByRole('button', { name: pageText.restoreConfirm }));
+  assert.ok(await view.findByText(pageText.restoreComplete.replace('{count}', '1')));
+  assert.deepEqual(confirmations, [['company-a', item.id, 'preview-1', 'single']]);
+  assert.equal(listRequests, 2);
+  assert.ok(view.getByRole('dialog', { name: pageText.detailTitle }));
+});
+
+test('retention shares scoped loading and preserves confirmation, revision and save behavior', async context => {
+  const text = locale.pages.logRetention;
+  let companyId = 'company-a';
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+    companyId, userId: 'user-a', status: 'ready', hasPermission: () => true,
+  }));
+  const requests = [];
+  context.mock.method(logApi, 'getLogRetention', (company, signal) => {
+    const request = deferred();
+    requests.push({ ...request, company, signal });
+    return request.promise;
+  });
+  const updates = [];
+  context.mock.method(logApi, 'updateLogRetention', async input => {
+    updates.push(input);
+    return { companyId: input.companyId, detailDays: input.detailDays, eventMonths: input.eventMonths, revision: input.expectedRevision + 1 };
+  });
+  const view = render(React.createElement(LogRetentionPage));
+  await act(async () => requests[0].resolve({ companyId, detailDays: 30, eventMonths: 12, revision: 1 }));
+  fireEvent.change(view.getByRole('spinbutton', { name: text.detailDays }), { target: { value: '20' } });
+  fireEvent.click(view.getByRole('button', { name: text.save }));
+  const confirmation = await view.findByRole('dialog');
+  assert.ok(within(confirmation).getByText(text.detailReductionWarning));
+  assert.equal(updates.length, 0);
+  fireEvent.click(within(confirmation).getByRole('button', { name: text.confirm }));
+  assert.ok(await view.findByText(text.saved));
+  assert.deepEqual(updates[0], { companyId: 'company-a', detailDays: 20, eventMonths: 12, expectedRevision: 1 });
+  assert.equal(view.getByRole('spinbutton', { name: text.detailDays }).value, '20');
+  fireEvent.change(view.getByRole('spinbutton', { name: text.eventMonths }), { target: { value: '13' } });
+  fireEvent.click(view.getByRole('button', { name: text.save }));
+  await waitFor(() => assert.equal(updates.length, 2));
+  assert.equal(updates[1].expectedRevision, 2);
+
+  companyId = 'company-b';
+  view.rerender(React.createElement(LogRetentionPage));
+  assert.equal(view.queryByRole('spinbutton'), null);
+  assert.equal(view.queryByText(text.saved), null);
+  const oldRequest = requests[1];
+  companyId = 'company-c';
+  view.rerender(React.createElement(LogRetentionPage));
+  assert.equal(oldRequest.signal.aborted, true);
+  await act(async () => oldRequest.resolve({ companyId: 'company-b', detailDays: 99, eventMonths: 1, revision: 9 }));
+  assert.equal(view.queryByRole('spinbutton'), null);
+  await act(async () => requests[2].resolve({ companyId, detailDays: 45, eventMonths: 6, revision: 3 }));
+  assert.equal(view.getByRole('spinbutton', { name: text.detailDays }).value, '45');
+});
+
+test('retention reports load errors and clears an unsaved draft when access is revoked', async context => {
+  const text = locale.pages.logRetention;
+  let allowed = true;
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+    companyId: 'company-a', userId: 'user-a', status: 'ready', hasPermission: () => allowed,
+  }));
+  let requests = 0;
+  context.mock.method(logApi, 'getLogRetention', async () => {
+    if (++requests === 1) throw new Error('Retention load failed');
+    return { companyId: 'company-a', detailDays: 30, eventMonths: 12, revision: 1 };
+  });
+  const view = render(React.createElement(LogRetentionPage));
+  assert.ok(await view.findByRole('alert'));
+  assert.ok(view.getByText(text.loadError));
+  allowed = false;
+  view.rerender(React.createElement(LogRetentionPage));
+  assert.ok(view.getByText(text.accessDenied));
+  allowed = true;
+  view.rerender(React.createElement(LogRetentionPage));
+  fireEvent.change(await view.findByRole('spinbutton', { name: text.detailDays }), { target: { value: '80' } });
+  allowed = false;
+  view.rerender(React.createElement(LogRetentionPage));
+  assert.equal(view.queryByRole('spinbutton'), null);
+  allowed = true;
+  view.rerender(React.createElement(LogRetentionPage));
+  assert.equal((await view.findByRole('spinbutton', { name: text.detailDays })).value, '30');
+  assert.equal(requests, 3);
 });
 
 
@@ -362,10 +538,128 @@ test('resource type remains a valid label when the server redacts its name', asy
 test('account access and report templates use their own singular category labels and icons', () => {
   assert.equal(getActivityCategoryLabel('users', 'managed_user', 'auth.login.succeeded', pageText.categories), 'Usuario');
   assert.equal(getActivityCategoryLabel('reports', 'report', 'report.export.completed', pageText.categories), 'Reporte');
+  assert.equal(getActivityCategoryLabel('advanced_activity', 'report', 'report.query.executed', pageText.categories), 'Actividad');
+  assert.equal(getResourceIcon('advanced_activity'), ScrollText);
   assert.equal(getActivityCategoryLabel('reports', 'report', 'report_template.created', pageText.categories), 'Plantilla');
   assert.equal(getActivityCategoryLabel('reports', 'report_template', undefined, pageText.categories), 'Plantilla');
   assert.equal(getResourceIcon('reports', 'report_template'), FileText);
   assert.equal(getResourceIcon('reports', 'report'), NotepadText);
+});
+
+test('advanced activity permission alone shows sensitive report details and its category', async context => {
+  mockDataSourceStore(context);
+  const permissionResponse = {
+    companyId: 'company-a',
+    status: 'ready',
+    permissions: [{ resource: 'log', action: 'read_advanced_activity' }],
+  };
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => permissionResponse);
+  const item = {
+    ...logItem('advanced-report', true),
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    actor: { type: 'user', name: 'Audit Actor' },
+    entity: { type: 'report', label: 'Reporte de ventas' },
+  };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1,
+    pageSize: 25,
+    total: 1,
+    categories: ['advanced_activity'],
+    items: [item],
+    details: {
+      'advanced-report': {
+        item,
+        detailStatus: 'available',
+        changes: [{
+          id: 'advanced-report:0',
+          field: 'filters',
+          after: {
+            customerName: 'Cliente sensible',
+            currency: 'ALL',
+            datePreset: 'previousYear',
+            sortDirection: 'desc',
+            filterBy: [{ operator: 'greaterThan', value: 'free text' }],
+            active: true,
+            unknownValue: 'ALL',
+          },
+        }],
+        bulk: false,
+        capabilities: { readChanges: true, readTraces: false, restore: false },
+      },
+    },
+  }));
+
+  const view = render(React.createElement(LogsPage));
+  assert.ok(await view.findByText('Consulta'));
+  assert.ok(await view.findByText('Actividad'));
+  assert.ok(await view.findByText('Reporte de ventas'));
+
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  const dialog = await view.findByRole('dialog');
+  assert.ok(await within(dialog).findByText('Filtros de consulta'));
+  assert.ok(await within(dialog).findByText(/Cliente sensible/));
+  assert.ok(within(dialog).getByText(locale.pages.clientReports.allCurrencies));
+  assert.ok(within(dialog).getByText(locale.pages.clientReports.datePresets.previousYear));
+  assert.ok(within(dialog).getByText(locale.common.ariaLabels.sortDescending));
+  assert.ok(within(dialog).getByText(locale.pages.clientReports.filterOperators.greaterThan));
+  assert.ok(within(dialog).getByText('free text'));
+  assert.ok(within(dialog).getByText(locale.pages.dataViewer.boolTrue));
+  assert.ok(within(dialog).getByText('ALL'));
+  assert.equal(within(dialog).queryByText(pageText.before), null);
+  assert.equal(within(dialog).queryByText(pageText.after), null);
+  assert.ok(dialog.querySelector('.lucide-eye'));
+  assert.ok(await within(dialog).findByText('Audit Actor'));
+});
+
+test('viewed row opens its current data without requiring ordinary detail permission', async context => {
+  mockDataSourceStore(context, [{ id: 'source-a', typeOfOrigin: 0 }]);
+  const permissions = {
+    companyId: 'company-a',
+    status: 'ready',
+    permissions: [{ resource: 'log', action: 'read_advanced_activity' }],
+  };
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => permissions);
+  const item = {
+    ...logItem('row-view', false),
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    actor: { type: 'user', name: 'Audit Actor' },
+    entity: { type: 'data_record', label: 'Customer' },
+    context: { dataSource: { type: 'data_source', id: 'source-a' }, table: 'Artículos' },
+  };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1, pageSize: 25, total: 1, categories: ['advanced_activity'], items: [item],
+  }));
+  const pendingRow = deferred();
+  context.mock.method(logApi, 'getViewedRow', () => pendingRow.promise);
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  const dialog = await view.findByRole('dialog');
+  const loading = within(dialog).getByRole('status');
+  assert.ok(within(loading).getByText(pageText.viewedRowLoading));
+  assert.ok(loading.querySelector('svg'));
+  const notice = within(dialog).getByRole('button', { name: pageText.viewedRowCurrentValues });
+  assert.ok(notice.querySelector('.lucide-info'));
+  assert.equal(document.activeElement, dialog.querySelector('h2.sr-only'));
+  assert.equal(within(dialog).queryByText(pageText.viewedRowCurrentValues), null);
+  assert.equal(view.queryByRole('tooltip'), null);
+  await act(async () => notice.focus());
+  assert.equal(document.activeElement, notice);
+  assert.ok(await view.findByRole('tooltip', { name: pageText.viewedRowCurrentValues }));
+  await act(async () => pendingRow.resolve({
+    fields: [
+      { label: 'Cliente', value: 'Nombre actual' },
+      { label: 'Activo', value: true },
+      { label: 'Tipo de artículo', value: 'inventory' },
+      { label: 'Dato libre', value: 'inventory' },
+    ],
+  }));
+  assert.ok(await within(dialog).findByText('Nombre actual'));
+  assert.ok(within(dialog).getByText(locale.pages.dataViewer.boolTrue));
+  assert.ok(within(dialog).getByText('Inventario'));
+  assert.ok(within(dialog).getByText('inventory'));
+  assert.equal(within(dialog).queryByRole('status'), null);
 });
 
 test('activity result tooltip includes its localized result value', () => {

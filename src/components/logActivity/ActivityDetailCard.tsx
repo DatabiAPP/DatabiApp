@@ -19,6 +19,7 @@ interface ActivityDetailCardProps {
   resultLabel: string;
   isSuccessful: boolean;
   fillContent?: boolean;
+  headerAction?: ReactNode;
   children?: ReactNode;
 }
 
@@ -36,6 +37,7 @@ export function ActivityDetailCard({
   resultLabel,
   isSuccessful,
   fillContent = false,
+  headerAction,
   children,
 }: ActivityDetailCardProps) {
   return (
@@ -78,6 +80,7 @@ export function ActivityDetailCard({
             </Tooltip>
           </div>
         </div>
+        {headerAction ? <div className="shrink-0 self-start pt-1">{headerAction}</div> : null}
       </header>
       {children ? (
       <div className={`mx-1 border-t pb-2 pt-3 ${fillContent ? 'flex min-h-0 flex-1 flex-col' : ''}`}>

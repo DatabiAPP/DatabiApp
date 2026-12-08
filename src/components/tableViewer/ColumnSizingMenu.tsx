@@ -26,12 +26,18 @@ export function ColumnSizingMenu({
   return (
     <>
       {showLabel ? <DropdownMenuLabel>{labels.viewerMenu}</DropdownMenuLabel> : null}
-      <DropdownMenuItem disabled={disabled} onSelect={() => onFittedChange(!fitted)}>
+      <DropdownMenuItem disabled={disabled} onSelect={(event) => {
+        event.preventDefault();
+        onFittedChange(!fitted);
+      }}>
         <Columns3 className="size-4 stroke-[1.5]" />
         {fitted ? labels.columnSizing.release : labels.columnSizing.fit}
       </DropdownMenuItem>
       {showActionColumnControl ? (
-        <DropdownMenuItem disabled={disabled} onSelect={() => onStickyActionColumnChange(!stickyActionColumn)}>
+        <DropdownMenuItem disabled={disabled} onSelect={(event) => {
+          event.preventDefault();
+          onStickyActionColumnChange(!stickyActionColumn);
+        }}>
           {stickyActionColumn
             ? <PinOff className="size-4 stroke-[1.5]" />
             : <Pin className="size-4 stroke-[1.5]" />}

@@ -23,6 +23,7 @@ import {
   sumReportHomeCurrencyRows,
 } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
+import { getTableInfo } from '@/config/visibleSchema';
 
 export interface ReportPivotState {
   key: string;
@@ -33,6 +34,43 @@ export interface ReportPivotDimension {
   key: string;
   label: string;
   type?: string;
+}
+
+const customerReportSourceFieldByColumn: Record<string, string> = {
+  balance: 'Balance',
+  creditLimit: 'CreditLimit',
+  currency: 'CurrencyName',
+  email: 'Email',
+  name: 'FullName',
+  phone: 'Phone',
+};
+
+export function getDefaultHiddenReportColumnKeys(
+  report: ClientReportDefinition | undefined,
+  origin: string | number | undefined
+): string[] {
+  if (report?.key === 'item-list') {
+    if (!report.columns?.some(column => column.defaultVisible === true)) return [];
+    return (report.columns ?? [])
+      .filter(column => column.key !== 'groupValue' && column.defaultVisible !== true)
+      .map(column => column.key);
+  }
+  if (report?.key !== 'customer-list') return [];
+  const fields = getTableInfo(origin, 'Customer')?.fieldsByName;
+  const defaultVisibleFields = fields
+    ? new Set(
+        [...fields.entries()]
+          .filter(([, field]) => field.visible === true)
+          .map(([key]) => key)
+      )
+    : new Set(['Id', 'Name', 'FullName', 'IsActive', 'Phone', 'Email', 'CurrencyName']);
+
+  return (report.columns ?? [])
+    .filter(column => column.key !== 'groupValue')
+    .filter(column => !defaultVisibleFields.has(
+      customerReportSourceFieldByColumn[column.key] ?? column.key
+    ))
+    .map(column => column.key);
 }
 
 /** Combina parametros y columnas descriptivas sin duplicar claves ni ofrecer medidas como dimensiones.
@@ -145,11 +183,11 @@ export function buildPivotReport(
           aggregation, column.description ?? column.logicalExpression ?? column.label),
         type: aggregation === 'exists' ? 'string' : 'number',
         exportFormat:
-          aggregation === 'exists' ? undefined : aggregation === 'count' ? 'number' : 'currency',
+          aggregation === 'exists' ? undefined : aggregation === 'count' || column.format === 'number' ? 'number' : 'currency',
         render: (cellValue: unknown, row: Record<string, unknown>) =>
           aggregation === 'exists'
             ? String(cellValue ?? '-')
-            : aggregation === 'count'
+            : aggregation === 'count' || column.format === 'number'
               ? cellValue == null
                 ? '-'
                 : formatReportAmount(Number(cellValue), currencyFormatter)
@@ -276,7 +314,7 @@ function formatMonetaryValue(
   const numericValue = Number(value);
   if (!Number.isFinite(numericValue)) return row.homeCurrencySummary === true
     ? getLocaleTexts().pages.clientReports.unavailableAmount : '-';
-  return formatReportAmount(numericValue, currencyFormatter, getCurrencySymbol(row.currency));
+  return formatReportAmount(numericValue, currencyFormatter, getCurrencySymbol(row.currency), true);
 }
 
 function formatAgingInvoiceNumbers(value: unknown): string {
@@ -305,6 +343,9 @@ export function buildReportColumns(
   const requiredColumnKeys = new Set(
     selectedReport?.columns?.flatMap((column) => column.dependsOn ?? [])
   );
+  const groupedParameterKeys = new Set(groupBy.map(group => group.key));
+  const includeParameterColumns =
+    selectedReport?.key === 'customer-list' || selectedReport?.key === 'item-list';
   const currencyColumn = selectedReport?.columns?.find((column) => column.key === 'currency');
 
   return [
@@ -330,7 +371,9 @@ export function buildReportColumns(
         (column) =>
           column.key !== 'groupValue' &&
           column.key !== 'currency' &&
-          (!parameterColumnKeys.has(column.key) ||
+          !(parameterColumnKeys.has(column.key) && groupedParameterKeys.has(column.key)) &&
+          (includeParameterColumns ||
+            !parameterColumnKeys.has(column.key) ||
             Boolean(column.logicalExpression) ||
             requiredColumnKeys.has(column.key))
       )

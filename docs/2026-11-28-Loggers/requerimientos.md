@@ -10,7 +10,7 @@ No se migran datos de la matriz anterior. La política, sus revisiones y la cach
 
 ## Tipos, acciones y presentación
 
-Los tipos visibles usan singular: Parámetro, Fuente de datos, Empresa, Usuario, Rol, Reporte, Plantilla, Dato y Actividad. Plantilla conserva la autorización de la categoría reports, pero se presenta con identidad propia. Las categorías disponibles dependen de los permisos efectivos del Servidor.
+Los tipos visibles usan singular: Parámetro, Fuente de datos, Empresa, Usuario, Rol, Reporte, Plantilla, Dato, Actividad y Retención. Plantilla conserva la autorización de la categoría reports, pero se presenta con identidad propia. Las categorías disponibles dependen de los permisos efectivos del Servidor.
 
 | Tipo | Alcance que muestra Cliente |
 | --- | --- |
@@ -19,10 +19,11 @@ Los tipos visibles usan singular: Parámetro, Fuente de datos, Empresa, Usuario,
 | Empresa | Cambios de empresa y negocios asociados. |
 | Usuario | Cambios de cuenta y asignaciones; incluye las acciones de sesión definidas por Servidor. |
 | Rol | Cambios de rol, concesiones y revisiones de la empresa seleccionada. |
-| Reporte | Plantillas, exportaciones e interacciones con archivos guardados. |
+| Reporte | Plantillas y cambios de configuración. |
 | Plantilla | Identidad propia, categoría autorizada reports y fuente asociada cuando esté disponible. |
-| Dato | Consulta, edición, exportación y carga; detalle de la fila solo si está autorizado. |
-| Actividad | Cambios en la política de retención. Leer una lista o detalle no crea actividad. |
+| Dato | Edición, exportación y carga. |
+| Actividad | Ejecución/exportación de reportes, previsualización/descarga de archivos guardados y apertura explícita del detalle de una fila, incluidos datos sensibles de negocio según la autorización y las limitaciones de redacción del [Servidor](../../../../Servidor/docs/2026-11-28-Loggers/requerimientos.md#datos-permisos-y-redacción). |
+| Retención | Cambios en la política de retención. Leer una lista o detalle no crea actividad. |
 
 El listado usa DataViewer y conserva el orden de columnas **Fecha · Hora · Tipo · Acción · Usuario · Recurso · Detalles**. La columna Detalles comunica el resultado con icono, color semántico, tooltip y etiqueta accesible; los contextos de fuente, tabla y reporte no duplican texto visible. No se muestran IDs como nombres. Los nombres de campos y parámetros usan las claves estables del contrato y los alias existentes de SharedTypes; si no hay alias, se muestra el nombre original autorizado. Sin permiso de nombres, se presenta la etiqueta genérica recibida del Servidor.
 
@@ -34,13 +35,29 @@ La acción se busca por sus metadatos y permanece visible en el listado; no hay 
 
 La personalización reutiliza los controles de columnas y el contexto del visor. Las siete columnas están visibles inicialmente y no se permite ocultarlas todas. Más acciones presenta directamente las opciones de columnas visibles y ajuste de espacio bajo el título Visor.
 
+### Organización y aislamiento del estado
+
+La [página de actividad](<../../src/app/(dashboard)/registros-de-actividad/page.tsx>) coordina listado, permisos y filtros. [ActivityLogDetail](../../src/components/logActivity/ActivityLogDetail.tsx) mantiene el estado del evento abierto, su fila reconstruida, sus páginas masivas y la restauración; [activityRecordPresentation](../../src/components/logActivity/activityRecordPresentation.ts) concentra las transformaciones puras de búsqueda, etiquetas y valores.
+
+[useScopedQuery](../../src/hooks/useScopedQuery.ts) comparte carga cancelable, estados de error y caché local acotada a ocho consultas entre listado, detalle y [Retención](<../../src/app/(dashboard)/centro-de-ajustes/retencion-de-registros-de-actividad/page.tsx>). Solo mantiene datos anteriores durante otra carga del mismo alcance. Un cambio de usuario, empresa o permisos descarta los datos del alcance previo y las solicitudes obsoletas no pueden reemplazar el estado vigente; en el listado, filtros y búsqueda también delimitan el alcance. Cambiar la clave del listado cierra su selección, sin reabrirla al regresar. El estado del formulario y las confirmaciones de Retención se reinician al cambiar su contexto autorizado.
+
+Esta reutilización no unifica las reglas de negocio de plantillas ni la obtención de permisos: conservan sus propios ciclos de caducidad, conciliación de ediciones y autorización. La autorización del Servidor y los contratos no cambian.
+
 ## Detalles y cargas Excel
 
 Cuando varias columnas protegidas reciben la etiqueta genérica, el API las distingue con sufijos numéricos y mantiene la misma etiqueta como clave de encabezado y celda. El visor no vuelve a sustituir esas claves ni muestra los nombres protegidos.
 
-El GET del listado incluye los detalles autorizados de la página. Abrir una fila no hace otra solicitud para el mismo evento. Las operaciones puntuales muestran todos sus cambios; las cargas Excel usan la forma paginada por filas y precargan la primera página. Solo las páginas posteriores se solicitan al navegar.
+El GET del listado incluye los detalles autorizados de la página. Abrir un evento ordinario no hace otra solicitud para el mismo evento; la actividad de una fila consultada sí solicita sus valores actuales al Servidor. Las operaciones puntuales muestran todos sus cambios; las cargas Excel usan la forma paginada por filas y precargan la primera página. Solo las páginas posteriores se solicitan al navegar.
 
-Los valores, referencias y trazas se presentan únicamente según las capacidades autorizadas. Para parámetros, Cliente resuelve los alias con el origen y la tabla del contexto autorizado; el ID de fuente solo se usa para consultar el origen y nunca se muestra.
+Al abrir una fila de Listados generales, Cliente envía el evento sin bloquear la apertura; si no puede enviarlo, informa el fallo con un mensaje localizado y mantiene disponible el detalle.
+
+El detalle de esa actividad solicita los valores actuales a Servidor al abrirse. Un tooltip accesible en la esquina superior de la tarjeta advierte «Valores pueden haber cambiado desde la consulta.». Al abrir el modal el foco va al título, no al tooltip, que sigue disponible por teclado. Durante la carga usa el estado centrado del visor. No se presenta la clave interna ni una copia histórica completa; el Servidor conserva solo la referencia cifrada necesaria para reconstruir la fila. Si no se puede reconstruir la fila, se muestra un error localizado.
+
+Los valores, referencias y trazas se presentan únicamente según las capacidades autorizadas. Los detalles de Actividad (`advanced_activity`) solo se presentan con `log:read_advanced_activity`; no se infiere acceso a partir de `read_detail` ni de permisos de nombres de otras categorías. El permiso permite ver datos sensibles de negocio, pero no está destinado a revelar contraseñas ni secretos técnicos; la detección de secretos tiene las limitaciones descritas por el [Servidor](../../../../Servidor/docs/2026-11-28-Loggers/requerimientos.md). Los valores de filtros y columnas se presentan dentro del detalle autorizado y heredan su retención. Para parámetros, Cliente resuelve los alias con el origen y la tabla del contexto autorizado; el ID de fuente solo se usa para consultar el origen y nunca se muestra.
+
+Los datos consultados de actividad se muestran con el componente de campos de las vistas previas de plantillas y un icono de ojo, sin comparaciones de valor anterior y nuevo. La categoría técnica `advanced_activity` se presenta como «Actividad»; `activity_records` se presenta como «Retención» para distinguir los filtros.
+
+Los filtros de reportes localizan opciones conocidas como la moneda «Todas», periodos, orden y operadores con los catálogos existentes. Los datos reconstruidos localizan booleanos y alias de valores de la tabla cuando el campo puede identificarse inequívocamente. Los valores libres o desconocidos se conservan sin traducir.
 
 Toda carga Excel mantiene el detalle masivo aunque sea correcta, parcial o fallida, tenga una sola fila o no aplique cambios. La columna «Recurso» identifica la fila afectada y cada columna dinámica conserva el nombre o alias recibido; el cliente solo resuelve un alias local cuando el valor recibido es una clave conocida y, si no, muestra ese nombre en vez de reemplazarlo por «Campo». Si el usuario no puede ver nombres protegidos, tanto el encabezado como la celda usan la etiqueta genérica localizada. Cada campo rechazado, incluidos varios campos rechazados de una misma fila, aparece en su columna con el estado localizado de no aplicado, sin valor de entrada, clave de negocio, identificador de fila ni mensaje técnico. Una edición puntual de una fila conserva todos sus cambios en un detalle no paginado.
 

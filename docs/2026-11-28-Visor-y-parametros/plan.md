@@ -10,3 +10,8 @@
 4. [ ] Cerrar la verificación de consultas, anchos, acciones, accesibilidad y diseño responsive según [Validación](validacion.md).
 5. [x] Inicializar el visor del detalle masivo en un [contexto independiente](../../src/components/tableViewer/DataViewerContext.tsx), sin ajuste automático.
 6. [x] Calcular en [DataTable](../../src/components/tableViewer/DataTable.tsx) el reparto inicial de anchos antes del repintado de las filas y quitar la transición de ancho para evitar desplazamientos durante la carga.
+7. [x] Aplazar los campos calculados hasta después de paginar en consultas sin búsqueda, filtros adicionales ni orden, en el [servicio](../../../../Servidor/services/tableDataService.ts).
+8. [x] Estabilizar las etiquetas booleanas del [visor compartido](../../src/components/tableViewer/DataViewer.tsx) para evitar renderizados de tabla ajenos a sus datos.
+9. [x] Organizar los menús de datos, actividad y [reportes](../../src/components/reports/ReportViewer.tsx) con iconos y submenús pertinentes; mantener menú y foco en los ajustes, incluidos ancho y fijación de [ColumnSizingMenu](../../src/components/tableViewer/ColumnSizingMenu.tsx).
+10. [ ] Comprobar los menús en navegador autenticado según [validación](validacion.md).
+11. [x] Mantener en este paquete solo los componentes genéricos del visor; documentar que catálogo y filtros de tipo pertenecen a Tipos de reportes y reglas de reportes.

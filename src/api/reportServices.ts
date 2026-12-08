@@ -109,7 +109,7 @@ export function deleteReportTemplate(id: string): Promise<void> {
 
 /** Solicita generar un archivo desde una plantilla o configuracion independiente. */
 export function createReportSnapshot(
-  payload: CreateReportSnapshotPayload & { numberFormat?: ReportNumberFormat }
+  payload: CreateReportSnapshotPayload & { numberFormat?: ReportNumberFormat; amountScale?: ReportAmountScale }
 ): Promise<ReportSnapshot> {
   const endpoint = payload.templateId
     ? `/report-templates/${payload.templateId}/snapshots`
@@ -140,8 +140,13 @@ export function deleteReportSnapshot(id: string): Promise<void> {
 }
 
 /** Descarga el binario del archivo; no transforma su contenido. */
-export function downloadReportSnapshot(id: string, signal?: AbortSignal): Promise<Blob> {
-  return apiFetchBlob(`/report-templates/snapshots/${id}/download`, { signal });
+export function downloadReportSnapshot(
+  id: string,
+  signal?: AbortSignal,
+  purpose: 'preview' | 'download' = 'download'
+): Promise<Blob> {
+  const query = new URLSearchParams({ purpose });
+  return apiFetchBlob(`/report-templates/snapshots/${id}/download?${query.toString()}`, { signal });
 }
 
 export type { InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
@@ -200,12 +205,13 @@ export async function printReport(
   request: ReportRequest,
   visibleColumns?: string[],
   sections?: ReportSnapshotExportSection[],
-  numberFormat?: ReportNumberFormat
+  numberFormat?: ReportNumberFormat,
+  amountScale?: ReportAmountScale
 ): Promise<void> {
   const endpoint = report.endpoint.replace(/\/run$/, '/export-file');
   const blob = await apiFetchBlob(endpoint, {
     method: 'POST',
-    body: JSON.stringify({ ...request, format: 'print', visibleColumns, sections, numberFormat }),
+    body: JSON.stringify({ ...request, format: 'print', visibleColumns, sections, numberFormat, amountScale }),
   });
   const url = URL.createObjectURL(blob);
   const printWindow = window.open(url, '_blank', 'width=1200,height=800');
@@ -242,4 +248,4 @@ export function fetchInvoices(dbId: string) {
     method: 'GET',
   });
 }
-import type { ReportNumberFormat } from '@/components/reports/reportNumberFormat';
+import type { ReportAmountScale, ReportNumberFormat } from '@/components/reports/reportNumberFormat';

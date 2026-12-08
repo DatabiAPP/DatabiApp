@@ -122,8 +122,119 @@ function deferredResult() {
   return { promise, resolve, reject };
 }
 
+test('report preferences accept rapid changes in order and restore the last saved value on failure', async (context) => {
+  const preferences = require('../src/api/viewPreferenceService');
+  const { toast } = require('sonner');
+  const { useColumnVisibilityPreference } = require('../src/hooks/useColumnVisibilityPreference');
+  context.mock.method(preferences, 'getViewPreference', async () => ({
+    hiddenColumnKeys: [], numberFormat: 'standard', amountScale: 'units',
+  }));
+  const firstSave = deferredResult();
+  const lastSave = deferredResult();
+  const save = context.mock.method(preferences, 'saveReportNumberFormat', async (_source, _key, value) => {
+    if (value === 'whole') return firstSave.promise;
+    if (value === 'standard') return lastSave.promise;
+    return {};
+  });
+  const notify = context.mock.method(toast, 'error', () => {});
+  const hook = renderHook(() => useColumnVisibilityPreference({
+    viewType: 'report', externalDbId: 'source-a', viewKey: 'report-a',
+  }));
+  await waitFor(() => assert.equal(hook.result.current.numberFormatUnavailable, false));
+  act(() => {
+    hook.result.current.saveNumberFormat('whole');
+    hook.result.current.saveNumberFormat('whole-accounting');
+    hook.result.current.saveNumberFormat('standard');
+  });
+  assert.equal(hook.result.current.numberFormat, 'standard');
+  await waitFor(() => assert.equal(save.mock.calls.length, 1));
+  await act(async () => firstSave.resolve({}));
+  await waitFor(() => assert.equal(save.mock.calls.length, 3));
+  assert.deepEqual(save.mock.calls.map((call) => call.arguments[2]), ['whole', 'whole-accounting', 'standard']);
+  await act(async () => lastSave.reject(new Error('save failed')));
+  assert.equal(hook.result.current.numberFormat, 'whole-accounting');
+  assert.equal(notify.mock.calls.length, 1);
+});
+
+test('a failed scale save does not discard a newer queued selection', async (context) => {
+  const preferences = require('../src/api/viewPreferenceService');
+  const { toast } = require('sonner');
+  const { useColumnVisibilityPreference } = require('../src/hooks/useColumnVisibilityPreference');
+  context.mock.method(preferences, 'getViewPreference', async () => ({
+    hiddenColumnKeys: [], numberFormat: 'standard', amountScale: 'units',
+  }));
+  const firstSave = deferredResult();
+  const save = context.mock.method(preferences, 'saveReportAmountScale', async (_source, _key, value) => {
+    if (value === 'thousands') return firstSave.promise;
+    return {};
+  });
+  const notify = context.mock.method(toast, 'error', () => {});
+  const hook = renderHook(() => useColumnVisibilityPreference({
+    viewType: 'report', externalDbId: 'source-a', viewKey: 'report-a',
+  }));
+  await waitFor(() => assert.equal(hook.result.current.amountScaleUnavailable, false));
+  act(() => {
+    hook.result.current.saveAmountScale('thousands');
+    hook.result.current.saveAmountScale('millions');
+  });
+  await waitFor(() => assert.equal(save.mock.calls.length, 1));
+  assert.equal(hook.result.current.amountScale, 'millions');
+  await act(async () => firstSave.reject(new Error('save failed')));
+  await waitFor(() => assert.equal(save.mock.calls.length, 2));
+  assert.deepEqual(save.mock.calls.map((call) => call.arguments[2]), ['thousands', 'millions']);
+  assert.equal(hook.result.current.amountScale, 'millions');
+  assert.equal(notify.mock.calls.length, 1);
+});
+
+test('a pending scale save stays isolated across scopes and wins over an overlapping stale load', async (context) => {
+  const preferences = require('../src/api/viewPreferenceService');
+  const { useColumnVisibilityPreference } = require('../src/hooks/useColumnVisibilityPreference');
+  const save = deferredResult();
+  const reload = deferredResult();
+  let loadsForA = 0;
+  const initial = { hiddenColumnKeys: [], numberFormat: 'standard', amountScale: 'units' };
+  context.mock.method(preferences, 'getViewPreference', async (_type, source) => {
+    if (source === 'source-a' && ++loadsForA === 2) return reload.promise;
+    return initial;
+  });
+  context.mock.method(preferences, 'saveReportAmountScale', async () => save.promise);
+  const hook = renderHook(({ source }) => useColumnVisibilityPreference({
+    viewType: 'report', externalDbId: source, viewKey: 'report-a',
+  }), { initialProps: { source: 'source-a' } });
+  await waitFor(() => assert.equal(hook.result.current.amountScaleUnavailable, false));
+  act(() => hook.result.current.saveAmountScale('millions'));
+  hook.rerender({ source: 'source-b' });
+  await waitFor(() => assert.equal(hook.result.current.amountScaleUnavailable, false));
+  assert.equal(hook.result.current.amountScale, 'units');
+  hook.rerender({ source: 'source-a' });
+  await waitFor(() => assert.equal(loadsForA, 2));
+  await act(async () => save.resolve({}));
+  await act(async () => reload.resolve(initial));
+  await waitFor(() => assert.equal(hook.result.current.amountScale, 'millions'));
+});
+
 test('source revalidation keeps the report and filter modal stable and local visibility does not refetch', async (context) => {
   const services = require('../src/api/reportServices');
+  const preferences = require('../src/api/viewPreferenceService');
+  context.mock.method(preferences, 'getViewPreference', async () => ({
+    hiddenColumnKeys: [], hasColumnVisibilityPreference: true, numberFormat: 'standard', amountScale: 'units',
+  }));
+  const scaleSave = deferredResult();
+  const formatSave = deferredResult();
+  let firstScaleSave = true;
+  let firstFormatSave = true;
+  const saveScale = context.mock.method(preferences, 'saveReportAmountScale', async () => {
+    if (!firstScaleSave) return {};
+    firstScaleSave = false;
+    return scaleSave.promise;
+  });
+  const saveFormat = context.mock.method(preferences, 'saveReportNumberFormat', async () => {
+    if (!firstFormatSave) return {};
+    firstFormatSave = false;
+    return formatSave.promise;
+  });
+  const exportUtils = require('../src/components/reports/reportExportSections');
+  const buildExportSections = context.mock.method(exportUtils, 'buildExportSections');
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const response = deferredResult();
@@ -133,14 +244,21 @@ test('source revalidation keeps the report and filter modal stable and local vis
   };
   const report = {
     key: 'customer-list', name: 'Clientes', endpoint: '/customer-list/run', filters: [],
+    viewFeatures: { totals: false, pivot: false, ranking: false },
     parameters: [{ key: 'route', name: 'Ruta', type: 'text', tableName: 'Customer' }],
-    columns: [{ key: 'name', label: 'Nombre' }, { key: 'balance', label: 'Saldo', type: 'number' }],
+    columns: [
+      { key: 'name', label: 'Nombre' },
+      { key: 'balance', label: 'Saldo', type: 'number' },
+      { key: 'quantity', label: 'Cantidad', type: 'number', format: 'number' },
+      { key: 'rate', label: 'Tasa', type: 'number', format: 'percent' },
+    ],
   };
   let sources = [{ id: 'source-a', name: 'Fuente', typeOfOrigin: 0, tables: [{ name: 'Customer', params: [] }] }];
   let catalogRequests = 0;
   let reportRequests = 0;
   let catalogReports = [report];
-  mockReportViewerCompany(context, () => sources, ['report:read', 'report:run', 'report_template:read']);
+  mockReportViewerCompany(context, () => sources, ['report:read', 'report:run', 'report:export', 'report_template:read']);
+  const printReport = context.mock.method(services, 'printReport', async () => {});
   context.mock.method(services, 'fetchReportTemplates', async () => [template]);
   context.mock.method(services, 'fetchReportSnapshots', async () => []);
   context.mock.method(services, 'fetchReports', async () => {
@@ -158,6 +276,20 @@ test('source revalidation keeps the report and filter modal stable and local vis
   }));
   const view = render(element);
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  assert.equal(view.queryByText(texts.totalsMenu), null);
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerColumnsRows }), { key: 'ArrowRight' });
+  assert.ok(view.getByRole('menuitem', { name: texts.totalsMenu }).querySelector('svg'));
+  assert.ok(view.getByRole('menuitem', { name: texts.rowVisibilitySummary }).querySelector('svg'));
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.totalsMenu }), { key: 'ArrowRight' });
+  const crcTotal = view.getByRole('menuitemcheckbox', { name: texts.totalOptions.CRC });
+  const usdTotal = view.getByRole('menuitemcheckbox', { name: texts.totalOptions.USD });
+  assert.equal(crcTotal.querySelector('svg.lucide-coins').outerHTML, usdTotal.querySelector('svg.lucide-coins').outerHTML);
+  act(() => crcTotal.focus());
+  fireEvent.click(crcTotal);
+  assert.equal(crcTotal.getAttribute('aria-checked'), 'true');
+  assert.equal(document.activeElement, crcTotal);
+  fireEvent.keyDown(crcTotal, { key: 'ArrowLeft' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.totalsMenu }), { key: 'ArrowLeft' });
   const savedTemplates = view.getByRole('menuitem', { name: texts.viewSavedTemplates });
   await waitFor(() => assert.equal(savedTemplates.hasAttribute('data-disabled'), false));
   fireEvent.click(savedTemplates);
@@ -168,17 +300,122 @@ test('source revalidation keeps the report and filter modal stable and local vis
   assert.equal(view.getByRole('status').textContent, texts.loading);
   assert.equal(view.queryByText(texts.noResults), null);
   await waitFor(() => assert.equal(reportRequests, 1));
-  await act(async () => response.resolve({ data: [{ name: 'Ana', balance: 10, currency: 'CRC' }] }));
+  const rows = Array.from({ length: 120 }, (_, index) => ({
+    name: index === 0 ? 'Ana' : `Cliente ${index}`,
+    balance: index === 0 ? -9000.5 : 10,
+    currency: 'CRC',
+    quantity: 3,
+    rate: 10,
+  }));
+  await act(async () => response.resolve({ data: rows }));
   await waitFor(() => assert.ok(view.getAllByText('Ana').length));
+  assert.equal(view.container.querySelector('.report-print-table'), null);
+  assert.equal(view.container.querySelectorAll('.report-screen-only tbody tr').length, 50);
+  assert.equal(buildExportSections.mock.calls.length, 0);
+  act(() => window.dispatchEvent(new Event('beforeprint')));
+  assert.equal(view.container.querySelectorAll('.report-print-table tbody tr').length, 120);
+  act(() => window.dispatchEvent(new Event('afterprint')));
+  assert.equal(view.container.querySelector('.report-print-table'), null);
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  fireEvent.click(view.getByRole('menuitem', { name: texts.printReport }));
+  await waitFor(() => assert.equal(printReport.mock.calls.length, 1));
+  assert.equal(buildExportSections.mock.calls.length, 1);
+  assert.equal(printReport.mock.calls[0].arguments[3][0].rows.length, 120);
   const columnWidths = () => [...view.container.querySelectorAll('.report-screen-only col')].map(column => column.style.width);
   const fittedWidths = columnWidths();
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
   assert.ok(view.getByText(locale.common.viewerMenu));
-  fireEvent.click(view.getByRole('menuitem', { name: locale.common.columnSizing.release }));
+  assert.equal(view.queryByText(texts.totalsMenu), null);
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerColumnsRows }), { key: 'ArrowRight' });
+  const sizingItem = view.getByRole('menuitem', { name: locale.common.columnSizing.release });
+  act(() => sizingItem.focus());
+  fireEvent.click(sizingItem);
   assert.notDeepEqual(columnWidths(), fittedWidths);
-  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  assert.equal(document.activeElement, sizingItem);
   fireEvent.click(view.getByRole('menuitem', { name: locale.common.columnSizing.fit }));
   assert.deepEqual(columnWidths(), fittedWidths);
+  fireEvent.keyDown(view.getByRole('menuitem', { name: locale.common.columnSizing.release }), { key: 'ArrowLeft' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerFormatting }), { key: 'ArrowRight' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.numberFormat }), { key: 'ArrowRight' });
+  const standardFormat = view.getByRole('menuitemradio', { name: texts.numberFormats.standard });
+  assert.equal(standardFormat.getAttribute('aria-checked'), 'true');
+  assert.ok(standardFormat.firstElementChild.classList.contains('right-2'));
+  assert.ok(standardFormat.firstElementChild.querySelector('svg'));
+  const wholeFormat = view.getByRole('menuitemradio', { name: texts.numberFormats.whole });
+  act(() => wholeFormat.focus());
+  fireEvent.click(wholeFormat);
+  await waitFor(() => assert.equal(saveFormat.mock.calls.at(-1).arguments[2], 'whole'));
+  assert.equal(document.activeElement, wholeFormat);
+  assert.equal(wholeFormat.getAttribute('aria-disabled'), null);
+  assert.equal(wholeFormat.getAttribute('aria-checked'), 'true');
+  const parentheses = view.getByRole('menuitemcheckbox', { name: texts.numberFormats.accounting });
+  act(() => parentheses.focus());
+  fireEvent.click(parentheses);
+  assert.equal(parentheses.getAttribute('aria-checked'), 'true');
+  assert.equal(saveFormat.mock.calls.length, 1);
+  assert.equal(document.activeElement, parentheses);
+  await act(async () => formatSave.resolve({}));
+  await waitFor(() => assert.equal(saveFormat.mock.calls.at(-1).arguments[2], 'whole-accounting'));
+  await waitFor(() => assert.equal(parentheses.getAttribute('aria-checked'), 'true'));
+  assert.equal(document.activeElement, parentheses);
+  await waitFor(() => assert.match(view.container.querySelector('.report-screen-only tbody').textContent, /\(₡9\u00a0001\)/));
+  fireEvent.click(view.getByRole('menuitemradio', { name: texts.numberFormats.standard }));
+  await waitFor(() => assert.equal(saveFormat.mock.calls.at(-1).arguments[2], 'accounting'));
+  assert.equal(parentheses.getAttribute('aria-checked'), 'true');
+  fireEvent.click(parentheses);
+  await waitFor(() => assert.equal(saveFormat.mock.calls.at(-1).arguments[2], 'standard'));
+  fireEvent.keyDown(parentheses, { key: 'ArrowLeft' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.amountScale }), { key: 'ArrowRight' });
+  for (const [scale, symbol] of [['units', 'U'], ['thousands', 'K'], ['millions', 'M']]) {
+    const option = view.getByRole('menuitemradio', { name: texts.amountScales[scale] });
+    assert.equal(option.children[1].textContent, symbol);
+    assert.equal(option.children[1].getAttribute('aria-hidden'), 'true');
+    assert.ok(option.firstElementChild.classList.contains('right-2'));
+  }
+  const unitsOption = view.getByRole('menuitemradio', { name: texts.amountScales.units });
+  assert.equal(unitsOption.getAttribute('aria-checked'), 'true');
+  assert.ok(unitsOption.firstElementChild.querySelector('svg'));
+  const millionsOption = view.getByRole('menuitemradio', { name: texts.amountScales.millions });
+  act(() => millionsOption.focus());
+  fireEvent.click(millionsOption);
+  await waitFor(() => assert.equal(saveScale.mock.calls.length, 1));
+  assert.deepEqual(saveScale.mock.calls[0].arguments, ['source-a', 'customer-list', 'millions']);
+  assert.equal(document.activeElement, millionsOption);
+  assert.equal(millionsOption.getAttribute('aria-disabled'), null);
+  assert.equal(millionsOption.getAttribute('aria-checked'), 'true');
+  await act(async () => scaleSave.resolve({}));
+  await waitFor(() => assert.equal(millionsOption.getAttribute('aria-checked'), 'true'));
+  const scaledHeader = await waitFor(() => view.getByRole('button', { name: /^Saldo \[M\]:/, hidden: true }));
+  const headerParts = scaledHeader.firstElementChild.children;
+  assert.equal(headerParts[0].textContent, 'Saldo');
+  assert.equal(headerParts[1].textContent, '[M]');
+  assert.ok(headerParts[2].querySelector('svg'));
+  assert.equal(view.queryByRole('button', { name: texts.amountScaleLegend.millions }), null);
+  for (const label of ['Nombre', 'Cantidad', 'Tasa']) {
+    const header = [...view.container.querySelectorAll('.report-screen-only th')].find((item) => item.textContent.includes(label));
+    assert.ok(header);
+    assert.equal(header.textContent.includes('[M]'), false);
+  }
+  assert.ok(view.getAllByText('₡0,00').length);
+  assert.ok(view.container.querySelector('.report-print-meta').textContent.includes(texts.amountScaleLegend.millions));
+  fireEvent.keyDown(view.getByRole('menuitemradio', { name: texts.amountScales.millions }), { key: 'ArrowLeft' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.amountScale }), { key: 'ArrowLeft' });
+  fireEvent.click(view.getByRole('menuitem', { name: texts.printReport }));
+  await waitFor(() => assert.equal(printReport.mock.calls.length, 2));
+  assert.equal(printReport.mock.calls[1].arguments[5], 'millions');
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerFormatting }), { key: 'ArrowRight' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.amountScale }), { key: 'ArrowRight' });
+  for (const [scale, symbol] of [['thousands', 'K'], ['units', null]]) {
+    fireEvent.click(view.getByRole('menuitemradio', { name: texts.amountScales[scale] }));
+    await waitFor(() => assert.equal(saveScale.mock.calls.at(-1).arguments[2], scale));
+    if (symbol) {
+      await waitFor(() => assert.ok(view.getByRole('button', { name: new RegExp(`^Saldo \\[${symbol}\\]:`), hidden: true })));
+    } else {
+      assert.equal(view.queryByRole('button', { name: /^Saldo \[[KM]\]:/, hidden: true }), null);
+    }
+  }
+  fireEvent.keyDown(view.getByRole('menuitemradio', { name: texts.amountScales.units }), { key: 'Escape' });
   const hideControls = view.getByRole('button', { name: texts.hideControls });
   const controls = document.getElementById(hideControls.getAttribute('aria-controls'));
   fireEvent.click(hideControls);
@@ -193,6 +430,8 @@ test('source revalidation keeps the report and filter modal stable and local vis
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
   assert.ok(view.getByRole('dialog'));
   assert.ok(view.getByText(texts.groupingTitle));
+  assert.equal(view.queryByText(texts.rankingTitle), null);
+  assert.equal(view.queryByRole('button', { name: texts.pivotBy }), null);
   assert.equal(catalogRequests, beforeRefresh);
   assert.equal(reportRequests, 1);
   expandSection(view, texts.columnVisibility);
@@ -205,6 +444,56 @@ test('source revalidation keeps the report and filter modal stable and local vis
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
   await waitFor(() => assert.equal(catalogRequests, beforeRefresh + 1));
   await waitFor(() => assert.equal(view.queryByText(texts.loading), null));
+});
+
+test('item listing keeps search first and hides unsupported report controls', async (context) => {
+  const services = require('../src/api/reportServices');
+  const ReportViewer = require('../src/components/reports/ReportViewer').default;
+  const { FileText } = require('lucide-react');
+  const template = {
+    id: 'item-template', name: 'Artículos', externalDbId: 'source-a', reportKey: 'item-list',
+    filters: {}, updatedAt: '2026-10-14',
+  };
+  const report = {
+    key: 'item-list', name: 'Artículos', endpoint: '/item-list/run', filters: [],
+    viewFeatures: { totals: false, pivot: false, ranking: false },
+    parameters: [{ key: 'family', name: 'Familia', type: 'text', tableName: 'Items' }],
+    columns: [{ key: 'Id', label: 'Id Articulo', defaultVisible: true }, { key: 'family', label: 'Familia' }],
+  };
+  mockReportViewerCompany(context, () => [
+    { id: 'source-a', name: 'Fuente', typeOfOrigin: 0, tables: [{ name: 'Items', params: [] }] },
+  ], ['report:read', 'report:run', 'report_template:read']);
+  context.mock.method(services, 'fetchReportTemplates', async () => [template]);
+  context.mock.method(services, 'fetchReportSnapshots', async () => []);
+  context.mock.method(services, 'fetchReports', async () => ({ reports: [report] }));
+  const locale = getLocaleTexts();
+  const view = render(React.createElement(TooltipProvider, null, React.createElement(ReportViewer, {
+    labels: texts, commonLabels: { ...locale.common, ...locale.pages.dataViewer }, icon: FileText,
+    reportAliases: {}, createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport: async () => ({ data: [{ Id: 'i1', family: 'Herramientas' }] }),
+  })));
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  const saved = view.getByRole('menuitem', { name: texts.viewSavedTemplates });
+  await waitFor(() => assert.equal(saved.hasAttribute('data-disabled'), false));
+  fireEvent.click(saved);
+  await waitFor(() => fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: Artículos` })));
+  await waitFor(() => assert.equal(view.getByRole('button', { name: texts.confirmLoadTemplate }).disabled, false));
+  fireEvent.click(view.getByRole('button', { name: texts.confirmLoadTemplate }));
+  await waitFor(() => assert.ok(view.getAllByText('i1').length));
+  const searchSection = view.container.querySelector('search');
+  assert.equal(searchSection.getAttribute('aria-label'), texts.selectFilters);
+  const controls = [...searchSection.querySelectorAll('input,button')];
+  assert.equal(controls[0].getAttribute('aria-label'), locale.common.search);
+  assert.ok(controls.some(control => control.getAttribute('aria-label') === texts.clearFilters));
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  assert.equal(view.queryByText(texts.totalsMenu), null);
+  fireEvent.keyDown(view.getByRole('menu'), { key: 'Escape' });
+  fireEvent.click(view.getByRole('button', { name: texts.advancedFilters }));
+  assert.ok(view.getByText(texts.groupingTitle));
+  assert.equal(view.queryByText(texts.rankingTitle), null);
+  assert.equal(view.queryByRole('button', { name: texts.pivotBy }), null);
+  expandSection(view, texts.columnVisibility);
+  assert.ok(view.getByRole('checkbox', { name: 'Familia' }));
 });
 
 test('template queries wait for the session and company and ignore responses from a previous scope', async (context) => {
@@ -546,6 +835,7 @@ function mount(initial = {}) {
         getFilterParameters: () => initial.filterParameters ?? filterParameters,
         getFilterValues: initial.getFilterValues,
         ranking,
+        showRanking: initial.showRanking,
         onRankingChange: initial.withoutRankingChange ? undefined : setRanking,
         columns: initial.columns ?? [],
         hiddenColumnKeys,
@@ -563,6 +853,7 @@ function mount(initial = {}) {
         filters,
         pivot,
         pivotOptions: initial.pivotOptions ?? [],
+        showPivot: initial.showPivot,
         onPivotChange: setPivot,
         labels,
         onDatePresetChange() {},

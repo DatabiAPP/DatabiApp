@@ -427,7 +427,8 @@ function calculateColumnWidths(
     const maxFittedWidth = getMaxFittedColumnWidth(column);
     const headerWidth = Math.min(maxFittedWidth, Math.max(
       MIN_COLUMN_WIDTH,
-      (column.label.length + 3) * 7.2 + 48 + (column.logicalExpression || column.description ? 20 : 0)
+      (column.label.length + 3) * 7.2 + 48 + (column.logicalExpression || column.description ? 20 : 0) +
+        (column.headerAdornment ? 24 : 0)
     ));
     let longestValueLength: number | null = null;
     for (let index = 0; index < Math.min(rows.length, 32); index += 1) {
@@ -887,6 +888,9 @@ function DataTable({
             <TableRow>
               {columns.map((col) => {
                 const headerLabel = toSentenceCase(col.label);
+                const accessibleHeaderLabel = col.headerAdornment
+                  ? `${headerLabel} ${col.headerAdornment}`
+                  : headerLabel;
                 const sortable =
                   enableSorting && (isSortableColumn(col) || (sortStringColumns && isStringColumn(col)));
                 const sortDirection =
@@ -936,6 +940,9 @@ function DataTable({
                       {headerLabel}
                       </TruncatedCellContent>
                     </span>
+                    {col.headerAdornment && (
+                      <span className="shrink-0 print:hidden">{col.headerAdornment}</span>
+                    )}
                     {sortable && <span className="shrink-0">{sortIcon}</span>}
                   </span>
                 );
@@ -947,14 +954,14 @@ function DataTable({
                     disabled={loading}
                     aria-label={
                       sortDirection === 'asc'
-                        ? `${headerLabel}: ${sortLabels.descending}`
+                        ? `${accessibleHeaderLabel}: ${sortLabels.descending}`
                         : sortDirection === 'desc'
-                          ? `${headerLabel}: ${
+                          ? `${accessibleHeaderLabel}: ${
                               persistentSortKeys.includes(col.key)
                                 ? sortLabels.ascending
                                 : sortLabels.unsorted
                             }`
-                          : `${headerLabel}: ${sortLabels.ascending}`
+                          : `${accessibleHeaderLabel}: ${sortLabels.ascending}`
                     }
                   >
                     {headerContent}

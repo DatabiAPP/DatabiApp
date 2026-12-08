@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { DataPagination } from '@/components/dataPagination';
 import DataTable, { type DataTableLayouts } from './DataTable';
 import { useColumnSizing } from './DataViewerContext';
@@ -17,6 +17,10 @@ export default function DataViewer({
 }: DataViewerProps) {
   const columnSizing = useColumnSizing();
   const [columnLayoutCache, setColumnLayoutCache] = useState<DataTableLayouts>({});
+  const boolLabels = useMemo(
+    () => ({ true: tableProps.boolLabels.true, false: tableProps.boolLabels.false }),
+    [tableProps.boolLabels.true, tableProps.boolLabels.false]
+  );
 
   return (
     <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border" aria-busy={tableProps.loading}>
@@ -26,6 +30,7 @@ export default function DataViewer({
             fitContent
             contentSized
             {...tableProps}
+            boolLabels={boolLabels}
             columnLayoutCache={columnLayoutCache}
             onColumnLayoutCacheChange={setColumnLayoutCache}
             fitColumnWidths={columnSizing?.fitted ?? tableProps.fitColumnWidths}

@@ -4,7 +4,16 @@
 
 ## Scope, decisions, and context
 
-The Reports area follows the report type, section, and allowed controls published by the Server. Type rules, columns, and calculations are defined in [Server report types](../../../DATABI-Server/docs/2026-11-29-Tipos-de-reportes/requerimientos.md). Hiding a control in the interface does not replace Server validation.
+The Reports area follows the report type, section, and allowed controls published by the Server. Type rules, columns, and calculations are defined in [Server report types](../../../../Servidor/docs/2026-11-29-Tipos-de-reportes/requerimientos.md). Hiding a control in the interface does not replace Server validation.
+
+### Responsibility boundary
+
+This feature translates server-published type capabilities into visible controls and labels.
+
+- Classification, data inclusion, columns and business formulas belong to [Server report types](../../../../Servidor/docs/2026-11-29-Tipos-de-reportes/requerimientos.md).
+- Generic table layout, caching and the shared actions of the viewer belong to [data viewer and parameters](../2026-11-28-Visor-y-parametros/requerimientos.md).
+- Recipe persistence, export requests and saved-file presentation belong to [templates and export](../2026-11-28-Plantillas-y-exportacion/requerimientos.md).
+- Currency conversion and partial totals belong to [base-currency consolidation](../../../../Servidor/docs/2026-11-28-Consolidacion-monetaria/requerimientos.md); the client only renders the returned state.
 
 ### Sections
 

@@ -4,6 +4,17 @@
 
 ## Criterios y evidencia
 
+### Menús del visor
+
+- [x] La inspección de código confirma tres acciones de columnas con iconos en datos y actividad, y submenús de formato y columnas/filas con iconos en reportes. La [prueba de interacción](../../tests/reportAdvancedFiltersModal.test.cjs) abre submenús con teclado y comprueba foco, selecciones e iconos; su comando y resultado se detallan en [validación de Reportes](../2026-11-28-Reportes/validacion.md#formato-y-escala).
+- [x] Menú y foco al cambiar ancho y fijación: `node --test --test-name-pattern='shared column controls keep their menu' tests\dataTable.test.cjs` pasó 1/1 en Windows para el [componente compartido](../../src/components/tableViewer/ColumnSizingMenu.tsx).
+- [ ] Inspección visual y de teclado de todos los menús en navegador autenticado: se observó el submenú de reportes y sus iconos, pero una recarga automática y respuestas HTTP 500 impidieron completar el recorrido; los demás visores no se inspeccionaron visualmente.
+
+### Consulta y tabla
+
+- [x] Consulta sin búsqueda, filtros adicionales ni orden: en Windows, `node --import tsx --test tests\tableDataRequiredParameters.test.ts` desde Servidor verificó en MongoDB en memoria el cálculo después del límite, el conteo sin cálculo, la fecha de importación y el cálculo previo cuando hay filtros u orden. Véase la [prueba](../../../../Servidor/tests/tableDataRequiredParameters.test.ts).
+- [x] Renderizado compartido: la [prueba de tabla](../../tests/dataTable.test.cjs) verifica que una actualización ajena no vuelve a renderizar la tabla cuando las etiquetas booleanas no cambian, y que sí se actualizan cuando cambia su texto.
+- [ ] Medir la carga y capacidad de respuesta del visor autenticado con volúmenes representativos y datos reales; no se ejecutó en esta actualización.
 - [x] Navegación básica del visor: en navegador local se cargó Cuenta, cambiar de página actualizó las filas y cambiar de empresa limpió la tabla. El selector mostró advertencias de React sin impedir el recorrido. Evidencia registrada el 2026-12-01.
 - [x] Caché y paginación de Registros de actividad: las pruebas focalizadas cubren estabilidad durante carga, reutilización de página y exclusión de nombres al cambiar permisos.
 - [x] Revisión estática de columnas: DataTable conserva medidas por clave de tabla, distribuye el ancho por tipo, reserva 96 px para Acciones y mantiene la columna como última acción; la medición del ancho disponible ocurre antes del repintado y las columnas ya no animan sus cambios de ancho.
@@ -17,3 +28,4 @@
 - [ ] Inspeccionar en navegador una carga de datos y confirmar que las filas aparecen con los anchos iniciales ya calculados y no cambian de posición al terminar la medición.
 
 **Ajuste de carga y anchos 2026-12-02:** la revisión estática confirma que la medición del ancho disponible usa el efecto de layout y que se quitó la transición de ancho de las columnas. ESLint enfocado de `DataTable.tsx` pasó. No se ejecutaron pruebas automatizadas ni una inspección visual de este ajuste; el criterio de carga estable sigue pendiente.
+- [x] **Revisión documental:** el requisito separa visor genérico, reglas de tipos de reporte y presentación/exportación; los enlaces locales se comprobaron.

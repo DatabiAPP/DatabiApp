@@ -85,7 +85,7 @@ export default function ReportFilePreviewDialog({
     setFailure(null);
     setActiveSheet(0);
 
-    downloadReportSnapshot(snapshotId, controller.signal)
+    downloadReportSnapshot(snapshotId, controller.signal, 'preview')
       .then(async (blob) => {
         if (cancelled) return;
         if (snapshotFormat === 'pdf') {

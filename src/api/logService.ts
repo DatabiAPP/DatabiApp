@@ -9,6 +9,7 @@ import type {
   LogRestoreMode,
   LogRestorePreview,
   LogRestoreResult,
+  LogViewedRow,
 } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from './apiClient';
 import { buildQueryString } from '@/lib/utils';
@@ -28,6 +29,13 @@ export type ActivityLogListResponse = LogListResponse & {
 export function getLogDetail(companyId: string, id: string, signal?: AbortSignal) {
   return apiFetch<LogDetailResponse>(
     `/logs/${encodeURIComponent(id)}?${buildQueryString({ companyId })}`,
+    { signal }
+  );
+}
+
+export function getViewedRow(companyId: string, id: string, signal?: AbortSignal) {
+  return apiFetch<LogViewedRow>(
+    `/logs/${encodeURIComponent(id)}/viewed-row?${buildQueryString({ companyId })}`,
     { signal }
   );
 }

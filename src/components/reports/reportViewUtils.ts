@@ -43,15 +43,24 @@ export function getRowValue(row: Record<string, unknown>, key: string): unknown 
 }
 
 export function getReportFilterValues(rows: Record<string, unknown>[], key: string): string[] {
-  const values = rows.filter((row) => row.rowType !== 'subtotal' && row.rowType !== 'summary' && row.comparisonType !== 'total')
-    .map((row) => {
-      const metadata = row.filterValues;
-      const source = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
-      return getRowValue({ ...source, ...row }, key);
-    })
-    .filter((value) => value != null && String(value).trim() !== '')
-    .map(String);
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right, 'es'));
+  const values = new Set<string>();
+  const firstKey = key.split('.')[0];
+  for (const row of rows) {
+    if (row.rowType === 'subtotal' || row.rowType === 'summary' || row.comparisonType === 'total') continue;
+    const metadata = row.filterValues;
+    const source = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+      ? metadata as Record<string, unknown>
+      : {};
+    const value = Object.hasOwn(row, key) ? row[key]
+      : Object.hasOwn(source, key) ? source[key]
+        : Object.hasOwn(row, firstKey) ? getRowValue(row, key)
+          : Object.hasOwn(source, firstKey) ? getRowValue(source, key) : undefined;
+    if (value != null) {
+      const text = String(value);
+      if (text.trim()) values.add(text);
+    }
+  }
+  return [...values].sort((left, right) => left.localeCompare(right, 'es'));
 }
 
 function compareValues(
@@ -99,29 +108,32 @@ function compareRows(
   );
 }
 
-function matchesFilter(value: unknown, filter: ReportFilterState, type?: string): boolean {
+function matchesFilter(
+  value: unknown,
+  filter: ReportFilterState,
+  normalizedFilter: string,
+  numericFilter: number,
+  numericColumn: boolean | undefined
+): boolean {
   const empty = value == null || (typeof value === 'string' && !value.trim());
   if (filter.operator === 'isEmpty') return empty;
   if (filter.operator === 'isNotEmpty') return !empty;
   if (!filter.value.trim()) return true;
   const rawValue = String(value ?? '');
-  const normalizedValue = normalizeValue(rawValue);
-  const normalizedFilter = normalizeValue(filter.value);
   const numericValue = Number(value);
-  const numericFilter = Number(filter.value);
   const isNumeric =
     value !== null &&
     value !== undefined &&
     !(typeof value === 'string' && value.trim() === '') &&
     Number.isFinite(numericValue) &&
     Number.isFinite(numericFilter);
-  const numericEquality = type ? isNumericParameterType(type) : typeof value === 'number';
+  const numericEquality = numericColumn ?? typeof value === 'number';
 
   switch (filter.operator) {
     case 'equals':
-      return numericEquality ? isNumeric && numericValue === numericFilter : normalizedValue === normalizedFilter;
+      return numericEquality ? isNumeric && numericValue === numericFilter : normalizeValue(rawValue) === normalizedFilter;
     case 'notEquals':
-      return numericEquality ? !isNumeric || numericValue !== numericFilter : normalizedValue !== normalizedFilter;
+      return numericEquality ? !isNumeric || numericValue !== numericFilter : normalizeValue(rawValue) !== normalizedFilter;
     case 'greaterThan':
       return isNumeric && numericValue > numericFilter;
     case 'greaterThanOrEqual':
@@ -140,13 +152,13 @@ function matchesFilter(value: unknown, filter: ReportFilterState, type?: string)
       );
     }
     case 'contains':
-      return normalizedValue.includes(normalizedFilter);
+      return normalizeValue(rawValue).includes(normalizedFilter);
     case 'notContains':
-      return !normalizedValue.includes(normalizedFilter);
+      return !normalizeValue(rawValue).includes(normalizedFilter);
     case 'startsWith':
-      return normalizedValue.startsWith(normalizedFilter);
+      return normalizeValue(rawValue).startsWith(normalizedFilter);
     case 'endsWith':
-      return normalizedValue.endsWith(normalizedFilter);
+      return normalizeValue(rawValue).endsWith(normalizedFilter);
     case 'caseSensitiveEquals':
       return rawValue === filter.value;
     default:
@@ -194,24 +206,34 @@ export const createReportRowMatcher = (options: ReportRowFilterOptions) => {
       .filter((column) => column.type?.toLowerCase().includes('date'))
       .map((column) => column.key)
   );
+  const filters = options.filters.map((filter) => {
+    const type = columnTypes.get(filter.key);
+    return {
+      filter,
+      normalized: normalizeValue(filter.value),
+      numeric: Number(filter.value),
+      numericColumn: type ? isNumericParameterType(type) : undefined,
+    };
+  });
 
   return (row: Record<string, unknown>) => {
-    const matchesFilters = options.filters.every((filter) =>
-      matchesFilter(getRowValue(row, filter.key), filter, columnTypes.get(filter.key))
+    for (const { filter, normalized, numeric, numericColumn } of filters) {
+      if (!matchesFilter(getRowValue(row, filter.key), filter, normalized, numeric, numericColumn)) {
+        return false;
+      }
+    }
+    return !normalizedSearch || Object.entries(row).some(([key, value]) =>
+      key !== 'rowType' && containsSearchValue(value, normalizedSearch, key, dateColumns)
     );
-    const matchesSearch =
-      !normalizedSearch ||
-      Object.entries(row).some(([key, value]) =>
-        key !== 'rowType' && containsSearchValue(value, normalizedSearch, key, dateColumns)
-      );
-    return matchesFilters && matchesSearch;
   };
 };
 
 export const applyLocalFilters = (
   sourceRows: Record<string, unknown>[],
   options: ReportRowFilterOptions
-): Record<string, unknown>[] => sourceRows.filter(createReportRowMatcher(options));
+): Record<string, unknown>[] => options.filters.length === 0 && !options.search.trim()
+  ? sourceRows
+  : sourceRows.filter(createReportRowMatcher(options));
 
 export function rankReportRows(
   rows: Record<string, unknown>[],

@@ -48,6 +48,7 @@ const { useTableViewer } = require('../src/hooks/useTableViewer');
 const DataTable = require('../src/components/tableViewer/DataTable').default;
 const DataViewer = require('../src/components/tableViewer/DataViewer').default;
 const { DataViewerProvider, useColumnSizing } = require('../src/components/tableViewer/DataViewerContext');
+const { ColumnSizingMenu } = require('../src/components/tableViewer/ColumnSizingMenu');
 const { ReportControls } = require('../src/components/reports/ReportControls');
 const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } = require('../src/components/ui/dropdown-menu');
 const { buildReportColumns } = require('../src/components/reports/reportColumnUtils');
@@ -130,6 +131,40 @@ test('column sizing updates only its consumers without rerendering the screen or
   assert.equal(formattedValues, initialCalls);
 });
 
+test('unrelated viewer renders do not rerender the table when boolean labels have unchanged values', () => {
+  const locale = getLocaleTexts();
+  let availabilityChecks = 0;
+  const stableColumns = [
+    { key: 'name', label: 'Nombre', type: 'string' },
+    { key: 'active', label: 'Activo', type: 'boolean' },
+  ];
+  const data = [{ name: 'Ana', active: true }];
+  const onPageChange = () => {};
+  const onRowDetail = () => {};
+  const isRowDetailAvailable = () => { availabilityChecks += 1; return true; };
+  function Screen() {
+    const [count, setCount] = React.useState(0);
+    const [label, setLabel] = React.useState('Sí');
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setCount(count + 1) }, `Update ${count}`),
+      React.createElement('button', { onClick: () => setLabel('Verdadero') }, 'Change label'),
+      React.createElement(DataViewer, {
+        ...props({ columns: stableColumns, data, onRowDetail, isRowDetailAvailable,
+          boolLabels: { true: label, false: 'No' } }),
+        pagination: { currentPage: 1, totalPages: 1, onPageChange,
+          ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+          nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage },
+      }));
+  }
+  const view = render(React.createElement(Screen));
+  const initialChecks = availabilityChecks;
+  fireEvent.click(view.getByRole('button', { name: 'Update 0' }));
+  assert.equal(availabilityChecks, initialChecks);
+  assert.ok(view.getByText('Ana'));
+  fireEvent.click(view.getByRole('button', { name: 'Change label' }));
+  assert.ok(view.getByText('Verdadero'));
+});
+
 test('a nested viewer can start with unfitted columns independently of its parent', () => {
   const locale = getLocaleTexts();
   function SizingControl({ label }) {
@@ -173,6 +208,25 @@ for (const indicatorPosition of [undefined, 'right']) {
     assert.equal(item.hasAttribute('indicatorPosition'), false);
   });
 }
+
+test('shared column controls keep their menu and focus when toggled', () => {
+  const labels = getLocaleTexts().common;
+  const view = render(React.createElement(DataViewerProvider, null,
+    React.createElement(DropdownMenu, { defaultOpen: true, modal: false },
+      React.createElement(DropdownMenuTrigger, null, labels.viewerMenu),
+      React.createElement(DropdownMenuContent, null,
+        React.createElement(ColumnSizingMenu, { labels, showLabel: false, showActionColumnControl: true })))));
+  const sizing = view.getByRole('menuitem', { name: labels.columnSizing.release });
+  act(() => sizing.focus());
+  fireEvent.click(sizing);
+  assert.equal(view.getByRole('menuitem', { name: labels.columnSizing.fit }), sizing);
+  assert.equal(document.activeElement, sizing);
+  const pin = view.getByRole('menuitem', { name: labels.stickyActionColumn.release });
+  act(() => pin.focus());
+  fireEvent.click(pin);
+  assert.equal(view.getByRole('menuitem', { name: labels.stickyActionColumn.pin }), pin);
+  assert.equal(document.activeElement, pin);
+});
 
 test('controls show the report heading only when a report is selected', () => {
   const labels = getLocaleTexts().pages.clientReports;
@@ -475,15 +529,14 @@ test('measures the table after an initial loading state', () => {
   assert.ok(view.container.querySelector('[data-slot="action-column-separator"]'));
 });
 
-test('only columns animate widths so the table follows their layout without a competing transition', () => {
+test('column width changes do not animate', () => {
   const view = render(React.createElement(DataTable, props()));
   const table = view.getByRole('table');
   assert.equal(table.style.width, '1px');
   assert.equal(table.classList.contains('transition-[width]'), false);
   assert.ok(table.classList.contains('min-w-full'));
   for (const column of view.container.querySelectorAll('col')) {
-    assert.ok(column.classList.contains('transition-[width]'));
-    assert.ok(column.classList.contains('motion-reduce:transition-none'));
+    assert.equal(column.classList.contains('transition-[width]'), false);
   }
 });
 

@@ -93,6 +93,7 @@ export default function ReportComparisonTable({
                   style={{ ...getStickyStyle(column), backgroundColor: 'var(--card)' }}
                 >
                   {toSentenceCase(column.label)}
+                  {column.headerAdornment && <span className="print:hidden"> {column.headerAdornment}</span>}
                 </th>
               ))}
             </tr>

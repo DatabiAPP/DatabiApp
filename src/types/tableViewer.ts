@@ -43,6 +43,7 @@ export interface TableColumn {
   label: string;
   logicalExpression?: string;
   description?: string;
+  headerAdornment?: string;
   type?: string;
   populationMethod?: VirtualPopulationMethod;
   /** Cómo se escribe el valor al exportar (Excel, PDF): con símbolo de moneda, número o porcentaje. */

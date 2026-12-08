@@ -1,54 +1,50 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ScrollText } from 'lucide-react';
-import type { LogRetentionSettings } from '@ikxvxn/databi-sharedtypes';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/ui/loading-state';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
+import { useScopedQuery } from '@/hooks/useScopedQuery';
 import { getLocaleTexts } from '@/i18n';
 import { getLogRetention, updateLogRetention } from '@/api/logService';
 
 type RetentionDraft = { detailDays: number; eventMonths: number };
 
 export default function LogRetentionPage() {
+  const permissions = useCompanyPermissions();
+  const key = JSON.stringify([
+    permissions.userId, permissions.companyId, permissions.status,
+    permissions.hasPermission('log', 'read_retention'),
+    permissions.hasPermission('log', 'configure_retention'),
+  ]);
+  return <LogRetentionContent key={key} permissions={permissions} />;
+}
+
+function LogRetentionContent({ permissions }: { permissions: ReturnType<typeof useCompanyPermissions> }) {
   const locale = getLocaleTexts();
   const text = locale.pages.logRetention;
-  const { companyId, status: permissionStatus, hasPermission } = useCompanyPermissions();
+  const { companyId, userId, status: permissionStatus, hasPermission } = permissions;
   const canRead = hasPermission('log', 'read_retention');
   const canConfigure = hasPermission('log', 'configure_retention');
-  const [settingsState, setSettingsState] = useState<{ key: string; settings: LogRetentionSettings } | null>(null);
-  const [draft, setDraft] = useState<RetentionDraft | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const key = companyId && canRead && permissionStatus === 'ready' ? JSON.stringify([userId, companyId]) : '';
+  const load = useCallback(async (signal: AbortSignal) => {
+    if (!companyId) throw new Error('Retention query requires a company');
+    return getLogRetention(companyId, signal);
+  }, [companyId]);
+  const query = useScopedQuery({ key, scope: key, load });
+  const settings = query.data;
+  const [draftState, setDraftState] = useState<{ key: string; value: RetentionDraft } | null>(null);
+  const draftKey = JSON.stringify([key, settings?.revision]);
+  const draft = draftState?.key === draftKey ? draftState.value : settings;
+  const setDraft = (value: RetentionDraft) => setDraftState({ key: draftKey, value });
   const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingReduction, setPendingReduction] = useState<{ detail: boolean; events: boolean } | null>(null);
-  const key = companyId && canRead ? companyId : '';
-  const settings = settingsState?.key === key ? settingsState.settings : null;
-
-  useEffect(() => {
-    if (!companyId || permissionStatus !== 'ready' || !canRead) {
-      setSettingsState(null);
-      setDraft(null);
-      return;
-    }
-    const controller = new AbortController();
-    setLoadError(false);
-    getLogRetention(companyId, controller.signal)
-      .then(result => {
-        if (controller.signal.aborted) return;
-        setSettingsState({ key: companyId, settings: result });
-        setDraft({ detailDays: result.detailDays, eventMonths: result.eventMonths });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoadError(true);
-      });
-    return () => controller.abort();
-  }, [canRead, companyId, permissionStatus]);
 
   const persist = async () => {
     if (!companyId || !settings || !draft || !canConfigure) return false;
@@ -62,8 +58,8 @@ export default function LogRetentionPage() {
         eventMonths: draft.eventMonths,
         expectedRevision: settings.revision,
       });
-      setSettingsState({ key: companyId, settings: updated });
-      setDraft({ detailDays: updated.detailDays, eventMonths: updated.eventMonths });
+      query.setData(updated);
+      setDraftState(null);
       setPendingReduction(null);
       setSaved(true);
       return true;
@@ -102,7 +98,7 @@ export default function LogRetentionPage() {
       {permissionStatus === 'error' ? <p role="alert" className="text-sm text-destructive">{text.loadError}</p> : null}
       {permissionStatus === 'ready' && !companyId ? <p role="alert" className="text-sm text-destructive">{text.companyRequired}</p> : null}
       {permissionStatus === 'ready' && companyId && !canRead ? <p role="alert" className="text-sm text-destructive">{text.accessDenied}</p> : null}
-      {loadError && permissionStatus !== 'error' ? <p role="alert" className="text-sm text-destructive">{text.loadError}</p> : null}
+      {query.status === 'error' && permissionStatus !== 'error' ? <p role="alert" className="text-sm text-destructive">{text.loadError}</p> : null}
       {settings && draft ? (
         <form className="max-w-2xl space-y-5 rounded-md border p-4" onSubmit={event => { event.preventDefault(); void save(); }}>
           <p className="text-sm text-muted-foreground">{text.defaults}</p>
@@ -117,7 +113,7 @@ export default function LogRetentionPage() {
                 required
                 value={draft.detailDays}
                 disabled={!canConfigure}
-                onChange={event => setDraft(current => current ? { ...current, detailDays: Number(event.target.value) } : current)}
+                onChange={event => setDraft({ ...draft, detailDays: Number(event.target.value) })}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
               />
               <p className="text-xs text-muted-foreground">1–365</p>
@@ -132,7 +128,7 @@ export default function LogRetentionPage() {
                 required
                 value={draft.eventMonths}
                 disabled={!canConfigure}
-                onChange={event => setDraft(current => current ? { ...current, eventMonths: Number(event.target.value) } : current)}
+                onChange={event => setDraft({ ...draft, eventMonths: Number(event.target.value) })}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
               />
               <p className="text-xs text-muted-foreground">1–24</p>

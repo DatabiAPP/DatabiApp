@@ -9,3 +9,4 @@
 3. Reuse the existing [view-preference service](../../src/api/viewPreferenceService.ts) with `viewType: 'report'` for visible-column preferences.
 4. Add the Sales customer criterion and the Pareto Top N option to the report request and template state.
 5. Release after the matching SharedTypes contract and Server catalog are available.
+6. [x] Keep this package limited to translating the server-published type into sections and controls; do not duplicate formulas or independent catalog rules.

@@ -6,6 +6,12 @@
 
 El visor presenta tablas de la fuente elegida para la empresa activa y permite configurar parámetros virtuales a través del Servidor. No define permisos, endpoints ni un catálogo propio de campos físicos. Trazabilidad: ERS §3.5–3.6. Para Customer e Items, consultar el [inventario del Servidor](../../../../Servidor/docs/2026-11-28-Clientes-y-articulos/requerimientos.md#inventario-vigente) y el [contrato de campos y alias de SharedTypes](../../../../DATABI-SharedTypes/docs/2026-11-28-Contratos-de-QuickBooks/requerimientos.md).
 
+### Frontera de responsabilidad
+
+- Este paquete gobierna componentes y comportamiento genéricos de tablas: caché, paginación, medición, fijación de columnas, acciones y parámetros virtuales.
+- Las columnas disponibles, filtros permitidos y datos calculados de un reporte siguen al [catálogo de tipos](../2026-11-29-Tipos-de-reportes/requerimientos.md) y al [servidor](../../../../Servidor/docs/2026-11-28-Reportes/requerimientos.md).
+- El layout específico de filtros de Reportes puede conservarse en [Reportes del cliente](../2026-11-28-Reportes/requerimientos.md), sin convertir el visor genérico en propietario de reglas de negocio.
+
 ### Consulta, estado y caché
 
 El visor no se monta hasta confirmar `data_viewer:read` para la empresa activa. El permiso de lectura de reportes no da acceso al visor.
@@ -27,6 +33,14 @@ Los filtros pertenecen a cada consumidor y se presentan antes del visor. Todo fi
 Para ocultar columnas y ajustar su espacio, reutilizar [ColumnVisibilityModal](../../src/components/columnVisibility/ColumnVisibilityModal.tsx), [ColumnSizingMenu](../../src/components/tableViewer/ColumnSizingMenu.tsx) y [DataViewerProvider](../../src/components/tableViewer/DataViewerContext.tsx). Mantener al menos una columna visible, preservar el orden y significado de las columnas y permitir el desplazamiento cuando no caben.
 
 Los visores en modales comienzan con el ajuste automático de columnas desactivado y mantienen su configuración independiente del visor de la página.
+
+### Menús del visor
+
+En **Más acciones**, las opciones de visor y los submenús llevan iconos adecuados. Cuando un grupo semántico supera tres opciones, agrupar las relacionadas en submenús. Los visores de datos y actividad mantienen directamente sus tres acciones de columnas.
+
+El visor de reportes separa **Formato** de **Columnas y filas**. El primero agrupa formato de cifras y escala; el segundo reúne ajuste de columnas, totales y vista resumida cuando están disponibles. Las opciones de totales CRC y USD comparten el mismo icono de moneda. Las selecciones de formato, escala y totales muestran su indicador a la derecha.
+
+Al seleccionar ajustes de columnas, formato, escala o totales, el menú y el foco permanecen; las acciones que abren diálogos cierran el menú. El guardado de formato y escala no bloquea visualmente las opciones y admite cambios sucesivos; su alcance, persistencia y manejo de errores se detallan en [Reportes](../2026-11-28-Reportes/requerimientos.md#formato-y-escala-del-visor).
 
 ### Ancho y acciones de fila
 

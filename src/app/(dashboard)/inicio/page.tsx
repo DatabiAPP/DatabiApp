@@ -305,7 +305,8 @@ function DataViewerPageContent({
     (row: Record<string, unknown>) => {
       const rowKey = viewerResult.keyField ? row[viewerResult.keyField] : undefined;
       if (selectedDbId && selectedTableName && rowKey !== undefined && rowKey !== null) {
-        void recordTableRowRead(selectedDbId, selectedTableName, String(rowKey)).catch(() => undefined);
+        void recordTableRowRead(selectedDbId, selectedTableName, String(rowKey))
+          .catch(() => toast.error(pageTexts.rowReadTrackingError));
       }
       setDetailRow(row);
       setDetailModalOpen(true);
@@ -334,7 +335,14 @@ function DataViewerPageContent({
               .map((k) => ({ key: k, label: k, type: 'string' }));
       setDetailColumns(allCols);
     },
-    [selectedDb, selectedDbId, selectedTableName, viewerResult.columns, viewerResult.keyField]
+    [
+      pageTexts.rowReadTrackingError,
+      selectedDb,
+      selectedDbId,
+      selectedTableName,
+      viewerResult.columns,
+      viewerResult.keyField,
+    ]
   );
 
   // Clave única de la fila en detalle (según campo isKey del schema de la tabla)

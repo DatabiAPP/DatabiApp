@@ -1,6 +1,6 @@
 import { VIEW_PREFERENCES_PATH } from '@/config/api';
 import { apiFetch } from './apiClient';
-import type { ReportNumberFormat } from '@/components/reports/reportNumberFormat';
+import type { ReportAmountScale, ReportNumberFormat } from '@/components/reports/reportNumberFormat';
 
 export type ViewPreferenceType = 'table' | 'report';
 
@@ -8,7 +8,9 @@ export interface ViewPreference {
   viewType: ViewPreferenceType;
   viewKey: string;
   hiddenColumnKeys: string[];
+  hasColumnVisibilityPreference: boolean;
   numberFormat?: ReportNumberFormat;
+  amountScale?: ReportAmountScale;
   updatedAt?: string;
 }
 
@@ -32,7 +34,7 @@ async function updateViewPreference(
   viewType: ViewPreferenceType,
   externalDbId: string,
   viewKey: string,
-  update: { hiddenColumnKeys: string[] } | { numberFormat: ReportNumberFormat }
+  update: { hiddenColumnKeys: string[] } | { numberFormat: ReportNumberFormat } | { amountScale: ReportAmountScale }
 ) {
   return apiFetch<ViewPreference>(getPreferencePath(viewType, externalDbId, viewKey), {
     method: 'PUT',
@@ -56,6 +58,10 @@ export function saveReportNumberFormat(
   numberFormat: ReportNumberFormat
 ) {
   return updateViewPreference('report', externalDbId, viewKey, { numberFormat });
+}
+
+export function saveReportAmountScale(externalDbId: string, viewKey: string, amountScale: ReportAmountScale) {
+  return updateViewPreference('report', externalDbId, viewKey, { amountScale });
 }
 
 export async function resetViewPreference(

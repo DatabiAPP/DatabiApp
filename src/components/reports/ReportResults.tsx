@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { AlertCircle, Clipboard, FileText, SearchX } from 'lucide-react';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { TableState } from '@/components/tableState';
@@ -76,7 +76,7 @@ function getStateContent({
   return null;
 }
 
-export default function ReportResults({
+function ReportResults({
   error,
   selected,
   hasDateError,
@@ -157,3 +157,5 @@ export default function ReportResults({
     </>
   );
 }
+
+export default memo(ReportResults);

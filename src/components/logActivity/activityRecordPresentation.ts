@@ -1,7 +1,9 @@
 import { Building2, Database, FileText, NotepadText, ScrollText, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { AuthorizationAction, AuthorizationResource, LogCategory, LogChange } from '@ikxvxn/databi-sharedtypes';
+import type { AuthorizationAction, AuthorizationResource, LogCategory, LogChange, LogEntityReference, LogListItem, LogResourceContext } from '@ikxvxn/databi-sharedtypes';
 import {
+  LOG_ACTION_CODES,
+  LOG_CATEGORIES,
   AutomaticSyncModeEnum,
   DataSourceStatusEnum,
   SyncModeEnum,
@@ -11,6 +13,141 @@ import {
   VirtualSyncMethodEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import type { getLocaleTexts } from '@/i18n';
+import { getParameterPresentation } from '@/i18n/sourceAliases';
+
+type ActivityLocale = ReturnType<typeof getLocaleTexts>;
+
+const MUTATION_CATEGORIES = new Set<LogCategory>(['parameters', 'data_sources', 'companies', 'users', 'roles']);
+
+function getActionCategory(actionCode: string): LogCategory | undefined {
+  if (actionCode.startsWith('virtual_parameter.')) return 'parameters';
+  if (actionCode.startsWith('data_source.')) return 'data_sources';
+  if (actionCode.startsWith('company.')) return 'companies';
+  if (actionCode.startsWith('managed_user.') || actionCode.startsWith('company_membership.') || actionCode.startsWith('auth.')) return 'users';
+  if (actionCode.startsWith('authorization.policy.')) return 'roles';
+  if (actionCode.startsWith('report.query.') || actionCode.startsWith('report.export.') ||
+    actionCode === 'report_snapshot.previewed' || actionCode === 'report_snapshot.downloaded' ||
+    actionCode === 'data_record.detail_viewed') return 'advanced_activity';
+  if (actionCode.startsWith('report.') || actionCode.startsWith('report_template.') || actionCode.startsWith('report_snapshot.')) return 'reports';
+  if (actionCode.startsWith('data_record.')) return 'data';
+  if (actionCode.startsWith('logs.retention.')) return 'activity_records';
+  return undefined;
+}
+
+function getActionOperation(category: LogCategory, actionCode: string) {
+  if (category === 'advanced_activity') {
+    if (actionCode === 'report.query.executed') return 'query';
+    if (actionCode === 'data_record.detail_viewed') return 'detail';
+    if (actionCode.startsWith('report.export.')) return 'export';
+    if (actionCode === 'report_snapshot.previewed') return 'preview';
+    if (actionCode === 'report_snapshot.downloaded') return 'download';
+  }
+  if (category === 'reports') {
+    if (actionCode.startsWith('report_template.created')) return 'create';
+    if (actionCode.startsWith('report_template.updated')) return 'update';
+    if (actionCode.startsWith('report_template.deleted') || actionCode.startsWith('report_snapshot.deleted')) return 'delete';
+    if (actionCode.startsWith('report.export.')) return 'export';
+    if (actionCode.startsWith('report_snapshot.created') || actionCode.startsWith('report_snapshot.completed')) return 'save';
+    if (actionCode.startsWith('report_snapshot.downloaded')) return 'download';
+  }
+  if (category === 'data') {
+    if (actionCode === 'data_record.read') return 'query';
+    if (actionCode === 'data_record.updated') return 'update';
+    if (actionCode === 'data_record.exported') return 'export';
+    if (actionCode === 'data_record.imported') return 'load';
+  }
+  if (category === 'activity_records' && actionCode === 'logs.retention.updated') return 'update';
+  if (category === 'roles' && actionCode === 'authorization.policy.updated') return 'update';
+  if (category === 'data_sources' && actionCode.startsWith('data_source.sync.')) return 'update';
+  if (MUTATION_CATEGORIES.has(category)) {
+    if (actionCode.endsWith('.created')) return 'create';
+    if (actionCode.endsWith('.updated') || actionCode.endsWith('.upserted') || actionCode.endsWith('.values_imported')) return 'update';
+    if (actionCode.endsWith('.deleted')) return 'delete';
+  }
+  return undefined;
+}
+
+export function formatActivityAction(category: LogCategory, code: string, text: ActivityLocale['pages']['activityRecords']) {
+  const operation = getActionOperation(category, code);
+  return operation ? text.actionLabels[operation] : (text.actionCodes as Record<string, string>)[code] ?? text.unknown;
+}
+
+export function buildActivitySearchQuery(value: string, text: ActivityLocale['pages']['activityRecords']) {
+  const term = value.trim();
+  const normalize = (label: string) => label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-CR');
+  const normalized = normalize(term);
+  if (normalized.length < 3) return term;
+  const aliases = new Set<string>();
+  const addMatch = (key: string, label: string) => {
+    if (normalize(label).includes(normalized)) aliases.add(key);
+  };
+  for (const category of LOG_CATEGORIES) addMatch(category, text.categories[category]);
+  for (const code of LOG_ACTION_CODES) {
+    const category = getActionCategory(code);
+    if (!category) continue;
+    const operation = getActionOperation(category, code);
+    addMatch(operation ? code.split('.').at(-1) ?? code : code, formatActivityAction(category, code, text));
+  }
+  for (const [key, label] of [...Object.entries(text.results), ...Object.entries(text.fieldLabels)]) addMatch(key, label);
+  const query = [term, ...aliases].join(' ');
+  return query.length <= 200 ? query : term;
+}
+
+export function formatActivityActor(actor: LogListItem['actor'] | undefined, text: ActivityLocale['pages']['activityRecords']) {
+  return actor?.type === 'system' ? text.system : actor?.name?.trim() || text.unknown;
+}
+
+export function getActivityResource(
+  category: LogCategory,
+  reference: LogEntityReference | undefined,
+  context: LogResourceContext | undefined,
+  sourceKey: string | number | undefined,
+  locale: ActivityLocale
+) {
+  const text = locale.pages.activityRecords;
+  const entityTypes: Record<string, string> = text.entityTypes;
+  const isParameter = ['virtual_parameter', 'virtual_parameter_value'].includes(reference?.type ?? '');
+  const name = reference?.label && !reference.isGenericLabel ? reference.label : undefined;
+  const parameterName = name && isParameter && context?.table
+    ? getParameterPresentation(sourceKey, context.table, name).name : name;
+  const entityLabel = reference?.type
+    ? entityTypes[reference.type] ?? locale.pages.authorizationAdmin.resources[reference.type as keyof typeof locale.pages.authorizationAdmin.resources] ?? text.unknown
+    : text.unknown;
+  const report = reference?.type === 'report_template' ? undefined : context?.report;
+  return {
+    label: category === 'data' ? text.dataElement : parameterName ?? entityLabel,
+    table: context?.table && isParameter ? getParameterPresentation(sourceKey, context.table, '').table : context?.table,
+    dataSource: context?.dataSource?.label,
+    report: report?.label && !report.isGenericLabel ? report.label : report ? entityTypes.report : undefined,
+  };
+}
+
+export function displayActivityValue(value: unknown, unknownLabel: string) {
+  if (value === null) return '-';
+  return typeof value === 'string' ? value : JSON.stringify(value) ?? unknownLabel;
+}
+
+export function getViewedFields(
+  value: unknown,
+  label: string,
+  labels: Record<string, string>,
+  localize: (value: unknown, field: string) => unknown,
+  field = ''
+): Array<{ label: string; value: string }> {
+  if (Array.isArray(value)) {
+    if (value.every(item => item === null || typeof item !== 'object')) {
+      return [{ label, value: value.map(item => displayActivityValue(localize(item, field), '-')).join(', ') || '-' }];
+    }
+    return value.flatMap((item, index) => getViewedFields(item, `${label} · ${index + 1}`, labels, localize, field));
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value);
+    return entries.length ? entries.flatMap(([key, item]) =>
+      getViewedFields(item, label ? `${label} · ${labels[key] ?? key}` : labels[key] ?? key, labels, localize, key)
+    ) : [{ label, value: '-' }];
+  }
+  return [{ label, value: displayActivityValue(localize(value, field), '-') }];
+}
 
 export type ActivityChangeOptionLabels = Readonly<
   Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>
@@ -88,6 +225,21 @@ export function createActivityChangeOptionLabels(
         failed: syncRunMessages.syncRunStatusFailed,
       },
     },
+    report: {
+      currency: { ALL: locale.pages.clientReports.allCurrencies },
+      datePreset: locale.pages.clientReports.datePresets,
+      sortDirection: {
+        asc: locale.common.ariaLabels.sortAscending,
+        desc: locale.common.ariaLabels.sortDescending,
+      },
+      direction: {
+        asc: locale.common.ariaLabels.sortAscending,
+        desc: locale.common.ariaLabels.sortDescending,
+      },
+      operator: locale.pages.clientReports.filterOperators,
+      pivotAggregation: locale.pages.clientReports.pivotAggregations,
+      pivotRowMode: locale.pages.clientReports.pivotRowModes,
+    },
   };
 }
 
@@ -142,6 +294,7 @@ const CATEGORY_ICONS: Record<LogCategory, LucideIcon> = {
   roles: ShieldCheck,
   reports: NotepadText,
   data: FileText,
+  advanced_activity: ScrollText,
   activity_records: ScrollText,
 };
 

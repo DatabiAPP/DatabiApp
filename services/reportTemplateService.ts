@@ -13,7 +13,7 @@ import { escapeRegex } from '../utils/regexUtils.js';
 import { getReportStrategy } from '../reports/reportRegistry.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
 import { getReportTexts } from '@ikxvxn/databi-sharedtypes';
-import type { ReportNumberFormat } from '../reports/reportNumberFormat.js';
+import type { ReportAmountScale, ReportNumberFormat } from '../reports/reportNumberFormat.js';
 import type {
   CreateReportSnapshotPayload,
   LogChange,
@@ -23,7 +23,7 @@ import type {
 } from '@ikxvxn/databi-sharedtypes';
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
 import type { CompanyLogInput } from './logService.js';
-import { withCompanyLogAfterCommit } from './logService.js';
+import { recordCommittedCompanyLog, withCompanyLogAfterCommit } from './logService.js';
 
 type TemplateInput = Partial<CreateReportTemplatePayload>;
 
@@ -281,12 +281,66 @@ function snapshotLog(snapshot: IReportSnapshot, action: string, actorId?: string
   };
 }
 
+export function snapshotAccessLog(
+  snapshot: IReportSnapshot,
+  action: 'previewed' | 'downloaded',
+  actorId: string,
+  correlationId?: string
+): CompanyLogInput {
+  return {
+    companyId: String(snapshot.companyId),
+    category: 'advanced_activity',
+    actionCode: `report_snapshot.${action}`,
+    result: 'success',
+    actor: { type: 'user', id: actorId },
+    entity: {
+      type: 'report_snapshot',
+      id: String(snapshot._id),
+      label: snapshot.reportName ?? snapshot.reportKey,
+    },
+    context: {
+      dataSource: { type: 'data_source', id: String(snapshot.externalDbId) },
+      report: { type: 'report', id: snapshot.reportKey },
+    },
+    changes: [
+      { id: 'filters', field: 'filters', after: snapshot.filters },
+      { id: 'visibleColumns', field: 'visibleColumns', after: snapshot.visibleColumns },
+    ],
+    correlationId,
+  };
+}
+
+function snapshotExportLog(snapshot: IReportSnapshot): CompanyLogInput {
+  const result = snapshot.status === 'failed' ? 'failure' : 'success';
+  return {
+    companyId: String(snapshot.companyId),
+    category: 'advanced_activity',
+    actionCode: result === 'success' ? 'report.export.completed' : 'report.export.failed',
+    result,
+    actor: { type: 'user', id: String(snapshot.requestedBy) },
+    entity: {
+      type: 'report',
+      id: snapshot.reportKey,
+      label: snapshot.reportName ?? snapshot.reportKey,
+    },
+    context: {
+      dataSource: { type: 'data_source', id: String(snapshot.externalDbId) },
+      report: { type: 'report', id: snapshot.reportKey },
+    },
+    changes: [
+      { id: 'filters', field: 'filters', after: snapshot.filters },
+      { id: 'visibleColumns', field: 'visibleColumns', after: snapshot.visibleColumns },
+    ],
+  };
+}
+
 export async function createSnapshot(
   input: Omit<CreateReportSnapshotPayload, 'format' | 'rows' | 'columns' | 'sections'> & {
     exportRows?: ReportSnapshotExportSection['rows'];
     exportColumns?: ReportSnapshotExportSection['columns'];
     exportSections?: ReportSnapshotExportSection[];
     numberFormat?: ReportNumberFormat;
+    amountScale?: ReportAmountScale;
   },
   format: ReportTemplateSnapshotFormat,
   actorId: string,
@@ -351,6 +405,7 @@ export async function createSnapshot(
         exportColumns: input.exportSections !== undefined ? undefined : input.exportColumns,
         exportSections: input.exportSections,
         numberFormat: input.numberFormat,
+        amountScale: input.amountScale,
         format,
         status: 'pending',
       }], { session });
@@ -418,7 +473,8 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
       lang,
       exportColumns,
       exportSections,
-      snapshot.numberFormat
+      snapshot.numberFormat,
+      snapshot.amountScale
     );
     const pathname = `report-snapshots/${snapshot.companyId}/${snapshot.id}/${file.fileName}`;
     const blob = await put(pathname, file.body, {
@@ -444,10 +500,12 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
   snapshot.exportRows = undefined;
   snapshot.exportColumns = undefined;
   snapshot.exportSections = undefined;
-  return withCompanyLogAfterCommit(
+  const savedSnapshot = await withCompanyLogAfterCommit(
     snapshotLog(snapshot, snapshot.status, String(snapshot.requestedBy)),
     session => snapshot.save({ session })
   );
+  recordCommittedCompanyLog(snapshotExportLog(savedSnapshot));
+  return savedSnapshot;
 }
 
 export function snapshotResponse(

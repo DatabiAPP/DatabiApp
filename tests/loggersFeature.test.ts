@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import ExcelJS from 'exceljs';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
-import { DataSourceStatusEnum, type AuthSession } from '@ikxvxn/databi-sharedtypes';
+import { DataSourceStatusEnum, getReportTexts, type AuthSession } from '@ikxvxn/databi-sharedtypes';
 
 process.env.SESSION_SECRET ??= 'log-feature-test-session-secret-32-bytes';
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
@@ -33,7 +33,7 @@ const {
 } = await import('../services/logService.js');
 const { runLogRetention } = await import('../services/logRetentionService.js');
 const { decryptLogName } = await import('../utils/encryptationUtils.js');
-const { confirmLogRestore, getLogChanges, getLogDetail, getLogPage, updateLogRetention } = await import(
+const { confirmLogRestore, getLogChanges, getLogDetail, getLogPage, getLogViewedRow, updateLogRetention } = await import(
   '../services/logQueryService.js'
 );
 const { companyAuthorizationFacade } = await import('../services/companyAuthorizationFacade.js');
@@ -461,6 +461,7 @@ test('events without an explicit resource receive a translated resource tag in l
   assert.equal(detail.changeRows?.[0]?.changes[0]?.entity?.label, 'Parámetro');
   const pagedChanges = await getLogChanges({
     companyId: String(company._id), id: eventId, page: 1, pageSize: 1,
+    canReadChanges: true,
   });
   assert.equal(pagedChanges.items[0]?.entity?.type, 'virtual_parameter');
   assert.equal(pagedChanges.items[0]?.entity?.label, 'Parámetro');
@@ -1045,7 +1046,7 @@ test('a multi-parameter Excel import writes one tenant event with actual deltas'
     assert.equal(detail.changes, undefined, 'bulk events expose grouped rows, not a flat delta list');
     const secondRowPage = await getLogChanges({
       companyId: String(company._id), id: String(importEvents[0].eventId), page: 2,
-      pageSize: 1, canReadResourceNames: true,
+      pageSize: 1, canReadChanges: true, canReadResourceNames: true,
     });
     assert.equal(secondRowPage.total, 2);
     assert.equal(secondRowPage.items.length, 1);
@@ -1379,26 +1380,248 @@ test('template mutations and saved export lifecycle publish events without stori
   );
 });
 
-test('report file exports record successful and failed outcomes with their source context', async () => {
-  const { reportExportLog } = await import('../controllers/reportController.js');
+test('report queries and file exports record outcomes with report labels and source context', async () => {
+  const { reportExportLog, reportQueryLog } = await import('../controllers/reportController.js');
   const input = {
     companyId: String(company._id),
     actorId: String(actor._id),
     reportKey: 'invoices',
     externalDbId: String(externalDb._id),
+    filters: { customer: 'Sensitive Customer' },
+    visibleColumns: ['customer', 'amount'],
     requestId: 'report-export-audit-test',
   };
   const failed = reportExportLog({ ...input, result: 'failure' });
   const succeeded = reportExportLog({ ...input, result: 'success' });
+  const query = reportQueryLog({ ...input, result: 'success' });
 
   assert.deepEqual(
     [failed.category, failed.actionCode, failed.result, failed.context?.dataSource?.id],
-    ['reports', 'report.export.failed', 'failure', input.externalDbId]
+    ['advanced_activity', 'report.export.failed', 'failure', input.externalDbId]
   );
   assert.deepEqual(
     [succeeded.category, succeeded.actionCode, succeeded.result, succeeded.entity?.id],
-    ['reports', 'report.export.completed', 'success', input.reportKey]
+    ['advanced_activity', 'report.export.completed', 'success', input.reportKey]
   );
+  const reportName = getReportTexts().reportAliases.invoices?.name ?? input.reportKey;
+  assert.equal(succeeded.entity?.label, reportName);
+  assert.equal(succeeded.context?.report?.label, reportName);
+  assert.deepEqual(succeeded.changes?.map(change => change.field), ['filters', 'visibleColumns']);
+  assert.equal(query.actionCode, 'report.query.executed');
+  assert.equal(query.entity?.label, reportName);
+  assert.equal(query.context?.report?.label, reportName);
+});
+
+test('advanced activity encrypts sensitive report filters and exposes them only with its permission', async () => {
+  const { reportQueryLog } = await import('../controllers/reportController.js');
+  const eventId = 'advanced-report-query-sensitive';
+  const filters = {
+    customerName: 'Sensitive Customer Name',
+    password: 'password-sentinel',
+    apiToken: 'token-sentinel',
+  };
+  await recordCompanyLog({
+    ...reportQueryLog({
+      companyId: String(company._id),
+      actorId: String(actor._id),
+      reportKey: 'invoices',
+      externalDbId: String(externalDb._id),
+      filters,
+      result: 'success',
+    }),
+    eventId,
+    entity: { type: 'report', id: 'invoices', label: 'Sensitive Invoice Report' },
+  });
+
+  {
+    const companyId = String(company._id);
+    await Company.updateOne({ _id: company._id }, { $set: { dataDbName: defaultTenantDbName(companyId) } });
+    const source = await ExternalDb.create({
+      name: 'Viewed row source',
+      companyId: company._id,
+      endpointUrl: 'https://example.test/row',
+      tables: [{
+        name: 'ViewedCustomers',
+        params: [
+          { name: 'Id', type: 'string', isKey: true },
+          { name: 'Name', type: 'string' },
+          { name: 'password', type: 'string' },
+          { name: 'apiToken', type: 'string' },
+          { name: 'privateValue', alias: 'Contraseña', type: 'string' },
+          { name: 'Details', type: 'object' },
+        ],
+      }, {
+        name: 'ViewedNumericCustomers',
+        params: [
+          { name: 'Id', type: 'number', isKey: true },
+          { name: 'Name', type: 'string' },
+        ],
+      }],
+    });
+    const sourceId = String(source._id);
+    const collection = tenantConnection.db!.collection(
+      DynamicModelRegistry.getInstance().getCollectionName('ViewedCustomers', sourceId)
+    );
+    await collection.insertOne({
+      Id: 'row-secret-id',
+      Name: 'Current customer',
+      password: 'password-sentinel',
+      apiToken: 'token-sentinel',
+      privateValue: 'alias-password',
+      Details: { note: 'Business information', nested: [{ contraseña: 'nested-password', token: 'nested-token', value: 'Visible' }] },
+    });
+    const { getDataRecordReadTarget } = await import('../services/tableDataService.js');
+    const readTarget = await getDataRecordReadTarget(sourceId, 'ViewedCustomers', 'row-secret-id');
+    assert.deepEqual(readTarget.entity, { type: 'data_record', id: 'row-secret-id' });
+    await recordCompanyLog({
+      eventId: 'viewed-row-reconstruction',
+      companyId,
+      category: 'advanced_activity',
+      actionCode: 'data_record.detail_viewed',
+      result: 'success',
+      actor: { type: 'user', id: String(actor._id) },
+      entity: readTarget.entity,
+      rowTable: 'ViewedCustomers',
+      context: readTarget.context,
+    });
+    const stored = await tenantModels.LogEvent.findOne({ eventId: 'viewed-row-reconstruction' }).lean();
+    assert.equal(JSON.stringify(stored).includes('row-secret-id'), false);
+    assert.equal(JSON.stringify(stored).includes('Current customer'), false);
+    assert.equal(stored?.entity?.label, undefined);
+    const page = await getLogPage({ companyId, categories: ['advanced_activity'], canReadAdvancedActivity: true });
+    const viewedItem = page.items.find(item => item.id === 'viewed-row-reconstruction');
+    assert.equal(viewedItem?.hasDetails, true);
+    assert.equal(viewedItem?.entity?.id, undefined);
+    await assert.rejects(getLogViewedRow({ companyId, id: 'viewed-row-reconstruction', canReadAdvancedActivity: false }),
+      (error: { status?: number }) => error.status === 403);
+    const result = await getLogViewedRow({ companyId, id: 'viewed-row-reconstruction', canReadAdvancedActivity: true });
+    assert.deepEqual(result.fields, [
+      { label: 'Name', value: 'Current customer' },
+      { label: 'Details', value: { note: 'Business information', nested: [{ value: 'Visible' }] } },
+    ]);
+    assert.doesNotMatch(JSON.stringify(result), /row-secret-id|password-sentinel|token-sentinel|alias-password|nested-password|nested-token/);
+    const numericCollection = tenantConnection.db!.collection(
+      DynamicModelRegistry.getInstance().getCollectionName('ViewedNumericCustomers', sourceId)
+    );
+    await numericCollection.insertOne({ Id: 42, Name: 'Numeric customer' });
+    await recordCompanyLog({
+      eventId: 'viewed-numeric-row',
+      companyId,
+      category: 'advanced_activity',
+      actionCode: 'data_record.detail_viewed',
+      result: 'success',
+      actor: { type: 'user', id: String(actor._id) },
+      entity: { type: 'data_record', id: '42' },
+      rowTable: 'ViewedNumericCustomers',
+      context: { dataSource: { type: 'data_source', id: sourceId }, table: 'ViewedNumericCustomers' },
+    });
+    const numericResult = await getLogViewedRow({ companyId, id: 'viewed-numeric-row', canReadAdvancedActivity: true });
+    assert.deepEqual(numericResult.fields, [{ label: 'Name', value: 'Numeric customer' }]);
+    const otherCompany = await Company.create({ name: 'Other row company' });
+    await assert.rejects(getLogViewedRow({ companyId: String(otherCompany._id), id: 'viewed-row-reconstruction', canReadAdvancedActivity: true }),
+      (error: { status?: number }) => error.status === 404);
+    await recordCompanyLog({
+      eventId: 'expired-viewed-row',
+      companyId,
+      occurredAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
+      category: 'advanced_activity',
+      actionCode: 'data_record.detail_viewed',
+      result: 'success',
+      actor: { type: 'user', id: String(actor._id) },
+      entity: { type: 'data_record', id: 'row-secret-id' },
+      rowTable: 'ViewedCustomers',
+      context: { dataSource: { type: 'data_source', id: sourceId }, table: 'ViewedCustomers' },
+    });
+    await assert.rejects(getLogViewedRow({ companyId, id: 'expired-viewed-row', canReadAdvancedActivity: true }),
+      (error: { status?: number }) => error.status === 410);
+    await runLogRetention();
+    const purgedRow = await tenantModels.LogEvent.findOne({ eventId: 'expired-viewed-row' }).lean();
+    assert.equal(purgedRow?.entity?.id, undefined);
+    assert.equal(purgedRow?.rowTable, undefined);
+    await collection.deleteOne({ Id: 'row-secret-id' });
+    await assert.rejects(getLogViewedRow({ companyId, id: 'viewed-row-reconstruction', canReadAdvancedActivity: true }),
+      (error: { status?: number }) => error.status === 404);
+  }
+
+  const persisted = await tenantModels.LogEvent.findOne({ eventId }).lean().exec();
+  const storedFilters = persisted?.changes.find(change => change.field === 'filters')?.after;
+  assert.equal(typeof storedFilters, 'string');
+  assert.match(String(storedFilters), /^log:v1:/);
+  assert.equal(JSON.stringify(persisted).includes('Sensitive Customer Name'), false);
+  assert.equal(JSON.stringify(persisted).includes('password-sentinel'), false);
+  assert.equal(JSON.stringify(persisted).includes('token-sentinel'), false);
+
+  const hidden = await getLogPage({
+    companyId: String(company._id),
+    categories: ['advanced_activity'],
+    canReadChanges: true,
+    canReadResourceNames: true,
+  });
+  assert.equal(hidden.details, undefined);
+  assert.notEqual(hidden.items.find(item => item.id === eventId)?.actor.name, actor.name);
+
+  await assert.rejects(getLogChanges({
+    companyId: String(company._id),
+    id: eventId,
+    page: 1,
+    pageSize: 25,
+    visibleCategories: ['advanced_activity'],
+    canReadChanges: true,
+  }), (error: { status?: number }) => error.status === 403);
+
+  const authorized = await getLogPage({
+    companyId: String(company._id),
+    categories: ['advanced_activity'],
+    canReadAdvancedActivity: true,
+  });
+  const item = authorized.items.find(candidate => candidate.id === eventId);
+  const detail = authorized.details?.[eventId];
+  assert.equal(item?.actor.name, actor.name);
+  assert.equal(item?.entity?.label, 'Sensitive Invoice Report');
+  assert.deepEqual(detail?.changes?.[0]?.after, { customerName: 'Sensitive Customer Name' });
+  assert.equal(JSON.stringify(detail?.changes).includes('password-sentinel'), false);
+  assert.equal(JSON.stringify(detail?.changes).includes('token-sentinel'), false);
+
+  const detailWithoutAdvancedPermission = await getLogDetail({
+    companyId: String(company._id),
+    id: eventId,
+    visibleCategories: ['advanced_activity'],
+    canReadChanges: true,
+    canReadResourceNames: true,
+    canReadTraces: false,
+    canRestore: false,
+  });
+  assert.equal(detailWithoutAdvancedPermission.changes, undefined);
+  assert.notEqual(detailWithoutAdvancedPermission.item.actor.name, actor.name);
+
+  const rowEventId = 'advanced-row-detail-sensitive';
+  await recordCompanyLog({
+    eventId: rowEventId,
+    companyId: String(company._id),
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'data_record', id: 'sensitive-row-key', label: 'Sensitive Row Name' },
+    context: {
+      dataSource: { type: 'data_source', id: String(externalDb._id), label: 'Test source' },
+      table: 'Sensitive table',
+    },
+  });
+  const persistedRowEvent = await tenantModels.LogEvent.findOne({ eventId: rowEventId }).lean().exec();
+  assert.match(persistedRowEvent?.entity?.id ?? '', /^log:v1:/);
+  assert.equal(JSON.stringify(persistedRowEvent).includes('sensitive-row-key'), false);
+  const authorizedRowDetail = await getLogDetail({
+    companyId: String(company._id),
+    id: rowEventId,
+    visibleCategories: ['advanced_activity'],
+    canReadChanges: false,
+    canReadAdvancedActivity: true,
+    canReadTraces: false,
+    canRestore: false,
+  });
+  assert.equal(authorizedRowDetail.item.entity?.id, undefined);
+  assert.equal(authorizedRowDetail.item.entity?.label, 'Sensitive Row Name');
 });
 
 test('all log records are stored in one collection per company and company reads are isolated', async () => {
@@ -1599,7 +1822,7 @@ test('logins without an attributable company and request middleware do not creat
   assert.deepEqual(companyEvents, []);
 });
 
-test('user activity is stored once for a unique company and skipped for ambiguous memberships', async () => {
+test('user activity is stored once in each company with a current membership', async () => {
   const bcrypt = (await import('bcryptjs')).default;
   const { loginWithPassword } = await import('../services/authService.js');
   const accountCompany = await Company.create({
@@ -1665,16 +1888,16 @@ test('user activity is stored once for a unique company and skipped for ambiguou
   ]);
 
   await assert.rejects(loginWithPassword({ email: ambiguousUser.email, password: 'wrong-password' }));
-  await new Promise(resolve => setTimeout(resolve, 30));
-
-  const eventCount = await tenantModels.LogEvent.countDocuments({
+  const failedLoginEvent = {
     category: 'users',
     actionCode: 'auth.login.failed',
     'entity.id': String(ambiguousUser._id),
-  }).exec();
-  assert.equal(eventCount, 0);
+  };
+  await waitForLogEventCount(failedLoginEvent, 1, tenantModels.LogEvent);
   const secondTenantModels = getLogModels(getTenantConnection(defaultTenantDbName(String(secondCompany._id))));
-  assert.equal(await secondTenantModels.LogEvent.countDocuments({ 'entity.id': String(ambiguousUser._id) }), 0);
+  await waitForLogEventCount(failedLoginEvent, 1, secondTenantModels.LogEvent);
+  assert.equal(await tenantModels.LogEvent.countDocuments(failedLoginEvent), 1);
+  assert.equal(await secondTenantModels.LogEvent.countDocuments(failedLoginEvent), 1);
   assert.equal(await mongoose.connection.collection('logs').countDocuments({ 'entity.id': String(ambiguousUser._id) }), 0);
 });
 

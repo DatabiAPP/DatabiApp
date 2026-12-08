@@ -6,6 +6,7 @@ import {
   getGeneralInfoSchema,
   getReportableParamNames,
   getTableAliasEntry,
+  isNumericParameterType,
   isPivotableParameterType,
   sumReportField,
 } from '@ikxvxn/databi-sharedtypes';
@@ -16,12 +17,16 @@ import { resolveOriginKey } from '../../../utils/modelUtils.js';
 import {
   compileAggregateLogicalRule,
   getAggregateRuleOperands,
+  getAggregateSignedOperands,
 } from '../../../utils/logicalRuleCompiler.js';
 import type { ReportProvider, ReportStrategy } from '../../reportTypes.js';
 import invoiceReportStrategy from '../../strategies/invoiceReportStrategy.js';
 import totalBillingReportStrategy from '../../strategies/totalBillingReportStrategy.js';
 import salesReportStrategy from '../../strategies/salesReportStrategy.js';
-import billingPaymentsByCustomerReportStrategy from '../../strategies/billingPaymentsByCustomerReportStrategy.js';
+import billingPaymentsByCustomerReportStrategy, {
+  billingPaymentsExpression,
+} from '../../strategies/billingPaymentsByCustomerReportStrategy.js';
+import { paymentTableCandidates } from './homeCurrency.js';
 import customerListReportStrategy from '../../strategies/customerListReportStrategy.js';
 import accountsReceivableAgingReportStrategy from '../../strategies/accountsReceivableAgingReportStrategy.js';
 import customersWithoutSalesReportStrategy from '../../strategies/customersWithoutSalesReportStrategy.js';
@@ -68,13 +73,34 @@ function getReportCatalog(lang?: string): ReportDefinition[] {
 }
 
 const customerReportColumnSourceFields: Record<string, string> = {
+  Id: 'Id',
+  Name: 'Name',
+  FullName: 'FullName',
+  IsActive: 'IsActive',
   name: 'FullName',
   contact: 'contact',
   phone: 'Phone',
   email: 'Email',
   balance: 'Balance',
   creditLimit: 'CreditLimit',
+  currency: 'CurrencyName',
 };
+const customerReportColumnKeysBySourceField: Record<string, string> = {
+  Balance: 'balance',
+  CreditLimit: 'creditLimit',
+  CurrencyName: 'currency',
+};
+const itemReportColumnSourceFields: Record<string, string> = {
+  code: 'Name',
+  salesDescription: 'SalesDesc',
+  price: 'SalesPrice',
+  availableQuantity: 'QuantityOnHand',
+  suggestedPrice: 'publicPrice',
+  iva: 'SalesTaxCodeName',
+};
+const itemReportColumnKeysBySourceField: Record<string, string> = Object.fromEntries(
+  Object.entries(itemReportColumnSourceFields).map(([key, field]) => [field, key])
+);
 const reportsWithCustomerRows = new Set([
   billingReportKeys.invoices,
   'billing-payments-by-customer',
@@ -105,37 +131,72 @@ async function enrichReportCatalog(
       'Invoice',
       virtualParameters.filter(parameter => parameter.tableName === 'Invoice')
     ).get(billingDocuments.invoice.amountField) ?? defaultInvoiceExpression;
-  const invoiceFormula = `Σ(${invoiceExpression.replace(
-    /\b[A-Za-z_][A-Za-z0-9_]*\b/g,
-    fieldName => `{${fieldName}}`
-  )})`;
+  const formatCalculatedExpression = (expression: string) =>
+    `Σ(${expression.replace(
+      /\b[A-Za-z_][A-Za-z0-9_]*\b/g,
+      fieldName => `{${fieldName}}`
+    )})`;
+  const invoiceFormula = formatCalculatedExpression(invoiceExpression);
+  const billingFormula = getAggregateSignedOperands(
+    compileAggregateLogicalRule(billingPaymentsExpression)
+  ).map((term, index) => {
+    const defaultDocument = Object.values(billingDocuments).find(
+      document => document.tableName === term.tableName && document.amountField === term.fieldName
+    );
+    const expression = getCalculatedLogicalRules(
+      externalDb.typeOfOrigin,
+      term.tableName,
+      virtualParameters.filter(parameter => parameter.tableName === term.tableName)
+    ).get(term.fieldName) ?? defaultDocument?.expression ?? term.fieldName;
+    const prefix = term.sign === -1 ? '− ' : index === 0 ? '' : '+ ';
+    return `${prefix}${formatCalculatedExpression(expression)}`;
+  }).join(' ');
 
   return reports.map(report => {
-    const invoiceTotalKey =
-      report.key === 'invoices'
-        ? 'total'
-        : report.key === 'billing-payments-by-customer'
-        ? 'totalBilling'
+    const formulaDescription = report.key === 'billing-payments-by-customer'
+      ? billingFormula
+      : report.key === 'invoices'
+        ? invoiceFormula
         : undefined;
-    if (invoiceTotalKey) {
+    const formulaColumn = report.key === 'billing-payments-by-customer'
+      ? 'totalBilling'
+      : report.key === 'invoices'
+        ? 'total'
+        : undefined;
+    if (formulaDescription && formulaColumn) {
       report = {
         ...report,
         columns: report.columns?.map(column =>
-          column.key === invoiceTotalKey ? { ...column, description: invoiceFormula } : column
+          column.key === formulaColumn
+            ? { ...column, description: formulaDescription }
+            : report.key === 'billing-payments-by-customer' &&
+                column.key === 'paymentRelationPercentage'
+              ? {
+                  ...column,
+                  description: getServerTexts(lang).REPORT_PAYMENT_RATE_DESCRIPTION,
+                }
+              : column
         ),
       };
     }
     const tableNames = report.parameterTables ?? [];
+    const listingTable = report.key === 'customer-list' ? 'Customer'
+      : report.key === 'item-list' ? 'Items' : undefined;
+    const sourceFieldByColumn = listingTable === 'Customer'
+      ? customerReportColumnSourceFields : itemReportColumnSourceFields;
+    const columnKeyBySourceField = listingTable === 'Customer'
+      ? customerReportColumnKeysBySourceField : itemReportColumnKeysBySourceField;
+    const listingAliases = listingTable ? getTableAliasEntry(origin, listingTable, lang) : undefined;
     const reportWithAliases: ReportDefinition =
-      report.key === 'customer-list' && report.columns
+      listingTable && report.columns
         ? {
             ...report,
             columns: report.columns.map(column => ({
               ...column,
               label:
-                getTableAliasEntry(origin, 'Customer', lang)?.fields?.[
-                  customerReportColumnSourceFields[column.key] ?? ''
-                ] ?? column.label,
+                listingAliases?.fields?.[sourceFieldByColumn[column.key] ?? column.key] ??
+                listingAliases?.paramAliases?.[sourceFieldByColumn[column.key] ?? column.key] ??
+                column.label,
             })),
           }
         : report;
@@ -181,6 +242,84 @@ async function enrichReportCatalog(
         });
     });
 
+    let columns = reportWithAliases.columns ?? [];
+    if (listingTable) {
+      const listingSchema = defaultTablesByExternalDb[origin].find(
+        item => item.table === listingTable
+      );
+      const sourceTable = externalDb.tables?.find(item => item.name === listingTable);
+      const columnKeys = new Set(columns.map(column => column.key));
+      const listingFields = (listingSchema?.fields ?? [])
+        .filter(field => !field.configurationParam)
+        .flatMap(field => {
+          const key = columnKeyBySourceField[field.name] ?? field.name;
+          if (columnKeys.has(key)) return [];
+          columnKeys.add(key);
+          const format = isNumericParameterType(field.type ?? '')
+            ? field.name === 'Balance' || field.name === 'CreditLimit'
+              ? 'currency' as const
+              : 'number' as const
+            : undefined;
+          return [{
+            key,
+            label: listingAliases?.fields?.[field.name] ?? field.name,
+            type: field.type,
+            ...(format ? { format } : {}),
+          }];
+        });
+      const defaultParams = listingSchema?.defaultParams ?? [];
+      const configuredParams = (sourceTable?.params ?? []).filter(
+        parameter => !parameter.configurationParam
+      );
+      const configurationNames = new Set(
+        (sourceTable?.params ?? [])
+          .filter(parameter => parameter.configurationParam)
+          .map(parameter => parameter.name)
+      );
+      const listingVirtualParams = virtualParameters.filter(
+        parameter => parameter.tableName === listingTable
+      );
+      const physicalFieldNames = new Set(
+        (listingSchema?.fields ?? []).map(field => field.name)
+      );
+      const parameterNames = new Set([
+        ...defaultParams.flatMap(parameter => parameter.name ? [parameter.name] : []),
+        ...configuredParams
+          .map(parameter => parameter.name)
+          .filter(name => !physicalFieldNames.has(name)),
+        ...listingVirtualParams
+          .map(parameter => parameter.name)
+          .filter(name => !physicalFieldNames.has(name) && !configurationNames.has(name)),
+        ...parameters
+          .filter(parameter => parameter.tableName === listingTable)
+          .map(parameter => parameter.key),
+      ]);
+      if ([...parameterNames].some(name => name.startsWith('location.'))) {
+        parameterNames.delete('location');
+      }
+      const paramAliases = listingAliases?.paramAliases ?? {};
+      const parameterColumns = [...parameterNames].flatMap(name => {
+        const key = columnKeyBySourceField[name] ?? name;
+        if (columnKeys.has(key)) return [];
+        columnKeys.add(key);
+        const configured = configuredParams.find(parameter => parameter.name === name);
+        const persisted = listingVirtualParams.find(parameter => parameter.name === name);
+        const defaultParam = defaultParams.find(parameter => parameter.name === name);
+        const type =
+          persisted?.parameterType ??
+          defaultParam?.parameterType ??
+          configured?.type ??
+          'text';
+        return [{
+          key,
+          label: paramAliases[name] ?? name,
+          type,
+          ...(isNumericParameterType(type) ? { format: 'number' as const } : {}),
+        }];
+      });
+      columns = [...columns, ...listingFields, ...parameterColumns];
+    }
+
     if (
       reportsWithCustomerRows.has(report.key) &&
       (externalDb.tables ?? []).some(table => table.name === 'Customer')
@@ -207,16 +346,26 @@ async function enrichReportCatalog(
       }
     }
 
-    return { ...reportWithAliases, parameters };
+    return { ...reportWithAliases, columns, parameters };
   });
 }
 
-function getReportCatalogForTables(tableNames: Iterable<string>, lang?: string) {
+function getReportCatalogForTables(
+  tableNames: Iterable<string>,
+  lang?: string,
+  selectedTableNames: Iterable<string> = tableNames
+) {
   const availableTables = new Set(tableNames);
+  const selectedTables = new Set(selectedTableNames);
   return getReportCatalog(lang).filter(
     report =>
       (!report.requiredSourceTable || availableTables.has(report.requiredSourceTable)) &&
-      (report.requiredSourceTables ?? []).every(tableName => availableTables.has(tableName))
+      (report.requiredSourceTables ?? []).every(tableName => availableTables.has(tableName)) &&
+      (
+        report.key !== 'billing-payments-by-customer' ||
+        (selectedTables.has('Invoice') &&
+          paymentTableCandidates.some(tableName => selectedTables.has(tableName)))
+      )
   );
 }
 
@@ -228,5 +377,11 @@ export const quickBooksDesktopReportProvider: ReportProvider = {
   },
   getReportCatalog,
   getReportCatalogForTables,
+  getCatalogEnrichmentTables(reports) {
+    return reports.some(report => report.key === billingPaymentsByCustomerReportStrategy.definition.key)
+      ? getAggregateRuleOperands(compileAggregateLogicalRule(billingPaymentsExpression))
+          .map(operand => operand.tableName)
+      : [];
+  },
   enrichReportCatalog,
 };

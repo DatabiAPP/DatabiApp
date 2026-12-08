@@ -22,6 +22,7 @@ export interface ILogEvent extends Document {
   result: LogResult;
   actor: LogActor;
   entity?: { type: string; id?: string; label?: string };
+  rowTable?: string;
   context?: LogResourceContext;
   bulk: boolean;
   correlationId?: string;
@@ -122,6 +123,7 @@ const LogEventSchema = new Schema<ILogEvent>(
       type: new Schema({ type: String, id: String, label: String }, { _id: false, strict: 'throw' }),
       immutable: true,
     },
+    rowTable: { type: String, immutable: true },
     context: {
       type: new Schema({
         dataSource: { type: new Schema({ type: String, id: String, label: String }, { _id: false, strict: 'throw' }) },

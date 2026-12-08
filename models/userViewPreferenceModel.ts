@@ -1,5 +1,5 @@
 import { Schema, model, type Document, type Types } from 'mongoose';
-import { reportNumberFormatSchema, type ReportNumberFormat } from '../reports/reportNumberFormat.js';
+import { reportAmountScaleSchema, reportNumberFormatSchema, type ReportAmountScale, type ReportNumberFormat } from '../reports/reportNumberFormat.js';
 
 export type UserViewPreferenceType = 'table' | 'report';
 
@@ -9,7 +9,9 @@ export interface IUserViewPreference extends Document {
   viewType: UserViewPreferenceType;
   viewKey: string;
   hiddenColumnKeys: string[];
+  columnVisibilityConfigured: boolean;
   numberFormat?: ReportNumberFormat;
+  amountScale?: ReportAmountScale;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,6 +23,7 @@ const userViewPreferenceSchema = new Schema<IUserViewPreference>(
     viewType: { type: String, enum: ['table', 'report'], required: true },
     viewKey: { type: String, required: true, trim: true, maxlength: 100 },
     numberFormat: { type: String, enum: reportNumberFormatSchema.options },
+    amountScale: { type: String, enum: reportAmountScaleSchema.options },
     hiddenColumnKeys: {
       type: [String],
       required: true,
@@ -30,6 +33,7 @@ const userViewPreferenceSchema = new Schema<IUserViewPreference>(
         message: 'demasiadas columnas ocultas',
       },
     },
+    columnVisibilityConfigured: { type: Boolean, required: true, default: false },
   },
   { timestamps: true }
 );

@@ -238,6 +238,25 @@ test('legacy seller scope no longer restricts reports, while company access rema
   const filters = { startDate: `01-01-${year}`, endDate: `31-01-${year}` };
   const denied = (error: { status?: number }) => error.status === 403;
   assert.ok((await getAvailableReports(externalDbId, memberId)).reports.some(report => report.key === 'sales'));
+  await ExternalDb.updateOne({ _id: other._id }, { $push: { tables: { name: 'ReceivePayment' } } });
+  assert.equal((await getAvailableReports(externalDbId, memberId)).reports.some(
+    report => report.key === 'billing-payments-by-customer'
+  ), false);
+  await ExternalDb.updateOne({ _id: assigned._id }, { $push: { tables: { name: 'ReceivePayment' } } });
+  const { default: VirtualParamModel } = await import('../models/virtualParamModel.js');
+  await VirtualParamModel.create({
+    externalDbId, tableName: 'SalesReceipt', name: 'salesReceiptBilling',
+    parameterType: 'numeric_continuous', populationMethod: 'logical_rule',
+    expression: 'TotalAmount * 2',
+  });
+  context.after(() => VirtualParamModel.deleteMany({ externalDbId }));
+  const billingReport = (await getAvailableReports(externalDbId, memberId)).reports.find(
+    report => report.key === 'billing-payments-by-customer'
+  );
+  assert.ok(billingReport);
+  assert.match(billingReport.columns?.find(column => column.key === 'totalBilling')?.description ?? '',
+    /Σ\(\{TotalAmount\} \* 2\)/);
+  await VirtualParamModel.deleteMany({ externalDbId });
   const invoices = await executeReport('invoices', externalDbId, memberId, filters);
   assert.equal(invoices.data[0]?.subtotal, 1500);
   const result = await executeReport('sales', String(other._id), memberId, filters);
@@ -293,8 +312,13 @@ test('parameter list resolves multiple sources only when they belong to the same
   );
 });
 
-test('stored log grants do not block source access on builds without log authorization', async t => {
-  const policy = await authorization.getActivePolicy();
+test('Admin receives the advanced activity permission without affecting source access', async t => {
+  const companyId = String(company._id);
+  const tenantConnection = getTenantConnection(
+    company.dataDbName || defaultTenantDbName(companyId)
+  );
+  const AuthorizationPolicy = getCompanyAuthorizationPolicyModel(tenantConnection);
+  const policy = await authorization.getActivePolicy(companyId);
   const logGrant = { roleKey: 'admin', resourceKey: 'log', actionKey: 'read_detail' };
   const selector = { _id: policy._id };
   t.after(async () => {
@@ -302,7 +326,6 @@ test('stored log grants do not block source access on builds without log authori
   });
   await AuthorizationPolicy.updateOne(selector, { $push: { grants: logGrant } });
 
-  const companyId = String(company._id);
   const actorId = String(actor._id);
   const authorizeSourceRead = () => companyAuthorizationFacade.authorize({
     actorId,
@@ -317,10 +340,13 @@ test('stored log grants do not block source access on builds without log authori
   });
   assert.deepEqual(await authorizeSourceRead(), { companyId });
   const effective = await authorization.getEffectivePermissions(actorId, companyId);
-  assert.deepEqual(effective.permissions, policy.grants
+  assert.deepEqual(effective.permissions, [...policy.grants, logGrant]
     .filter(grant => grant.roleKey === 'admin')
     .map(grant => ({ resource: grant.resourceKey, action: grant.actionKey })));
-  const unchanged = await authorization.getActivePolicy();
+  assert.ok(effective.permissions.some(permission =>
+    permission.resource === 'log' && permission.action === 'read_advanced_activity'
+  ));
+  const unchanged = await authorization.getActivePolicy(companyId);
   assert.equal(unchanged.revision, policy.revision);
   assert.deepEqual(unchanged.grants.at(-1), logGrant);
 

@@ -30,7 +30,10 @@ export function getReportCatalog(lang?: string): ReportDefinition[] {
 export function getReportCatalogForTables(
   typeOfOrigin: TypeOfOrigin | string,
   tableNames: Iterable<string>,
-  lang?: string
+  lang?: string,
+  selectedTableNames?: Iterable<string>
 ) {
-  return getReportProvider(typeOfOrigin, lang).getReportCatalogForTables(tableNames, lang);
+  return getReportProvider(typeOfOrigin, lang).getReportCatalogForTables(
+    tableNames, lang, selectedTableNames
+  );
 }

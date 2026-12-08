@@ -26,17 +26,23 @@ test('guarda y actualiza la preferencia del usuario para una vista', async () =>
     viewKey: 'Customer',
   };
 
-  assert.deepEqual((await getPreference(scope)).hiddenColumnKeys, []);
+  const initial = await getPreference(scope);
+  assert.deepEqual(initial.hiddenColumnKeys, []);
+  assert.equal(initial.hasColumnVisibilityPreference, false);
 
   const saved = await savePreference({
     ...scope,
     hiddenColumnKeys: ['Name', 'Name', 'BillAddress.City'],
   });
   assert.deepEqual(saved.hiddenColumnKeys, ['Name', 'BillAddress.City']);
+  assert.equal(saved.hasColumnVisibilityPreference, true);
   assert.deepEqual((await getPreference(scope)).hiddenColumnKeys, ['Name', 'BillAddress.City']);
 
   const updated = await savePreference({ ...scope, hiddenColumnKeys: ['Email'] });
   assert.deepEqual(updated.hiddenColumnKeys, ['Email']);
+
+  const showAll = await savePreference({ ...scope, hiddenColumnKeys: [] });
+  assert.equal(showAll.hasColumnVisibilityPreference, true);
 });
 
 test('aísla preferencias entre usuarios y fuentes', async () => {
@@ -106,5 +112,27 @@ test('el formato se guarda por usuario, fuente y reporte sin modificar las colum
   await deletePreference(scope);
   const reset = await getPreference(scope);
   assert.deepEqual(reset.hiddenColumnKeys, []);
+  assert.equal(reset.hasColumnVisibilityPreference, false);
   assert.equal(reset.numberFormat, 'whole');
+});
+
+test('la escala es independiente del formato y de las columnas por usuario y reporte', async () => {
+  const scope = {
+    userId: new mongoose.Types.ObjectId().toString(),
+    externalDbId: new mongoose.Types.ObjectId().toString(),
+    viewType: 'report' as const,
+    viewKey: 'invoices',
+  };
+  assert.equal((await getPreference(scope)).amountScale, 'units');
+  await savePreference({ ...scope, numberFormat: 'accounting' });
+  await savePreference({ ...scope, hiddenColumnKeys: ['customer'] });
+  await savePreference({ ...scope, amountScale: 'millions' });
+  assert.equal((await getPreference(scope)).numberFormat, 'accounting');
+  assert.deepEqual((await getPreference(scope)).hiddenColumnKeys, ['customer']);
+  assert.equal((await getPreference({ ...scope, viewKey: 'sales' })).amountScale, 'units');
+  await deletePreference(scope);
+  assert.equal((await getPreference(scope)).amountScale, 'millions');
+  await savePreference({ ...scope, numberFormat: 'whole-accounting' });
+  assert.equal((await getPreference(scope)).numberFormat, 'whole-accounting');
+  assert.equal((await getPreference(scope)).amountScale, 'millions');
 });

@@ -7,16 +7,16 @@ import {
   type ExportColumn,
 } from '../exportFormat.js';
 import { DEJAVU_SANS_BASE64 } from '../fonts/dejavuSansBase64.js';
-import type { ReportNumberFormat } from '../reportNumberFormat.js';
+import type { ReportAmountScale, ReportNumberFormat } from '../reportNumberFormat.js';
 
 // Helvetica (la fuente estándar de un PDF) no tiene el símbolo ₡: las celdas con importes usan DejaVu Sans.
 const SYMBOL_FONT = 'DejaVuSans';
 let symbolFontBuffer: Buffer | undefined;
 const getSymbolFont = () => (symbolFontBuffer ??= Buffer.from(DEJAVU_SANS_BASE64, 'base64'));
 
-function cellContent(row: Record<string, unknown>, column: ExportColumn, numberFormat?: ReportNumberFormat) {
+function cellContent(row: Record<string, unknown>, column: ExportColumn, numberFormat?: ReportNumberFormat, amountScale?: ReportAmountScale) {
   const raw = getSnapshotExportValue(row[column.key]);
-  const formatted = column.format ? formatExportText(raw, column.format, row, numberFormat) : undefined;
+  const formatted = column.format ? formatExportText(raw, column.format, row, numberFormat, amountScale) : undefined;
   return {
     text: formatted ?? String(raw),
     font: formatted !== undefined && currencySymbol(row) !== '' ? SYMBOL_FONT : 'Helvetica',
@@ -25,7 +25,7 @@ function cellContent(row: Record<string, unknown>, column: ExportColumn, numberF
 
 const pdfSnapshotStrategy: SnapshotFormatStrategy = {
   format: 'pdf',
-  async generate({ rows, columns, fileName, reportName, sections, numberFormat }) {
+  async generate({ rows, columns, fileName, reportName, sections, numberFormat, amountScale, amountScaleLabel }) {
     const body = await new Promise<Buffer>((resolve, reject) => {
       const document = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
       const chunks: Buffer[] = [];
@@ -78,6 +78,7 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
       document.on('error', reject);
 
       document.fontSize(14).font('Helvetica').fillColor('#111827').text(reportName);
+      if (amountScaleLabel) document.fontSize(9).text(amountScaleLabel);
       document.moveDown(0.6);
 
       exportSections.forEach((section, sectionIndex) => {
@@ -100,7 +101,7 @@ const pdfSnapshotStrategy: SnapshotFormatStrategy = {
             document.restore();
           }
           placedColumns.forEach(({ column, left, width }) => {
-            const { text, font } = cellContent(row, column, numberFormat);
+            const { text, font } = cellContent(row, column, numberFormat, amountScale);
             document.font(font).fontSize(7).fillColor('#111827');
             document.rect(left, top, width, rowHeight).stroke('#d1d5db');
             document.text(text, left + 5, top + 7, {

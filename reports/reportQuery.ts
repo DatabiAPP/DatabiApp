@@ -91,6 +91,7 @@ function filterRows(rows: ReportRow[], filters: QueryFilters): ReportRow[] {
   const search = normalizeText(filters.search);
   const currency = normalizeText(filters.currency);
   const hasCurrencyFilter = Boolean(currency) && currency !== 'todos' && currency !== 'all';
+  if (!search && !hasCurrencyFilter) return rows;
   return rows.filter(row => {
     const matchesSearch =
       !search || Object.values(row).some(value => normalizeText(value).includes(search));

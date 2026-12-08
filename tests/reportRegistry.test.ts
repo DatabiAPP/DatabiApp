@@ -25,6 +25,7 @@ const getReportStrategy = (reportKey: string, lang?: string) =>
   getReportStrategyForOrigin(reportKey, quickBooksDesktopOrigin, lang);
 const { GeoDataCache } = await import('../utils/geoDataCache.js');
 const { default: DynamicModelRegistry } = await import('../utils/dynamicModelRegistry.js');
+const { default: VirtualParamModel } = await import('../models/virtualParamModel.js');
 
 test('expone el catálogo de reportes registrados', () => {
   const catalog = getReportCatalog();
@@ -141,12 +142,75 @@ test('la ayuda de facturas refleja la fórmula configurada sin mutar el catálog
       expression: 'Subtotal * 2' }], 'Σ({Subtotal} * 2)'],
   ] as const) {
     const enriched = await provider.enrichReportCatalog!(catalog, externalDb, [...parameters]);
-    for (const [reportKey, columnKey] of [['invoices', 'total'], ['billing-payments-by-customer', 'totalBilling']]) {
-      assert.equal(enriched.find(report => report.key === reportKey)?.columns
-        ?.find(column => column.key === columnKey)?.description, expected);
-    }
+    assert.equal(enriched.find(report => report.key === 'invoices')?.columns
+      ?.find(column => column.key === 'total')?.description, expected);
+    assert.equal(enriched.find(report => report.key === 'billing-payments-by-customer')?.columns
+      ?.find(column => column.key === 'totalBilling')?.description,
+      `${expected} + Σ({TotalAmount}) − Σ({Subtotal} + {SalesTaxTotal})`);
+    assert.equal(enriched.find(report => report.key === 'billing-payments-by-customer')?.columns
+      ?.find(column => column.key === 'paymentRelationPercentage')?.description,
+      getServerTexts().REPORT_PAYMENT_RATE_DESCRIPTION);
   }
   assert.equal(catalog[0].columns?.find(column => column.key === 'total')?.description, undefined);
+  const enriched = await provider.enrichReportCatalog!(catalog, externalDb, [
+    { name: 'salesReceiptBilling', tableName: 'SalesReceipt', populationMethod: 'logical_rule', expression: 'TotalAmount * 2' },
+    { name: 'creditMemoBilling', tableName: 'CreditMemo', populationMethod: 'logical_rule', expression: 'Subtotal' },
+  ]);
+  assert.equal(enriched.find(report => report.key === 'billing-payments-by-customer')?.columns
+    ?.find(column => column.key === 'totalBilling')?.description,
+    'Σ({Subtotal} + {SalesTaxTotal}) + Σ({TotalAmount} * 2) − Σ({Subtotal})');
+});
+
+test('el listado de clientes enriquece columnas sin ampliar los filtros reportables', async () => {
+  const provider = getReportProvider(quickBooksDesktopOrigin)!;
+  const report = getReportCatalog().find(item => item.key === 'customer-list')!;
+  const externalDb = {
+    typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop,
+    tables: [{
+      name: 'Customer',
+      params: [
+        { name: 'configuredRegion', type: 'string' },
+        { name: 'internalSetting', type: 'string', configurationParam: true },
+      ],
+    }],
+  } as ReportContext['externalDb'];
+  const enriched = await provider.enrichReportCatalog!(
+    [report],
+    externalDb,
+    [{ name: 'customCategory', tableName: 'Customer', parameterType: 'category' }],
+    'es'
+  );
+  const customerList = enriched[0];
+  const columnKeys = new Set(customerList.columns?.map(column => column.key));
+  const filterParameterKeys = new Set(customerList.parameters?.map(parameter => parameter.key));
+
+  for (const key of [
+    'Id',
+    'Name',
+    'FullName',
+    'IsActive',
+    'Phone',
+    'Email',
+    'currency',
+    'Sublevel',
+    'personalId',
+    'configuredRegion',
+    'customCategory',
+  ]) {
+    assert.ok(columnKeys.has(key), `expected customer-list column ${key}`);
+  }
+  assert.equal(columnKeys.has('EditSequence'), false);
+  assert.equal(columnKeys.has('internalSetting'), false);
+  assert.equal(customerList.columns?.filter(column => column.key === 'currency').length, 1);
+  assert.equal(columnKeys.has('CurrencyName'), false);
+  assert.equal(customerList.columns?.find(column => column.key === 'Id')?.label, 'Id Cliente');
+  assert.equal(
+    customerList.columns?.find(column => column.key === 'FullName')?.label,
+    'Nombre Completo'
+  );
+  assert.equal(filterParameterKeys.has('country'), true);
+  assert.equal(filterParameterKeys.has('contact'), false);
+  assert.equal(filterParameterKeys.has('configuredRegion'), false);
 });
 
 test('filtra el catálogo según las tablas de la fuente', () => {
@@ -154,6 +218,10 @@ test('filtra el catálogo según las tablas de la fuente', () => {
 
   assert.deepEqual(
     catalog.map(report => report.key),
+    ['invoices', 'accounts-receivable-aging']
+  );
+  assert.deepEqual(
+    getReportCatalogForTables(['Invoice', 'ReceivePayment']).map(report => report.key),
     ['invoices', 'billing-payments-by-customer', 'accounts-receivable-aging']
   );
 
@@ -257,6 +325,50 @@ test('mantiene abiertos los filtros del listado de clientes', () => {
   const strategy = getReportStrategy('customer-list');
 
   assert.deepEqual(strategy.validateFilters({ status: 'active' }), { status: 'active' });
+  assert.deepEqual(strategy.definition.viewFeatures, {
+    totals: false,
+    pivot: false,
+    ranking: false,
+  });
+});
+
+test('el listado proyecta campos y parámetros visibles y excluye configuración', async context => {
+  let pipeline: Record<string, unknown>[] = [];
+  const registry = DynamicModelRegistry.getInstance();
+  context.mock.method(
+    registry,
+    'getDynamicModel',
+    () =>
+      ({
+        aggregate: (nextPipeline: Record<string, unknown>[]) => {
+          pipeline = nextPipeline;
+          return { exec: async () => [] };
+        },
+      } as unknown as ReturnType<typeof registry.getDynamicModel>)
+  );
+  const reportContext = {
+    externalDb: {
+      _id: 'source',
+      typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop,
+      tables: [{
+        name: 'Customer',
+        params: [
+          { name: 'configuredRegion', type: 'string' },
+          { name: 'internalSetting', type: 'string', configurationParam: true },
+        ],
+      }],
+    },
+    tenantConnection: {},
+  } as unknown as ReportContext;
+
+  await getReportStrategy('customer-list').execute({}, reportContext);
+
+  const projection = pipeline[0]?.$project as Record<string, unknown>;
+  assert.ok(Object.hasOwn(projection, 'Sublevel'));
+  assert.ok(Object.hasOwn(projection, 'personalId'));
+  assert.ok(Object.hasOwn(projection, 'configuredRegion'));
+  assert.equal(Object.hasOwn(projection, 'EditSequence'), false);
+  assert.equal(Object.hasOwn(projection, 'internalSetting'), false);
 });
 
 test('el listado resuelve las dimensiones geograficas guardadas como identificadores', async context => {
@@ -331,8 +443,11 @@ test('el listado resuelve las dimensiones geograficas guardadas como identificad
     );
     assert.ok(
       (grouped.data as Array<Record<string, unknown>>).some(
-        row => row.groupValue === 'Alajuela' && row.rowType === 'subtotal'
+        row => row.groupValue === 'Alajuela' && row.rowType === 'detail'
       )
+    );
+    assert.ok(
+      (grouped.data as Array<Record<string, unknown>>).every(row => row.rowType !== 'subtotal')
     );
   }
   context.mock.method(
@@ -441,12 +556,87 @@ test('valida los filtros de clientes sin ventas', () => {
   );
 });
 
+test('No Ventas y Facturación Pagos mantienen período, sin totales ni pivote ni ranking', () => {
+  for (const key of ['customers-without-sales', 'items-without-sales', 'billing-payments-by-customer']) {
+    const { definition } = getReportStrategy(key);
+    assert.deepEqual(definition.viewFeatures, { totals: false, pivot: false, ranking: false });
+    assert.deepEqual(definition.filters.map(filter => filter.key), ['startDate', 'endDate']);
+  }
+  assert.deepEqual(getReportStrategy('customers-without-sales').definition.columns?.map(column => column.key),
+    ['alias', 'customerName', 'lastPurchaseDate', 'lastPurchaseAmount']);
+  assert.deepEqual(getReportStrategy('items-without-sales').definition.columns?.map(column => column.key),
+    ['code', 'description', 'lastSaleDate', 'lastSaleQuantity', 'lastPurchaseDate', 'lastPurchaseQuantity']);
+});
+
 test('mantiene abiertos los filtros del listado de artículos', () => {
   const strategy = getReportStrategy('item-list');
 
   assert.deepEqual(strategy.validateFilters({ category: 'inventory' }), {
     category: 'inventory',
   });
+  assert.deepEqual(strategy.definition.viewFeatures, { totals: false, pivot: false, ranking: false });
+});
+
+test('el listado de artículos publica y proyecta campos y parámetros con reglas calculadas', async context => {
+  const provider = getReportProvider(quickBooksDesktopOrigin)!;
+  const strategy = getReportStrategy('item-list');
+  const externalDb = {
+    _id: 'source',
+    typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop,
+    tables: [{
+      name: 'Items',
+      params: [
+        { name: 'customField', type: 'string' },
+        { name: 'internalSetting', type: 'string', configurationParam: true },
+      ],
+    }],
+  } as unknown as ReportContext['externalDb'];
+  const virtualParams = [
+    { name: 'customField', tableName: 'Items', parameterType: 'text' },
+    { name: 'customRule', tableName: 'Items', parameterType: 'numeric_continuous',
+      populationMethod: 'logical_rule', expression: 'SalesPrice * 2' },
+    { name: 'internalSetting', tableName: 'Items', parameterType: 'text' },
+  ];
+  const [report] = await provider.enrichReportCatalog!(
+    [strategy.definition], externalDb, virtualParams, 'es'
+  );
+  const keys = report.columns!.map(column => column.key);
+  assert.deepEqual(keys.slice(0, 8), [
+    'Id', 'code', 'salesDescription', 'price', 'availableQuantity', 'IsActive',
+    'suggestedPrice', 'totalQuantity',
+  ]);
+  assert.deepEqual(report.columns?.filter(column => column.defaultVisible).map(column => column.key), keys.slice(0, 8));
+  for (const key of ['PurchaseDesc', 'family', 'customField', 'customRule']) {
+    assert.ok(keys.includes(key), key);
+  }
+  for (const key of ['Name', 'SalesPrice', 'publicPrice', 'EditSequence', 'internalSetting']) {
+    assert.equal(keys.includes(key), false, key);
+  }
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(report.columns?.find(column => column.key === 'suggestedPrice')?.label, 'Precio Público');
+  assert.equal(report.parameters?.some(parameter => parameter.key === 'customField'), false);
+
+  context.mock.method(VirtualParamModel, 'find', () => ({
+    select: () => ({ lean: () => ({ exec: async () => virtualParams }) }),
+  }) as unknown as ReturnType<typeof VirtualParamModel.find>);
+  let pipeline: Record<string, unknown>[] = [];
+  const registry = DynamicModelRegistry.getInstance();
+  context.mock.method(registry, 'getDynamicModel', () => ({
+    aggregate: (nextPipeline: Record<string, unknown>[]) => {
+      pipeline = nextPipeline;
+      return { exec: async () => [] };
+    },
+  }) as unknown as ReturnType<typeof registry.getDynamicModel>);
+  await strategy.execute({}, { externalDb, tenantConnection: {} } as unknown as ReportContext);
+  const calculations = pipeline[0].$set as Record<string, unknown>;
+  const projection = pipeline[1].$project as Record<string, unknown>;
+  for (const key of ['publicPrice', 'totalQuantity', 'customRule']) assert.ok(calculations[key], key);
+  for (const key of ['Id', 'IsActive', 'PurchaseDesc', 'customField', 'customRule', 'totalQuantity']) {
+    assert.ok(projection[key], key);
+  }
+  assert.deepEqual(projection.suggestedPrice, { $ifNull: ['$publicPrice', null] });
+  assert.equal(Object.hasOwn(projection, 'internalSetting'), false);
+  assert.equal(Object.hasOwn(projection, 'EditSequence'), false);
 });
 
 test('mantiene abiertos los filtros del listado de artículos y costos', () => {

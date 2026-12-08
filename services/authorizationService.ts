@@ -109,6 +109,7 @@ const INITIAL_GRANTS: AuthorizationGrantRecord[] = [
   ...all('admin', 'data_source'),
   ...all('admin', 'company_settings'),
   ...all('admin', 'company_membership'),
+  grant('admin', 'log', 'read_advanced_activity'),
   ...readRunExport('client', 'report'),
   ...allTemplates('client'),
   grant('client', 'virtual_parameter', 'read'),

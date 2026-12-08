@@ -35,7 +35,11 @@ async function enrichReportCatalog(
   externalDb: IExternalDb,
   lang?: string
 ) {
-  const allTableNames = [...new Set(reports.flatMap(report => report.parameterTables ?? []))];
+  const provider = getReportProvider(externalDb.typeOfOrigin, lang);
+  const allTableNames = [...new Set([
+    ...reports.flatMap(report => report.parameterTables ?? []),
+    ...(provider.getCatalogEnrichmentTables?.(reports) ?? []),
+  ])];
   if (!allTableNames.length) return reports;
   const virtualParameters = (await VirtualParamModel.find({
         externalDbId: String(externalDb._id),
@@ -47,7 +51,6 @@ async function enrichReportCatalog(
         .exec()
       ) as Array<{ name: string; tableName: string; parameterType?: string;
         populationMethod?: string; expression?: string }>;
-  const provider = getReportProvider(externalDb.typeOfOrigin, lang);
   return provider.enrichReportCatalog
     ? provider.enrichReportCatalog(reports, externalDb, virtualParameters, lang)
     : reports;
@@ -93,7 +96,12 @@ export async function getAvailableReports(
       .filter(source => source.typeOfOrigin === externalDb.typeOfOrigin)
       .flatMap(source => (source.tables ?? []).map(table => table.name))
   );
-  const reports = getReportCatalogForTables(externalDb.typeOfOrigin, tableNames, lang);
+  const reports = getReportCatalogForTables(
+    externalDb.typeOfOrigin,
+    tableNames,
+    lang,
+    (externalDb.tables ?? []).map(table => table.name)
+  );
   return {
     reports: await enrichReportCatalog(reports, externalDb, lang),
   };
@@ -104,15 +112,19 @@ async function resolveReportContext(externalDbId: string, userId: string, lang?:
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
 
   const companyId = String(externalDb.companyId);
-  const company = await Company.findById(companyId).select('dataDbName').lean().exec();
+  const [company, externalDbs] = await Promise.all([
+    Company.findById(companyId).select('dataDbName').lean().exec(),
+    ExternalDb.find({ companyId }).lean().exec(),
+  ]);
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
   assertOrThrow(company.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
 
-  const externalDbs = (await ExternalDb.find({ companyId }).lean().exec()) as IExternalDb[];
   return {
     companyId,
     externalDb,
-    externalDbs: externalDbs.filter(source => source.typeOfOrigin === externalDb.typeOfOrigin),
+    externalDbs: (externalDbs as IExternalDb[]).filter(
+      source => source.typeOfOrigin === externalDb.typeOfOrigin
+    ),
     tenantConnection: getTenantConnection(company.dataDbName),
     lang,
   };
@@ -125,7 +137,8 @@ export async function getAuthorizedReportDefinition(
   lang?: string
 ) {
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
-  return getReportStrategy(reportKey, externalDb.typeOfOrigin, lang).definition;
+  const definition = getReportStrategy(reportKey, externalDb.typeOfOrigin, lang).definition;
+  return (await enrichReportCatalog([definition], externalDb, lang))[0] ?? definition;
 }
 
 /** Autoriza la fuente antes de consultar solo la disponibilidad historica del reporte. */

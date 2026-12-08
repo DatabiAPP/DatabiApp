@@ -9,12 +9,13 @@ process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const { Company } = await import('../models/companyModel.js');
 const CompanyRequiredParameter = (await import('../models/companyRequiredParameterModel.js')).default;
+const VirtualParam = (await import('../models/virtualParamModel.js')).default;
 const { getTableData } = await import('../services/tableDataService.js');
 const { getTenantConnection } = await import('../utils/tenantConnection.js');
 const DynamicModelRegistry = (await import('../utils/dynamicModelRegistry.js')).default;
 const { MultiDbManager } = await import('../utils/multiDbManager.js');
 
-test('table data reports global incompleteness and composes required-parameter and import-date filters', async () => {
+test('table data reports global incompleteness and composes required-parameter and import-date filters', async (t) => {
   const mongo = await MongoMemoryServer.create();
   const tenantDbName = 'tenant_required_parameters_viewer';
   const previousTenantUri = process.env.TENANT_CLUSTER_URI;
@@ -134,6 +135,77 @@ test('table data reports global incompleteness and composes required-parameter a
     );
     assert.equal(missingPersonalIdToday.data[0].Name, 'Incomplete blank values');
     assert.equal(missingPersonalIdToday.requiredParameterStatus?.incompleteRowCount, 3);
+
+    await VirtualParam.create({
+      externalDbId,
+      tableName: 'Customer',
+      name: 'computedScore',
+      parameterType: 'numeric_continuous',
+      populationMethod: 'logical_rule',
+      expression: '1 + 1',
+    });
+    const model = tenantConnection.models[collectionName];
+    const aggregate = t.mock.method(model, 'aggregate');
+    const page = await getTableData({ externalDbId, tableName: 'Customer', page: 2, limit: 1 });
+    assert.equal(page.pagination.totalItems, 5);
+    assert.equal((page.data[0].virtualParams as Record<string, unknown>).computedScore, 2);
+    const pipelines = aggregate.mock.calls.map(call => call.arguments[0]);
+    const dataPipeline = pipelines.find(pipeline => pipeline.some(stage => '$limit' in stage));
+    const countPipeline = pipelines.find(pipeline =>
+      pipeline.some(stage => '$count' in stage) &&
+      pipeline.some(stage => '$match' in stage && Object.keys(stage.$match).length === 0)
+    );
+    assert.ok(dataPipeline);
+    assert.ok(countPipeline);
+    assert.ok(
+      dataPipeline.findIndex(stage => '$set' in stage) >
+      dataPipeline.findIndex(stage => '$limit' in stage)
+    );
+    assert.equal(countPipeline.some(stage => '$set' in stage), false);
+
+    aggregate.mock.resetCalls();
+    const datedPage = await getTableData({
+      externalDbId,
+      tableName: 'Customer',
+      importDate: '2026-11-28',
+      timeZone: 'America/Costa_Rica',
+      limit: 1,
+    });
+    assert.equal(datedPage.pagination.totalItems, 3);
+    assert.equal((datedPage.data[0].virtualParams as Record<string, unknown>).computedScore, 2);
+    const datedPipeline = aggregate.mock.calls.map(call => call.arguments[0])
+      .find(pipeline => pipeline.some(stage => '$limit' in stage));
+    assert.ok(datedPipeline);
+    assert.ok(
+      datedPipeline.findIndex(stage => '$set' in stage) >
+      datedPipeline.findIndex(stage => '$limit' in stage)
+    );
+
+    aggregate.mock.resetCalls();
+    await getTableData({ externalDbId, tableName: 'Customer', sortBy: 'computedScore', limit: 1 });
+    const sortedPipeline = aggregate.mock.calls.map(call => call.arguments[0])
+      .find(pipeline => pipeline.some(stage => '$limit' in stage));
+    assert.ok(sortedPipeline);
+    assert.ok(
+      sortedPipeline.findIndex(stage => '$set' in stage) <
+      sortedPipeline.findIndex(stage => '$sort' in stage)
+    );
+
+    aggregate.mock.resetCalls();
+    const filtered = await getTableData({
+      externalDbId,
+      tableName: 'Customer',
+      filters: { computedScore: 2 },
+      limit: 1,
+    });
+    assert.equal(filtered.pagination.totalItems, 5);
+    const filteredPipeline = aggregate.mock.calls.map(call => call.arguments[0])
+      .find(pipeline => pipeline.some(stage => '$limit' in stage));
+    assert.ok(filteredPipeline);
+    assert.ok(
+      filteredPipeline.findIndex(stage => '$set' in stage) <
+      filteredPipeline.findIndex(stage => '$match' in stage)
+    );
   } finally {
     await MultiDbManager.getInstance().closeConnection(tenantDbName);
     await mongoose.disconnect();

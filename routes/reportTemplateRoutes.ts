@@ -14,7 +14,7 @@ router.get('/', validateRequest(reportTemplateSchemas.list), requireCompanyPermi
 router.post('/', validateRequest(reportTemplateSchemas.create), requireCompanyPermission('report_template', 'create', resolveReportTemplateCompany), controller.createTemplate);
 router.get('/snapshots', validateRequest(reportTemplateSchemas.listSnapshots), requireCompanyPermission('report_snapshot', 'read', resolveReportTemplateCompany), controller.listSnapshots);
 router.get('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'read', resolveReportTemplateCompany), controller.getSnapshot);
-router.get('/snapshots/:id/download', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.downloadSnapshot);
+router.get('/snapshots/:id/download', validateRequest(reportTemplateSchemas.downloadSnapshot), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.downloadSnapshot);
 router.delete('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'delete', resolveReportTemplateCompany), controller.deleteSnapshot);
 router.post(
   '/snapshots',

@@ -6,6 +6,7 @@ import {
   compileLogicalRule,
   compileCalculatedField,
   expandLogicalRuleExpression,
+  getAggregateSignedOperands,
   LogicalRuleError,
 } from '../utils/logicalRuleCompiler.js';
 
@@ -129,6 +130,19 @@ test('rechaza agregados que impliquen sintaxis o relaciones no soportadas', () =
   assert.throws(() => compileAggregateLogicalRule('avg(Invoice.invoiceBilling)'), LogicalRuleError);
   assert.throws(() => compileAggregateLogicalRule('sum(Invoice)'), LogicalRuleError);
   assert.throws(() => compileAggregateLogicalRule('Invoice.invoiceBilling'), LogicalRuleError);
+});
+
+test('descompone el Composite aditivo respetando paréntesis y operandos repetidos', () => {
+  const plan = compileAggregateLogicalRule('sum(A.x) - (sum(B.y) - sum(A.x))');
+  assert.deepEqual(getAggregateSignedOperands(plan), [
+    { tableName: 'A', fieldName: 'x', sign: 1 },
+    { tableName: 'B', fieldName: 'y', sign: -1 },
+    { tableName: 'A', fieldName: 'x', sign: 1 },
+  ]);
+  assert.throws(
+    () => getAggregateSignedOperands(compileAggregateLogicalRule('sum(A.x) * sum(B.y)')),
+    LogicalRuleError
+  );
 });
 
 test('expande dependencias calculadas y detecta ciclos sin contaminar el cache de otras fuentes', () => {

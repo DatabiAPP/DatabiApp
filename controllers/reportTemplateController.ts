@@ -10,6 +10,7 @@ import { getValidated } from '../middlewares/validateRequest.js';
 import { type reportTemplateSchemas } from '../schemas/report.js';
 import { pickDefined } from '../schemas/common.js';
 import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
+import { recordCommittedCompanyLog } from '../services/logService.js';
 
 // Los datos llegan validados (schemas/report.ts); cada handler arma explícitamente lo que se escribe.
 
@@ -102,6 +103,7 @@ export const createSnapshot = asyncHandler(async (req, res) => {
       exportColumns: body.columns,
       exportSections: body.sections,
       numberFormat: body.numberFormat,
+      amountScale: body.amountScale,
     },
     body.format,
     sessionOrThrow(req, res).user.id,
@@ -113,12 +115,21 @@ export const createSnapshot = asyncHandler(async (req, res) => {
 });
 
 export const downloadSnapshot = asyncHandler(async (req, res) => {
-  const { params } = getValidated<typeof reportTemplateSchemas.byId>(req);
+  const { params, query } = getValidated<typeof reportTemplateSchemas.downloadSnapshot>(req);
+  const companyId = getAuthorizedCompanyId(res);
+  const actorId = sessionOrThrow(req, res).user.id;
+  const snapshot = await service.getSnapshot(params.id, companyId, res.locals.lang);
   const file = await service.getSnapshotFile(
     params.id,
-    getAuthorizedCompanyId(res),
+    companyId,
     res.locals.lang
   );
+  recordCommittedCompanyLog(service.snapshotAccessLog(
+    snapshot,
+    query.purpose === 'preview' ? 'previewed' : 'downloaded',
+    actorId,
+    res.locals.requestId
+  ));
   res.attachment(file.fileName);
   res.setHeader('Content-Type', file.contentType);
   await pipeline(Readable.fromWeb(file.stream), res);

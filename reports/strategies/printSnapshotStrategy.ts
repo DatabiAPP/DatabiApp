@@ -1,6 +1,6 @@
 import type { SnapshotFormatStrategy } from '../snapshotTypes.js';
 import { formatExportText, splitComparisonColumns, type ExportColumn } from '../exportFormat.js';
-import type { ReportNumberFormat } from '../reportNumberFormat.js';
+import type { ReportAmountScale, ReportNumberFormat } from '../reportNumberFormat.js';
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '-')
@@ -11,14 +11,14 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#039;');
 }
 
-function printableValue(row: Record<string, unknown>, column: ExportColumn, numberFormat?: ReportNumberFormat): unknown {
-  const formatted = column.format ? formatExportText(row[column.key], column.format, row, numberFormat) : undefined;
+function printableValue(row: Record<string, unknown>, column: ExportColumn, numberFormat?: ReportNumberFormat, amountScale?: ReportAmountScale): unknown {
+  const formatted = column.format ? formatExportText(row[column.key], column.format, row, numberFormat, amountScale) : undefined;
   return formatted ?? row[column.key];
 }
 
 const printSnapshotStrategy: SnapshotFormatStrategy = {
   format: 'print',
-  async generate({ rows, columns, fileName, reportName, sections, numberFormat }) {
+  async generate({ rows, columns, fileName, reportName, sections, numberFormat, amountScale, amountScaleLabel }) {
     const sourceSections = sections.length ? sections : [{ title: reportName, rows, columns }];
     const tables = sourceSections.flatMap(section =>
       section.kind === 'comparison'
@@ -40,7 +40,7 @@ const printSnapshotStrategy: SnapshotFormatStrategy = {
         `<tr class="${row.rowType === 'subtotal' ? 'subtotal' : ''}">${table.columns
           .map(
             column =>
-              `<td class="${column.format ? 'numeric' : ''}">${escapeHtml(printableValue(row, column, numberFormat))}</td>`
+              `<td class="${column.format ? 'numeric' : ''}">${escapeHtml(printableValue(row, column, numberFormat, amountScale))}</td>`
           )
           .join('')}</tr>`
       ).join('');
@@ -84,6 +84,7 @@ const printSnapshotStrategy: SnapshotFormatStrategy = {
       <header class="report-header">
         <div class="brand">DATABI</div>
         <h1>${escapeHtml(reportName)}</h1>
+        ${amountScaleLabel ? `<p>${escapeHtml(amountScaleLabel)}</p>` : ''}
         <p>Reporte generado desde la plataforma DATABI</p>
       </header>
       ${content}

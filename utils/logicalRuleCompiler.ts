@@ -415,6 +415,35 @@ export function getAggregateRuleOperands(
   ];
 }
 
+/** Expande un Composite aditivo conservando orden, signos y operandos repetidos. */
+export function getAggregateSignedOperands(
+  expression: AggregateRuleExpression,
+  sign: 1 | -1 = 1
+): Array<{ tableName: string; fieldName: string; sign: 1 | -1 }> {
+  if (typeof expression === 'number') {
+    assertOrThrow(false, 400, getServerTexts().LOGICAL_RULE_AGGREGATE,
+      message => new LogicalRuleError(message));
+  }
+  if (expression.kind === 'sum') {
+    return [{ tableName: expression.tableName, fieldName: expression.fieldName, sign }];
+  }
+  if (expression.kind === 'unary') {
+    return getAggregateSignedOperands(
+      expression.argument,
+      expression.operator === '-' ? (sign === 1 ? -1 : 1) : sign
+    );
+  }
+  assertOrThrow(expression.operator === '+' || expression.operator === '-', 400,
+    getServerTexts().LOGICAL_RULE_AGGREGATE, message => new LogicalRuleError(message));
+  return [
+    ...getAggregateSignedOperands(expression.left, sign),
+    ...getAggregateSignedOperands(
+      expression.right,
+      expression.operator === '-' ? (sign === 1 ? -1 : 1) : sign
+    ),
+  ];
+}
+
 /** Codifica un operando como clave interna sin colisiones entre tablas de nombre similar. */
 export function getAggregateOperandKey(operand: { tableName: string; fieldName: string }): string {
   return `operand_${operand.tableName.length}_${operand.tableName}_${operand.fieldName}`;

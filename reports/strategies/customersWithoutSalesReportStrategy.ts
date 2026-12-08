@@ -2,7 +2,10 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
-import { getReportDynamicModel } from '../reportModelUtils.js';
+import { getReportDynamicModel, loadReportLogicalRules } from '../reportModelUtils.js';
+import { activeAnalysisMatch } from '../noSalesReportUtils.js';
+import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
+import { quickBooksAmountCompilation } from '../origins/quickbooksDesktop/homeCurrency.js';
 
 export interface CustomersWithoutSalesFilters extends Record<string, unknown> {
   startDate: string;
@@ -15,6 +18,7 @@ export interface CustomersWithoutSalesRow {
   consolidatedCustomer: string | null;
   executive: string | null;
   lastPurchaseDate: Date | null;
+  lastPurchaseAmount: number | null;
 }
 
 interface CustomerActivity {
@@ -23,10 +27,8 @@ interface CustomerActivity {
     customerName?: string;
   };
   lastPurchaseDate: Date;
-}
-
-function activityKey(customerId?: string, customerName?: string): string | undefined {
-  return customerId || customerName;
+  lastPurchaseAmount: number | null;
+  soldInPeriod: boolean;
 }
 
 const customersWithoutSalesReportStrategy: ReportStrategy<
@@ -39,11 +41,12 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
     endpoint: '/reports/customers-without-sales/run',
     requiredSourceTable: 'Customer',
     parameterTables: ['Customer'],
+    viewFeatures: { totals: false, pivot: false, ranking: false },
     columns: [
       { key: 'alias', label: 'Alias' },
       { key: 'customerName', label: 'Customer' },
-      { key: 'executive', label: 'Executive' },
       { key: 'lastPurchaseDate', label: 'Last purchase', type: 'date' },
+      { key: 'lastPurchaseAmount', label: 'Last purchase amount', type: 'number', format: 'currency' },
     ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
@@ -71,15 +74,14 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
       context.tenantConnection,
       customerTable
     );
-    const invoiceModel = getReportDynamicModel(
-      context.externalDb,
-      context.tenantConnection,
-      invoiceTable
-    );
-
-    const [customers, periodSales, previousSales] = await Promise.all([
+    const salesTables = [invoiceTable, context.externalDb.tables.find(table => table.name === 'SalesReceipt')]
+      .filter((table): table is typeof invoiceTable => Boolean(table));
+    const rules = (await loadReportLogicalRules([context.externalDb], salesTables.map(table => table.name)))
+      .get(String(context.externalDb._id))!;
+    const [customers, activityByTable] = await Promise.all([
       customerModel
         .aggregate<CustomersWithoutSalesRow & { customerId: string }>([
+          { $match: activeAnalysisMatch },
           {
             $project: {
               _id: 0,
@@ -93,59 +95,52 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
           { $sort: { customerName: 1, alias: 1 } },
         ])
         .exec(),
-      invoiceModel
-        .aggregate<CustomerActivity>([
-          { $match: { TxnDate: { $gte: startDate, $lt: endExclusive } } },
-          {
-            $group: {
-              _id: {
-                customerId: '$CustomerId',
-                customerName: '$CustomerName',
+      Promise.all(salesTables.map(table => {
+        const amount = compileCalculatedField(
+          table.name === 'Invoice' ? 'invoiceBilling' : 'salesReceiptBilling',
+          rules.get(table.name)!,
+          { databaseId: String(context.externalDb._id), tableName: table.name, ...quickBooksAmountCompilation }
+        );
+        return getReportDynamicModel(context.externalDb, context.tenantConnection, table)
+          .aggregate<CustomerActivity>([
+            { $match: { TxnDate: { $lt: endExclusive } } },
+            { $sort: { TxnDate: -1, Id: -1 } },
+            {
+              $group: {
+                _id: { customerId: '$CustomerId', customerName: '$CustomerName' },
+                soldInPeriod: { $max: { $gte: ['$TxnDate', startDate] } },
+                lastPurchaseDate: { $first: '$TxnDate' },
+                lastPurchaseAmount: { $first: { $convert: { input: amount, to: 'double', onError: null, onNull: null } } },
               },
-              lastPurchaseDate: { $max: '$TxnDate' },
             },
-          },
-        ])
-        .exec(),
-      invoiceModel
-        .aggregate<CustomerActivity>([
-          { $match: { TxnDate: { $lt: startDate } } },
-          {
-            $group: {
-              _id: {
-                customerId: '$CustomerId',
-                customerName: '$CustomerName',
-              },
-              lastPurchaseDate: { $max: '$TxnDate' },
-            },
-          },
-        ])
-        .exec(),
+          ]).exec();
+      })),
     ]);
 
+    const activity = activityByTable.flat();
     const periodSaleKeys = new Set(
-      periodSales
-        .map(sale => activityKey(sale._id.customerId, sale._id.customerName))
+      activity.filter(sale => sale.soldInPeriod)
+        .flatMap(sale => [sale._id.customerId, sale._id.customerName])
         .filter((key): key is string => Boolean(key))
     );
-    const previousSaleDates = new Map<string, Date>();
-    for (const sale of previousSales) {
-      const key = activityKey(sale._id.customerId, sale._id.customerName);
-      if (key) previousSaleDates.set(key, sale.lastPurchaseDate);
+    const previousSales = new Map<string, CustomerActivity>();
+    for (const sale of activity) {
+      for (const key of new Set([sale._id.customerId, sale._id.customerName])) {
+        if (key && (!previousSales.has(key) || sale.lastPurchaseDate > previousSales.get(key)!.lastPurchaseDate)) {
+          previousSales.set(key, sale);
+        }
+      }
     }
 
     const data = customers
       .filter(customer => {
-        const customerKey = activityKey(customer.customerId, customer.customerName ?? undefined);
-        return !customerKey || !periodSaleKeys.has(customerKey);
+        return !periodSaleKeys.has(customer.customerId) &&
+          !periodSaleKeys.has(customer.customerName ?? '');
       })
-      .map(({ customerId, ...customer }) => ({
-        ...customer,
-        lastPurchaseDate:
-          previousSaleDates.get(customerId) ??
-          previousSaleDates.get(customer.customerName ?? '') ??
-          null,
-      }));
+      .map(({ customerId, ...customer }) => {
+        const last = previousSales.get(customerId) ?? previousSales.get(customer.customerName ?? '');
+        return { ...customer, lastPurchaseDate: last?.lastPurchaseDate ?? null, lastPurchaseAmount: last?.lastPurchaseAmount ?? null };
+      });
 
     return { report: this.definition.key, filters, data };
   },

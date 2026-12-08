@@ -52,7 +52,12 @@ export interface ReportProvider {
     lang?: string
   ): ReportStrategy<Record<string, unknown>, unknown>;
   getReportCatalog(lang?: string): ServerReportDefinition[];
-  getReportCatalogForTables(tableNames: Iterable<string>, lang?: string): ServerReportDefinition[];
+  getReportCatalogForTables(
+    tableNames: Iterable<string>,
+    lang?: string,
+    selectedTableNames?: Iterable<string>
+  ): ServerReportDefinition[];
+  getCatalogEnrichmentTables?(reports: ServerReportDefinition[]): string[];
   enrichReportCatalog?(
     reports: ServerReportDefinition[],
     externalDb: IExternalDb,

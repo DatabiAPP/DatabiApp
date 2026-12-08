@@ -21,6 +21,22 @@ const definition: ServerReportDefinition = {
   filters: [],
 };
 
+test('la consulta sin filtros reutiliza filas sin copiar y conserva paginación y resumen', async () => {
+  const { applyReportQuery } = await import('../reports/reportQuery.js');
+  const rows = [
+    { customer: 'Ana', total: 10 },
+    { customer: 'Luis', total: 20 },
+  ];
+  const report = { report: 'test', filters: {}, data: rows };
+  const all = applyReportQuery(report, { currency: 'all' }, definition, undefined, { paginate: false });
+  assert.equal(all.data, rows);
+  assert.equal(all.pagination.totalItems, 2);
+  assert.equal(all.summary?.values.total, 30);
+  const filtered = applyReportQuery(report, { search: 'ana' }, definition, undefined, { paginate: false });
+  assert.deepEqual(filtered.data, [rows[0]]);
+  assert.equal(filtered.summary?.values.total, 10);
+});
+
 test('la exportación conserva las etiquetas de notas de crédito sin confundirlas con IVA', async () => {
   const { generateReportFile } = await import('../reports/exportPipeline.js');
   const file = await generateReportFile(

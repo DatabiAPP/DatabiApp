@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { reportNumberFormatSchema } from '../reports/reportNumberFormat.js';
+import { reportAmountScaleSchema, reportNumberFormatSchema } from '../reports/reportNumberFormat.js';
 import {
   fieldPathSchema,
   objectIdSchema,
@@ -68,6 +68,7 @@ const exportSection = z.object({
 const snapshotBody = z.object({
   format: z.enum(['xlsx', 'pdf']),
   numberFormat: reportNumberFormatSchema.optional(),
+  amountScale: reportAmountScaleSchema.optional(),
   reportKey: reportKeySchema.optional(),
   externalDbId: objectIdSchema.optional(),
   reportName: optionalTextSchema(200).optional(),
@@ -87,6 +88,7 @@ export const reportSchemas = {
       ...reportRequest,
       format: z.enum(['csv', 'xlsx', 'pdf', 'print']),
       numberFormat: reportNumberFormatSchema.optional(),
+      amountScale: reportAmountScaleSchema.optional(),
       visibleColumns: columnList.optional(),
       sections: z.array(exportSection).min(1).max(50).optional(),
     }),
@@ -104,6 +106,10 @@ export const reportTemplateSchemas = {
     }),
   },
   byId: { params: idParams },
+  downloadSnapshot: {
+    params: idParams,
+    query: z.object({ purpose: z.enum(['preview', 'download']).default('download') }),
+  },
   update: {
     params: idParams,
     body: z

@@ -1,5 +1,5 @@
 import type { ExportColumn } from './exportFormat.js';
-import type { ReportNumberFormat } from './reportNumberFormat.js';
+import type { ReportAmountScale, ReportNumberFormat } from './reportNumberFormat.js';
 import type { ReportSnapshotFormat, ReportSnapshotExportSection } from '@ikxvxn/databi-sharedtypes';
 
 export type ReportTemplateSnapshotFormat = ReportSnapshotFormat;
@@ -13,6 +13,8 @@ export interface SnapshotExportContext {
   filters: Record<string, unknown>;
   sections: ReportSnapshotExportSection[];
   numberFormat?: ReportNumberFormat;
+  amountScale?: ReportAmountScale;
+  amountScaleLabel?: string;
 }
 
 export interface SnapshotFile {

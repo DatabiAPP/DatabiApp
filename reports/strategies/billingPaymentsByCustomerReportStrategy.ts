@@ -1,4 +1,10 @@
-import type { ITable, ReportHomeCurrencyValues } from '@ikxvxn/databi-sharedtypes';
+import {
+  billingDocuments,
+  sumReportField,
+  sumReportHomeCurrencyRows,
+  type ITable,
+  type ReportHomeCurrencyValues,
+} from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../reportTableUtils.js';
@@ -6,16 +12,22 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
-  loadReportLogicalRules,
   loadCustomerConsolidationMap,
+  loadReportLogicalRules,
   queryReportAvailableYears,
   resolveCustomerConsolidation,
+  type CustomerConsolidationMap,
 } from '../reportModelUtils.js';
-import { buildCurrencyNormalizationExpression } from '../currency.js';
-import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
+import {
+  compileAggregateLogicalRule,
+  compileCalculatedField,
+  getAggregateRuleOperands,
+  getAggregateSignedOperands,
+} from '../../utils/logicalRuleCompiler.js';
 import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
 import {
   buildQuickBooksHomeCurrencyFields,
+  paymentTableCandidates,
   quickBooksAmountCompilation,
 } from '../origins/quickbooksDesktop/homeCurrency.js';
 import {
@@ -31,24 +43,28 @@ export interface BillingPaymentsByCustomerFilters extends Record<string, unknown
 
 export interface BillingPaymentsByCustomerRow {
   customer: string;
-  consolidatedCustomer: string | null;
+  consolidatedCustomer: string;
   currency: string;
-  totalBilling: number;
-  paymentsReceived: number;
-  paymentRelationPercentage: number;
-  _homeCurrency?: ReportHomeCurrencyValues;
+  totalBilling: number | null;
+  paymentsReceived: number | null;
+  paymentRelationPercentage: number | null;
+  _homeCurrency: ReportHomeCurrencyValues;
 }
 
 interface CustomerAmountRow {
   _homeCurrency: ReportHomeCurrencyValues;
   customerId: string | null;
   customer: string;
-  currency: string;
-  amount: number;
 }
 
-const paymentTableCandidates = ['ReceivePayment', 'Payment', 'CustomerPayment'];
+interface CustomerBucket {
+  customer: string;
+  billingRows: CustomerAmountRow[];
+  paymentRows: CustomerAmountRow[];
+}
+
 const paymentDateCandidates = ['TxnDate', 'PaymentDate', 'Date'];
+const paymentCustomerIdCandidates = ['CustomerId', 'CustomerRefId'];
 const paymentCustomerCandidates = ['CustomerName', 'Customer', 'CustomerRef'];
 const paymentAmountCandidates = [
   'TotalAmt',
@@ -58,9 +74,54 @@ const paymentAmountCandidates = [
   'ReceivedAmount',
 ];
 const paymentCurrencyCandidates = ['CurrencyName', 'CurrencyCode', 'CurrencyId'];
+export const billingPaymentsExpression = [
+  sumReportField(billingDocuments.invoice.tableName, billingDocuments.invoice.amountField),
+  '+',
+  sumReportField(billingDocuments.salesReceipt.tableName, billingDocuments.salesReceipt.amountField),
+  '-',
+  sumReportField(billingDocuments.creditMemo.tableName, billingDocuments.creditMemo.amountField),
+].join(' ');
+const billingPlan = compileAggregateLogicalRule(billingPaymentsExpression);
+const billingOperands = getAggregateRuleOperands(billingPlan);
+const billingTerms = getAggregateSignedOperands(billingPlan);
 
 function findConfiguredField(table: ITable, candidates: string[]): string | undefined {
   return table.params?.find(param => candidates.includes(param.name))?.name;
+}
+
+function normalizeLookup(value: unknown): string {
+  return String(value ?? '').trim().toLocaleLowerCase();
+}
+
+function addCustomerRow(
+  buckets: Map<string, CustomerBucket>,
+  row: CustomerAmountRow,
+  kind: 'billingRows' | 'paymentRows',
+  customerConsolidation: CustomerConsolidationMap
+) {
+  const customer = resolveCustomerConsolidation(
+    customerConsolidation,
+    row.customerId,
+    row.customer
+  ) ?? row.customer;
+  const key = normalizeLookup(customer);
+  const bucket = buckets.get(key) ?? {
+    customer,
+    billingRows: [],
+    paymentRows: [],
+  };
+  bucket[kind].push(row);
+  buckets.set(key, bucket);
+}
+
+function getCompleteAmount(
+  metadata: ReportHomeCurrencyValues,
+  key: 'totalBilling' | 'paymentsReceived'
+): number | null {
+  const value = metadata.values[key];
+  if (value === null || metadata.reasons?.[key]) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
 }
 
 const billingPaymentsByCustomerReportStrategy: ReportStrategy<
@@ -73,6 +134,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     endpoint: '/reports/billing-payments-by-customer/run',
     requiredSourceTable: 'Invoice',
     parameterTables: ['Invoice'],
+    viewFeatures: { totals: false, pivot: false, ranking: false },
     columns: [
       { key: 'customer', label: 'Customer' },
       { key: 'totalBilling', label: 'Total billing', type: 'number', format: 'currency' },
@@ -98,7 +160,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     return queryReportAvailableYears(
       [context.externalDb],
       context.tenantConnection,
-      ['Invoice'],
+      [...new Set(billingOperands.map(operand => operand.tableName))],
       filters,
       quickBooksDesktopBillingSourceFields,
       context.lang
@@ -107,37 +169,25 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
 
   async execute(filters, context) {
     const t = getServerTexts(context.lang);
-    const invoiceTable = getTableOrThrow(context.externalDb, 'Invoice', context.lang);
     const paymentTable = paymentTableCandidates
       .map(tableName => context.externalDb.tables.find(table => table.name === tableName))
       .find(Boolean);
 
     assertOrThrow(paymentTable, 404, t.REPORT_PAYMENT_TABLE_NOT_FOUND);
 
-    const invoiceModel = getReportDynamicModel(
-      context.externalDb,
-      context.tenantConnection,
-      invoiceTable
-    );
-    const rules = (await loadReportLogicalRules([context.externalDb], ['Invoice']))
-      .get(String(context.externalDb._id))!
-      .get('Invoice')!;
-    const paymentModel = getReportDynamicModel(
-      context.externalDb,
-      context.tenantConnection,
-      paymentTable
-    );
     const paymentDateField = findConfiguredField(paymentTable, paymentDateCandidates);
+    const paymentCustomerIdField = findConfiguredField(
+      paymentTable,
+      paymentCustomerIdCandidates
+    );
     const paymentCustomerField = findConfiguredField(paymentTable, paymentCustomerCandidates);
     const paymentAmountField = findConfiguredField(paymentTable, paymentAmountCandidates);
     const paymentCurrencyField = findConfiguredField(paymentTable, paymentCurrencyCandidates);
-    const customerConsolidation = await loadCustomerConsolidationMap(
-      context.externalDb,
-      context.tenantConnection
-    );
 
     assertOrThrow(
-      paymentDateField && paymentCustomerField && paymentAmountField,
+      paymentDateField &&
+        (paymentCustomerIdField || paymentCustomerField) &&
+        paymentAmountField,
       500,
       t.REPORT_PAYMENT_FIELDS_NOT_CONFIGURED
     );
@@ -146,42 +196,51 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+    const periodMatch = { TxnDate: { $gte: startDate, $lt: endExclusive } };
+    const tableNames = [...new Set([
+      ...billingOperands.map(operand => operand.tableName),
+      paymentTable.name,
+    ])];
+    const rulesByTable = (await loadReportLogicalRules([context.externalDb], tableNames))
+      .get(String(context.externalDb._id))!;
+    const customerConsolidation = await loadCustomerConsolidationMap(
+      context.externalDb,
+      context.tenantConnection
+    );
+    const noCustomer = t.REPORT_NO_CUSTOMER;
 
-    const invoiceAmount = compileCalculatedField('invoiceBilling', rules, {
-      databaseId: String(context.externalDb._id),
-      tableName: 'Invoice',
-      ...quickBooksAmountCompilation,
-    });
-    const paymentAmount = compileCalculatedField(paymentAmountField, new Map(), {
-      databaseId: String(context.externalDb._id),
-      tableName: paymentTable.name,
-      ...quickBooksAmountCompilation,
-    });
-    const [billingRows, paymentRows] = await Promise.all([
-      invoiceModel
+    const queryBillingDocument = async (
+      tableName: string,
+      amountField: string
+    ): Promise<CustomerAmountRow[]> => {
+      if (!context.externalDb.tables.some(table => table.name === tableName)) return [];
+      const table = getTableOrThrow(context.externalDb, tableName, context.lang);
+      const model = getReportDynamicModel(
+        context.externalDb,
+        context.tenantConnection,
+        table
+      );
+      const rules = rulesByTable.get(tableName)!;
+      const compiledAmount = compileCalculatedField(amountField, rules, {
+        databaseId: String(context.externalDb._id),
+        tableName,
+        ...quickBooksAmountCompilation,
+      });
+      return model
         .aggregate<CustomerAmountRow>([
-          { $match: { TxnDate: { $gte: startDate, $lt: endExclusive } } },
+          { $match: periodMatch },
           ...buildQuickBooksHomeCurrencyFields(
-            'Invoice',
-            {
-              totalBilling: invoiceAmount,
-            },
+            tableName,
+            { totalBilling: compiledAmount },
             context.lang
           ).map(fields => ({ $addFields: fields })),
           {
             $group: {
               _id: {
                 customerId: '$CustomerId',
-                customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
-                currency: buildCurrencyNormalizationExpression(
-                  { $ifNull: ['$CurrencyName', '$CurrencyId'] },
-                  context.lang
-                ),
+                customer: { $ifNull: ['$CustomerName', noCustomer] },
               },
               ...buildHomeCurrencyGroupFields(['totalBilling']),
-              amount: {
-                $sum: invoiceAmount,
-              },
             },
           },
           {
@@ -189,90 +248,132 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               _id: 0,
               customerId: { $ifNull: ['$_id.customerId', null] },
               customer: '$_id.customer',
-              currency: '$_id.currency',
               _homeCurrency: buildHomeCurrencyProjection(['totalBilling']),
-              amount: { $convert: { input: '$amount', to: 'double', onError: null, onNull: null } },
             },
           },
         ])
-        .exec(),
+        .exec();
+    };
+
+    const paymentModel = getReportDynamicModel(
+      context.externalDb,
+      context.tenantConnection,
+      paymentTable
+    );
+    const paymentAmount = compileCalculatedField(paymentAmountField, rulesByTable.get(paymentTable.name)!, {
+      databaseId: String(context.externalDb._id),
+      tableName: paymentTable.name,
+      ...quickBooksAmountCompilation,
+    });
+    const paymentCustomerId = paymentCustomerIdField
+      ? { $ifNull: [`$${paymentCustomerIdField}`, null] }
+      : { $literal: null };
+    const paymentCustomerName = paymentCustomerField
+      ? { $ifNull: [`$${paymentCustomerField}`, noCustomer] }
+      : { $literal: noCustomer };
+    const paymentCurrency = paymentCurrencyField
+      ? { $ifNull: [`$${paymentCurrencyField}`, '$CurrencyId'] }
+      : { $literal: null };
+
+    const [billingResults, paymentRows] = await Promise.all([
+      Promise.all(billingOperands.map(async operand => ({
+        ...operand,
+        rows: await queryBillingDocument(operand.tableName, operand.fieldName),
+      }))),
       paymentModel
         .aggregate<CustomerAmountRow>([
           { $match: { [paymentDateField]: { $gte: startDate, $lt: endExclusive } } },
           ...buildQuickBooksHomeCurrencyFields(
             paymentTable.name,
-            {
-              paymentsReceived: paymentAmount,
-            },
+            { paymentsReceived: paymentAmount },
             context.lang,
-            paymentCurrencyField
-              ? { $ifNull: [`$${paymentCurrencyField}`, '$CurrencyId'] }
-              : { $literal: null }
+            paymentCurrency
           ).map(fields => ({ $addFields: fields })),
           {
             $group: {
               _id: {
-                customer: { $ifNull: [`$${paymentCustomerField}`, 'Sin cliente'] },
-                currency: buildCurrencyNormalizationExpression(
-                  paymentCurrencyField
-                    ? { $ifNull: [`$${paymentCurrencyField}`, `$CurrencyId`] }
-                    : { $literal: null },
-                  context.lang
-                ),
+                customerId: paymentCustomerId,
+                customer: paymentCustomerName,
               },
               ...buildHomeCurrencyGroupFields(['paymentsReceived']),
-              amount: {
-                $sum: paymentAmount,
-              },
             },
           },
           {
             $project: {
               _id: 0,
-              customerId: { $literal: null },
+              customerId: { $ifNull: ['$_id.customerId', null] },
               customer: '$_id.customer',
-              currency: '$_id.currency',
               _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived']),
-              amount: { $convert: { input: '$amount', to: 'double', onError: null, onNull: null } },
             },
           },
         ])
         .exec(),
     ]);
 
-    const paymentsByCustomer = new Map(
-      paymentRows.map(row => [JSON.stringify([row.customer, row.currency]), row])
-    );
-    const data = billingRows.map(row => {
-      const currency = row.currency;
-      const payment = paymentsByCustomer.get(JSON.stringify([row.customer, currency]));
-      const paymentsReceived = payment?.amount ?? 0;
-      const billingHome = normalizeReportHomeCurrencyValues(row._homeCurrency);
-      const paymentHome = payment
-        ? normalizeReportHomeCurrencyValues(payment._homeCurrency)
-        : undefined;
-      const homeCurrency: ReportHomeCurrencyValues = {
-        currency: 'CRC',
-        values: {
-          ...billingHome.values,
-          paymentsReceived: paymentHome ? paymentHome.values.paymentsReceived : '0',
-        },
-        reasons: { ...billingHome.reasons, ...paymentHome?.reasons },
-      };
-      return {
-        customer: row.customer,
-        consolidatedCustomer: resolveCustomerConsolidation(
-          customerConsolidation,
-          row.customerId,
-          row.customer
-        ),
-        currency,
-        totalBilling: row.amount,
-        paymentsReceived,
-        paymentRelationPercentage: row.amount > 0 ? (paymentsReceived / row.amount) * 100 : 0,
-        _homeCurrency: homeCurrency,
-      };
-    });
+    const buckets = new Map<string, CustomerBucket>();
+    for (const term of billingTerms) {
+      const result = billingResults.find(
+        operand => operand.tableName === term.tableName && operand.fieldName === term.fieldName
+      );
+      assertOrThrow(result, 500, t.REPORT_OPERAND_NOT_CONFIGURED(
+        `${term.tableName}.${term.fieldName}`
+      ));
+      for (const row of result.rows) {
+        const home = normalizeReportHomeCurrencyValues(row._homeCurrency);
+        const value = home.values.totalBilling;
+        const signedValue = term.sign === -1 && value && value !== '0'
+          ? value.startsWith('-') ? value.slice(1) : `-${value}`
+          : value;
+        addCustomerRow(buckets, {
+          ...row,
+          _homeCurrency: {
+            ...home,
+            values: { ...home.values, totalBilling: signedValue },
+          },
+        }, 'billingRows', customerConsolidation);
+      }
+    }
+    for (const row of paymentRows) {
+      addCustomerRow(buckets, row, 'paymentRows', customerConsolidation);
+    }
+
+    const data = [...buckets.values()]
+      .map<BillingPaymentsByCustomerRow>(bucket => {
+        const billingHome = sumReportHomeCurrencyRows(bucket.billingRows) ?? {
+          currency: 'CRC',
+          values: { totalBilling: '0' },
+        };
+        const paymentHome = sumReportHomeCurrencyRows(bucket.paymentRows) ?? {
+          currency: 'CRC',
+          values: { paymentsReceived: '0' },
+        };
+        const homeCurrency = normalizeReportHomeCurrencyValues({
+          currency: 'CRC',
+          values: {
+            totalBilling: billingHome.values.totalBilling ?? null,
+            paymentsReceived: paymentHome.values.paymentsReceived ?? null,
+          },
+          reasons: {
+            ...billingHome.reasons,
+            ...paymentHome.reasons,
+          },
+        });
+        const totalBilling = getCompleteAmount(homeCurrency, 'totalBilling');
+        const paymentsReceived = getCompleteAmount(homeCurrency, 'paymentsReceived');
+        return {
+          customer: bucket.customer,
+          consolidatedCustomer: bucket.customer,
+          currency: 'CRC',
+          totalBilling,
+          paymentsReceived,
+          paymentRelationPercentage:
+            totalBilling !== null && totalBilling !== 0 && paymentsReceived !== null
+              ? (paymentsReceived / totalBilling) * 100
+              : null,
+          _homeCurrency: homeCurrency,
+        };
+      })
+      .sort((left, right) => left.customer.localeCompare(right.customer));
 
     return { report: this.definition.key, filters, data };
   },

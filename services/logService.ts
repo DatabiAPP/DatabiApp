@@ -36,13 +36,15 @@ const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'expression',
   ]),
   report_template: new Set(['name', 'module', 'reportKey', 'filterCount', 'externalDbId']),
+  report: new Set(['filters', 'visibleColumns']),
+  report_snapshot: new Set(['filters', 'visibleColumns']),
   company_membership: new Set(['roleKey']),
   managed_user: new Set(['name', 'email']),
   authorization_policy: new Set(['grant']),
   retention_settings: new Set(['detailDays', 'eventMonths']),
 };
 const SENSITIVE_KEY =
-  /password|secret|token|credential|cookie|authorization|endpoint|url|stack|trace|body/i;
+  /password|hash|secret|token|credential|cookie|authorization|endpoint|url|stack|trace|body/i;
 const MAX_VALUE_LENGTH = 500;
 const MAX_CHANGES = 2000;
 
@@ -54,12 +56,14 @@ const DEFAULT_ENTITY_TYPE_BY_CATEGORY: Readonly<Record<LogCategory, string>> = {
   roles: 'authorization_policy',
   reports: 'report',
   data: 'data_record',
+  advanced_activity: 'report',
   activity_records: 'log',
 };
 
 const ENTITY_TYPE_BY_ACTION_PREFIX = [
   ['data_source.sync.', 'sync_run'],
   ['report.export.', 'report'],
+  ['report.query.', 'report'],
   ['report_snapshot.', 'report_snapshot'],
   ['report_template.', 'report_template'],
   ['virtual_parameter.', 'virtual_parameter'],
@@ -94,6 +98,7 @@ export interface CompanyLogInput {
   result: LogResult;
   actor: LogActor;
   entity?: { type: string; id?: string; label?: string };
+  rowTable?: string;
   context?: LogResourceContext;
   bulk?: boolean;
   logWithoutChanges?: boolean;
@@ -129,6 +134,32 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   return safe;
 }
 
+function sanitizeReportAuditValue(value: unknown, depth = 0, nodeCount = { value: 0 }): unknown {
+  nodeCount.value += 1;
+  if (nodeCount.value > 10_000 || depth > 6) {
+    throw new TypeError('Report audit values exceed the supported JSON limits');
+  }
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('Report audit numbers must be finite');
+    return value;
+  }
+  if (typeof value === 'string') return redactTraceLine(value);
+  if (Array.isArray(value)) {
+    return value.map(item => sanitizeReportAuditValue(item, depth + 1, nodeCount));
+  }
+  if (!value || typeof value !== 'object') {
+    throw new TypeError('Report audit values must be JSON-safe');
+  }
+
+  const safe: Record<string, unknown> = {};
+  for (const [key, nested] of Object.entries(value)) {
+    if (SENSITIVE_KEY.test(key)) continue;
+    safe[key] = sanitizeReportAuditValue(nested, depth + 1, nodeCount);
+  }
+  return safe;
+}
+
 function safeText(value: string | undefined, maxLength: number) {
   return value === undefined ? undefined : redactTraceLine(value).slice(0, maxLength);
 }
@@ -136,6 +167,13 @@ function safeText(value: string | undefined, maxLength: number) {
 function safeEncryptedName(value: string | undefined, maxLength: number) {
   const safe = safeText(value, maxLength);
   return safe ? encryptLogName(safe) : undefined;
+}
+
+function safeEncryptedReportValue(value: unknown) {
+  const safe = sanitizeReportAuditValue(value);
+  const serialized = JSON.stringify(safe);
+  if (serialized === undefined) throw new TypeError('Report audit values must be serializable');
+  return encryptLogName(serialized);
 }
 
 function resourceNameFromChanges(changes: readonly LogChange[] | undefined, entityType?: string) {
@@ -163,6 +201,13 @@ function sanitizeCompanyLogInput(input: CompanyLogInput): SanitizedCompanyLogInp
   const allowedFields = ALLOWED_FIELDS[entity.type];
   const entityLabel = entity.label ??
     (input.bulk ? undefined : resourceNameFromChanges(input.changes, entity.type));
+  const encryptDataRecordId =
+    input.category === 'advanced_activity' &&
+    input.actionCode === 'data_record.detail_viewed' &&
+    entity.type === 'data_record';
+  const isEncryptedReportField = (change: LogChange) =>
+    ['report', 'report_snapshot'].includes(change.entity?.type ?? entity.type) &&
+    (change.field === 'filters' || change.field === 'visibleColumns');
   const changes = (input.changes ?? [])
     .slice(0, MAX_CHANGES)
     .filter(change =>
@@ -188,14 +233,18 @@ function sanitizeCompanyLogInput(input: CompanyLogInput): SanitizedCompanyLogInp
           ? safeEncryptedName(change.label, 160)
           : safeText(change.label, 160),
       } : {}),
-      ...('before' in change ? { before: (change.field === 'name' ||
-        (change.field === 'value' && isResourceNameLabel(change.label))) && typeof change.before === 'string'
-        ? safeEncryptedName(change.before, MAX_VALUE_LENGTH)
-        : sanitizeValue(change.before) } : {}),
-      ...('after' in change ? { after: (change.field === 'name' ||
-        (change.field === 'value' && isResourceNameLabel(change.label))) && typeof change.after === 'string'
-        ? safeEncryptedName(change.after, MAX_VALUE_LENGTH)
-        : sanitizeValue(change.after) } : {}),
+      ...('before' in change ? { before: isEncryptedReportField(change)
+        ? safeEncryptedReportValue(change.before)
+        : (change.field === 'name' ||
+          (change.field === 'value' && isResourceNameLabel(change.label))) && typeof change.before === 'string'
+          ? safeEncryptedName(change.before, MAX_VALUE_LENGTH)
+          : sanitizeValue(change.before) } : {}),
+      ...('after' in change ? { after: isEncryptedReportField(change)
+        ? safeEncryptedReportValue(change.after)
+        : (change.field === 'name' ||
+          (change.field === 'value' && isResourceNameLabel(change.label))) && typeof change.after === 'string'
+          ? safeEncryptedName(change.after, MAX_VALUE_LENGTH)
+          : sanitizeValue(change.after) } : {}),
     }));
   return {
     eventId,
@@ -211,9 +260,16 @@ function sanitizeCompanyLogInput(input: CompanyLogInput): SanitizedCompanyLogInp
         : { type: 'user', ...(input.actor.id ? { id: input.actor.id.slice(0, 100) } : {}) },
     entity: {
       type: entity.type.slice(0, 80),
-      ...(entity.id ? { id: entity.id.slice(0, 160) } : {}),
+      ...(entity.id
+        ? { id: encryptDataRecordId && input.rowTable
+            ? encryptLogName(`row:${entity.id}`)
+            : encryptDataRecordId ? safeEncryptedName(entity.id, 500) : entity.id.slice(0, 160) }
+        : {}),
       ...(entityLabel ? { label: safeEncryptedName(entityLabel, 160) } : {}),
     },
+    ...(encryptDataRecordId && input.rowTable
+      ? { rowTable: encryptLogName(`table:${input.rowTable}`) }
+      : {}),
     ...(input.context
       ? {
           context: {
@@ -289,6 +345,7 @@ async function persistCompanyLog(input: CompanyLogInput, session: ClientSession)
         result: safeInput.result,
         actor: safeInput.actor,
         ...(safeInput.entity ? { entity: safeInput.entity } : {}),
+        ...(safeInput.rowTable ? { rowTable: safeInput.rowTable } : {}),
         ...(safeInput.context ? { context: safeInput.context } : {}),
         bulk: safeInput.bulk === true,
         ...(safeInput.correlationId ? { correlationId: safeInput.correlationId } : {}),

@@ -3,7 +3,7 @@ import {
   UserViewPreference,
   type UserViewPreferenceType,
 } from '../models/userViewPreferenceModel.js';
-import type { ReportNumberFormat } from '../reports/reportNumberFormat.js';
+import type { ReportAmountScale, ReportNumberFormat } from '../reports/reportNumberFormat.js';
 
 interface PreferenceScope {
   userId: string;
@@ -12,7 +12,7 @@ interface PreferenceScope {
   viewKey: string;
 }
 
-type PreferenceInput = PreferenceScope & ({ hiddenColumnKeys: string[] } | { numberFormat: ReportNumberFormat });
+type PreferenceInput = PreferenceScope & ({ hiddenColumnKeys: string[] } | { numberFormat: ReportNumberFormat } | { amountScale: ReportAmountScale });
 
 function objectId(value: string) {
   return new Types.ObjectId(value);
@@ -20,13 +20,25 @@ function objectId(value: string) {
 
 function response(
   scope: Omit<PreferenceScope, 'userId'>,
-  preference?: { hiddenColumnKeys: string[]; numberFormat?: ReportNumberFormat; updatedAt: Date } | null
+  preference?: {
+    hiddenColumnKeys: string[];
+    columnVisibilityConfigured?: boolean;
+    numberFormat?: ReportNumberFormat;
+    amountScale?: ReportAmountScale;
+    updatedAt: Date;
+  } | null
 ) {
   return {
     viewType: scope.viewType,
     viewKey: scope.viewKey,
     hiddenColumnKeys: preference?.hiddenColumnKeys ?? [],
-    ...(scope.viewType === 'report' ? { numberFormat: preference?.numberFormat ?? 'standard' } : {}),
+    hasColumnVisibilityPreference:
+      preference?.columnVisibilityConfigured === true ||
+      (preference?.hiddenColumnKeys.length ?? 0) > 0,
+    ...(scope.viewType === 'report' ? {
+      numberFormat: preference?.numberFormat ?? 'standard',
+      amountScale: preference?.amountScale ?? 'units',
+    } : {}),
     ...(preference?.updatedAt ? { updatedAt: preference.updatedAt.toISOString() } : {}),
   };
 }
@@ -42,7 +54,7 @@ function scopeFilter(scope: PreferenceScope) {
 
 export async function getPreference(scope: PreferenceScope) {
   const preference = await UserViewPreference.findOne(scopeFilter(scope))
-    .select('hiddenColumnKeys numberFormat updatedAt')
+    .select('hiddenColumnKeys columnVisibilityConfigured numberFormat amountScale updatedAt')
     .lean()
     .exec();
 
@@ -51,14 +63,17 @@ export async function getPreference(scope: PreferenceScope) {
 
 export async function savePreference(input: PreferenceInput) {
   const update = 'hiddenColumnKeys' in input
-    ? { hiddenColumnKeys: [...new Set(input.hiddenColumnKeys.map(key => key.trim()))] }
-    : { numberFormat: input.numberFormat };
+    ? {
+        hiddenColumnKeys: [...new Set(input.hiddenColumnKeys.map(key => key.trim()))],
+        columnVisibilityConfigured: true,
+      }
+    : 'numberFormat' in input ? { numberFormat: input.numberFormat } : { amountScale: input.amountScale };
   const preference = await UserViewPreference.findOneAndUpdate(
     scopeFilter(input),
     { $set: update },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   )
-    .select('hiddenColumnKeys numberFormat updatedAt')
+    .select('hiddenColumnKeys columnVisibilityConfigured numberFormat amountScale updatedAt')
     .lean()
     .exec();
 
@@ -68,7 +83,9 @@ export async function savePreference(input: PreferenceInput) {
 export async function deletePreference(scope: PreferenceScope) {
   const filter = scopeFilter(scope);
   if (scope.viewType === 'report') {
-    await UserViewPreference.updateOne(filter, { $set: { hiddenColumnKeys: [] } }).exec();
+    await UserViewPreference.updateOne(filter, {
+      $set: { hiddenColumnKeys: [], columnVisibilityConfigured: false },
+    }).exec();
   } else {
     await UserViewPreference.deleteOne(filter).exec();
   }

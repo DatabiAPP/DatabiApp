@@ -3,7 +3,7 @@ import type { ReportDefinition } from './reportTypes.js';
 import type { ReportExecutionResult } from './reportTypes.js';
 import type { ReportArtifactFormat, SnapshotFile } from './snapshotTypes.js';
 import type { ExportColumn } from './exportFormat.js';
-import type { ReportNumberFormat } from './reportNumberFormat.js';
+import type { ReportAmountScale, ReportNumberFormat } from './reportNumberFormat.js';
 import { getServerTexts } from '../i18n/index.js';
 import type { ReportSummary } from './reportSummary.js';
 import { isNumericParameterType, type ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
@@ -97,7 +97,8 @@ export async function generateReportFile(
     rows: Record<string, unknown>[];
     kind?: 'table' | 'comparison';
   }>,
-  numberFormat?: ReportNumberFormat
+  numberFormat?: ReportNumberFormat,
+  amountScale?: ReportAmountScale
 ): Promise<ReportExport> {
   const reportKey = definition.key;
   const texts = getServerTexts(lang);
@@ -148,6 +149,10 @@ export async function generateReportFile(
     reportName,
     filters: result.filters,
     numberFormat,
+    amountScale,
+    amountScaleLabel: amountScale && amountScale !== 'units'
+      ? texts.REPORT_AMOUNT_SCALE[amountScale]
+      : undefined,
     sections: sectionsOverride ?? [
       {
         title: reportName,

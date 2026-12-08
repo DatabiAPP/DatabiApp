@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { LOG_CATEGORIES, LOG_CATEGORY_PERMISSION, type EffectivePermission, type LogCategory } from '@ikxvxn/databi-sharedtypes';
 import { companyAuthorizationFacade } from '../services/companyAuthorizationFacade.js';
-import { confirmLogRestore, getLogChanges, getLogDetail, getLogItem, getLogPage, getLogRetention, previewLogRestore, updateLogRetention } from '../services/logQueryService.js';
+import { confirmLogRestore, getLogChanges, getLogDetail, getLogItem, getLogPage, getLogRetention, getLogViewedRow, previewLogRestore, updateLogRetention } from '../services/logQueryService.js';
 import { logger } from '../utils/logger.js';
 import { assertOrThrow, asyncHandler } from '../utils/errorHandlerUtils.js';
 import { getRequestSession } from '../utils/authorizationUtils.js';
@@ -40,6 +40,9 @@ export const listLogs = asyncHandler(async (req: Request, res: Response) => {
   const canReadResourceNames = permissions.some(
     permission => permission.action === 'read_resource_names'
   );
+  const canReadAdvancedActivity = permissions.some(
+    permission => permission.action === 'read_advanced_activity'
+  );
   const canReadChanges = permissions.some(permission => String(permission.action) === 'read_detail');
   const canReadTraces = permissions.some(permission => String(permission.action) === 'read_traces');
   const canRestore = permissions.some(permission => String(permission.action) === 'restore');
@@ -49,6 +52,7 @@ export const listLogs = asyncHandler(async (req: Request, res: Response) => {
     categories,
     canReadResourceNames,
     canReadChanges,
+    canReadAdvancedActivity,
     canReadTraces,
     canRestore,
     lang: res.locals?.lang,
@@ -64,6 +68,9 @@ export const getLog = asyncHandler(async (req: Request, res: Response) => {
   const canReadChanges = permissions.some(
     permission => String(permission.action) === 'read_detail'
   );
+  const canReadAdvancedActivity = permissions.some(
+    permission => permission.action === 'read_advanced_activity'
+  );
   const canReadTraces = permissions.some(
     permission => String(permission.action) === 'read_traces'
   );
@@ -78,6 +85,7 @@ export const getLog = asyncHandler(async (req: Request, res: Response) => {
     id: params.id,
     visibleCategories: categories,
     canReadChanges,
+    canReadAdvancedActivity,
     canReadTraces,
     canRestore,
     canReadResourceNames,
@@ -91,8 +99,12 @@ export const getLogChangePage = asyncHandler(async (req: Request, res: Response)
   const companyId = res.locals.authorizedCompany.companyId;
   const permissions = await effectiveLogPermissions(req, res, companyId);
   const categories = visibleCategories(permissions);
+  const canReadChanges = permissions.some(permission => String(permission.action) === 'read_detail');
+  const canReadAdvancedActivity = permissions.some(
+    permission => permission.action === 'read_advanced_activity'
+  );
   assertOrThrow(
-    permissions.some(permission => String(permission.action) === 'read_detail'),
+    canReadChanges || canReadAdvancedActivity,
     403,
     getServerTexts(res.locals?.lang).ERR_COMPANY_ACCESS_DENIED
   );
@@ -103,10 +115,26 @@ export const getLogChangePage = asyncHandler(async (req: Request, res: Response)
     page: query.page,
     pageSize: query.pageSize,
     visibleCategories: categories,
+    canReadChanges,
+    canReadAdvancedActivity,
     canReadResourceNames,
     lang: res.locals?.lang,
   });
   res.json(changes);
+});
+
+export const getViewedRow = asyncHandler(async (req: Request, res: Response) => {
+  const { params } = getValidated<typeof logSchemas.detail>(req);
+  const companyId = res.locals.authorizedCompany.companyId;
+  const permissions = await effectiveLogPermissions(req, res, companyId);
+  const fields = await getLogViewedRow({
+    companyId,
+    id: params.id,
+    canReadAdvancedActivity: permissions.some(permission => permission.action === 'read_advanced_activity'),
+    lang: res.locals.lang,
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(fields);
 });
 
 export const getRetention = asyncHandler(async (req: Request, res: Response) => {

@@ -4,7 +4,17 @@
 
 ## Scope, decisions, and context
 
-Each QuickBooks Desktop report belongs to exactly one type: **Listing**, **No sales**, **Billing**, **Sales**, or **Transaction**. The type determines the default columns, built-in criteria, and allowed controls. The Server publishes the type, section, and allowed controls in the report catalog and rejects requests that use a disallowed control. The Client renders only those controls; see [Client report types](../../../DATABI-Client/docs/2026-11-29-Tipos-de-reportes/requerimientos.md). Existing permissions, [tenant isolation](../2026-11-28-Aislamiento-multiempresa/requerimientos.md), [templates](../2026-11-28-Plantillas-y-archivos/requerimientos.md), and exports remain in effect.
+Each QuickBooks Desktop report belongs to exactly one type: **Listing**, **No sales**, **Billing**, **Sales**, or **Transaction**. The type determines the default columns, built-in criteria, and allowed controls. The Server publishes the type, section, and allowed controls in the report catalog and rejects requests that use a disallowed control. The Client renders only those controls; see [Client report types](../../../Cliente/databi-app/docs/2026-11-29-Tipos-de-reportes/requerimientos.md). Existing permissions, [tenant isolation](../2026-11-28-Aislamiento-multiempresa/requerimientos.md), [templates](../2026-11-28-Plantillas-y-archivos/requerimientos.md), and exports remain in effect.
+
+### Responsibility boundary
+
+This feature owns report meaning and catalog declarations; it does not own the transport or UI implementation.
+
+- API routes, source authorization, provider lookup and strategy execution belong to [API and report rules](../2026-11-28-Reportes/requerimientos.md).
+- Document selection, population, period, grouping, formulas and missing-data semantics belong here.
+- Currency conversion and the `_homeCurrency` partial-result contract belong to [base-currency consolidation](../2026-11-28-Consolidacion-monetaria/requerimientos.md).
+- Saved recipes and generated-file lifecycle belong to [templates and report files](../2026-11-28-Plantillas-y-archivos/requerimientos.md).
+- Visible labels and control layout belong to [client report types](../../../Cliente/databi-app/docs/2026-11-29-Tipos-de-reportes/requerimientos.md).
 
 ### Sections
 
@@ -44,11 +54,13 @@ Each QuickBooks Desktop report belongs to exactly one type: **Listing**, **No sa
 
 Customer section only. Columns: Customer, Billed amount, Paid amount, and Payment rate.
 
-- Rows use the **Consolidated customer** criterion. Customers without a consolidated value are reported as themselves.
+- The report is published only when the selected source has Invoice and one configured payment table: ReceivePayment, Payment, or CustomerPayment. SalesReceipt and CreditMemo contribute when they are configured in the source; an absent optional table is not fabricated.
+- Rows use the **Consolidated customer** criterion. Customers without a consolidated value are reported as themselves. Every document that resolves to the same consolidated value contributes to one row.
 - All amounts are in CRC using the [home-currency consolidation](../2026-11-28-Consolidacion-monetaria/requerimientos.md). A missing conversion is reported, not treated as zero.
 - **Billed amount** equals total invoices plus total electronic tickets (sales receipts) minus total credit memos dated in the period.
 - **Paid amount** is the total of customer payments dated in the period. Payments are not matched to invoices issued in the same period.
-- **Payment rate** equals `(Paid amount / Billed amount) × 100`, displayed with a percent sign. When the billed amount is zero, display an empty value, not an infinite or zero rate.
+- Customers with payments but no billing in the period remain in the result with billed amount zero and an empty rate. Customers with billing but no payments have paid amount zero.
+- **Payment rate** equals `(Paid amount / Billed amount) × 100`, displayed with a percent sign. When billed amount is zero or any required amount is not recoverable, display an empty value.
 
 ### Sales: sales by customer
 
@@ -90,5 +102,4 @@ Transaction reports include all concepts and parameters for Customers or Items. 
 
 - Which reports are Transaction reports, and what controls do they allow?
 - Which reports belong to Purchases?
-- For Billing: are filters, grouping, comparison years, pivot, and parameter columns allowed?
 - How do QuickBooks discount lines map to the discount deduction in Sales?

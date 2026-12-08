@@ -63,11 +63,12 @@ export const recordRowRead = asyncHandler(async (req: Request, res: Response) =>
   );
   recordCompanyLogWithLowLatency({
     companyId: target.companyId,
-    category: 'data',
-    actionCode: 'data_record.read',
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
     result: 'success',
     actor: { type: 'user', id: getRequestSession(req).user.id },
     entity: target.entity,
+    rowTable: params.tableName,
     context: target.context,
     correlationId: res.locals.requestId,
   });

@@ -26,11 +26,13 @@ function styleTable(
 
 const xlsxSnapshotStrategy: SnapshotFormatStrategy = {
   format: 'xlsx',
-  async generate({ rows, columns, reportName, sections, numberFormat }) {
+  async generate({ rows, columns, reportName, sections, numberFormat, amountScale, amountScaleLabel }) {
     const workbook = new ExcelJS.Workbook();
     const exportSections = sections.length ? sections : [{ title: reportName, columns, rows }];
     exportSections.forEach((section, index) => {
       const sheet = workbook.addWorksheet(`${section.title}`.slice(0, 31) || `Reporte ${index + 1}`);
+      if (amountScaleLabel) sheet.addRow([amountScaleLabel]);
+      const headerRow = amountScaleLabel ? 2 : 1;
       sheet.addRow(section.columns.map(column => column.label));
       section.rows.forEach(row => {
         const excelRow = sheet.addRow(
@@ -41,11 +43,11 @@ const xlsxSnapshotStrategy: SnapshotFormatStrategy = {
           if (!column.format) return;
           const cell = excelRow.getCell(columnIndex + 1);
           if (typeof cell.value === 'number') {
-            cell.numFmt = excelNumberFormat(column.format, row, numberFormat);
+            cell.numFmt = excelNumberFormat(column.format, row, numberFormat, amountScale);
           }
         });
       });
-      styleTable(sheet, 1, 2, section.rows.length + 1);
+      styleTable(sheet, headerRow, headerRow + 1, section.rows.length + headerRow);
       sheet.columns.forEach(column => {
         column.width = Math.min(Math.max(String(column.header ?? '').length + 2, 12), 40);
       });

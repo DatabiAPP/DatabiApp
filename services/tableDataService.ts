@@ -4,7 +4,7 @@ import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
-import { getRecordNameField, getVirtualParamsByTable, resolveTenantModel } from './virtualParamService.js';
+import { getVirtualParamsByTable, resolveTenantModel } from './virtualParamService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
 import {
@@ -55,16 +55,14 @@ export async function getDataRecordReadTarget(
   const key = table.params?.find(param => param.isKey);
   assertOrThrow(key, 400, getServerTexts(lang).VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
   const aliases = getTableAliasEntry(resolveOriginKey(String(externalDb.typeOfOrigin)), table.name, lang);
-  const nameField = getRecordNameField(table, aliases?.fields, aliases?.paramAliases);
   const row = await dataModel.findOne({ [key.name]: rowKey })
-    .select(nameField ? { [nameField]: 1 } : { _id: 1 })
+    .select({ [key.name]: 1 })
     .lean()
     .exec();
   assertOrThrow(row, 404, getServerTexts(lang).VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
-  const label = nameField && typeof row[nameField] === 'string' ? row[nameField].trim() : '';
   return {
     companyId: String(externalDb.companyId),
-    entity: { type: 'data_record', id: rowKey, ...(label ? { label } : {}) },
+    entity: { type: 'data_record', id: rowKey },
     context: {
       dataSource: { type: 'data_source', id: externalDbId, label: externalDb.name },
       table: aliases?.alias ?? table.name,
@@ -352,14 +350,24 @@ export async function getTableData(
 
   const dataPipeline: PipelineStage[] = [];
   if (importDateMatch) dataPipeline.push({ $match: importDateMatch });
-  if (calculatedFieldsStage) dataPipeline.push(calculatedFieldsStage);
+  const requiresCalculatedFieldsBeforePagination = Boolean(
+    search || sortBy || incompleteOnly || missingRequiredParameter || (filters && Object.keys(filters).length)
+  );
+  if (calculatedFieldsStage && requiresCalculatedFieldsBeforePagination) {
+    dataPipeline.push(calculatedFieldsStage);
+  }
   dataPipeline.push({ $match: resultMatch });
   if (Object.keys(sortOptions).length > 0) dataPipeline.push({ $sort: sortOptions });
   dataPipeline.push({ $skip: skip }, { $limit: safeLimit });
+  if (calculatedFieldsStage && !requiresCalculatedFieldsBeforePagination) {
+    dataPipeline.push(calculatedFieldsStage);
+  }
 
   const countPipeline: PipelineStage[] = [];
   if (importDateMatch) countPipeline.push({ $match: importDateMatch });
-  if (calculatedFieldsStage) countPipeline.push(calculatedFieldsStage);
+  if (calculatedFieldsStage && requiresCalculatedFieldsBeforePagination) {
+    countPipeline.push(calculatedFieldsStage);
+  }
   countPipeline.push({ $match: resultMatch }, { $count: 'total' });
 
   const incompleteCondition = isQuickBooks

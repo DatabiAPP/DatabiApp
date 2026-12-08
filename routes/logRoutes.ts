@@ -59,6 +59,7 @@ router.post('/:id/restore-preview', validateRequest(logSchemas.restorePreview), 
 router.post('/:id/restore', validateRequest(logSchemas.restore), requireCompanyPermission('log', 'restore', resolveLogCompany), controller.confirmRestore);
 router.get('/', validateRequest(logSchemas.list), authorizeLogRead, controller.listLogs);
 router.get('/:id/changes', validateRequest(logSchemas.changes), authorizeLogRead, controller.getLogChangePage);
+router.get('/:id/viewed-row', validateRequest(logSchemas.detail), authorizeLogRead, controller.getViewedRow);
 router.get('/:id', validateRequest(logSchemas.detail), authorizeLogRead, controller.getLog);
 
 export default router;

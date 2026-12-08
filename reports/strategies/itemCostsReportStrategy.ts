@@ -23,7 +23,7 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
     columns: [
       { key: 'code', label: 'Code' },
       { key: 'salesDescription', label: 'Description' },
-      { key: 'availableQuantity', label: 'Available quantity', type: 'number' },
+      { key: 'availableQuantity', label: 'Available quantity', type: 'number', format: 'number' },
       { key: 'cost', label: 'Cost', type: 'number' },
       { key: 'inventoryValue', label: 'Inventory value', type: 'number' },
     ],

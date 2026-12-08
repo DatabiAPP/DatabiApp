@@ -99,6 +99,12 @@ const queryReportAvailableYears = (
 const { default: itemsWithoutSalesStrategy } = await import(
   '../reports/strategies/itemsWithoutSalesReportStrategy.js'
 );
+const { default: itemListStrategy } = await import(
+  '../reports/strategies/itemListReportStrategy.js'
+);
+const { default: customersWithoutSalesStrategy } = await import(
+  '../reports/strategies/customersWithoutSalesReportStrategy.js'
+);
 
 function source(id: string, tables: string[]): IExternalDb {
   return {
@@ -107,6 +113,255 @@ function source(id: string, tables: string[]): IExternalDb {
     tables: tables.map(name => ({ name, params: [] })),
   } as unknown as IExternalDb;
 }
+
+test('No Ventas respeta actividad en aplicación, inventario y últimas operaciones', async context => {
+  const server = await MongoMemoryServer.create();
+  context.after(() => server.stop());
+  const connection = await mongoose.createConnection(server.getUri(), { dbName: 'no_sales_tests' }).asPromise();
+  context.after(() => connection.close());
+  const externalDb = source('no_sales', [
+    'Customer', 'Items', 'Invoice', 'InvoiceLineItem', 'SalesReceipt', 'SalesReceiptLineItem', 'Bill', 'BillLineItem',
+  ]);
+  const registry = DynamicModelRegistry.getInstance();
+  const collection = (name: string) => connection.collection(registry.getCollectionName(name, String(externalDb._id)));
+  context.mock.method(VirtualParamModel, 'find', () => ({ lean: async () => [] }) as unknown as ReturnType<typeof VirtualParamModel.find>);
+  await collection('Customer').insertMany([
+    { Id: 'c1', FullName: 'Ana', alias: 'A', activeAnalysis: 'Activo', IsActive: false },
+    { Id: 'c2', FullName: 'Beto', activeAnalysis: 'Inactivo', IsActive: true },
+    { Id: 'c3', FullName: 'Carlos', activeAnalysis: 'Activo' },
+    { Id: 'c4', FullName: 'Dora', activeAnalysis: 'Activo' },
+    { Id: 'c5', FullName: 'Eva', activeAnalysis: 'Activo' },
+    { Id: 'c6', FullName: 'Felipe', activeAnalysis: ' Si ', IsActive: false },
+    { Id: 'c7', FullName: 'Gabriela', activeAnalysis: 'SÍ', IsActive: false },
+    { Id: 'c8', FullName: 'Hugo', IsActive: true },
+    { Id: 'c9', FullName: 'Irene', activeAnalysis: ' ', IsActive: true },
+    { Id: 'c10', FullName: 'Julia', activeAnalysis: null, IsActive: false },
+    { Id: 'c11', FullName: 'Karla', activeAnalysis: 'No', IsActive: true },
+    { Id: 'c12', FullName: 'Luis' },
+  ]);
+  await collection('Items').insertMany([
+    { Id: 'i1', Name: 'A1', SalesDesc: 'Primero', activeAnalysis: 'Activo', QuantityOnHand: 5 },
+    { Id: 'i2', Name: 'A2', activeAnalysis: 'Inactivo', QuantityOnHand: 5 },
+    { Id: 'i3', Name: 'A3', activeAnalysis: 'Activo', QuantityOnHand: 0 },
+    { Id: 'i4', Name: 'A4', activeAnalysis: 'Activo', QuantityOnHand: 2 },
+    { Id: 'i5', Name: 'A5', activeAnalysis: 'Activo', QuantityOnHand: -1 },
+    { Id: 'i6', Name: 'A6', activeAnalysis: 'Activo', QuantityOnHand: 1 },
+    { Id: 'i7', Name: 'A7', activeAnalysis: 'Si', IsActive: false, QuantityOnHand: 1 },
+    { Id: 'i8', Name: 'A8', IsActive: true, QuantityOnHand: 1 },
+    { Id: 'i9', Name: 'A9', activeAnalysis: '', IsActive: false, QuantityOnHand: 1 },
+    { Id: 'i10', Name: 'B0', activeAnalysis: 'No', IsActive: true, QuantityOnHand: 1 },
+    { Id: 'i11', Name: 'B1', IsActive: true, QuantityOnHand: 0 },
+  ]);
+  await collection('Invoice').insertMany([
+    { Id: 'old', CustomerId: 'c1', CustomerName: 'Ana', TxnDate: new Date('2025-12-01'), TotalAmount: 113 },
+    { Id: 'end', CustomerId: 'c3', CustomerName: 'Carlos', TxnDate: new Date('2026-01-31T23:59:59Z'), TotalAmount: 10 },
+  ]);
+  await collection('SalesReceipt').insertMany([
+    { Id: 'recent', CustomerId: 'c1', CustomerName: 'Ana', TxnDate: new Date('2025-12-30'), TotalAmount: 226 },
+    { Id: 'start', CustomerName: 'Dora', TxnDate: new Date('2026-01-01'), TotalAmount: 15 },
+  ]);
+  await collection('InvoiceLineItem').insertOne({ InvoiceId: 'old', ItemId: 'i1', ItemName: 'A1', Quantity: 1 });
+  await collection('SalesReceiptLineItem').insertMany([
+    { SalesReceiptId: 'recent', ItemId: 'i1', ItemName: 'A1', Quantity: 2 },
+    { SalesReceiptId: 'recent', ItemId: 'i1', ItemName: 'A1', Quantity: 3 },
+    { SalesReceiptId: 'start', ItemName: 'A4', Quantity: 1 },
+    { SalesReceiptId: 'recent', ItemId: 'i6', ItemName: 'A6' },
+  ]);
+  await collection('Bill').insertMany([
+    { Id: 'purchase', TxnDate: new Date('2026-01-20') },
+    { Id: 'future', TxnDate: new Date('2026-02-01') },
+  ]);
+  await collection('BillLineItem').insertMany([
+    { BillId: 'purchase', ItemId: 'i1', ItemName: 'A1', Quantity: 4 },
+    { BillId: 'purchase', ItemId: 'i1', ItemName: 'A1', Quantity: 6 },
+    { BillId: 'future', ItemId: 'i1', ItemName: 'A1', Quantity: 100 },
+    { BillId: 'purchase', ItemId: 'i6', ItemName: 'A6', Quantity: 'invalid' },
+  ]);
+  const filters = { startDate: '01-01-2026', endDate: '31-01-2026' };
+  const reportContext = { companyId: 'test', externalDb, externalDbs: [externalDb], tenantConnection: connection };
+  const customers = await customersWithoutSalesStrategy.execute(filters, reportContext);
+  assert.deepEqual(customers.data.map(customer => customer.customerName),
+    ['Ana', 'Eva', 'Felipe', 'Gabriela', 'Hugo', 'Irene']);
+  assert.equal(customers.data[0].customerName, 'Ana');
+  assert.equal(customers.data[0].lastPurchaseAmount, 226);
+  assert.deepEqual(customers.data[0].lastPurchaseDate, new Date('2025-12-30'));
+  assert.equal(customers.data[1].customerName, 'Eva');
+  assert.equal(customers.data[1].lastPurchaseDate, null);
+  assert.equal(customers.data[1].lastPurchaseAmount, null);
+  const items = await itemsWithoutSalesStrategy.execute(filters, reportContext);
+  assert.deepEqual(items.data, [{
+    code: 'A1', description: 'Primero', lastSaleDate: new Date('2025-12-30'),
+    lastSaleQuantity: 5, lastPurchaseDate: new Date('2026-01-20'), lastPurchaseQuantity: 10,
+  }, {
+    code: 'A6', description: null, lastSaleDate: new Date('2025-12-30'),
+    lastSaleQuantity: null, lastPurchaseDate: new Date('2026-01-20'), lastPurchaseQuantity: null,
+  }, {
+    code: 'A7', description: null, lastSaleDate: null,
+    lastSaleQuantity: null, lastPurchaseDate: null, lastPurchaseQuantity: null,
+  }, {
+    code: 'A8', description: null, lastSaleDate: null,
+    lastSaleQuantity: null, lastPurchaseDate: null, lastPurchaseQuantity: null,
+  }]);
+});
+
+test('Facturación Pagos consolida documentos y pagos del período en CRC', async context => {
+  const server = await MongoMemoryServer.create();
+  context.after(() => server.stop());
+  const connection = await mongoose.createConnection(server.getUri(), { dbName: 'billing_payment_tests' }).asPromise();
+  context.after(() => connection.close());
+  const externalDb = source('billing_test', [
+    'Customer', 'Invoice', 'SalesReceipt', 'CreditMemo',
+  ]);
+  const reportContext = { companyId: 'test', externalDb, externalDbs: [externalDb], tenantConnection: connection };
+  const filters = { startDate: '01-01-2026', endDate: '31-01-2026' };
+  await assert.rejects(billingPaymentsStrategy.execute(filters, reportContext), /pagos/i);
+  externalDb.tables.push({
+    name: 'ReceivePayment',
+    params: [
+      'TxnDate', 'CustomerId', 'CustomerName', 'TotalAmount', 'CurrencyName',
+    ].map(name => ({ name, type: 'string' })),
+  });
+  let rules: Array<{ externalDbId: string; tableName: string; name: string; populationMethod: string; expression: string }> = [];
+  context.mock.method(VirtualParamModel, 'find', () => ({ lean: async () => rules }) as unknown as ReturnType<typeof VirtualParamModel.find>);
+  const registry = DynamicModelRegistry.getInstance();
+  const collection = (name: string) =>
+    connection.collection(registry.getCollectionName(name, 'billing_test'));
+  await collection('Customer').insertMany([
+    { Id: 'c1', FullName: 'Ana', consolidatedCustomer: 'Grupo Alfa' },
+    { Id: 'c2', FullName: 'Ana Norte', consolidatedCustomer: 'Grupo Alfa' },
+    { Id: 'c3', FullName: 'Pago sin factura' },
+    { Id: 'c4', FullName: 'Carlos' },
+    { Id: 'c5', FullName: 'Dalia' },
+    { Id: 'c6', FullName: 'Elena' },
+  ]);
+  await collection('Invoice').insertMany([
+    {
+      CustomerId: 'c1', CustomerName: 'Ana', TxnDate: new Date('2026-01-01'),
+      CurrencyName: 'CRC', Subtotal: 100, SalesTaxTotal: 13,
+    },
+    {
+      CustomerId: 'c2', CustomerName: 'Ana Norte', TxnDate: new Date('2026-01-05'),
+      CurrencyName: 'USD', ExchangeRate: 2, Subtotal: 20, SalesTaxTotal: 0,
+    },
+    {
+      CustomerId: 'c4', CustomerName: 'Carlos', TxnDate: new Date('2025-12-15'),
+      CurrencyName: 'CRC', Subtotal: 900,
+    },
+    {
+      CustomerId: 'c5', CustomerName: 'Dalia', TxnDate: new Date('2026-01-10'),
+      CurrencyName: 'USD', Subtotal: 100,
+    },
+    {
+      CustomerId: 'c6', CustomerName: 'Elena', TxnDate: new Date('2026-01-10'),
+      CurrencyName: 'CRC', Subtotal: 100, SalesTaxTotal: 0,
+    },
+  ]);
+  await collection('SalesReceipt').insertOne({
+    CustomerId: 'c2', CustomerName: 'Ana Norte', TxnDate: new Date('2026-01-31T23:59:59Z'),
+    CurrencyName: 'CRC', TotalAmount: 10,
+  });
+  await collection('CreditMemo').insertMany([{
+    CustomerId: 'c1', CustomerName: 'Ana', TxnDate: new Date('2026-01-20'),
+    CurrencyName: 'USD', Subtotal: 13, SalesTaxTotal: 0,
+    TotalAmount: 13, TotalAmountInHomeCurrency: 13,
+  }, {
+    CustomerId: 'c6', CustomerName: 'Elena', TxnDate: new Date('2026-01-20'),
+    CurrencyName: 'USD', Subtotal: 5, SalesTaxTotal: 0,
+  }]);
+  await collection('ReceivePayment').insertMany([
+    {
+      CustomerId: 'c1', CustomerName: 'Ana', TxnDate: new Date('2026-01-15'),
+      CurrencyName: 'CRC', TotalAmount: 75,
+    },
+    {
+      CustomerId: 'c3', CustomerName: 'Pago sin factura', TxnDate: new Date('2026-01-18'),
+      CurrencyName: 'CRC', TotalAmount: 25,
+    },
+    {
+      CustomerId: 'c4', CustomerName: 'Carlos', TxnDate: new Date('2026-01-19'),
+      CurrencyName: 'CRC', TotalAmount: 30,
+    },
+    {
+      CustomerId: 'c5', CustomerName: 'Dalia', TxnDate: new Date('2026-01-20'),
+      CurrencyName: 'CRC', TotalAmount: 20,
+    },
+    {
+      CustomerId: 'c1', CustomerName: 'Ana', TxnDate: new Date('2026-02-01'),
+      CurrencyName: 'CRC', TotalAmount: 999,
+    },
+  ]);
+  const result = await billingPaymentsStrategy.execute(filters, reportContext);
+  assert.deepEqual(result.data.map(row => [
+    row.customer, row.currency, row.totalBilling, row.paymentsReceived,
+    row.paymentRelationPercentage,
+  ]), [
+    ['Carlos', 'CRC', 0, 30, null],
+    ['Dalia', 'CRC', null, 20, null],
+    ['Elena', 'CRC', null, 0, null],
+    ['Grupo Alfa', 'CRC', 150, 75, 50],
+    ['Pago sin factura', 'CRC', 0, 25, null],
+  ]);
+  assert.deepEqual(result.data[1]._homeCurrency.values, {
+    totalBilling: null,
+    paymentsReceived: '20',
+  });
+  assert.equal(result.data[1]._homeCurrency.reasons?.totalBilling, 'missing-data');
+  assert.equal(result.data[2]._homeCurrency.values.totalBilling, '100');
+  assert.equal(result.data[2]._homeCurrency.reasons?.totalBilling, 'missing-data');
+
+  await collection('ReceivePayment').updateMany({}, [{ $set: { ReceivedAmount: '$TotalAmount' } }]);
+  rules = [
+    { externalDbId: 'billing_test', tableName: 'Invoice', name: 'invoiceBilling',
+      populationMethod: 'logical_rule', expression: 'Subtotal * 2' },
+    { externalDbId: 'billing_test', tableName: 'SalesReceipt', name: 'salesReceiptBilling',
+      populationMethod: 'logical_rule', expression: 'TotalAmount * 2' },
+    { externalDbId: 'billing_test', tableName: 'CreditMemo', name: 'creditMemoBilling',
+      populationMethod: 'logical_rule', expression: 'Subtotal' },
+    { externalDbId: 'billing_test', tableName: 'ReceivePayment', name: 'TotalAmount',
+      populationMethod: 'logical_rule', expression: 'ReceivedAmount * 2' },
+  ];
+  const overridden = await billingPaymentsStrategy.execute(filters, reportContext);
+  const group = overridden.data.find(row => row.customer === 'Grupo Alfa');
+  assert.equal(group?.totalBilling, 287);
+  assert.equal(group?.paymentsReceived, 150);
+  assert.equal(group?._homeCurrency.values.totalBilling, '287');
+});
+
+test('listado de artículos calcula precio público y cantidad total con las reglas configuradas', async context => {
+  const server = await MongoMemoryServer.create();
+  context.after(() => server.stop());
+  const connection = await mongoose.createConnection(server.getUri(), { dbName: 'item_list_tests' }).asPromise();
+  context.after(() => connection.close());
+  const externalDb = source('item_list_source', ['Items']);
+  const registry = DynamicModelRegistry.getInstance();
+  await connection.collection(registry.getCollectionName('Items', String(externalDb._id))).insertOne({
+    Id: 'i1', Name: 'A1', SalesDesc: 'Artículo', SalesPrice: 100,
+    QuantityOnHand: 3, QuantityOnOrder: 2, IsActive: false, clientMargin: 25,
+    family: 'Herramientas', customField: 'Valor', EditSequence: 'oculto',
+  });
+  context.mock.method(VirtualParamModel, 'find', () => ({
+    select: () => ({ lean: () => ({ exec: async () => [
+      { name: 'customField', parameterType: 'text', populationMethod: 'excel' },
+      { name: 'totalQuantity', parameterType: 'numeric_continuous',
+        populationMethod: 'logical_rule', expression: 'QuantityOnHand * 2' },
+    ] }) }),
+  }) as unknown as ReturnType<typeof VirtualParamModel.find>);
+  const result = await itemListStrategy.execute({}, {
+    companyId: 'test', externalDb, externalDbs: [externalDb], tenantConnection: connection,
+  });
+  const row = result.data[0];
+  assert.equal(row.Id, 'i1');
+  assert.equal(row.code, 'A1');
+  assert.equal(row.salesDescription, 'Artículo');
+  assert.equal(row.price, 100);
+  assert.equal(row.availableQuantity, 3);
+  assert.equal(row.IsActive, false);
+  assert.equal(row.suggestedPrice, 125);
+  assert.equal(row.totalQuantity, 6);
+  assert.equal(row.family, 'Herramientas');
+  assert.equal(row.customField, 'Valor');
+  assert.equal(Object.hasOwn(row, 'EditSequence'), false);
+});
 
 test('MongoDB calcula el Composite con operandos segregados por moneda y varias fuentes', async context => {
   const server = await MongoMemoryServer.create();
@@ -373,7 +628,6 @@ test('MongoDB calcula el Composite con operandos segregados por moneda y varias 
   assert.deepEqual(paymentRows.data[0]._homeCurrency, {
     currency: 'CRC',
     values: { totalBilling: '169.5', paymentsReceived: '30' },
-    reasons: {},
   });
   await seed(customerSource, 'Invoice', [
     { CurrencyName: 'CRC', TxnDate: new Date('2025-01-15T00:00:00Z'), Subtotal: 1 },
@@ -529,7 +783,7 @@ test('articulos sin ventas agrupa lineas por factura y consulta la actividad una
     { Id: 'future', Name: 'Future' },
     { Id: 'never', Name: 'Never' },
     { Name: 'Fallback' },
-  ]);
+  ].map(item => ({ ...item, activeAnalysis: 'Activo', QuantityOnHand: 1 })));
   await collection('Invoice').insertMany([
     ...Array.from({ length: 200 }, (_, index) => ({
       Id: `history-${index}`,
@@ -568,7 +822,7 @@ test('articulos sin ventas agrupa lineas por factura y consulta la actividad una
       1
     )} ms en MongoDB local de prueba`
   );
-  assert.deepEqual(result.data, [
+  assert.deepEqual(result.data.map(({ code, description, lastSaleDate }) => ({ code, description, lastSaleDate })), [
     { code: 'Fallback', description: null, lastSaleDate: new Date('2025-12-31T23:59:59Z') },
     { code: 'Future', description: null, lastSaleDate: null },
     { code: 'Never', description: null, lastSaleDate: null },

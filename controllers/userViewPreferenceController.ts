@@ -31,7 +31,7 @@ export const updatePreference = asyncHandler(async (req, res) => {
   const { body } = getValidated<typeof viewPreferenceSchemas.update>(req);
   const scope = scopeFromRequest(req, res);
   assertOrThrow(
-    !('numberFormat' in body) || scope.viewType === 'report',
+    (!('numberFormat' in body) && !('amountScale' in body)) || scope.viewType === 'report',
     400,
     getServerTexts(res.locals.lang).REPORT_NUMBER_FORMAT_REPORT_ONLY
   );

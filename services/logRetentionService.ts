@@ -30,6 +30,22 @@ async function purgeCompany(companyId: string, dbName: string | undefined, now: 
   }
 
   for (let batch = 0; batch < MAX_BATCHES_PER_PASS; batch += 1) {
+    const expiredRows = await LogEvent.find({
+      companyId,
+      category: 'advanced_activity',
+      actionCode: 'data_record.detail_viewed',
+      occurredAt: { $lt: detailCutoff, $gte: eventCutoff },
+      $or: [{ 'entity.id': { $exists: true } }, { rowTable: { $exists: true } }],
+    }).select('eventId').limit(BATCH_SIZE).lean().exec();
+    if (expiredRows.length === 0) break;
+    await LogEvent.collection.updateMany(
+      { recordType: 'company_event', companyId, category: 'advanced_activity',
+        actionCode: 'data_record.detail_viewed', eventId: { $in: expiredRows.map(event => event.eventId) } },
+      { $unset: { 'entity.id': '', rowTable: '' } }
+    );
+  }
+
+  for (let batch = 0; batch < MAX_BATCHES_PER_PASS; batch += 1) {
     const expiredDetails = await LogEvent.find({
       companyId,
       occurredAt: { $lt: detailCutoff, $gte: eventCutoff },

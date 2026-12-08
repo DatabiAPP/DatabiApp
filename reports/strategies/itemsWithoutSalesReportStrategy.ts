@@ -1,9 +1,9 @@
-import DynamicModelRegistry from '../../utils/dynamicModelRegistry.js';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { activeAnalysisMatch, queryItemDocumentActivity, getLatestItemActivity } from '../noSalesReportUtils.js';
 
 export interface ItemsWithoutSalesFilters extends Record<string, unknown> {
   startDate: string;
@@ -14,19 +14,9 @@ export interface ItemsWithoutSalesRow {
   code: string | null;
   description: string | null;
   lastSaleDate: Date | null;
-}
-
-interface ItemActivity {
-  _id: {
-    itemId?: string;
-    itemName?: string;
-  };
-  lastSaleDate: Date | null;
-  soldInPeriod: boolean;
-}
-
-function activityKey(itemId?: string, itemName?: string): string | undefined {
-  return itemId || itemName;
+  lastSaleQuantity: number | null;
+  lastPurchaseDate: Date | null;
+  lastPurchaseQuantity: number | null;
 }
 
 const itemsWithoutSalesReportStrategy: ReportStrategy<
@@ -39,10 +29,14 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
     endpoint: '/reports/items-without-sales/run',
     requiredSourceTable: 'Items',
     parameterTables: ['Items'],
+    viewFeatures: { totals: false, pivot: false, ranking: false },
     columns: [
       { key: 'code', label: 'Code' },
       { key: 'description', label: 'Description' },
       { key: 'lastSaleDate', label: 'Last sale', type: 'date' },
+      { key: 'lastSaleQuantity', label: 'Last sale quantity', type: 'number', format: 'number' },
+      { key: 'lastPurchaseDate', label: 'Last purchase', type: 'date' },
+      { key: 'lastPurchaseQuantity', label: 'Last purchase quantity', type: 'number', format: 'number' },
     ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
@@ -72,49 +66,11 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
       context.tenantConnection,
       itemTable
     );
-    const lineModel = getReportDynamicModel(
-      context.externalDb,
-      context.tenantConnection,
-      lineTable
-    );
-    const invoiceCollection = DynamicModelRegistry.getInstance().getCollectionName(
-      invoiceTable.name,
-      String(context.externalDb._id)
-    );
-
-    // Agrupa lineas antes del enlace: cada factura se busca una vez, no por cada articulo.
-    const activityPipeline = [
-      {
-        $group: {
-          _id: '$InvoiceId',
-          items: { $addToSet: { itemId: '$ItemId', itemName: '$ItemName' } },
-        },
-      },
-      {
-        $lookup: {
-          from: invoiceCollection,
-          localField: '_id',
-          foreignField: 'Id',
-          as: 'invoice',
-        },
-      },
-      { $unwind: '$invoice' },
-      { $match: { 'invoice.TxnDate': { $lt: endExclusive } } },
-      { $unwind: '$items' },
-      {
-        $group: {
-          _id: '$items',
-          soldInPeriod: { $max: { $gte: ['$invoice.TxnDate', startDate] } },
-          lastSaleDate: {
-            $max: { $cond: [{ $lt: ['$invoice.TxnDate', startDate] }, '$invoice.TxnDate', null] },
-          },
-        },
-      },
-    ];
-
-    const [items, activity] = await Promise.all([
+    const [items, invoiceActivity, receiptActivity, purchaseActivity] = await Promise.all([
       itemModel
         .aggregate<ItemsWithoutSalesRow & { itemId: string }>([
+          { $match: activeAnalysisMatch },
+          { $match: { $expr: { $gt: [{ $convert: { input: '$QuantityOnHand', to: 'double', onError: null, onNull: null } }, 0] } } },
           {
             $project: {
               _id: 0,
@@ -126,30 +82,27 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
           { $sort: { code: 1 } },
         ])
         .exec(),
-      lineModel.aggregate<ItemActivity>(activityPipeline).exec(),
+      queryItemDocumentActivity(context, 'Invoice', 'InvoiceLineItem', 'InvoiceId', startDate, endExclusive, true),
+      queryItemDocumentActivity(context, 'SalesReceipt', 'SalesReceiptLineItem', 'SalesReceiptId', startDate, endExclusive, true),
+      queryItemDocumentActivity(context, 'Bill', 'BillLineItem', 'BillId', startDate, endExclusive, false),
     ]);
 
-    const periodSaleKeys = new Set<string>();
-    const previousSaleDates = new Map<string, Date>();
-    for (const sale of activity) {
-      const key = activityKey(sale._id.itemId, sale._id.itemName);
-      if (!key) continue;
-      if (sale.soldInPeriod) periodSaleKeys.add(key);
-      if (
-        sale.lastSaleDate &&
-        (!previousSaleDates.has(key) || sale.lastSaleDate > previousSaleDates.get(key)!)
-      ) {
-        previousSaleDates.set(key, sale.lastSaleDate);
-      }
-    }
+    const sales = getLatestItemActivity([...invoiceActivity, ...receiptActivity]);
+    const purchases = getLatestItemActivity(purchaseActivity);
 
     const data = items
-      .filter(item => !periodSaleKeys.has(activityKey(item.itemId, item.code ?? undefined) ?? ''))
-      .map(({ itemId, ...item }) => ({
-        ...item,
-        lastSaleDate:
-          previousSaleDates.get(itemId) ?? previousSaleDates.get(item.code ?? '') ?? null,
-      }));
+      .filter(item => !(sales.get(item.itemId) ?? sales.get(item.code ?? ''))?.soldInPeriod)
+      .map(({ itemId, ...item }) => {
+        const sale = sales.get(itemId) ?? sales.get(item.code ?? '');
+        const purchase = purchases.get(itemId) ?? purchases.get(item.code ?? '');
+        return {
+          ...item,
+          lastSaleDate: sale?.lastDate ?? null,
+          lastSaleQuantity: sale?.lastQuantity ?? null,
+          lastPurchaseDate: purchase?.lastDate ?? null,
+          lastPurchaseQuantity: purchase?.lastQuantity ?? null,
+        };
+      });
 
     return { report: this.definition.key, filters, data };
   },

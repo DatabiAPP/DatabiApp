@@ -10,7 +10,8 @@
 4. Update the strategies:
    - [Customer list](../../reports/strategies/customerListReportStrategy.ts) and [item list](../../reports/strategies/itemListReportStrategy.ts) use the new default columns; map them to `Customer` and `Items` fields such as `Id`, `Name`, `FullName`, `IsActive`, `Phone`, `Email`, `CurrencyName`, `SalesDesc`, `SalesPrice`, and `QuantityOnHand`.
    - [Customers without sales](../../reports/strategies/customersWithoutSalesReportStrategy.ts) and [items without sales](../../reports/strategies/itemsWithoutSalesReportStrategy.ts) add last-activity columns, the `activeAnalysis` criterion, and the positive-inventory criterion for items. Item purchases use `Bill` and `BillLineItem`.
-   - [Billing and payments](../../reports/strategies/billingPaymentsByCustomerReportStrategy.ts) adds sales receipts, subtracts credit memos, and consolidates in CRC.
+   - [x] [Billing and payments](../../reports/strategies/billingPaymentsByCustomerReportStrategy.ts) queries Invoice, configured SalesReceipt and CreditMemo tables, and the configured payment table independently by period; converts document amounts to CRC, subtracts credit memos, groups by consolidated customer, keeps payment-only rows, and leaves the rate empty when billing is zero or unavailable.
    - [Sales](../../reports/strategies/salesReportStrategy.ts) becomes sales by customer with subtotal net of discounts and both customer criteria.
 5. Implement Top N and Pareto ranking in a shared Server utility so all allowed reports use the same cutoff and tie rule.
 6. Change Transaction and Purchases reports only after stakeholders define them. Saved templates that reference a removed control should open with that control cleared and a visible notice, not fail silently.
+7. [x] Keep report meaning, catalog declarations and business formulas in this package; leave transport in API/report rules, conversion in base-currency consolidation and file lifecycle in templates.

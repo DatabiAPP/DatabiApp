@@ -1,4 +1,4 @@
-import { getReportableParamNames } from '@ikxvxn/databi-sharedtypes';
+import { defaultTablesByExternalDb, getReportableParamNames } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { resolveOriginKey } from '../../utils/modelUtils.js';
@@ -13,6 +13,13 @@ import type { ReportStrategy } from '../reportTypes.js';
 export type CustomerListReportFilters = Record<string, unknown>;
 
 export interface CustomerListReportRow {
+  Id?: string | null;
+  Name?: string | null;
+  FullName?: string | null;
+  IsActive?: boolean | null;
+  Phone?: string | null;
+  Email?: string | null;
+  [key: string]: unknown;
   alias: string | null;
   name: string | null;
   contact: string | null;
@@ -87,16 +94,16 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       endpoint: '/reports/customer-list/run',
       requiredSourceTable: 'Customer',
       parameterTables: ['Customer'],
+      viewFeatures: { totals: false, pivot: false, ranking: false },
       columns: [
-        { key: 'groupValue', label: 'Grupo' },
-        { key: 'alias', label: 'Alias' },
-        { key: 'name', label: 'Name' },
-        { key: 'contact', label: 'Contact' },
-        { key: 'phone', label: 'Phone' },
-        { key: 'email', label: 'Email' },
-        { key: 'balance', label: 'Balance', type: 'number' },
-        { key: 'creditLimit', label: 'Credit limit', type: 'number' },
-        { key: 'available', label: 'Disponible', type: 'number' },
+        { key: 'Id', label: 'Customer ID' },
+        { key: 'Name', label: 'Customer code' },
+        { key: 'FullName', label: 'Full name' },
+        { key: 'IsActive', label: 'Active', type: 'boolean' },
+        { key: 'Phone', label: 'Phone' },
+        { key: 'Email', label: 'Billing email' },
+        { key: 'currency', label: 'Currency' },
+        { key: 'available', label: 'Available', type: 'number', format: 'currency' },
       ],
       filters: [],
     },
@@ -119,6 +126,12 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         resolveOriginKey(context.externalDb.typeOfOrigin),
         'Customer'
       );
+      const origin = resolveOriginKey(context.externalDb.typeOfOrigin);
+      const customerSchema =
+        origin === undefined
+          ? undefined
+          : defaultTablesByExternalDb[origin]?.find(table => table.table === 'Customer');
+      const sourceFields = customerSchema?.fields ?? [];
       const groupBy = typeof filters.groupBy === 'string' ? filters.groupBy : undefined;
       const filterBy =
         filters.filterBy && typeof filters.filterBy === 'object'
@@ -151,6 +164,31 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       const numberExpression = (field: string) => ({
         $convert: { input: `$${field}`, to: 'double', onError: 0, onNull: 0 },
       });
+      const fixedSourceFields = new Set([
+        'FullName',
+        'Phone',
+        'Email',
+        'CurrencyName',
+        'Balance',
+        'CreditLimit',
+      ]);
+      const fieldProjection = Object.fromEntries(
+        sourceFields
+          .filter(field => !field.configurationParam && !fixedSourceFields.has(field.name))
+          .map(field => [field.name, { $ifNull: [`$${field.name}`, null] }])
+      );
+      const physicalFieldNames = new Set(sourceFields.map(field => field.name));
+      const defaultParameterNames = customerSchema?.defaultParams
+        ?.map(parameter => parameter.name)
+        .filter((name): name is string => Boolean(name)) ?? [];
+      const configuredParameterNames = (customerTable.params ?? [])
+        .filter(parameter => !parameter.configurationParam)
+        .map(parameter => parameter.name);
+      const allParameterNames = new Set([
+        ...reportableParams,
+        ...defaultParameterNames,
+        ...configuredParameterNames,
+      ]);
       const fixedProjectionKeys = new Set([
         '_id',
         'groupValue',
@@ -165,17 +203,19 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         'CurrencyId',
         'CurrencyName',
         'CurrencyCode',
+        'Id',
+        'Name',
+        'FullName',
+        'IsActive',
+        'Phone',
+        'Email',
       ]);
-      const parameterNames = [...reportableParams].filter(parameterName => {
-        if (
-          [...fixedProjectionKeys].some(
-            fixedKey => parameterName === fixedKey || parameterName.startsWith(`${fixedKey}.`)
-          )
-        ) {
+      const parameterNames = [...allParameterNames].filter(parameterName => {
+        if (fixedProjectionKeys.has(parameterName) || physicalFieldNames.has(parameterName)) {
           return false;
         }
 
-        return ![...reportableParams].some(
+        return ![...allParameterNames].some(
           parentName => parentName !== parameterName && parameterName.startsWith(`${parentName}.`)
         );
       });
@@ -191,6 +231,12 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       pipeline.push({
         $project: {
           _id: 0,
+          Id: { $ifNull: ['$Id', null] },
+          Name: { $ifNull: ['$Name', null] },
+          FullName: { $ifNull: ['$FullName', null] },
+          IsActive: { $ifNull: ['$IsActive', null] },
+          Phone: { $ifNull: ['$Phone', null] },
+          Email: { $ifNull: ['$Email', null] },
           groupValue: groupBy
             ? { $ifNull: [getParamValueExpression(groupBy), t.REPORT_GROUP_EMPTY_VALUE] }
             : null,
@@ -202,15 +248,16 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
           currency: { $ifNull: ['$CurrencyName', { $ifNull: ['$CurrencyCode', '$CurrencyId'] }] },
           balance: numberExpression('Balance'),
           creditLimit: numberExpression('CreditLimit'),
+          ...fieldProjection,
           ...parameterProjection,
         },
       });
       pipeline.push({ $set: { available: { $subtract: ['$creditLimit', '$balance'] } } });
 
       if (groupBy) {
-        pipeline.push({ $sort: { groupValue: 1, name: 1, alias: 1 } });
+        pipeline.push({ $sort: { groupValue: 1, FullName: 1, Name: 1 } });
       } else {
-        pipeline.push({ $sort: { name: 1, alias: 1 } });
+        pipeline.push({ $sort: { FullName: 1, Name: 1 } });
       }
 
       const detailRows = await model
@@ -252,10 +299,12 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         );
       }
       const data = groupBy
-        ? addGroupSubtotals(detailRows, {
-            total: t.REPORT_GROUP_TOTAL,
-            emptyGroup: t.REPORT_GROUP_EMPTY_VALUE,
-          })
+        ? this.definition.viewFeatures?.totals === false
+          ? detailRows.map(row => ({ ...row, rowType: 'detail' as const }))
+          : addGroupSubtotals(detailRows, {
+              total: t.REPORT_GROUP_TOTAL,
+              emptyGroup: t.REPORT_GROUP_EMPTY_VALUE,
+            })
         : detailRows;
 
       return {

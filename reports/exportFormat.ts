@@ -7,7 +7,7 @@ import {
   excelNumberFormat as baseExcelNumberFormat,
   type ExportValueFormat,
 } from '@ikxvxn/databi-sharedtypes';
-import type { ReportNumberFormat } from './reportNumberFormat.js';
+import { reportAmountDivisor, type ReportAmountScale, type ReportNumberFormat } from './reportNumberFormat.js';
 
 export {
   currencyCode,
@@ -32,12 +32,16 @@ const wholeFormatter = new Intl.NumberFormat('es-CR', { maximumFractionDigits: 0
 export function excelNumberFormat(
   format: ExportValueFormat,
   row: Record<string, unknown>,
-  numberFormat?: ReportNumberFormat
+  numberFormat?: ReportNumberFormat,
+  amountScale?: ReportAmountScale
 ): string {
-  const base = baseExcelNumberFormat(format, row);
+  let base = baseExcelNumberFormat(format, row);
   if (format === 'percent') return base;
-  if (numberFormat === 'whole') return base.replace(/\.00$/, '');
-  if (numberFormat === 'accounting') return `${base};(${base})`;
+  if (numberFormat === 'whole' || numberFormat === 'whole-accounting') base = base.replace(/\.00$/, '');
+  if (format === 'currency' && amountScale && amountScale !== 'units') {
+    base += amountScale === 'millions' ? ',,' : ',';
+  }
+  if (numberFormat === 'accounting' || numberFormat === 'whole-accounting') return `${base};(${base})`;
   return base;
 }
 
@@ -46,7 +50,8 @@ export function formatExportText(
   value: unknown,
   format: ExportValueFormat,
   row: Record<string, unknown>,
-  numberFormat?: ReportNumberFormat
+  numberFormat?: ReportNumberFormat,
+  amountScale?: ReportAmountScale
 ): string | undefined {
   if (value === null || value === undefined || value === '') return '';
   const numeric = typeof value === 'number' ? value : Number(value);
@@ -54,9 +59,12 @@ export function formatExportText(
 
   if (format === 'percent') return `${numeric.toFixed(2)}%`;
   const prefix = format === 'currency' ? currencySymbol(row) : '';
-  if (numberFormat === 'accounting' && numeric < 0) {
-    return `(${prefix}${amountFormatter.format(-numeric)})`;
+  const displayed = format === 'currency' ? numeric / reportAmountDivisor(amountScale) : numeric;
+  const formatter = numberFormat === 'whole' || numberFormat === 'whole-accounting'
+    ? wholeFormatter
+    : amountFormatter;
+  if ((numberFormat === 'accounting' || numberFormat === 'whole-accounting') && displayed < 0) {
+    return `(${prefix}${formatter.format(-displayed)})`;
   }
-  const formatter = numberFormat === 'whole' ? wholeFormatter : amountFormatter;
-  return `${prefix}${formatter.format(numeric)}`;
+  return `${prefix}${formatter.format(displayed)}`;
 }

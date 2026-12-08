@@ -17,6 +17,7 @@ import type {
   LogRestoreRequest,
   LogRestoreResult,
   LogRestoreMode,
+  LogViewedRow,
 } from '@ikxvxn/databi-sharedtypes';
 import type { ILogEvent } from '../models/logEventModel.js';
 import { AuthorizationAssignment } from '../models/authorizationModels.js';
@@ -36,6 +37,10 @@ import { decryptLogName } from '../utils/encryptationUtils.js';
 import { getAliasForColumnName } from '../utils/fileUtils.js';
 import { isResourceNameLabel } from '../utils/logSafety.js';
 import { resolveOriginKey } from '../utils/modelUtils.js';
+import { getTableData, getTableSchema } from './tableDataService.js';
+import { getExternalDbOrThrow } from './externalDbService.js';
+import { redactTraceLine } from '../utils/logSafety.js';
+import { resolveTenantModel } from './virtualParamService.js';
 import {
   addDays,
   addMonths,
@@ -50,6 +55,22 @@ const BULK_CHANGE_PAGE_SIZE = 25;
 type LogListResponseWithDetails = LogListResponse & {
   details?: Record<string, LogDetailResponse>;
 };
+
+function canReadEventDetails(
+  category: LogCategory,
+  canReadChanges: boolean,
+  canReadAdvancedActivity: boolean
+) {
+  return category === 'advanced_activity' ? canReadAdvancedActivity : canReadChanges;
+}
+
+function canReadEventResourceNames(
+  category: LogCategory,
+  canReadResourceNames: boolean,
+  canReadAdvancedActivity: boolean
+) {
+  return category === 'advanced_activity' ? canReadAdvancedActivity : canReadResourceNames;
+}
 
 function buildLogChangeRows(
   eventId: string,
@@ -347,9 +368,24 @@ async function projectNamedReferences(
 
 async function projectResourceValues(
   changes: LogChange[],
-  canReadResourceNames: boolean,
+  canReadResourceNames: boolean | readonly boolean[],
   lang?: string
 ): Promise<LogChange[]> {
+  if (Array.isArray(canReadResourceNames)) {
+    const groups = new Map<boolean, Array<{ change: LogChange; index: number }>>();
+    changes.forEach((change, index) => {
+      const allowed = canReadResourceNames[index] === true;
+      const group = groups.get(allowed) ?? [];
+      group.push({ change, index });
+      groups.set(allowed, group);
+    });
+    const projected = new Array<LogChange>(changes.length);
+    await Promise.all([...groups.entries()].map(async ([allowed, group]) => {
+      const values = await projectResourceValues(group.map(item => item.change), allowed, lang);
+      group.forEach((item, index) => { projected[item.index] = values[index]; });
+    }));
+    return projected;
+  }
   const text = getServerTexts(lang);
   const redactedValue = text.LOG_REDACTED_VALUE;
   const referenceFields = new Set(['roleKey', 'externalDbId']);
@@ -397,12 +433,24 @@ async function projectResourceValues(
       ? { ...change, label: decryptLogName(change.label) }
       : change;
     const names = change.field === 'roleKey' ? roleNames : change.field === 'externalDbId' ? sourceNames : undefined;
+    const decodeReportValue = (value: unknown) => {
+      if (typeof value !== 'string') throw new TypeError('Encrypted report audit value must be a string');
+      const decrypted = decryptLogName(value);
+      return JSON.parse(decrypted) as unknown;
+    };
+    const decodedChange = ['filters', 'visibleColumns'].includes(change.field)
+      ? {
+          ...projectedChange,
+          ...('before' in change ? { before: decodeReportValue(change.before) } : {}),
+          ...('after' in change ? { after: decodeReportValue(change.after) } : {}),
+        }
+      : projectedChange;
     if (!names) return change.field === 'name' ||
       (change.field === 'value' && isResourceNameLabel(projectedChange.label)) ? {
       ...projectedChange,
       ...('before' in change ? { before: typeof change.before === 'string' ? decryptLogName(change.before) : change.before } : {}),
       ...('after' in change ? { after: typeof change.after === 'string' ? decryptLogName(change.after) : change.after } : {}),
-    } : projectedChange;
+    } : decodedChange;
     const projectValue = (value: unknown) => typeof value === 'string' ? names.get(value) ?? redactedValue : value;
     return {
       ...projectedChange,
@@ -427,7 +475,11 @@ function itemFromEvent(event: Pick<ILogEvent, 'eventId' | 'companyId' | 'occurre
     ...(event.context ? { context: event.context } : {}),
     ...(event.relatedEventId ? { relatedEventId: event.relatedEventId } : {}),
     changeCount: event.changeCount,
-    hasDetails: detailsRetained && (Number(event.changeCount) > 0 || event.bulk === true),
+    hasDetails: detailsRetained && (
+      Number(event.changeCount) > 0 || event.bulk === true ||
+      (event.category === 'advanced_activity' && event.actionCode === 'data_record.detail_viewed' &&
+        Boolean(event.entity?.id && event.context?.table && event.context?.dataSource?.id))
+    ),
     hasTraces: detailsRetained && Array.isArray(event.traces) && event.traces.length > 0,
   };
 }
@@ -443,6 +495,7 @@ export async function getLogPage(
     search?: string;
     canReadResourceNames?: boolean;
     canReadChanges?: boolean;
+    canReadAdvancedActivity?: boolean;
     canReadTraces?: boolean;
     canRestore?: boolean;
     lang?: string;
@@ -479,9 +532,10 @@ export async function getLogPage(
     ...searchFilter,
   };
   const canReadChanges = input.canReadChanges ?? false;
+  const canReadAdvancedActivity = input.canReadAdvancedActivity ?? false;
   const canReadTraces = input.canReadTraces ?? false;
   const excludedFields = [
-    ...(!canReadChanges ? ['changes'] : []),
+    ...(!canReadChanges && !canReadAdvancedActivity ? ['changes'] : []),
     ...(!canReadTraces ? ['traces'] : []),
   ].map(field => `-${field}`).join(' ');
   const [events, total] = await Promise.all([
@@ -492,7 +546,13 @@ export async function getLogPage(
   const detailCandidates = events.map((event, index) => {
     const item = items[index];
     const expired = Boolean(event.detailsPurgedAt) || new Date(event.occurredAt) < detailCutoff;
-    const readChanges = canReadChanges && !expired && (event.changeCount > 0 || event.bulk === true);
+    const readChanges = canReadEventDetails(event.category, canReadChanges, canReadAdvancedActivity) &&
+      !expired && (event.changeCount > 0 || event.bulk === true);
+    const readResourceNames = canReadEventResourceNames(
+      event.category,
+      input.canReadResourceNames ?? false,
+      canReadAdvancedActivity
+    );
     const rawChanges: LogChange[] = readChanges && !event.bulk
       ? (event.changes ?? []).map((change, changeIndex) => ({
           id: `${event.eventId}:${change.index ?? changeIndex}`,
@@ -543,16 +603,19 @@ export async function getLogPage(
       expired,
       needsDetail,
       readChanges,
+      readResourceNames,
       allRows,
       firstPageRows,
       changesToProject,
       references,
+      referenceStart: 0,
       changeReferenceIndexes,
       rowReferenceIndexes,
     };
   });
   let referenceOffset = 0;
   const references = detailCandidates.flatMap(candidate => {
+    candidate.referenceStart = referenceOffset;
     candidate.changeReferenceIndexes = candidate.changeReferenceIndexes.map(index => referenceOffset + index);
     candidate.rowReferenceIndexes = candidate.rowReferenceIndexes.map(index => referenceOffset + index);
     referenceOffset += candidate.references.length;
@@ -561,18 +624,44 @@ export async function getLogPage(
   const projected = await projectNamedReferences(
     items,
     references,
-    input.canReadResourceNames ?? false,
+    false,
     input.lang
   );
-  const projectedItems = projected.items;
+  const projectedItems = [...projected.items];
+  const projectedReferences = [...projected.references];
+  const namedCandidates = detailCandidates.filter(candidate => candidate.readResourceNames);
+  if (namedCandidates.length) {
+    const namedReferences = namedCandidates.flatMap(candidate => candidate.references);
+    const namedProjection = await projectNamedReferences(
+      namedCandidates.map(candidate => candidate.item),
+      namedReferences,
+      true,
+      input.lang
+    );
+    let namedReferenceOffset = 0;
+    namedCandidates.forEach((candidate, candidateIndex) => {
+      projectedItems[candidate.index] = namedProjection.items[candidateIndex];
+      candidate.references.forEach((_, index) => {
+        projectedReferences[candidate.referenceStart + index] =
+          namedProjection.references[namedReferenceOffset + index];
+      });
+      namedReferenceOffset += candidate.references.length;
+    });
+  }
   const projectedChangesByCandidate = detailCandidates.map(candidate => candidate.changesToProject.map((change, index) => ({
     ...change,
-    ...(projected.references[candidate.changeReferenceIndexes[index]]
-      ? { entity: projected.references[candidate.changeReferenceIndexes[index]] }
+    ...(projectedReferences[candidate.changeReferenceIndexes[index]]
+      ? { entity: projectedReferences[candidate.changeReferenceIndexes[index]] }
       : {}),
   })));
   const flattenedChanges = projectedChangesByCandidate.flat();
-  const projectedValues = await projectResourceValues(flattenedChanges, input.canReadResourceNames ?? false, input.lang);
+  const projectedValues = await projectResourceValues(
+    flattenedChanges,
+    detailCandidates.flatMap(candidate =>
+      candidate.changesToProject.map(() => candidate.readResourceNames)
+    ),
+    input.lang
+  );
   let valueOffset = 0;
   const details: Record<string, LogDetailResponse> = {};
   for (let candidateIndex = 0; candidateIndex < detailCandidates.length; candidateIndex += 1) {
@@ -589,7 +678,7 @@ export async function getLogPage(
     const summaryFields = [...new Set((candidate.event.fields?.length
       ? candidate.event.fields
       : (candidate.event.changes ?? []).map(change => change.field)).map(field =>
-        input.canReadResourceNames || isAllowedLogField(field)
+        candidate.readResourceNames || isAllowedLogField(field)
           ? field
           : getServerTexts(input.lang).LOG_GENERIC_FIELD
       ))];
@@ -597,7 +686,7 @@ export async function getLogPage(
     const columnProjection = candidate.event.bulk
       ? getBulkChangeColumnProjection(
           candidate.event.changes ?? [],
-          input.canReadResourceNames ?? false,
+          candidate.readResourceNames,
           input.lang
         )
       : undefined;
@@ -606,7 +695,7 @@ export async function getLogPage(
           const rowChangeStart = candidate.firstPageRows
             .slice(0, rowIndex)
             .reduce((count, previous) => count + previous.changes.length, 0);
-          const rowReference = projected.references[candidate.rowReferenceIndexes[rowIndex]];
+          const rowReference = projectedReferences[candidate.rowReferenceIndexes[rowIndex]];
           const changes = projectedChanges
             .slice(rowChangeStart, rowChangeStart + row.changes.length)
             .map((change, index) => {
@@ -701,11 +790,91 @@ export async function getLogItem(
   return (await projectNamedReferences([item], [item.entity], canReadResourceNames)).items[0];
 }
 
+const PRIVATE_ROW_FIELD = /password|passwd|passphrase|contrasena|claveacceso|hash|secret|token|credential|credencial|cookie|authorization|apikey|endpoint|url|stack|trace|body/i;
+
+function projectViewedRowValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return redactTraceLine(value).replace(
+      /\b(contraseñas?|contrasenas?|credenciales?)([\s"']*[:=][\s"']*)[^\s,;]+/gi,
+      '$1$2[REDACTED]'
+    );
+  }
+  if (Array.isArray(value)) return value.map(projectViewedRowValue);
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).flatMap(([key, nested]) => {
+      const normalized = key.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/gi, '');
+      return key.startsWith('_') || PRIVATE_ROW_FIELD.test(normalized)
+        ? []
+        : [[key, projectViewedRowValue(nested)]];
+    }));
+  }
+  return value;
+}
+
+export async function getLogViewedRow(input: {
+  companyId: string;
+  id: string;
+  canReadAdvancedActivity: boolean;
+  lang?: string;
+}): Promise<LogViewedRow> {
+  const text = getServerTexts(input.lang);
+  assertOrThrow(input.canReadAdvancedActivity, 403, text.ERR_COMPANY_ACCESS_DENIED);
+  const { event, detailCutoff } = await findLogItem(input.companyId, input.id, ['advanced_activity']);
+  assertOrThrow(event.actionCode === 'data_record.detail_viewed', 404, text.ERR_LOG_NOT_FOUND);
+  assertOrThrow(!event.detailsPurgedAt && event.occurredAt >= detailCutoff, 410, text.ERR_LOG_DETAIL_PURGED);
+  const sourceId = event.context?.dataSource?.id;
+  const encryptedKey = event.entity?.id;
+  assertOrThrow(sourceId && encryptedKey && event.context?.table, 404, text.ERR_LOG_NOT_FOUND);
+  assertOrThrow(encryptedKey.startsWith('log:v1:'), 404, text.ERR_LOG_NOT_FOUND);
+  const source = await getExternalDbOrThrow(sourceId, input.lang);
+  assertOrThrow(String(source.companyId) === input.companyId, 403, text.ERR_COMPANY_ACCESS_DENIED);
+  const origin = resolveOriginKey(String(source.typeOfOrigin));
+  const displayTable = decryptLogName(event.context.table);
+  const matches = (source.tables ?? []).filter(table =>
+    (getTableAliasEntry(origin, table.name, input.lang)?.alias ?? table.name) === displayTable
+  );
+  const storedTable = event.rowTable ? decryptLogName(event.rowTable) : undefined;
+  assertOrThrow(!storedTable || storedTable.startsWith('table:'), 404, text.ERR_LOG_NOT_FOUND);
+  const tableName = storedTable ? storedTable.slice(6) : matches.length === 1 ? matches[0].name : undefined;
+  assertOrThrow(tableName, 404, text.ERR_LOG_NOT_FOUND);
+  const table = (source.tables ?? []).find(candidate => candidate.name === tableName);
+  const key = table?.params?.find(param => param.isKey);
+  assertOrThrow(key, 404, text.ERR_LOG_NOT_FOUND);
+  const decryptedKey = decryptLogName(encryptedKey);
+  assertOrThrow(!storedTable || decryptedKey.startsWith('row:'), 404, text.ERR_LOG_NOT_FOUND);
+  const rowKey = storedTable ? decryptedKey.slice(4) : decryptedKey;
+  const { dataModel } = await resolveTenantModel(sourceId, tableName, input.lang);
+  const keyedRow = await dataModel.findOne({ [key.name]: rowKey }).select({ [key.name]: 1 }).lean().exec();
+  assertOrThrow(keyedRow && keyedRow[key.name] !== undefined, 404, text.ERR_LOG_NOT_FOUND);
+  const [schema, result] = await Promise.all([
+    getTableSchema(sourceId, tableName, input.lang),
+    getTableData({ externalDbId: sourceId, tableName, page: 1, limit: 1, filters: { [key.name]: keyedRow[key.name] } }, input.lang),
+  ]);
+  const row = result.data[0];
+  assertOrThrow(row, 404, text.ERR_LOG_NOT_FOUND);
+  const aliases = getTableAliasEntry(origin, tableName, input.lang);
+  const virtual = row.virtualParams && typeof row.virtualParams === 'object' && !Array.isArray(row.virtualParams)
+    ? row.virtualParams as Record<string, unknown> : {};
+  const fields = (schema.params ?? []).flatMap(param => {
+    const label = aliases?.fields?.[param.name] ?? aliases?.paramAliases?.[param.name] ?? param.alias ?? param.name;
+    const normalized = `${param.name} ${param.alias ?? ''} ${label}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/gi, '');
+    if (param.isKey || param.name.startsWith('_') || PRIVATE_ROW_FIELD.test(normalized)) return [];
+    const value = Object.prototype.hasOwnProperty.call(virtual, param.name) ? virtual[param.name] : row[param.name];
+    return value === undefined ? [] : [{
+      label,
+      value: projectViewedRowValue(value),
+    }];
+  });
+  return { fields };
+}
+
 export async function getLogDetail(input: {
   companyId: string;
   id: string;
   visibleCategories?: readonly LogCategory[];
   canReadChanges: boolean;
+  canReadAdvancedActivity?: boolean;
   canReadTraces: boolean;
   canRestore: boolean;
   canReadResourceNames?: boolean;
@@ -715,6 +884,16 @@ export async function getLogDetail(input: {
     input.companyId,
     input.id,
     input.visibleCategories
+  );
+  const canReadChanges = canReadEventDetails(
+    event.category,
+    input.canReadChanges,
+    input.canReadAdvancedActivity ?? false
+  );
+  const canReadResourceNames = canReadEventResourceNames(
+    event.category,
+    input.canReadResourceNames ?? false,
+    input.canReadAdvancedActivity ?? false
   );
   const changes = Array.isArray(event.changes) ? event.changes : [];
   const allRows = event.bulk ? buildLogChangeRows(event.eventId, changes, item.entity) : [];
@@ -732,7 +911,7 @@ export async function getLogDetail(input: {
   const projected = await projectNamedReferences(
     [item],
     [item.entity, context?.dataSource, context?.report, ...detailChanges.map(change => change.entity)],
-    input.canReadResourceNames ?? false,
+    canReadResourceNames,
     input.lang
   );
   const [projectedItem] = projected.items;
@@ -750,21 +929,21 @@ export async function getLogDetail(input: {
       : 'not_applicable';
   const visibleChanges = event.bulk
     ? undefined
-    : await projectResourceValues(projectedChanges, input.canReadResourceNames ?? false, input.lang);
+    : await projectResourceValues(projectedChanges, canReadResourceNames, input.lang);
   const columnProjection = event.bulk
-    ? getBulkChangeColumnProjection(changes, input.canReadResourceNames ?? false, input.lang)
+    ? getBulkChangeColumnProjection(changes, canReadResourceNames, input.lang)
     : undefined;
   const visibleChangeRows = event.bulk
     ? await projectLogChangeRows(
         allRows.slice(0, pageSize),
-        input.canReadResourceNames ?? false,
+        canReadResourceNames,
         input.lang,
         columnProjection?.labelFor
       )
     : undefined;
   const changeColumns = columnProjection?.columns;
   const summaryFields = [...new Set((event.fields?.length ? event.fields : changes.map(change => change.field)).map(field =>
-    input.canReadResourceNames || isAllowedLogField(field)
+    canReadResourceNames || isAllowedLogField(field)
       ? field
       : getServerTexts(input.lang).LOG_GENERIC_FIELD
   ))];
@@ -772,7 +951,7 @@ export async function getLogDetail(input: {
     item: projectedItem,
     detailStatus,
     ...(projectedItem.context ? { context: projectedItem.context } : {}),
-    ...(input.canReadChanges && (event.changeCount > 0 || event.bulk)
+    ...(canReadChanges && (event.changeCount > 0 || event.bulk)
       ? {
           summary: {
             changeCount: event.changeCount,
@@ -790,9 +969,9 @@ export async function getLogDetail(input: {
     bulk: event.bulk === true,
     ...(!detailsExpired && input.canReadTraces && event.traces?.length ? { traces: event.traces } : {}),
     capabilities: {
-      readChanges: input.canReadChanges && detailStatus === 'available' && (event.changeCount > 0 || event.bulk),
+      readChanges: canReadChanges && detailStatus === 'available' && (event.changeCount > 0 || event.bulk),
       readTraces: input.canReadTraces && !detailsExpired && Boolean(event.traces?.length),
-      restore: input.canRestore && input.canReadChanges && event.category === 'users' &&
+      restore: input.canRestore && canReadChanges && event.category === 'users' &&
         event.entity?.type === 'company_membership' && !event.relatedEventId &&
         event.changes?.some((change: { field: string }) => change.field === 'roleKey') === true &&
         detailStatus === 'available',
@@ -806,10 +985,26 @@ export async function getLogChanges(input: {
   page: number;
   pageSize: number;
   visibleCategories?: readonly LogCategory[];
+  canReadChanges?: boolean;
+  canReadAdvancedActivity?: boolean;
   canReadResourceNames?: boolean;
   lang?: string;
 }): Promise<LogChangePage> {
   const { item, event, detailCutoff } = await findLogItem(input.companyId, input.id, input.visibleCategories);
+  assertOrThrow(
+    canReadEventDetails(
+      event.category,
+      input.canReadChanges ?? false,
+      input.canReadAdvancedActivity ?? false
+    ),
+    403,
+    getServerTexts(input.lang).ERR_COMPANY_ACCESS_DENIED
+  );
+  const canReadResourceNames = canReadEventResourceNames(
+    event.category,
+    input.canReadResourceNames ?? false,
+    input.canReadAdvancedActivity ?? false
+  );
   assertOrThrow(
     !event.detailsPurgedAt && new Date(event.occurredAt) >= detailCutoff,
     410,
@@ -821,12 +1016,12 @@ export async function getLogChanges(input: {
   const rows = allRows.slice(skip, skip + input.pageSize);
   const columnProjection = getBulkChangeColumnProjection(
     changes,
-    input.canReadResourceNames ?? false,
+    canReadResourceNames,
     input.lang
   );
   const items = await projectLogChangeRows(
     rows,
-    input.canReadResourceNames ?? false,
+    canReadResourceNames,
     input.lang,
     columnProjection.labelFor
   );

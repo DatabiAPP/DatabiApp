@@ -3,7 +3,7 @@ import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import * as reportService from '../services/reportService.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
-import type { InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
+import { getReportTexts, type InvoiceReportResponse } from '@ikxvxn/databi-sharedtypes';
 import { generateReportFile } from '../reports/exportPipeline.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { reportSchemas } from '../schemas/report.js';
@@ -19,22 +19,70 @@ import {
 // admite valores escalares, así que ninguno puede llevar operadores de MongoDB.
 type ReportRequest = z.output<typeof reportSchemas.run.body>;
 
+function reportReference(reportKey: string, lang?: string) {
+  return {
+    type: 'report',
+    id: reportKey,
+    label: getReportTexts(lang).reportAliases[reportKey]?.name ?? reportKey,
+  };
+}
+
 export function reportExportLog(input: {
   companyId: string;
   actorId: string;
   reportKey: string;
   externalDbId: string;
+  filters: Record<string, unknown>;
+  visibleColumns?: string[];
   requestId?: string;
+  lang?: string;
   result: 'success' | 'failure';
 }): CompanyLogInput {
+  const report = reportReference(input.reportKey, input.lang);
   return {
     companyId: input.companyId,
-    category: 'reports',
+    category: 'advanced_activity',
     actionCode: input.result === 'success' ? 'report.export.completed' : 'report.export.failed',
     result: input.result,
     actor: { type: 'user', id: input.actorId },
-    entity: { type: 'report', id: input.reportKey },
-    context: { dataSource: { type: 'data_source', id: input.externalDbId } },
+    entity: report,
+    context: {
+      dataSource: { type: 'data_source', id: input.externalDbId },
+      report,
+    },
+    changes: [
+      { id: 'filters', field: 'filters', after: input.filters },
+      ...(input.visibleColumns
+        ? [{ id: 'visibleColumns', field: 'visibleColumns', after: input.visibleColumns }]
+        : []),
+    ],
+    correlationId: input.requestId,
+  };
+}
+
+export function reportQueryLog(input: {
+  companyId: string;
+  actorId: string;
+  reportKey: string;
+  externalDbId: string;
+  filters: Record<string, unknown>;
+  requestId?: string;
+  lang?: string;
+  result: 'success' | 'failure';
+}): CompanyLogInput {
+  const report = reportReference(input.reportKey, input.lang);
+  return {
+    companyId: input.companyId,
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    result: input.result,
+    actor: { type: 'user', id: input.actorId },
+    entity: report,
+    context: {
+      dataSource: { type: 'data_source', id: input.externalDbId },
+      report,
+    },
+    changes: [{ id: 'filters', field: 'filters', after: input.filters }],
     correlationId: input.requestId,
   };
 }
@@ -75,14 +123,40 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
   // El visor transforma los resultados en el cliente; los archivos descargables usan export-file.
-  const result = await reportService.executeReport(
-    params.reportKey,
-    body.externalDbId,
-    session.user.id,
-    getReportFilters(body),
-    res.locals.lang,
-    { paginate: false }
-  );
+  const filters = getReportFilters(body);
+  let result: Awaited<ReturnType<typeof reportService.executeReport>>;
+  try {
+    result = await reportService.executeReport(
+      params.reportKey,
+      body.externalDbId,
+      session.user.id,
+      filters,
+      res.locals.lang,
+      { paginate: false }
+    );
+  } catch (error) {
+    recordCommittedCompanyLog(reportQueryLog({
+      companyId: getAuthorizedCompanyId(res),
+      actorId: session.user.id,
+      reportKey: params.reportKey,
+      externalDbId: body.externalDbId,
+      filters,
+      requestId: res.locals.requestId,
+      lang: res.locals.lang,
+      result: 'failure',
+    }));
+    throw error;
+  }
+  recordCommittedCompanyLog(reportQueryLog({
+    companyId: getAuthorizedCompanyId(res),
+    actorId: session.user.id,
+    reportKey: params.reportKey,
+    externalDbId: body.externalDbId,
+    filters,
+    requestId: res.locals.requestId,
+    lang: res.locals.lang,
+    result: 'success',
+  }));
   if (params.reportKey === 'invoices') {
     res.json(result as unknown as InvoiceReportResponse);
     return;
@@ -98,14 +172,40 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
 
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
-  const result = await reportService.executeReport(
-    params.reportKey,
-    body.externalDbId,
-    session.user.id,
-    getReportFilters(body),
-    res.locals.lang,
-    { paginate: false }
-  );
+  const filters = getReportFilters(body);
+  let result: Awaited<ReturnType<typeof reportService.executeReport>>;
+  try {
+    result = await reportService.executeReport(
+      params.reportKey,
+      body.externalDbId,
+      session.user.id,
+      filters,
+      res.locals.lang,
+      { paginate: false }
+    );
+  } catch (error) {
+    recordCommittedCompanyLog(reportQueryLog({
+      companyId: getAuthorizedCompanyId(res),
+      actorId: session.user.id,
+      reportKey: params.reportKey,
+      externalDbId: body.externalDbId,
+      filters,
+      requestId: res.locals.requestId,
+      lang: res.locals.lang,
+      result: 'failure',
+    }));
+    throw error;
+  }
+  recordCommittedCompanyLog(reportQueryLog({
+    companyId: getAuthorizedCompanyId(res),
+    actorId: session.user.id,
+    reportKey: params.reportKey,
+    externalDbId: body.externalDbId,
+    filters,
+    requestId: res.locals.requestId,
+    lang: res.locals.lang,
+    result: 'success',
+  }));
 
   res.json(result);
 });
@@ -118,13 +218,14 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
   const companyId = getAuthorizedCompanyId(res);
+  const filters = getReportFilters(body);
   let file: Awaited<ReturnType<typeof generateReportFile>>;
   try {
     const result = await reportService.executeReport(
       params.reportKey,
       body.externalDbId,
       session.user.id,
-      getReportFilters(body),
+      filters,
       res.locals.lang,
       { paginate: false }
     );
@@ -143,7 +244,8 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
       res.locals.lang,
       undefined,
       body.sections,
-      body.numberFormat
+      body.numberFormat,
+      body.amountScale
     );
   } catch (error) {
     await recordCommittedCompanyLog(reportExportLog({
@@ -151,7 +253,10 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
       actorId: session.user.id,
       reportKey: params.reportKey,
       externalDbId: body.externalDbId,
+      filters,
+      visibleColumns: body.visibleColumns,
       requestId: res.locals.requestId,
+      lang: res.locals.lang,
       result: 'failure',
     }));
     throw error;
@@ -161,7 +266,10 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
     actorId: session.user.id,
     reportKey: params.reportKey,
     externalDbId: body.externalDbId,
+    filters,
+    visibleColumns: body.visibleColumns,
     requestId: res.locals.requestId,
+    lang: res.locals.lang,
     result: 'success',
   }));
   res.status(200).set({

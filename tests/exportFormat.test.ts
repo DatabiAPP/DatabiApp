@@ -24,6 +24,7 @@ const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
 const { ReportTemplate } = await import('../models/reportTemplateModel.js');
 const { AuthorizationAssignment } = await import('../models/authorizationModels.js');
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
+const VirtualParamModel = (await import('../models/virtualParamModel.js')).default;
 const { createSnapshot, processSnapshot, getSnapshotFile, snapshotResponse } = await import(
   '../services/reportTemplateService.js'
 );
@@ -57,12 +58,52 @@ const context = (sections = [{ title: 'Reporte', columns, rows }]) => ({
   sections,
 });
 
+test('la escala afecta solo importes y se conserva en impresión, PDF y Excel', async t => {
+  const scaledColumns = [...columns, { key: 'quantity', label: 'Cantidad', format: 'number' as const }];
+  const data = [{ currency: 'CRC', customerName: '000123', total: -1250000, pct: 12.345, quantity: 3000 }];
+  const label = 'Importes expresados en millones de la moneda indicada.';
+  const options = {
+    ...context([{ title: 'Reporte', columns: scaledColumns, rows: data }]),
+    numberFormat: 'accounting' as const,
+    amountScale: 'millions' as const,
+    amountScaleLabel: label,
+  };
+  const html = (await printStrategy.generate(options)).body.toString('utf8');
+  assert.ok(html.includes(label));
+  assert.ok(html.includes('(₡1,25)'));
+  assert.ok(html.includes(`3${NBSP}000,00`));
+  assert.ok(html.includes('12.35%'));
+  const pdfText = t.mock.method(PDFDocument.prototype, 'text');
+  await pdfStrategy.generate(options);
+  assert.ok(pdfText.mock.calls.some(call => call.arguments[0] === label));
+  assert.ok(pdfText.mock.calls.some(call => call.arguments[0] === '(₡1,25)'));
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(new Uint8Array((await xlsxStrategy.generate(options)).body).buffer);
+  const sheet = workbook.worksheets[0];
+  assert.equal(sheet.getCell('A1').value, label);
+  assert.equal(sheet.getCell('C3').value, -1250000);
+  assert.equal(sheet.getCell('C3').numFmt, '"₡"#,##0.00,,;("₡"#,##0.00,,)');
+  assert.equal(sheet.getCell('E3').value, 3000);
+  assert.equal(sheet.getCell('E3').numFmt, '#,##0.00;(#,##0.00)');
+  assert.equal(formatExportText(125000, 'currency', { currency: 'USD' }, 'whole', 'thousands'), '$125');
+  assert.equal(excelNumberFormat('currency', {}, 'whole', 'thousands'), '#,##0,');
+  assert.equal(formatExportText(-1250000, 'currency', { currency: 'CRC' }, 'whole-accounting', 'millions'), '(₡1)');
+  assert.equal(excelNumberFormat('currency', { currency: 'CRC' }, 'whole-accounting', 'millions'), '"₡"#,##0,,;("₡"#,##0,,)');
+  const generated = await generateReportFile(
+    invoiceDefinition, { report: 'invoices', filters: {}, data }, 'print',
+    undefined, undefined, undefined, undefined, options.sections, 'accounting', 'millions'
+  );
+  assert.ok(generated.body.toString('utf8').includes(label));
+  assert.ok(generated.body.toString('utf8').includes('(₡1,25)'));
+});
+
 test('el formato de cifras cambia PDF e impresion sin redondear las celdas de Excel', async t => {
   const data = [{ currency: 'CRC', customerName: '000123', total: -9000.5, pct: 12.345 }];
   const pdfText = t.mock.method(PDFDocument.prototype, 'text');
   for (const [numberFormat, display, excelFormat] of [
     ['whole', `₡-9${NBSP}001`, '"₡"#,##0'],
     ['accounting', `(₡9${NBSP}000,50)`, '"₡"#,##0.00;("₡"#,##0.00)'],
+    ['whole-accounting', `(₡9${NBSP}001)`, '"₡"#,##0;("₡"#,##0)'],
   ] as const) {
     const options = { ...context([{ title: 'Reporte', columns, rows: data }]), numberFormat };
     const html = (await printStrategy.generate(options)).body.toString('utf8');
@@ -257,6 +298,7 @@ test('export-file valida y conserva secciones de impresión como los snapshots',
     externalDbId: '507f1f77bcf86cd799439011',
     format: 'print',
     numberFormat: 'accounting',
+    amountScale: 'thousands',
     sections: [
       {
         title: 'Comparación',
@@ -267,6 +309,9 @@ test('export-file valida y conserva secciones de impresión como los snapshots',
   };
   const parsed = reportSchemas.exportFile.body.parse(body);
   assert.equal(parsed.numberFormat, 'accounting');
+  assert.equal(reportSchemas.exportFile.body.parse({ ...body, numberFormat: 'whole-accounting' }).numberFormat, 'whole-accounting');
+  assert.equal(parsed.amountScale, 'thousands');
+  assert.equal(reportSchemas.exportFile.body.safeParse({ ...body, amountScale: 'invalid' }).success, false);
   assert.equal(parsed.sections?.[0].columns[0].format, 'currency');
   assert.equal(reportSchemas.exportFile.body.safeParse({ ...body, sections: [] }).success, false);
   assert.equal(
@@ -284,6 +329,7 @@ test('el esquema de snapshots conserva el formato de cada columna (y rechaza for
   const body = {
     format: 'pdf',
     numberFormat: 'whole',
+    amountScale: 'millions',
     sections: [
       {
         title: 'R',
@@ -294,6 +340,9 @@ test('el esquema de snapshots conserva el formato de cada columna (y rechaza for
   };
   const parsed = reportTemplateSchemas.createSnapshot.body.parse(body);
   assert.equal(parsed.numberFormat, 'whole');
+  assert.equal(reportTemplateSchemas.createSnapshot.body.parse({ ...body, numberFormat: 'whole-accounting' }).numberFormat, 'whole-accounting');
+  assert.equal(parsed.amountScale, 'millions');
+  assert.equal(reportTemplateSchemas.createSnapshot.body.safeParse({ ...body, amountScale: 'invalid' }).success, false);
   assert.equal(
     reportTemplateSchemas.createSnapshot.body.safeParse({ ...body, numberFormat: 'invented' }).success,
     false
@@ -369,12 +418,14 @@ test('el modelo de snapshots conserva filas, secciones y formatos de columna par
       },
     ],
     format: 'xlsx',
+    amountScale: 'millions',
     status: 'pending',
   });
   const persisted = snapshot.toObject();
   assert.equal(persisted.exportRows?.[0].total, 125);
   assert.equal(persisted.exportColumns?.[0].format, 'currency');
   assert.equal(persisted.exportSections?.[0].rows[0].currency, 'USD');
+  assert.equal(persisted.amountScale, 'millions');
 });
 
 function snapshotFixture() {
@@ -458,6 +509,7 @@ test('la creación persiste una sola representación del contenido y responde so
       exportColumns: columns,
       exportSections: snapshot.exportSections,
       numberFormat: 'whole',
+      amountScale: 'thousands',
     },
     'xlsx',
     actorId,
@@ -467,6 +519,7 @@ test('la creación persiste una sola representación del contenido y responde so
   assert.equal(created.exportColumns, undefined);
   assert.equal(created.exportSections?.[0].rows.length, rows.length);
   assert.equal(created.numberFormat, 'whole');
+  assert.equal(created.amountScale, 'thousands');
   const response = snapshotResponse(created);
   for (const field of [
     'exportRows',
@@ -539,9 +592,11 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
   context.mock.method(ExternalDb, 'findById', () => ({
     lean: () => ({ exec: async () => externalDb }),
   } as never));
-  context.mock.method(AuthorizationAssignment, 'findOne', () => ({
-    select: () => ({ lean: () => ({ exec: async () => ({ _id: snapshot.requestedBy }) }) }),
+  context.mock.method(AuthorizationAssignment, 'exists', async () => ({ _id: snapshot.requestedBy }) as never);
+  context.mock.method(VirtualParamModel, 'find', () => ({
+    select: () => ({ lean: () => ({ exec: async () => [] }) }),
   } as never));
+  const pdfText = context.mock.method(PDFDocument.prototype, 'text');
   const artifacts = new Map<string, { body: Uint8Array; contentType: string }>();
   const requests: { method: string; authorization: string | null }[] = [];
   const agent = mockBlobRequests(context);
@@ -586,7 +641,7 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
   let current = snapshot;
   context.mock.method(ReportSnapshot, 'findById', async () => current);
   for (const format of ['pdf', 'xlsx'] as const) {
-    current = new ReportSnapshot({ ...snapshot.toObject(), format, numberFormat: 'whole' });
+    current = new ReportSnapshot({ ...snapshot.toObject(), format, numberFormat: 'whole-accounting', amountScale: 'thousands' });
     context.mock.method(current, 'save', async () => current);
     const result = await processSnapshot(String(current._id));
     assert.equal(result.status, 'completed', result.errorMessage);
@@ -594,13 +649,17 @@ test('un trabajo persistido genera, almacena y descarga PDF y Excel con acceso p
     const file = await getSnapshotFile(String(result._id), companyId);
     const bytes = Buffer.from(await new Response(file.stream).arrayBuffer());
     assert.equal(bytes.length, result.fileSize);
-    if (format === 'pdf') assert.ok(bytes.toString('latin1').startsWith('%PDF'));
-    else {
+    if (format === 'pdf') {
+      assert.ok(bytes.toString('latin1').startsWith('%PDF'));
+      assert.ok(pdfText.mock.calls.some(call => call.arguments[0] === 'Importes expresados en miles de la moneda indicada.'));
+      assert.ok(pdfText.mock.calls.some(call => call.arguments[0] === '₡9'));
+    } else {
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(bytes as unknown as ArrayBuffer);
-      assert.equal(workbook.worksheets[0].getCell('B2').value, 'Ana');
-      assert.equal(workbook.worksheets[0].getCell('C2').value, 9000.5);
-      assert.equal(workbook.worksheets[0].getCell('C2').numFmt, '"₡"#,##0');
+      assert.equal(workbook.worksheets[0].getCell('A1').value, 'Importes expresados en miles de la moneda indicada.');
+      assert.equal(workbook.worksheets[0].getCell('B3').value, 'Ana');
+      assert.equal(workbook.worksheets[0].getCell('C3').value, 9000.5);
+      assert.equal(workbook.worksheets[0].getCell('C3').numFmt, '"₡"#,##0,;("₡"#,##0,)');
     }
   }
   assert.equal(requests.length, 4);

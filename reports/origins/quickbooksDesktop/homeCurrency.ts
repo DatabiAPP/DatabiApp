@@ -2,6 +2,8 @@ import { billingDocuments, billingSourceFields } from '@ikxvxn/databi-sharedtype
 import { buildCurrencyNormalizationExpression } from '../../currency.js';
 import type { LogicalRuleCompileContext } from '../../../utils/logicalRuleCompiler.js';
 
+export const paymentTableCandidates = ['ReceivePayment', 'Payment', 'CustomerPayment'];
+
 function decimal(input: unknown) {
   return {
     $let: {
@@ -65,7 +67,12 @@ export function buildQuickBooksHomeCurrencyValuation(
   // tampoco figuraba en los params de CreditMemo. Admitirlo aqui no actualiza conexiones existentes:
   // verificar disponibilidad en el conector, configurar el campo y resincronizar los historicos.
   // Si ninguna nota es convertible, no hay parcial recuperable; cero consolidado no implica cero notas.
-  const supported = ['Invoice', 'CreditMemo', 'SalesReceipt', 'ReceivePayment'].includes(tableName);
+  const supported = [
+    'Invoice',
+    'CreditMemo',
+    'SalesReceipt',
+    ...paymentTableCandidates,
+  ].includes(tableName);
   const amount = decimal(amountExpression);
   const rate = decimal('$ExchangeRate');
   const nativeTotal = decimal('$TotalAmountInHomeCurrency');

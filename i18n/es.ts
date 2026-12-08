@@ -372,6 +372,10 @@ export const es = {
   REPORT_HOME_CURRENCY_APPROXIMATE: reportTexts.consolidatedHomeCurrencyApproximate,
   REPORT_HOME_CURRENCY_UNAVAILABLE: reportTexts.unavailableAmount,
   REPORT_NUMBER_FORMAT_REPORT_ONLY: 'El formato de cifras solo se puede guardar para reportes.',
+  REPORT_AMOUNT_SCALE: {
+    thousands: 'Importes expresados en miles de la moneda indicada.',
+    millions: 'Importes expresados en millones de la moneda indicada.',
+  },
   REPORT_UNKNOWN_CURRENCY: 'Moneda no encontrada',
   REPORT_ALL_CUSTOMERS: 'Todos',
   REPORT_OPERAND_NOT_CONFIGURED: (field: string) => `Campo o regla no configurado: ${field}`,
@@ -385,6 +389,8 @@ export const es = {
     'No se encontró una tabla de pagos configurada para ejecutar este reporte',
   REPORT_PAYMENT_FIELDS_NOT_CONFIGURED:
     'La tabla de pagos no tiene configurados fecha, cliente y monto',
+  REPORT_PAYMENT_RATE_DESCRIPTION:
+    '({Monto pagado} ÷ {Monto facturado}) × 100. Queda vacía si la facturación es cero o no se pudo recuperar cualquiera de los montos.',
   REPORT_CUSTOMER_TABLE_NOT_FOUND:
     'No se encontró una tabla de clientes configurada para ejecutar este reporte',
   REPORT_CUSTOMER_FIELDS_NOT_CONFIGURED:

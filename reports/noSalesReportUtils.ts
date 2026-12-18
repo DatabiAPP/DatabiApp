@@ -2,6 +2,7 @@ import type { PipelineStage } from 'mongoose';
 import type { ReportContext } from './reportTypes.js';
 import { getReportDynamicModel } from './reportModelUtils.js';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
+import { buildItemReferenceReadStages, executeItemReferenceAggregate } from '../services/itemTypeReadService.js';
 
 export const activeAnalysisMatch = {
   $expr: {
@@ -52,7 +53,34 @@ export async function queryItemDocumentActivity(
   const collection = DynamicModelRegistry.getInstance().getCollectionName(
     documentTableName, String(context.externalDb._id)
   );
-  const pipeline: PipelineStage[] = [
+  const itemStages = buildItemReferenceReadStages(
+    context.externalDb,
+    lineTable,
+    context.companySettings && { configured: true, settings: context.companySettings }
+  );
+  const pipeline: PipelineStage[] = itemStages.length ? [
+    { $lookup: { from: collection, localField: documentIdField, foreignField: 'Id', as: 'document' } },
+    { $unwind: '$document' },
+    { $match: { 'document.TxnDate': { $lt: endExclusive } } },
+    ...itemStages,
+    {
+      $group: {
+        _id: { documentId: `$${documentIdField}`, itemId: '$ItemId', itemName: '$ItemName' },
+        quantity: { $sum: { $convert: { input: '$Quantity', to: 'double', onError: null, onNull: null } } },
+        invalidQuantity: { $max: { $eq: [{ $convert: { input: '$Quantity', to: 'double', onError: null, onNull: null } }, null] } },
+        documentDate: { $first: '$document.TxnDate' },
+      },
+    },
+    { $sort: { documentDate: -1, '_id.documentId': -1 } },
+    {
+      $group: {
+        _id: { itemId: '$_id.itemId', itemName: '$_id.itemName' },
+        soldInPeriod: { $max: sales ? { $gte: ['$documentDate', startDate] } : false },
+        lastDate: { $first: '$documentDate' },
+        lastQuantity: { $first: { $cond: ['$invalidQuantity', null, '$quantity'] } },
+      },
+    },
+  ] : [
     {
       $group: {
         _id: { documentId: `$${documentIdField}`, itemId: '$ItemId', itemName: '$ItemName' },
@@ -80,7 +108,7 @@ export async function queryItemDocumentActivity(
       },
     },
   ];
-  return model.aggregate<ItemDocumentActivity>(pipeline).exec();
+  return executeItemReferenceAggregate<ItemDocumentActivity>(model, pipeline, context.lang);
 }
 
 export function getLatestItemActivity(

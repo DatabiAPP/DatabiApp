@@ -2,6 +2,7 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { buildEnabledItemTypeFilter } from '../../services/itemTypeReadService.js';
 
 export type ItemCostsReportFilters = Record<string, unknown>;
 
@@ -40,6 +41,9 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);
 
     const model = getReportDynamicModel(context.externalDb, context.tenantConnection, itemTable);
+    const itemFilter = buildEnabledItemTypeFilter(
+      context.companySettings && { configured: true, settings: context.companySettings }
+    );
     const numberExpression = (field: string) => ({
       $convert: { input: `$${field}`, to: 'double', onError: 0, onNull: 0 },
     });
@@ -48,6 +52,7 @@ const itemCostsReportStrategy: ReportStrategy<ItemCostsReportFilters, ItemCostsR
 
     const data = await model
       .aggregate<ItemCostsReportRow>([
+        ...(Object.keys(itemFilter).length ? [{ $match: itemFilter }] : []),
         { $match: { QuantityOnHand: { $type: 'number' }, PurchaseCost: { $type: 'number' } } },
         {
           $project: {

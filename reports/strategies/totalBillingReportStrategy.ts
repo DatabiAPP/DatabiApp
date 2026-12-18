@@ -90,7 +90,8 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
         tables,
         filters,
         quickBooksDesktopBillingSourceFields,
-        context.lang
+        context.lang,
+        context.companySettings
       );
     },
 
@@ -108,7 +109,8 @@ const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, Tota
         endExclusive,
         quickBooksDesktopBillingSourceFields,
         buildQuickBooksHomeCurrencyValuation,
-        context.lang
+        context.lang,
+        context.companySettings
       );
       const data = Object.entries(totals).map(([currency, total]) => {
         const { _homeCurrency, ...values } = total;

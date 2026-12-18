@@ -5,11 +5,16 @@ import {
   type IExternalDb,
   type BillingTotalsByCurrency,
   type NetSalesTotalsByCurrency,
+  type CompanyAdvancedSettings,
 } from '@ikxvxn/databi-sharedtypes';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getReportDynamicModel, loadReportLogicalRules } from '../reports/reportModelUtils.js';
-import { buildCurrencyNormalizationExpression } from '../reports/currency.js';
+import {
+  buildCompanyCurrencyExpressions,
+  buildCurrencyNormalizationExpression,
+  getCompanyCurrencyForSource,
+} from '../reports/currency.js';
 import {
   homeCurrencyFailureReason,
   normalizeReportHomeCurrencyValues,
@@ -70,7 +75,8 @@ export async function queryIndicatorTotals<TResult extends object = Record<strin
   resultKey: string,
   sourceFields: BillingSourceFields,
   valueHomeCurrencyAmount: HomeCurrencyAmountValuator,
-  lang?: string
+  lang?: string,
+  companySettings?: CompanyAdvancedSettings
 ): Promise<Record<string, TResult & { _homeCurrency: ReportHomeCurrencyValues }>> {
   const plan = compileAggregateLogicalRule(expression);
   const operands = getAggregateRuleOperands(plan);
@@ -101,20 +107,30 @@ export async function queryIndicatorTotals<TResult extends object = Record<strin
       const homeKey = getHomeAggregateOperandKey(operand);
       const invalidHomeKey = `invalid_${homeKey}`;
       const homeFailureKey = `failure_${homeKey}`;
-      const currencyExpression = buildCurrencyNormalizationExpression(
-        {
-          $ifNull: [`$${sourceFields.currencyName}`, `$${sourceFields.currencyId}`],
-        },
-        lang
-      );
+      const currencyInput = { $ifNull: [`$${sourceFields.currencyName}`, `$${sourceFields.currencyId}`] };
+      const normalizedCurrency = buildCurrencyNormalizationExpression(currencyInput, lang);
+      const companyCurrency = getCompanyCurrencyForSource(companySettings, String(externalDb._id));
+      const expressions = companyCurrency
+        ? buildCompanyCurrencyExpressions(currencyInput, companyCurrency.settings, lang)
+        : undefined;
+      const currencyExpression = expressions?.currency ?? normalizedCurrency;
       const homeValuation = valueHomeCurrencyAmount(
         table.name,
         amountExpression,
-        currencyExpression
+        currencyExpression,
+        undefined,
+        companyCurrency
+          ? {
+              baseCurrency: companyCurrency.settings.baseCurrency,
+              sourceHomeCurrency: companyCurrency.sourceHomeCurrency,
+              currencyWasLinked: { $ne: [normalizedCurrency, currencyExpression] },
+            }
+          : undefined
       );
       // Como en QuickBooks: valorar cada documento con su tasa antes de sumar; el signo lo da el plan.
       const pipeline: mongoose.PipelineStage[] = [
         { $match: { [sourceFields.date]: { $gte: startDate, $lt: endExclusive } } },
+        ...(expressions ? [{ $match: { $expr: expressions.allowed } }] : []),
         {
           $addFields: {
             __databiCurrency: currencyExpression,
@@ -223,7 +239,7 @@ export async function queryIndicatorTotals<TResult extends object = Record<strin
         ),
         [resultKey]: compileAggregateMongoExpression(plan),
         _homeCurrency: {
-          currency: 'CRC',
+          currency: companySettings?.baseCurrency ?? 'CRC',
           values: {
             ...Object.fromEntries(
               operands.map(operand => {
@@ -391,7 +407,8 @@ export async function queryBillingTotals(
   endExclusive: Date,
   sourceFields: BillingSourceFields,
   valueHomeCurrencyAmount: HomeCurrencyAmountValuator,
-  lang?: string
+  lang?: string,
+  companySettings?: CompanyAdvancedSettings
 ): Promise<Record<string, BillingTotalsByCurrency & { _homeCurrency: ReportHomeCurrencyValues }>> {
   return queryIndicatorTotals<BillingTotalsByCurrency>(
     externalDbs,
@@ -402,7 +419,8 @@ export async function queryBillingTotals(
     'totalBilling',
     sourceFields,
     valueHomeCurrencyAmount,
-    lang
+    lang,
+    companySettings
   );
 }
 
@@ -414,7 +432,8 @@ export async function queryNetSalesTotals(
   endExclusive: Date,
   sourceFields: BillingSourceFields,
   valueHomeCurrencyAmount: HomeCurrencyAmountValuator,
-  lang?: string
+  lang?: string,
+  companySettings?: CompanyAdvancedSettings
 ): Promise<Record<string, NetSalesTotalsByCurrency & { _homeCurrency: ReportHomeCurrencyValues }>> {
   return queryIndicatorTotals<NetSalesTotalsByCurrency>(
     externalDbs,
@@ -425,6 +444,7 @@ export async function queryNetSalesTotals(
     reportColumnKeys.netSales,
     sourceFields,
     valueHomeCurrencyAmount,
-    lang
+    lang,
+    companySettings
   );
 }

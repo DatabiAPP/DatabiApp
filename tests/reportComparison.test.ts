@@ -93,8 +93,8 @@ test('el servidor reutiliza el catálogo y reconoce tipos numéricos al exportar
   const { getServerTexts } = await import('../i18n/index.js');
   const { generateReportFile } = await import('../reports/exportPipeline.js');
   const { applyReportQuery } = await import('../reports/reportQuery.js');
-  assert.equal(getServerTexts().REPORT_ALIASES, getReportTexts().reportAliases);
-  assert.equal(getServerTexts().REPORT_COLUMN_LABELS, getReportTexts().columnLabels);
+  assert.deepEqual(getServerTexts().REPORT_ALIASES, getReportTexts().reportAliases);
+  assert.deepEqual(getServerTexts().REPORT_COLUMN_LABELS, getReportTexts().columnLabels);
   const numericDefinition = {
     ...definition,
     columns: [

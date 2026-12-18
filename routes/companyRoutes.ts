@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import * as companyController from '../controllers/companyController.js';
 import * as companyRequiredParameterController from '../controllers/companyRequiredParameterController.js';
+import * as companyAdvancedSettingsController from '../controllers/companyAdvancedSettingsController.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { companySchemas } from '../schemas/company.js';
 import { companyRequiredParameterSchemas } from '../schemas/companyRequiredParameters.js';
+import { companyAdvancedSettingsSaveSchema } from '../schemas/companyAdvancedSettings.js';
 import {
   requireCompanyAdminOrPlatformCapability,
   requireAnyCompanyPermission,
@@ -13,6 +15,19 @@ import {
 } from '../middlewares/authorization.js';
 
 const router = Router();
+
+router.get(
+  '/:id/advanced-settings',
+  validateRequest(companySchemas.byId),
+  requireCompanyPermission('company_settings', 'read', resolveCompanyPath),
+  companyAdvancedSettingsController.get
+);
+router.put(
+  '/:id/advanced-settings',
+  validateRequest(companyAdvancedSettingsSaveSchema),
+  requireCompanyPermission('company_settings', 'update', resolveCompanyPath),
+  companyAdvancedSettingsController.save
+);
 
 router.get(
   '/required-parameters/companies',

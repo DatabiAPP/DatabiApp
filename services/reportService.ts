@@ -29,6 +29,7 @@ import type {
 import type { ClientReportsResponse, IExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { AuthorizationAssignment } from '../models/authorizationModels.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
+import { getEffectiveCompanyAdvancedSettings } from './companyAdvancedSettingsService.js';
 
 async function enrichReportCatalog(
   reports: ServerReportDefinition[],
@@ -112,9 +113,10 @@ async function resolveReportContext(externalDbId: string, userId: string, lang?:
   const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
 
   const companyId = String(externalDb.companyId);
-  const [company, externalDbs] = await Promise.all([
+  const [company, externalDbs, effectiveSettings] = await Promise.all([
     Company.findById(companyId).select('dataDbName').lean().exec(),
     ExternalDb.find({ companyId }).lean().exec(),
+    getEffectiveCompanyAdvancedSettings(companyId),
   ]);
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
   assertOrThrow(company.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
@@ -126,6 +128,7 @@ async function resolveReportContext(externalDbId: string, userId: string, lang?:
       source => source.typeOfOrigin === externalDb.typeOfOrigin
     ),
     tenantConnection: getTenantConnection(company.dataDbName),
+    ...(effectiveSettings.configured ? { companySettings: effectiveSettings.settings } : {}),
     lang,
   };
 }

@@ -10,6 +10,8 @@
 
 ## Features
 
+- **Configuración avanzada por empresa (diseño aprobado, implementación pendiente):** [plan](../2026-12-17-Configuracion-avanzada-empresa/plan.md) · [requerimientos](../2026-12-17-Configuracion-avanzada-empresa/requerimientos.md) · [validación](../2026-12-17-Configuracion-avanzada-empresa/validacion.md).
+
 - **Loggers:** [plan](../2026-11-28-Loggers/plan.md) · [requerimientos](../2026-11-28-Loggers/requerimientos.md) · [validación](../2026-11-28-Loggers/validacion.md).
 
 - **Observabilidad de sincronización:** [plan](../2026-11-28-Observabilidad-de-sincronizacion/plan.md) · [requerimientos](../2026-11-28-Observabilidad-de-sincronizacion/requerimientos.md) · [validación](../2026-11-28-Observabilidad-de-sincronizacion/validacion.md).

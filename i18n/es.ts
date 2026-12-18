@@ -70,6 +70,22 @@ export const es = {
     'Los filtros de parámetros obligatorios solo están disponibles para QuickBooks',
   ERR_REQUIRED_PARAMETER_NOT_CONFIGURED:
     'El parámetro indicado no está configurado como obligatorio para esta tabla',
+  ERR_COMPANY_ADVANCED_SETTINGS_INVALID:
+    'La configuración de monedas o artículos no es válida',
+  ERR_COMPANY_ADVANCED_SETTINGS_SOURCE_CURRENCIES:
+    'Ingrese manualmente la moneda de QuickBooks de cada conexión actual; no se detecta automáticamente',
+  ERR_ITEM_REFERENCE_UNRESOLVED:
+    'No se pudo identificar un artículo. Corrige o sincroniza los datos antes de continuar.',
+  ERR_COMPANY_ADVANCED_SETTINGS_CONFIRM_MISMATCH:
+    'Confirme las discrepancias entre la moneda de QuickBooks y la moneda base',
+  ERR_COMPANY_ADVANCED_SETTINGS_CONSOLIDATION_REQUIRED:
+    'Seleccione si desea consolidar los clientes',
+  ERR_COMPANY_ADVANCED_SETTINGS_STALE:
+    'La configuración cambió. Recargue antes de volver a guardar.',
+  ERR_SOURCE_HOME_CURRENCY_DETECTED:
+    'La moneda local detectada no se puede modificar manualmente.',
+  ERR_SOURCE_HOME_CURRENCIES_READ_ONLY:
+    'Modifique la moneda local desde la conexión correspondiente.',
 
   // Parameters
   PARAM_NAME_REQUIRED: 'El nombre del parámetro es requerido',
@@ -389,6 +405,8 @@ export const es = {
   REPORT_TOTAL_GENERAL: 'Total general',
   REPORT_HOME_CURRENCY_SUMMARY: reportTexts.consolidatedHomeCurrency,
   REPORT_HOME_CURRENCY_APPROXIMATE: reportTexts.consolidatedHomeCurrencyApproximate,
+  REPORT_HOME_CURRENCY_SUMMARY_FOR: (currency: string) => `Total consolidado en ${currency}`,
+  REPORT_HOME_CURRENCY_APPROXIMATE_FOR: (currency: string) => `Total consolidado en ${currency} (aproximado)`,
   REPORT_HOME_CURRENCY_UNAVAILABLE: reportTexts.unavailableAmount,
   REPORT_NUMBER_FORMAT_REPORT_ONLY: 'El formato de cifras solo se puede guardar para reportes.',
   REPORT_AMOUNT_SCALE: {

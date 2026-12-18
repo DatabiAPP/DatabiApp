@@ -75,10 +75,13 @@ export function buildHomeCurrencyGroupFields(keys: readonly string[]) {
   );
 }
 
-export function buildHomeCurrencyProjection(keys: readonly string[]) {
+export function buildHomeCurrencyProjection(
+  keys: readonly string[],
+  currency: 'CRC' | 'USD' | 'EUR' = 'CRC'
+) {
   // Si quedan importes recuperables, conservar su suma y motivo de parcial; ninguno valido => null.
   return {
-    currency: 'CRC',
+    currency,
     values: Object.fromEntries(
       keys.map(key => [
         key,
@@ -106,9 +109,12 @@ export function buildHomeCurrencyProjection(keys: readonly string[]) {
   };
 }
 
-export function buildHomeCurrencyRowProjection(keys: readonly string[]) {
+export function buildHomeCurrencyRowProjection(
+  keys: readonly string[],
+  currency: 'CRC' | 'USD' | 'EUR' = 'CRC'
+) {
   return {
-    currency: 'CRC',
+    currency,
     values: Object.fromEntries(
       keys.map(key => [
         key,

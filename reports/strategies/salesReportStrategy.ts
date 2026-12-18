@@ -16,7 +16,7 @@ import {
   compileCalculatedField,
   getAggregateSignedOperands,
 } from '../../utils/logicalRuleCompiler.js';
-import { normalizeCurrency } from '../currency.js';
+import { getCompanyCurrencyForSource, normalizeCurrency } from '../currency.js';
 import {
   buildHomeCurrencyGroupFields,
   buildHomeCurrencyProjection,
@@ -73,6 +73,7 @@ export interface SalesReportRow {
 
 interface AggregatedSalesRow {
   customerId: string | null;
+  unidentifiedDocumentId?: unknown;
   customerName: string;
   currency: string;
   netSales: number | null;
@@ -82,6 +83,7 @@ interface AggregatedSalesRow {
 
 interface SourceSalesRow extends AggregatedSalesRow {
   sourceId: string;
+  tableName: string;
 }
 
 interface NativeSalesBucket {
@@ -108,6 +110,8 @@ function buildSalesPipeline(
   rules: Map<string, string>,
   startDate: Date,
   endExclusive: Date,
+  companyCurrency: ReturnType<typeof getCompanyCurrencyForSource>,
+  separateUnidentified: boolean,
   lang?: string
 ): mongoose.PipelineStage[] {
   const amount = terms.reduce<unknown>((current, term, index) => {
@@ -122,7 +126,10 @@ function buildSalesPipeline(
   const homeCurrencyFields = buildQuickBooksHomeCurrencyFields(
     tableName,
     { netSales: amount },
-    lang
+    lang,
+    undefined,
+    {},
+    companyCurrency
   );
 
   return [
@@ -133,12 +140,22 @@ function buildSalesPipeline(
     },
     { $addFields: { _netSalesAmount: amount } },
     ...homeCurrencyFields.map(fields => ({ $addFields: fields })),
+    ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
     {
       $group: {
         _id: {
           customerId: { $ifNull: ['$CustomerId', null] },
           customerName: { $ifNull: ['$CustomerName', getServerTexts(lang).REPORT_NO_CUSTOMER] },
           currency: '$_reportCurrency',
+          ...(separateUnidentified
+            ? { unidentifiedDocumentId: {
+              $cond: [
+                { $eq: [{ $trim: { input: { $convert: { input: '$CustomerId', to: 'string', onError: '', onNull: '' } } } }, ''] },
+                '$_id',
+                null,
+              ],
+              } }
+            : {}),
         },
         netSales: { $sum: '$_netSalesAmount' },
         missingAmounts: {
@@ -151,6 +168,7 @@ function buildSalesPipeline(
       $project: {
         _id: 0,
         customerId: '$_id.customerId',
+        ...(separateUnidentified ? { unidentifiedDocumentId: '$_id.unidentifiedDocumentId' } : {}),
         customerName: '$_id.customerName',
         currency: '$_id.currency',
         netSales: {
@@ -161,7 +179,7 @@ function buildSalesPipeline(
           ],
         },
         missingAmounts: 1,
-        _homeCurrency: buildHomeCurrencyProjection(['netSales']),
+        _homeCurrency: buildHomeCurrencyProjection(['netSales'], companyCurrency?.settings.baseCurrency),
       },
     },
   ];
@@ -205,11 +223,13 @@ async function querySalesRows(
               rules,
               startDate,
               endExclusive,
+              getCompanyCurrencyForSource(context.companySettings, String(externalDb._id)),
+              context.companySettings?.consolidatedCustomer === false,
               context.lang
             )
           )
           .exec()
-          .then(rows => rows.map(row => ({ ...row, sourceId: String(externalDb._id) }))),
+          .then(rows => rows.map(row => ({ ...row, sourceId: String(externalDb._id), tableName }))),
       ];
     })
   );
@@ -219,9 +239,11 @@ async function querySalesRows(
 function makeNativeCurrencyRows(rows: SourceSalesRow[]): SalesReportRow[] {
   const buckets = new Map<string, NativeSalesBucket>();
   for (const row of rows) {
-    const identity = row.customerId
-      ? `id:${row.customerId}`
-      : `name:${normalizeCustomerLookup(row.customerName) ?? ''}`;
+    const identity = row.unidentifiedDocumentId != null
+      ? `document:${row.tableName}:${String(row.unidentifiedDocumentId)}`
+      : row.customerId
+        ? `id:${row.customerId}`
+        : `name:${normalizeCustomerLookup(row.customerName) ?? ''}`;
     const key = `${row.sourceId}|${identity}|${row.currency}`;
     const bucket = buckets.get(key) ?? {
       customerName: row.customerName,
@@ -277,13 +299,19 @@ async function makeConsolidatedCustomerRows(
   const buckets = new Map<string, ConsolidatedSalesBucket>();
 
   for (const row of rows) {
-    const customerName =
-      resolveCustomerConsolidation(
-        customerMaps.get(row.sourceId) ?? { byId: new Map(), byName: new Map() },
-        row.customerId,
-        row.customerName
-      ) ?? row.customerName;
-    const key = normalizeCustomerLookup(customerName) ?? '';
+    const strictIdentity = context.companySettings?.consolidatedCustomer === true;
+    const customerId = normalizeCustomerLookup(row.customerId);
+    const group = resolveCustomerConsolidation(
+      customerMaps.get(row.sourceId) ?? { byId: new Map(), byName: new Map() },
+      row.customerId,
+      strictIdentity && customerId ? undefined : row.customerName
+    );
+    const customerName = group ?? row.customerName;
+    const key = strictIdentity
+      ? JSON.stringify(group
+          ? ['group', normalizeCustomerLookup(group)]
+          : [row.sourceId, customerId ? 'id' : 'name', customerId ?? normalizeCustomerLookup(customerName)])
+      : normalizeCustomerLookup(customerName) ?? '';
     const bucket = buckets.get(key) ?? { customerName, homeCurrencyRows: [] };
     if (row._homeCurrency) bucket.homeCurrencyRows.push({ _homeCurrency: row._homeCurrency });
     buckets.set(key, bucket);
@@ -295,7 +323,7 @@ async function makeConsolidatedCustomerRows(
         sumReportHomeCurrencyRows(homeCurrencyRows)!
       );
       return {
-        currency: 'CRC',
+        currency: context.companySettings?.baseCurrency ?? 'CRC',
         customerName,
         netSales: getCompleteHomeCurrencyAmount(homeCurrency, 'netSales'),
         _homeCurrency: homeCurrency,
@@ -357,7 +385,8 @@ const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = 
       [...new Set(salesCompositeTerms.map(term => term.tableName))],
       filters,
       quickBooksDesktopBillingSourceFields,
-      context.lang
+      context.lang,
+      context.companySettings
     );
   },
 
@@ -368,7 +397,8 @@ const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = 
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
     const rows = await querySalesRows(context, startDate, endExclusive);
     const data =
-      filters.salesCustomerMode === CONSOLIDATED_CUSTOMER_MODE
+      filters.salesCustomerMode === CONSOLIDATED_CUSTOMER_MODE &&
+      context.companySettings?.consolidatedCustomer !== false
         ? await makeConsolidatedCustomerRows(rows, context)
         : makeNativeCurrencyRows(rows);
 

@@ -5,9 +5,10 @@ import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
+  normalizeCustomerLookup,
   resolveCustomerConsolidation,
 } from '../reportModelUtils.js';
-import { normalizeCurrency } from '../currency.js';
+import { getCompanyCurrencyForSource, normalizeCurrency } from '../currency.js';
 import {
   sumReportHomeCurrencyRows,
   type ReportHomeCurrencyValues,
@@ -101,6 +102,10 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
     assertOrThrow(table, 404, getServerTexts(context.lang).ERR_TABLE_NOT_FOUND('Invoice'));
 
     const model = getReportDynamicModel(context.externalDb, context.tenantConnection, table);
+    const companyCurrency = getCompanyCurrencyForSource(
+      context.companySettings,
+      String(context.externalDb._id)
+    );
     const customerConsolidation = await loadCustomerConsolidationMap(
       context.externalDb,
       context.tenantConnection
@@ -130,34 +135,37 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
           },
           context.lang,
           undefined,
-          { totalBalance: 'BalanceRemainingInHomeCurrency' }
+          { totalBalance: 'BalanceRemainingInHomeCurrency' },
+          companyCurrency
         ).map(fields => ({ $addFields: fields })),
+        ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
         {
           $addFields: {
             _home_totalPayments: {
               // AppliedAmount mezcla pagos y creditos: su equivalente exige las aplicaciones y sus tasas.
               $cond: [
-                { $eq: ['$_reportCurrency', 'CRC'] },
+                { $eq: ['$_reportCurrency', companyCurrency?.settings.baseCurrency ?? 'CRC'] },
                 recoverQuickBooksAmountInput('AppliedAmount'),
                 null,
               ],
             },
-            _homeFailure_totalPayments: { $cond: [{ $eq: ['$_reportCurrency', 'CRC'] }, 1, 2] },
+            _homeFailure_totalPayments: {
+              $cond: [{ $eq: ['$_reportCurrency', companyCurrency?.settings.baseCurrency ?? 'CRC'] }, 1, 2],
+            },
           },
         },
         {
           $project: {
             _id: 0,
-            _homeCurrency: buildHomeCurrencyRowProjection([
-              'totalAmount',
-              'totalPayments',
-              'totalBalance',
-            ]),
+            _homeCurrency: buildHomeCurrencyRowProjection(
+              ['totalAmount', 'totalPayments', 'totalBalance'],
+              companyCurrency?.settings.baseCurrency
+            ),
             date: '$TxnDate',
             number: { $ifNull: ['$RefNumber', 'Sin número'] },
             customerId: { $ifNull: ['$CustomerId', null] },
             customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
-            currency: { $ifNull: ['$CurrencyName', '$CurrencyId'] },
+            currency: '$_reportCurrency',
             dueDate: { $ifNull: ['$DueDate', null] },
             amount: { $add: [numberExpression('Subtotal'), numberExpression('SalesTaxTotal')] },
             payments: numberExpression('AppliedAmount'),
@@ -187,14 +195,28 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
         daysOverdue,
         agingCategory: classifyAging(daysOverdue),
       };
-      const rowKey = `${invoice.customer}|${currency}`;
+      const setting = context.companySettings?.consolidatedCustomer;
+      const customerId = normalizeCustomerLookup(invoice.customerId);
+      const consolidatedCustomer = setting === false
+        ? null
+        : resolveCustomerConsolidation(
+            customerConsolidation,
+            invoice.customerId,
+            setting === true && customerId ? undefined : invoice.customer
+          );
+      const customer = setting === true && consolidatedCustomer
+        ? consolidatedCustomer
+        : invoice.customer;
+      const rowKey = setting === undefined
+        ? `${invoice.customer}|${currency}`
+        : JSON.stringify([
+            setting === true && consolidatedCustomer ? 'group' : customerId ? 'id' : 'name',
+            setting === true && consolidatedCustomer ? consolidatedCustomer : customerId ?? invoice.customer,
+            currency,
+          ]);
       const row: AccountsReceivableAgingRow = customers.get(rowKey) ?? {
-        customer: invoice.customer,
-        consolidatedCustomer: resolveCustomerConsolidation(
-          customerConsolidation,
-          invoice.customerId,
-          invoice.customer
-        ),
+        customer,
+        consolidatedCustomer,
         currency,
         invoices: [],
         totalAmount: 0,

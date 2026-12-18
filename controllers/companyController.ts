@@ -62,12 +62,16 @@ export const deleteCompany = asyncHandler(async (req: Request, res: Response) =>
 
 export const addBusinessToCompany = asyncHandler(async (req: Request, res: Response) => {
   const { body } = getValidated<typeof companySchemas.addBusiness>(req);
-  res.json(await companyService.createBusinessInCompany(getAuthorizedCompanyId(res), body.name));
+  res.json(await companyService.createBusinessInCompany(
+    getAuthorizedCompanyId(res), body.name, getRequestSession(req).user.id
+  ));
 });
 
 export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof companySchemas.removeBusiness>(req);
-  res.json(await companyService.removeBusinessFromCompany(getAuthorizedCompanyId(res), params.businessId));
+  res.json(await companyService.removeBusinessFromCompany(
+    getAuthorizedCompanyId(res), params.businessId, getRequestSession(req).user.id
+  ));
 });
 
 export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {

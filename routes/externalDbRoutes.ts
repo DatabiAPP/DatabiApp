@@ -4,6 +4,7 @@ import { requireAuth } from '../middlewares/requireAuth.js';
 import { exportLimiter, heavyLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { externalDbSchemas } from '../schemas/externalDb.js';
+import { sourceHomeCurrencySchemas } from '../schemas/sourceHomeCurrency.js';
 import {
   requireCompanyPermission,
   resolveExternalDbCompany,
@@ -34,6 +35,8 @@ router.post('/:id/sync-runs/:runId/tables/:tableName/retry', heavyLimiter, valid
 router.get('/:id/activity-history', validateRequest(externalDbSchemas.activityHistory), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getActivityHistory);
 
 // CRUD principal
+router.get('/:id/home-currency', validateRequest(sourceHomeCurrencySchemas.get), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getHomeCurrency);
+router.put('/:id/home-currency', validateRequest(sourceHomeCurrencySchemas.save), requireCompanyPermission('data_source', 'update', resolveExternalDbCompany), externalDbController.putHomeCurrency);
 router.get('/:id', validateRequest(externalDbSchemas.byId), requireCompanyPermission('data_source', 'read', resolveExternalDbCompany), externalDbController.getExternalDbById);
 router.post('/', validateRequest(externalDbSchemas.create), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.createExternalDb);
 router.post('/full', heavyLimiter, validateRequest(externalDbSchemas.createFull), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.createExternalDbWithTables);

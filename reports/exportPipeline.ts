@@ -76,8 +76,8 @@ function buildSummaryExportRows(
       values,
       homeCurrency.currency,
       Object.keys(homeCurrency.reasons ?? {}).length
-        ? texts.REPORT_HOME_CURRENCY_APPROXIMATE
-        : texts.REPORT_HOME_CURRENCY_SUMMARY
+        ? texts.REPORT_HOME_CURRENCY_APPROXIMATE_FOR(homeCurrency.currency)
+        : texts.REPORT_HOME_CURRENCY_SUMMARY_FOR(homeCurrency.currency)
     ),
   ];
 }

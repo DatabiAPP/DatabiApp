@@ -7,6 +7,7 @@ import { getPlatformCapabilities } from './authorizationService.js';
 import { companyAuthorizationFacade } from './companyAuthorizationFacade.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { recordCommittedCompanyLog } from './logService.js';
 import {
   getSelectableRequiredParameterNames,
   isQuickBooksDesktopTable,
@@ -129,18 +130,45 @@ export async function saveCompanyRequiredParameters(
   const now = new Date();
   const selected = new Set(parameterNames);
   const orderedNames = selectableNames.filter(name => selected.has(name));
-  const config = await CompanyRequiredParameter.findOneAndUpdate(
+  const previous = await CompanyRequiredParameter.findOneAndUpdate(
     { companyId, provider: REQUIRED_PARAMETER_PROVIDER, tableName },
     {
       $set: { parameterNames: orderedNames, updatedAt: now, updatedBy: actorId },
       $setOnInsert: { companyId, provider: REQUIRED_PARAMETER_PROVIDER, tableName },
     },
-    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    { new: false, upsert: true, runValidators: true, setDefaultsOnInsert: true }
   )
     .lean()
     .exec();
-  assertOrThrow(config, 500, t.ERR_REQUIRED_PARAMETERS_SAVE_FAILED);
-  return serializeConfig(config);
+  const previousNames = previous?.parameterNames ?? [];
+  if (
+    previousNames.length !== orderedNames.length ||
+    previousNames.some(name => !selected.has(name))
+  ) {
+    await recordCommittedCompanyLog({
+      companyId,
+      category: 'parameters',
+      actionCode: 'company_required_parameters.updated',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'company_required_parameters', id: companyId },
+      context: { table: tableName },
+      changes: [{
+        id: 'parameterNames',
+        field: 'parameterNames',
+        before: previousNames.map(name => selectableNames.includes(name) ? name : null),
+        after: orderedNames,
+      }],
+    });
+  }
+  return serializeConfig({
+    companyId,
+    provider: REQUIRED_PARAMETER_PROVIDER,
+    tableName,
+    parameterNames: orderedNames,
+    updatedAt: now,
+    updatedBy: actorId,
+  });
 }
 
 export async function getRequiredParameterNamesForTable(

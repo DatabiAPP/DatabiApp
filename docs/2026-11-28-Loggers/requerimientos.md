@@ -20,6 +20,8 @@ Registrar mutaciones y consultas de negocio aprobadas, en el alcance de empresa 
 | Datos | Edición puntual, exportación y carga de datos. |
 | Retención (`activity_records`) | Cambio de la política de retención. |
 
+**Cobertura no demostrada:** el [productor de empresa](../../services/companyService.ts) incluye solo nombre y actividad económica en los cambios de perfil; las operaciones de negocios asociados y el guardado de [parámetros obligatorios](../../services/companyRequiredParameterService.ts) no producen eventos en esos servicios. La tabla anterior expresa alcance requerido, no evidencia de cobertura completa. La auditoría efectiva de esas operaciones y de la futura [configuración avanzada](../2026-12-17-Configuracion-avanzada-empresa/requerimientos.md) está pendiente de implementación y pruebas.
+
 Al generar un archivo guardado, el evento de ciclo de vida `report_snapshot.completed` mantiene el estado del archivo en Reporte y un evento `report.export.*` de Actividad registra la exportación con sus filtros protegidos. Son registros complementarios: estado del archivo y auditoría sensible de la exportación.
 
 Los accesos de cuenta se guardan una vez en cada Compañía donde la cuenta tiene una membresía vigente, no por negocio. No se registran cuentas desconocidas, cuentas sin Compañía ni flujos de Google. Solo se registra el cierre explícito, no el cambio de empresa, la expiración, renovación o invalidación automática de sesión. Nunca se guardan contraseñas, hashes, tokens ni credenciales.

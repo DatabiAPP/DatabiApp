@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -26,7 +26,7 @@ async function buildWorkbook(rows: Array<[string, string]>): Promise<Buffer> {
 }
 
 test('customer contact email is trimmed when valid and rejected otherwise', async () => {
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const tenantDbName = 'tenant_customer_contact_email';
   const previousTenantUri = process.env.TENANT_CLUSTER_URI;
   process.env.TENANT_CLUSTER_URI = mongo.getUri();

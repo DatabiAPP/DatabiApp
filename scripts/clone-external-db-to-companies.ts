@@ -253,7 +253,7 @@ async function main() {
           await ExternalDb.collection.insertOne(clone, { session });
           const updated = await Company.updateOne(
             { _id: target.id },
-            { $addToSet: { externalDbs: cloneId } },
+            { $addToSet: { externalDbs: cloneId }, $inc: { advancedSettingsRevision: 1 } },
             { session }
           ).exec();
           if (updated.matchedCount !== 1) {

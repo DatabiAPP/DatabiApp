@@ -21,9 +21,34 @@ import {
 } from '../services/syncRunService.js';
 import { listDataSourceActivity } from '../services/dataSourceActivityService.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
+import { getSourceHomeCurrency, saveSourceHomeCurrency } from '../services/companyAdvancedSettingsService.js';
+import type { sourceHomeCurrencySchemas } from '../schemas/sourceHomeCurrency.js';
+import { AppError } from '../utils/appError.js';
 
 // Los datos llegan validados (schemas/externalDb.ts) y cada handler arma explícitamente lo que se
 // escribe en MongoDB: el body nunca se pasa tal cual a una consulta o actualización.
+
+export const getHomeCurrency = asyncHandler(async (req: Request, res: Response) => {
+  const { params } = getValidated<typeof sourceHomeCurrencySchemas.get>(req);
+  res.set('Cache-Control', 'no-store');
+  res.json(await getSourceHomeCurrency(getAuthorizedCompanyId(res), params.id, res.locals.lang));
+});
+
+export const putHomeCurrency = asyncHandler(async (req: Request, res: Response) => {
+  const { params, body } = getValidated<typeof sourceHomeCurrencySchemas.save>(req);
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(await saveSourceHomeCurrency(
+      getAuthorizedCompanyId(res), params.id, body, res.locals.lang, getRequestSession(req).user.id
+    ));
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'COMPANY_ADVANCED_SETTINGS_STALE') {
+      res.status(error.status).json({ error: error.message, code: error.code });
+      return;
+    }
+    throw error;
+  }
+});
 
 export const getExternalDbById = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.byId>(req);

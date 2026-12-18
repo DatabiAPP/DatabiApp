@@ -5,8 +5,11 @@ import { MultiDbManager } from './multiDbManager.js';
  * Construye la URI completa de una BD de tenant insertando el nombre de la BD
  * en la URI base del cluster.
  *
- * TENANT_CLUSTER_URI = mongodb+srv://user:pass@host/?params
- * resultado          = mongodb+srv://user:pass@host/<dbName>?params
+ * TENANT_CLUSTER_URI = mongodb+srv://user:pass@host/?authSource=admin&params
+ * resultado          = mongodb+srv://user:pass@host/<dbName>?authSource=admin&params
+ *
+ * `authSource` debe apuntar a la base donde fue creado el usuario; de lo
+ * contrario MongoDB intentará autenticarlo contra cada base `tenant_*`.
  */
 function buildTenantUri(dbName: string): string {
   const base = process.env.TENANT_CLUSTER_URI;

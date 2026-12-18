@@ -937,6 +937,8 @@ export const es = {
           accessDenied: 'La fuente de datos no autorizó el acceso. Revisa las credenciales y los permisos de la conexión.',
           rateLimited: 'La fuente de datos limitó temporalmente las solicitudes. Espera unos minutos antes de reintentar.',
           sourceUnavailable: 'La fuente de datos no pudo responder correctamente. Reintenta más tarde.',
+          sourceTimeout: 'La fuente de datos tardó demasiado en responder. Revisa la conexión y reintenta.',
+          endpointInactive: 'El endpoint de Skyvia está inactivo o tu plan no permite más endpoints activos. Actívalo en Skyvia o revisa tu plan antes de reintentar.',
           interrupted: 'La sincronización se interrumpió antes de terminar. Puedes reintentar las tablas pendientes.',
           tableFailed: 'No se pudo sincronizar esta tabla. Si el problema continúa, revisa la conexión con la fuente de datos.',
           runFailed: 'La sincronización no terminó correctamente. Revisa el estado de las tablas antes de reintentar.',

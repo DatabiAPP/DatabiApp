@@ -110,6 +110,9 @@ export function ManualSyncProgressList({
               </div>
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
+                  {table.phase && table.phase !== 'unknown'
+                    ? `· ${formatSyncPhase(table.phase, sourceKey, stateLabels)} · `
+                    : ''}
                   {table.processedRows}
                   {table.totalRows !== undefined ? `/${table.totalRows}` : ''} {rowsLabel}
                   {table.status === 'failed'
@@ -166,4 +169,15 @@ function formatSyncTimestamp(value: string): string {
     hour: '2-digit',
     minute: '2-digit',
   })}`;
+}
+
+function formatSyncPhase(
+  phase: string,
+  sourceKey: SourceAliasTarget,
+  stateLabels: Record<string, string>
+): string {
+  const routeProgress = /^loading:([^:]+):(\d+)$/.exec(phase);
+  if (!routeProgress) return stateLabels[phase] ?? phase;
+  const routeLabel = getTableAliasForSource(sourceKey, routeProgress[1]);
+  return `${stateLabels.loading ?? 'Cargando'} · ${routeLabel} · página ${routeProgress[2]}`;
 }

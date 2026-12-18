@@ -12,7 +12,7 @@
     "test:logs": "node --test tests/logsPage.test.cjs"
   },
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.128",
+    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.129",
     "@radix-ui/react-avatar": "^1.1.10",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",

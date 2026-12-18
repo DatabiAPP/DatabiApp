@@ -115,6 +115,17 @@ function formatTimestamp(value: string): string {
   })}`;
 }
 
+function formatSyncPhase(
+  phase: string,
+  sourceKey: SourceAliasTarget,
+  stateLabels: Record<string, string>
+): string {
+  const routeProgress = /^loading:([^:]+):(\d+)$/.exec(phase);
+  if (!routeProgress) return stateLabels[phase] ?? phase;
+  const routeLabel = getTableAliasForSource(sourceKey, routeProgress[1]);
+  return `${stateLabels.loading ?? 'Cargando'} · ${routeLabel} · página ${routeProgress[2]}`;
+}
+
 function isActiveRun(status: string) {
   return status === 'pending' || status === 'syncing';
 }
@@ -351,9 +362,10 @@ const StepLog = ({
           {run.tables.map((table) => {
             const tableLabel = getTableAliasForSource(sourceKey, table.name);
             const unfinished = !active && table.status !== 'completed' && table.status !== 'failed';
-            const phaseLabel = table.phase && table.phase !== 'unknown' && !unfinished
-              ? stateLabels[table.phase]
-              : undefined;
+            const phaseLabel =
+              table.phase && table.phase !== 'unknown'
+                ? formatSyncPhase(table.phase, sourceKey, stateLabels)
+                : undefined;
             return (
               <li
                 key={table.name}

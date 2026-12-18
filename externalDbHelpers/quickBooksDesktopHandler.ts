@@ -5,32 +5,65 @@ import { generateSQL, isQueryResult } from '../utils/dbUtils.js';
 import { decrypt } from '../utils/encryptationUtils.js';
 import { quickBooksDesktopReportProvider } from '../reports/origins/quickbooksDesktop/reportProvider.js';
 import { itemImports } from './quickBooksDesktopItemImports.js';
+import { getServerTexts } from '../i18n/index.js';
 
-// Sin timeout a propósito: QuickBooks Desktop/Skyvia puede tardar más de 30s
-// en tablas grandes; un timeout aquí hace fallar syncs legítimos (regresión
-// ya confirmada antes, no reintroducir REQUEST_TIMEOUT_MS).
-async function executeGet<T>(url: string, token?: string): Promise<T> {
-  const response = await axios.get<T>(url, {
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      'Content-Type': 'application/json',
-    },
-  });
+const DEFAULT_QB_REQUEST_TIMEOUT_MS = 7_200_000;
 
-  return response.data;
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const value = Number.parseInt(process.env[name] ?? '', 10);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-const QB_PAGE_SIZE = process.env.QB_PAGE_SIZE ? parseInt(process.env.QB_PAGE_SIZE, 10) : 5000;
+const QB_REQUEST_TIMEOUT_MS = readPositiveIntegerEnv(
+  'QB_REQUEST_TIMEOUT_MS',
+  DEFAULT_QB_REQUEST_TIMEOUT_MS
+);
 
-// Skyvia rejects valid field combinations for this table (for example,
-// UnitOfMeasureSetId together with UnitOfMeasureSetName). SELECT * is accepted
-// and the dynamic model keeps only the configured fields.
-const TABLES_REQUIRING_WILDCARD_QUERY = new Set(['ItemOtherCharge']);
+class ExternalSourceTimeoutError extends Error {
+  readonly code = 'EXTERNAL_SOURCE_TIMEOUT';
+
+  constructor() {
+    super(getServerTexts().ERR_EXTERNAL_SOURCE_TIMEOUT(Math.ceil(QB_REQUEST_TIMEOUT_MS / 1000)));
+    this.name = 'ExternalSourceTimeoutError';
+  }
+}
+
+function isRequestTimeout(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('code' in error)) return false;
+  const code = error.code;
+  return code === 'ECONNABORTED' || code === 'ETIMEDOUT';
+}
+
+async function executeGet<T>(url: string, token?: string, signal?: AbortSignal): Promise<T> {
+  try {
+    const response = await axios.get<T>(url, {
+      timeout: QB_REQUEST_TIMEOUT_MS,
+      signal,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'Content-Type': 'application/json',
+      },
+    });
+
+    return response.data;
+  } catch (error) {
+    if (isRequestTimeout(error)) throw new ExternalSourceTimeoutError();
+    throw error;
+  }
+}
+
+const QB_PAGE_SIZE = readPositiveIntegerEnv('QB_PAGE_SIZE', 5000);
+
+// Skyvia rejects valid field combinations for ItemOtherCharge, and parses Desc
+// as a SQL keyword in CreditMemoLineItem. SELECT * works for both; the dynamic
+// model keeps only the configured fields.
+const TABLES_REQUIRING_WILDCARD_QUERY = new Set(['CreditMemoLineItem', 'ItemOtherCharge']);
 
 async function executeQuery(
   db: IExternalDb,
   sql: string,
-  pageToken?: string
+  pageToken?: string,
+  signal?: AbortSignal
 ): Promise<IQueryResult> {
   const body: { sql: string; nextPageToken?: string; pageSize: number } = {
     sql,
@@ -40,15 +73,23 @@ async function executeQuery(
 
   const decodedEndpoint = decrypt(db.endpointUrl || '');
 
-  const response = await axios.post<{
-    data?: Record<string, unknown>[];
-    nextPageToken?: string | null;
-  }>(`${decodedEndpoint}/execute`, body, {
-    headers: {
-      ...(db.auth?.token ? { Authorization: `Bearer ${db.auth.token}` } : {}),
-      'Content-Type': 'application/json',
-    },
-  });
+  let response;
+  try {
+    response = await axios.post<{
+      data?: Record<string, unknown>[];
+      nextPageToken?: string | null;
+    }>(`${decodedEndpoint}/execute`, body, {
+      timeout: QB_REQUEST_TIMEOUT_MS,
+      signal,
+      headers: {
+        ...(db.auth?.token ? { Authorization: `Bearer ${db.auth.token}` } : {}),
+        'Content-Type': 'application/json',
+      },
+    });
+  } catch (error) {
+    if (isRequestTimeout(error)) throw new ExternalSourceTimeoutError();
+    throw error;
+  }
 
   const res = response.data || {};
   return {
@@ -64,13 +105,28 @@ Sincroniza una tabla de QuickBooks Desktop. Usando sobrecarga de funciones
 Si viene un IExternalDb y un ITable, se ejecuta una consulta SQL para sincronizar la tabla.
 Si viene un IQueryResult, se reutiliza la información de la consulta anterior.
 */
-async function syncTable(db: IExternalDb, table: ITable, pageToken?: string): Promise<IQueryResult>;
-async function syncTable(previousRes: IQueryResult): Promise<IQueryResult>;
+async function syncTable(
+  db: IExternalDb,
+  table: ITable,
+  pageToken?: string,
+  signal?: AbortSignal
+): Promise<IQueryResult>;
+async function syncTable(previousRes: IQueryResult, signal?: AbortSignal): Promise<IQueryResult>;
 
-async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable, pageToken?: string): Promise<IQueryResult> {
+async function syncTable(
+  arg1: IExternalDb | IQueryResult,
+  arg2?: ITable | AbortSignal,
+  pageToken?: string,
+  signal?: AbortSignal
+): Promise<IQueryResult> {
   if (isQueryResult(arg1)) {
     const { db, sql, nextPageToken } = arg1;
-    return await executeQuery(db as IExternalDb, sql as string, nextPageToken || undefined);
+    return await executeQuery(
+      db as IExternalDb,
+      sql as string,
+      nextPageToken || undefined,
+      arg2 as AbortSignal | undefined
+    );
   }
   const db = arg1 as IExternalDb;
   const table = arg2 as ITable;
@@ -99,7 +155,7 @@ async function syncTable(arg1: IExternalDb | IQueryResult, arg2?: ITable, pageTo
   }
   const sql = generateSQL(finalParams, table);
 
-  return await executeQuery(db, sql, pageToken);
+  return await executeQuery(db, sql, pageToken, signal);
 }
 
 async function pingDbByUrl(url: string, token?: string): Promise<boolean> {

@@ -55,10 +55,16 @@ interface TableProgressReporter {
   setStatus(
     status: SyncTableStatus,
     phase?: SyncProcessingPhase,
-    errorMessage?: string
+    errorMessage?: string,
+    errorCode?: string
   ): Promise<void>;
   addProcessedRows(rows: number): Promise<void>;
   addRowChanges(rows: Record<string, unknown>[], updatedRows: number): Promise<void>;
+}
+
+function getErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined;
+  return typeof error.code === 'string' ? error.code : undefined;
 }
 
 function createTableProgressReporter(
@@ -74,7 +80,7 @@ function createTableProgressReporter(
     companyId,
     tableName,
     attempt,
-    async setStatus(status, phase, errorMessage) {
+    async setStatus(status, phase, errorMessage, errorCode) {
       if (!context?.runId || attempt === undefined) return;
       await updateTableProgress({
         runId: context.runId,
@@ -84,6 +90,7 @@ function createTableProgressReporter(
         status,
         ...(phase ? { phase } : {}),
         ...(errorMessage ? { errorMessage } : {}),
+        ...(errorCode ? { errorCode } : {}),
       });
     },
     async addProcessedRows(rows) {
@@ -339,7 +346,7 @@ export async function syncSingleDB(db: IExternalDb, context: SyncExecutionContex
         await reporter.setStatus('completed', 'finalizing');
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        await reporter.setStatus('failed', 'unknown', message);
+        await reporter.setStatus('failed', 'unknown', message, getErrorCode(error));
         throw error;
       } finally {
         session.endSession();
@@ -445,10 +452,14 @@ async function performRoutedImports(
   const dbId = String(db._id);
   const checkpoints = (table as ITable & { importCheckpoints?: Map<string, Date> })
     .importCheckpoints;
-  const parameterNames = await VirtualParam.distinct('name', {
+  const parameterDocuments = await VirtualParam.find({
     externalDbId: dbId,
     tableName: table.name,
-  });
+  })
+    .select('name -_id')
+    .lean()
+    .exec();
+  const parameterNames = parameterDocuments.map(parameter => parameter.name);
   const key = getUniqueKeyField(table);
   if (parameterNames.includes(key)) throw new Error(getServerTexts().ERR_ITEM_IMPORT_INVALID(key));
   await model.init();
@@ -466,15 +477,36 @@ async function performRoutedImports(
     let pageToken: string | undefined;
     let checkpoint = checkpoints?.get(source.name);
     const seenTokens = new Set<string>();
+      let pageNumber = 0;
 
     do {
-      await reporter?.setStatus('loading', 'loading');
-      const result = await handler.syncTable(db, source, pageToken);
+        pageNumber += 1;
+        console.log(
+          `${db.name} - Items/${source.name} - página ${pageNumber}: solicitando datos`
+        );
+      await reporter?.setStatus('loading', `loading:${source.name}:${pageNumber}`);
+        let result: IQueryResult;
+        try {
+          result = await handler.syncTable(db, source, pageToken);
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          const routeError = new Error(
+            getServerTexts().ERR_ITEM_IMPORT_ROUTE_FAILED(source.name, pageNumber, detail)
+          );
+          const errorCode = getErrorCode(error);
+          if (errorCode) Object.assign(routeError, { code: errorCode });
+          throw routeError;
+        }
       const records = result.data.map(record => {
         const normalized = route.normalize(record);
         for (const name of parameterNames) delete normalized[name];
         return normalized;
       });
+        console.log(
+          `${db.name} - Items/${source.name} - página ${pageNumber}: ${records.length} fila(s)${
+            result.nextPageToken ? ', hay más páginas' : ', ruta completada'
+          }`
+        );
       if (deletionQueue.isQueued(dbId)) throw new Error('Deletion requested');
       if (records.length) {
         await reporter?.setStatus('writing', 'writing');
@@ -710,7 +742,7 @@ async function overwriteTables(
       const message = (err as any)?.response?.data?.message || (err as Error).message;
       console.error(`${db.name} - Overwrite [2/3]: ERROR en ${table.name}:`, message);
       failed[table.name] = message;
-      await reporter.setStatus('failed', 'unknown', message);
+      await reporter.setStatus('failed', 'unknown', message, getErrorCode(err));
       return;
     } finally {
       session.endSession();
@@ -985,6 +1017,7 @@ export async function retryFailedTable(
       retryAttempt: retry.attempt,
       insertOnly: retry.originalTrigger === 'manual',
     };
+    console.log(`${db.name} - Reintento explícito de ${tableName} en el run ${runId}`);
     const { failed } = await overwriteTables(db, tenantConn, [table], deletionQueue, execution);
     await finalizeSyncRun(runId, companyId);
     return {

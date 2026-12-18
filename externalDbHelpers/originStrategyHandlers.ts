@@ -6,7 +6,12 @@ import quickBooksDesktopHandler from './quickBooksDesktopHandler.js';
 // devolver una sola página (QueryResult) cuando se le pasa pageToken, o bien
 // devolver todos los registros (Record<string, unknown>[]) si no se pasa token.
 export interface OriginHandler {
-  syncTable(db: IExternalDb, table: ITable, pageToken?: string | undefined): Promise<IQueryResult>;
+  syncTable(
+    db: IExternalDb,
+    table: ITable,
+    pageToken?: string | undefined,
+    signal?: AbortSignal
+  ): Promise<IQueryResult>;
   pingDbByUrl(url: string, token?: string): Promise<boolean>;
   reports?: ReportProvider;
   imports?: readonly TableImport[];

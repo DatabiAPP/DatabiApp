@@ -35,6 +35,8 @@ export const es = {
   ERR_EXTERNAL_DB_UPDATE_REQUIRED: 'Datos de actualización requeridos',
   ERR_EXTERNAL_DB_COMPANY_MISMATCH: 'La conexión no pertenece a la compañía indicada',
   ERR_EXTERNAL_DB_CREATE_FAILED: 'Error al crear la base externa',
+  ERR_EXTERNAL_SOURCE_TIMEOUT: (timeoutSeconds: number) =>
+    `La fuente de datos no respondió en ${timeoutSeconds} segundos. Revise la conexión y reintente la sincronización.`,
   DATA_SOURCE_ACTIVITY_CONNECTION_CREATED: 'Conexión inicial establecida',
   DATA_SOURCE_ACTIVITY_TRIGGER_INITIAL: 'inicial',
   DATA_SOURCE_ACTIVITY_TRIGGER_MANUAL: 'manual',
@@ -187,6 +189,8 @@ export const es = {
     `La tabla "${tableName}" no está disponible para reintento`,
   ERR_ITEM_IMPORT_INVALID: (field: string) =>
     `El artículo de origen contiene un campo inválido: ${field}.`,
+  ERR_ITEM_IMPORT_ROUTE_FAILED: (route: string, page: number, detail: string) =>
+    `La ruta "${route}" falló en la página ${page}: ${detail}`,
   ERR_TABLE_IMPORT_IDENTITY_CONFLICT:
     'Dos registros de origen tienen la misma identidad y no se pudo determinar cuál es el vigente.',
   ERR_SESSION_FAILED: 'No se pudo iniciar sesión de base de datos',

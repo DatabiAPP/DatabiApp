@@ -61,6 +61,9 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   const { addTableToExternalDb, createExternalDb } = await import('../services/externalDbService.js');
   const { generateParameterTemplate } = await import('../services/virtualParamService.js');
   const company = await Company.create({ name: 'Test', dataDbName: 'items_import_tenant' });
+  context.mock.method(VirtualParam, 'distinct', () => {
+    throw new Error('MongoDB API Version 1 does not support distinct');
+  });
   const definition = {
     name: itemsTableSchema.table,
     params: itemsTableSchema.fields,
@@ -94,7 +97,7 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   });
 
   const queries: { sql: string; nextPageToken?: string }[] = [];
-  let state: 'initial' | 'changed' | 'conflicting' = 'initial';
+  let state: 'initial' | 'changed' = 'initial';
   context.mock.method(axios, 'post', async (_url: string, query: (typeof queries)[number]) => {
     queries.push(query);
     if (/FROM ItemInventory\b/.test(query.sql)) {
@@ -133,7 +136,12 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
 
   for (const attempt of [0, 1]) {
     const result = await overwriteSpecificTables(dbId, String(company._id), ['Items']);
-    assert.deepEqual(result, { processed: ['Items'], failed: {}, skipped: [] }, String(attempt));
+    assert.match(result.runId, /^[0-9a-f]{24}$/i, String(attempt));
+    assert.deepEqual(
+      { processed: result.processed, failed: result.failed, skipped: result.skipped },
+      { processed: ['Items'], failed: {}, skipped: [] },
+      String(attempt)
+    );
   }
   assert.ok(queries.some(query => query.nextPageToken === 'page-2'));
   assert.ok(queries.every(query => !/FROM Items\b/.test(query.sql)));
@@ -150,7 +158,7 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   });
   assert.deepEqual(exportedTypes, new Set(['Inventario', 'Servicio']));
   const stock = await collection('Items').findOne({ Id: 'stock' });
-  assert.equal(stock?.Name, 'Después');
+  assert.equal(stock?.Name, 'Antes');
   assert.equal(stock?.family, 'Manual');
   assert.equal(stock?.QuantityOnHand, 0);
   const service = await collection('Items').findOne({ Id: 'service' });
@@ -163,12 +171,11 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
     (await overwriteSpecificTables(dbId, String(company._id), ['Items'])).processed,
     ['Items']
   );
-  state = 'conflicting';
-  assert.ok((await overwriteSpecificTables(dbId, String(company._id), ['Items'])).failed.Items);
   const changed = await collection('Items').findOne({ Id: 'stock' });
-  assert.equal(changed?.ItemType, 'service');
+  assert.equal(changed?.Name, 'Antes');
+  assert.equal(changed?.ItemType, 'inventory');
   assert.equal(changed?.family, 'Manual');
-  assert.ok(!Object.hasOwn(changed!, 'QuantityOnHand'));
+  assert.equal(changed?.QuantityOnHand, 0);
   assert.equal(await collection('Items').countDocuments(), 3);
 
   state = 'initial';

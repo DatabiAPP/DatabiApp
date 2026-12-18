@@ -6,6 +6,7 @@ const {
   getTableValueAlias,
   itemsTableSchema,
   itemTypes,
+  quickBooksDesktopNonSelectableFields,
   requiredItemFields,
   quickBooksDesktopItemImports,
 } = require("../dist/index.js");
@@ -75,4 +76,29 @@ test("all six native route definitions target Items and stay separate from the v
   assert.ok(visibleCatalog.every(({ table, storageTable }) =>
     storageTable === undefined && !Object.hasOwn(quickBooksDesktopItemImports, table)
   ));
+});
+
+test("QuickBooks Desktop catalog excludes unsupported invoice field and includes credit memo lines", () => {
+  const tables = defaultTablesByExternalDb[TypeOfOriginEnum.quickbooks_desktop];
+  const invoice = tables.find(({ table }) => table === "Invoice");
+  const creditMemoLine = tables.find(({ table }) => table === "CreditMemoLineItem");
+
+  assert.ok(invoice);
+  assert.ok(quickBooksDesktopNonSelectableFields.Invoice.includes("TotalAmount"));
+  assert.ok(creditMemoLine);
+  assert.equal(creditMemoLine.alias, "Línea de nota de crédito");
+  assert.equal(creditMemoLine.progressiveSyncField, "TimeModified");
+  assert.deepEqual(
+    creditMemoLine.fields.filter(({ isKey }) => isKey).map(({ name }) => name),
+    ["Id"]
+  );
+
+  const aliases = getTableAliasEntry(
+    TypeOfOriginEnum.quickbooks_desktop,
+    "CreditMemoLineItem",
+    "es"
+  );
+  assert.equal(aliases.alias, "Línea de nota de crédito");
+  assert.equal(aliases.fields.Desc, "Descripción");
+  assert.equal(aliases.fields.CreditMemoId, "Id Nota de Crédito");
 });

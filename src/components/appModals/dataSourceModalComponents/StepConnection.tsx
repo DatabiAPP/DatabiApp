@@ -15,6 +15,7 @@ import { useConnectionVerify } from '@/hooks/useConnectionVerify';
 import { getLocaleTexts } from '@/i18n';
 import { buildConnectionValidator } from '@/app/validators/connectionValidation';
 import { toEnumKey } from '@/lib/utils';
+import SourceHomeCurrencyField from './SourceHomeCurrencyField';
 
 interface Props {
   isActive?: boolean;
@@ -31,6 +32,8 @@ interface Props {
   onDataSourceNameChange: (name: string) => void;
   /** Error externo del nombre (para modo edit) */
   externalNameError?: string | null;
+  sourceId?: string;
+  canUpdateCurrency?: boolean;
 }
 
 const StepConnection = ({
@@ -47,7 +50,10 @@ const StepConnection = ({
   dataSourceName,
   onDataSourceNameChange,
   externalNameError,
+  sourceId,
+  canUpdateCurrency = false,
 }: Props) => {
+  const fieldId = React.useId();
   const [providerError, setProviderError] = React.useState<string | null>(null);
   const [urlError, setUrlError] = React.useState<string | null>(null);
   const [nameError, setNameError] = React.useState<string | null>(null);
@@ -115,8 +121,9 @@ const StepConnection = ({
       />
 
       <div className="space-y-2">
-        <Label className="title-tertiary">{ui.providerLabel}</Label>
+        <Label htmlFor={`${fieldId}-provider`} className="title-tertiary">{ui.providerLabel}</Label>
         <SelectOptions
+          id={`${fieldId}-provider`}
           options={originTypeMap}
           value={selectedProvider}
           onChange={(n) => setSelectedProvider(n)}
@@ -128,8 +135,9 @@ const StepConnection = ({
       </div>
 
       <div className="space-y-2">
-        <Label className="title-tertiary">{ui.dataSourceNameLabel}</Label>
+        <Label htmlFor={`${fieldId}-name`} className="title-tertiary">{ui.dataSourceNameLabel}</Label>
         <Input
+          id={`${fieldId}-name`}
           placeholder={ui.dataSourceNamePlaceholder}
           value={dataSourceName}
           onChange={(e) => onDataSourceNameChange(e.target.value)}
@@ -141,9 +149,10 @@ const StepConnection = ({
       </div>
 
       <div className="space-y-2">
-        <Label className="title-tertiary">{ui.connectionTitle}</Label>
+        <Label htmlFor={`${fieldId}-connection-url`} className="title-tertiary">{ui.connectionTitle}</Label>
         <div className="flex gap-2">
           <Input
+            id={`${fieldId}-connection-url`}
             placeholder={ui.connectionUrlPlaceholder}
             value={connectionUrl}
             onChange={(e) => onConnectionUrlChange(e.target.value)}
@@ -168,6 +177,7 @@ const StepConnection = ({
           <p className="hint-error-text">{urlError ?? connectionError}</p>
         )}
       </div>
+      <SourceHomeCurrencyField key={sourceId ?? 'new'} sourceId={sourceId} canUpdate={canUpdateCurrency && !readOnly} />
     </StepWrapper>
   );
 };

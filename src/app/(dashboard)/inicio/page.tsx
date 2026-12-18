@@ -28,7 +28,7 @@ import { getLocaleTexts } from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
-import { updateCachedRow, invalidateCache } from '@/store/tableViewerSlice';
+import { updateCachedRow } from '@/store/tableViewerSlice';
 import {
   formatDateDDMMYYYY,
   formatDateDDMMYYYYInTimeZone,
@@ -470,8 +470,6 @@ function DataViewerPageContent({
         } else {
           toast.success(pageTexts.uploadSuccess);
         }
-        // El cache tiene TTL propio; invalidar para no mostrar datos desactualizados tras procesar el Excel.
-        dispatch(invalidateCache({ dbId: selectedDbId, tableName: selectedTableName }));
         refreshViewerData();
       } catch {
         toast.error(pageTexts.uploadError);
@@ -481,7 +479,6 @@ function DataViewerPageContent({
     },
     [
       canImportParameters,
-      dispatch,
       selectedDbId,
       selectedTableName,
       validateExcelFile,

@@ -2,6 +2,8 @@ import type {
   CompanyProfileInput,
   CompanyProfileResponse,
   CompanySummary,
+  CompanyAdvancedSettingsResponse,
+  CompanyAdvancedSettingsUpdateInput,
 } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from './apiClient';
 import { COMPANY_BUSINESSES_PATH, COMPANY_PATH, COMPANIES_BY_IDS_PATH } from '@/config/api';
@@ -14,6 +16,24 @@ export interface CompanyRequiredParameterConfig {
   unsupportedParameterNames: string[];
   updatedAt: string | null;
   updatedBy: string | null;
+}
+
+export type { CompanyAdvancedSettingsResponse } from '@ikxvxn/databi-sharedtypes';
+
+export function getCompanyAdvancedSettings(companyId: string, signal?: AbortSignal) {
+  return apiFetch<CompanyAdvancedSettingsResponse>(`${COMPANY_PATH}/${companyId}/advanced-settings`, { signal });
+}
+
+export function saveCompanyAdvancedSettings(
+  companyId: string,
+  settings: CompanyAdvancedSettingsUpdateInput,
+  signal?: AbortSignal
+) {
+  return apiFetch<CompanyAdvancedSettingsResponse>(`${COMPANY_PATH}/${companyId}/advanced-settings`, {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+    signal,
+  });
 }
 
 export function getCompanyById(companyId: string, signal?: AbortSignal) {

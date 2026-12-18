@@ -8,6 +8,7 @@ import {
 import { createReportRowMatcher, rankReportRows } from '@/components/reports/reportViewUtils';
 import type { TableColumn } from '@/types/tableViewer';
 import { getLocaleTexts } from '@/i18n';
+import { getCurrencyLabel } from '@/components/reports/reportCurrencyUtils';
 import { sumReportHomeCurrencyRows, type ReportHomeCurrencyRow, type ReportHomeCurrencyValues } from '@ikxvxn/databi-sharedtypes';
 
 function toFiniteNumber(value: unknown): number {
@@ -24,9 +25,41 @@ export const filterComparisonRows = (
   searchColumns: TableColumn[] = columns,
   includeHomeCurrencySummary = true
 ): ReportComparisonResponse | null => {
-  const comparisonForDisplay = comparison && !includeHomeCurrencySummary
-    ? { ...comparison, data: comparison.data.filter((row) => row.homeCurrencySummary !== true) }
-    : comparison;
+  const comparisonForDisplay = comparison && {
+    ...comparison,
+    data: comparison.data.flatMap((row) => {
+      if (row.homeCurrencySummary !== true) return [row];
+      if (!includeHomeCurrencySummary) return [];
+      const metadata = row._homeCurrency as ReportHomeCurrencyValues | undefined;
+      const currency = getCurrencyLabel(metadata?.currency ?? row.currency);
+      const labels = getLocaleTexts().pages.clientReports;
+      const approximate = Object.keys(metadata?.reasons ?? {}).length > 0;
+      const metricValues = Object.fromEntries(
+        Object.entries(metadata?.values ?? {})
+          .filter(([key]) => /^(current|previous|change)_/.test(key))
+          .map(([key, value]) => {
+            const number = typeof value !== 'string' || value.trim() === '' ? NaN : Number(value);
+            return [key, Number.isFinite(number) ? number : null];
+          })
+      );
+      const currencyChanged = metadata?.currency && getCurrencyLabel(row.currency) !== currency;
+      const unverifiedValues = currencyChanged
+        ? Object.fromEntries(Object.keys(row)
+          .filter(key => /^(current|previous|change|changePercent)_/.test(key))
+          .map(key => [key, null]))
+        : {};
+      return [{
+        ...row,
+        ...unverifiedValues,
+        ...metricValues,
+        currency,
+        comparisonLabel: labels.consolidatedHomeCurrencyFor(currency, approximate),
+        _summaryDescription: approximate
+          ? labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)
+          : labels.consolidatedHomeCurrencyCalculation,
+      }];
+    }),
+  };
   const hasHomeCurrencyRows = includeHomeCurrencySummary && comparisonForDisplay?.data.some(
     (row) => row.comparisonType === 'row' && row._homeCurrency !== undefined
   );
@@ -98,10 +131,10 @@ export const filterComparisonRows = (
     const approximate = Object.keys(reasons).length > 0;
     const homeTotal: Record<string, unknown> = {
       comparisonType: 'total',
-      comparisonLabel: approximate
-        ? labels.consolidatedHomeCurrencyApproximate
-        : labels.consolidatedHomeCurrency,
-      currency: homeCurrency.currency,
+      comparisonLabel: labels.consolidatedHomeCurrencyFor(
+        getCurrencyLabel(homeCurrency.currency), approximate
+      ),
+      currency: getCurrencyLabel(homeCurrency.currency),
       homeCurrencySummary: true,
       _summaryDescription: approximate
         ? labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)

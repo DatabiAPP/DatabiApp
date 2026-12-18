@@ -44,6 +44,7 @@ const { render, renderHook, cleanup, act, fireEvent, waitFor } = require('@testi
 const { Provider } = require('react-redux');
 const { configureStore } = require('@reduxjs/toolkit');
 const tableViewerSlice = require('../src/store/tableViewerSlice');
+const dataSourceSlice = require('../src/store/dataSourceSlice');
 const { useTableViewer } = require('../src/hooks/useTableViewer');
 const DataTable = require('../src/components/tableViewer/DataTable').default;
 const DataViewer = require('../src/components/tableViewer/DataViewer').default;
@@ -589,10 +590,103 @@ function cachedViewerStore() {
     }
   }
   return configureStore({
-    reducer: { tableViewer: tableViewerSlice.default },
-    preloadedState: { tableViewer: { ...state, tableCache, schemaCache, schemaFetchedAt } },
+    reducer: { tableViewer: tableViewerSlice.default, dataSources: dataSourceSlice.default },
+    preloadedState: {
+      tableViewer: { ...state, tableCache, schemaCache, schemaFetchedAt },
+      dataSources: {
+        ...dataSourceSlice.default(undefined, { type: 'init' }),
+        items: [{
+          id: 'db', name: 'Source', typeOfOrigin: -1,
+          tables: [
+            { name: 'Invoice', lastSync: '2026-06-29T21:19:51.000Z' },
+            { name: 'Customer', lastSync: '2026-07-01T12:00:00.000Z' },
+          ],
+        }],
+      },
+    },
   });
 }
+
+test('last synchronization survives an uncached page and follows the selected table, not fetch time', async t => {
+  const store = cachedViewerStore();
+  let resolvePage;
+  t.mock.method(require('../src/api/tableDataService'), 'fetchTableData',
+    () => new Promise(resolve => { resolvePage = resolve; }));
+  const view = renderHook(({ tableName }) => useTableViewer({
+    externalDbId: 'db', tableName, limit: 50,
+  }), {
+    initialProps: { tableName: 'Invoice' },
+    wrapper: ({ children }) => React.createElement(Provider, { store }, children),
+  });
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  const syncDate = '2026-06-29T21:19:51.000Z';
+  assert.equal(new Date(view.result.current.lastSync).toISOString(), syncDate);
+  const originalColumns = view.result.current.columns;
+  act(() => view.result.current.goToPage(3));
+  assert.equal(view.result.current.loading, true);
+  assert.deepEqual(view.result.current.data, []);
+  assert.equal(new Date(view.result.current.lastSync).toISOString(), syncDate);
+  assert.equal(view.result.current.columns, originalColumns);
+  await act(async () => resolvePage({
+    data: [{ name: 'Invoice-3' }],
+    pagination: { page: 3, limit: 50, totalItems: 101, totalPages: 3, hasNextPage: false, hasPrevPage: true },
+  }));
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  assert.equal(view.result.current.data[0].name, 'Invoice-3');
+  assert.equal(new Date(view.result.current.lastSync).toISOString(), syncDate);
+  assert.equal(view.result.current.columns, originalColumns);
+  act(() => view.result.current.goToPage(1));
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  assert.equal(new Date(view.result.current.lastSync).toISOString(), syncDate);
+  view.rerender({ tableName: 'Customer' });
+  assert.equal(new Date(view.result.current.lastSync).toISOString(), '2026-07-01T12:00:00.000Z');
+  act(() => store.dispatch(dataSourceSlice.updateDataSource({
+    id: 'db', tables: [{ name: 'Customer', lastSync: '2026-12-17T18:00:00.000Z' }],
+  })));
+  assert.equal(new Date(view.result.current.lastSync).toISOString(), '2026-12-17T18:00:00.000Z');
+  view.rerender({ tableName: '' });
+  assert.equal(view.result.current.lastSync, null);
+});
+
+test('an unrelated pending query does not hide or rerender the active viewer', async () => {
+  const store = cachedViewerStore();
+  let renders = 0;
+  const view = renderHook(() => {
+    renders += 1;
+    return useTableViewer({ externalDbId: 'db', tableName: 'Invoice', limit: 50 });
+  }, { wrapper: ({ children }) => React.createElement(Provider, { store }, children) });
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  const settledRenders = renders;
+  act(() => store.dispatch(tableViewerSlice.loadTableData.pending('unrelated', {
+    externalDbId: 'db', tableName: 'Customer', page: 3, limit: 50,
+  })));
+  assert.equal(view.result.current.loading, false);
+  assert.equal(view.result.current.data[0].name, 'Invoice-1');
+  assert.equal(renders, settledRenders);
+});
+
+test('refreshing rows preserves columns without fetching the unchanged schema', async t => {
+  const store = cachedViewerStore();
+  const services = require('../src/api/tableDataService');
+  const schemaRequest = t.mock.method(services, 'fetchTableSchema', async () => ({
+    params: [{ name: 'name', type: 'string' }],
+  }));
+  t.mock.method(services, 'fetchTableData', async () => ({
+    data: [{ name: 'Updated invoice' }],
+    pagination: { page: 1, limit: 50, totalItems: 100, totalPages: 2, hasNextPage: true, hasPrevPage: false },
+  }));
+  const view = renderHook(() => useTableViewer({
+    externalDbId: 'db', tableName: 'Invoice', limit: 50,
+  }), { wrapper: ({ children }) => React.createElement(Provider, { store }, children) });
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  const originalColumns = view.result.current.columns;
+  act(() => view.result.current.refresh());
+  assert.equal(view.result.current.columns, originalColumns);
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  assert.equal(view.result.current.data[0].name, 'Updated invoice');
+  assert.equal(view.result.current.columns, originalColumns);
+  assert.equal(schemaRequest.mock.callCount(), 0);
+});
 
 test('el visor traduce el tipo de artículo sin cambiar el valor de la fila', async () => {
   const store = cachedViewerStore();
@@ -674,6 +768,55 @@ test('updating an unrelated cached table does not render the active viewer again
   })));
   assert.equal(renders, settledRenders);
   assert.equal(view.result.current.data[0].name, 'Invoice-1');
+});
+
+test('loading another page after the schema cache expires keeps the active table columns', async () => {
+  const store = cachedViewerStore();
+  const view = renderHook(() => useTableViewer({
+    externalDbId: 'db', tableName: 'Invoice', limit: 50,
+  }), { wrapper: ({ children }) => React.createElement(Provider, { store }, children) });
+  await waitFor(() => assert.equal(view.result.current.loading, false));
+  assert.deepEqual(view.result.current.columns.map(column => column.key), ['name']);
+
+  const request = { externalDbId: 'db', tableName: 'Invoice', page: 3, limit: 50 };
+  const originalNow = Date.now;
+  try {
+    Date.now = () => originalNow() + 6 * 60 * 1000;
+    act(() => {
+      store.dispatch(tableViewerSlice.loadTableData.pending('page-3', request));
+      store.dispatch(tableViewerSlice.loadTableData.fulfilled({
+        data: [{ name: 'Invoice-3' }],
+        pagination: { page: 3, limit: 50, totalItems: 101, totalPages: 3, hasNextPage: false, hasPrevPage: true },
+        fromCache: false,
+        cacheKey: tableViewerSlice.getTableCacheKey(request),
+      }, 'page-3', request));
+    });
+  } finally {
+    Date.now = originalNow;
+  }
+  assert.deepEqual(view.result.current.columns.map(column => column.key), ['name']);
+});
+
+test('pruning a full schema cache preserves the active table and its size limit', () => {
+  const initial = tableViewerSlice.default(undefined, { type: 'init' });
+  const schemaCache = {};
+  const schemaFetchedAt = {};
+  for (let index = 0; index <= 100; index += 1) {
+    const key = `db:Table${index}`;
+    schemaCache[key] = [{ name: 'name', type: 'string' }];
+    schemaFetchedAt[key] = Date.now() - (index === 0 ? 1000 : 0);
+  }
+  const state = {
+    ...initial, schemaCache, schemaFetchedAt, currentDbId: 'db', currentTableName: 'Table0',
+  };
+  const request = { externalDbId: 'db', tableName: 'Table0', page: 1, limit: 50 };
+  const pending = tableViewerSlice.default(state, tableViewerSlice.loadTableData.pending('page', request));
+  const result = tableViewerSlice.default(pending, tableViewerSlice.loadTableData.fulfilled({
+    data: [], pagination: { page: 1, limit: 50, totalItems: 0, totalPages: 0, hasNextPage: false, hasPrevPage: false },
+    fromCache: false, cacheKey: tableViewerSlice.getTableCacheKey(request),
+  }, 'page', request));
+  assert.ok(result.schemaCache['db:Table0']);
+  assert.equal(Object.keys(result.schemaCache).length, 100);
 });
 
 

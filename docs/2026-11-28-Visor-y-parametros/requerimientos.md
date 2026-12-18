@@ -22,6 +22,10 @@ En **Listados generales**, al cargar las fuentes de la empresa activa se elige l
 - Cada consumidor consulta y mantiene la caché en la capa que conoce su contexto. Las claves incluyen todos los criterios que cambian el resultado y la autorización. Cambiar empresa, fuente, tabla o filtro descarta respuestas obsoletas; cambiar de página no repite solicitudes ya resueltas.
 - El detalle adicional se consulta al abrirlo, salvo que el contrato del consumidor lo incluya en la respuesta inicial. El contenedor limita el desplazamiento de la tabla a su área.
 - La caché del visor separa datos y esquema. Las claves de datos abarcan fuente, tabla y consulta; la invalidación conserva esa granularidad y evita volver a poblar la caché con respuestas tardías.
+- La limpieza por antigüedad o capacidad no descarta el esquema de la tabla activa mientras se presentan sus datos. Al volver a consultar un esquema vencido se mantiene la comprobación de vigencia; cerrar sesión o cambiar de empresa sigue vaciando la caché.
+- La última actualización procede de `lastSync` de la tabla en el catálogo de fuentes, no de la hora de descarga de una página. Se mantiene al paginar y filtrar, cambia con la tabla seleccionada o su sincronización y no se inventa una fecha cuando falta ese dato.
+- La carga del [hook de consulta](../../src/hooks/useTableViewer.ts) depende de la consulta y el esquema seleccionados; una petición pendiente de otra tabla no oculta sus filas ni vuelve a renderizarlo. Las columnas derivadas conservan su referencia al paginar.
+- Al guardar parámetros o importar sus valores desde Excel, se invalidan y recargan las filas una sola vez, sin eliminar ni volver a solicitar el esquema que no cambió.
 
 ### Parámetros virtuales
 

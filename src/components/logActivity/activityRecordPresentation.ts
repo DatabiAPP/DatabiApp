@@ -22,7 +22,8 @@ const MUTATION_CATEGORIES = new Set<LogCategory>(['parameters', 'data_sources', 
 function getActionCategory(actionCode: string): LogCategory | undefined {
   if (actionCode.startsWith('virtual_parameter.')) return 'parameters';
   if (actionCode.startsWith('data_source.')) return 'data_sources';
-  if (actionCode.startsWith('company.')) return 'companies';
+  if (actionCode.startsWith('company.') || actionCode.startsWith('company_business.') ||
+    actionCode.startsWith('company_required_parameters.') || actionCode.startsWith('company_advanced_settings.')) return 'companies';
   if (actionCode.startsWith('managed_user.') || actionCode.startsWith('company_membership.') || actionCode.startsWith('auth.')) return 'users';
   if (actionCode.startsWith('authorization.policy.')) return 'roles';
   if (actionCode.startsWith('report.query.') || actionCode.startsWith('report.export.') ||
@@ -68,6 +69,12 @@ function getActionOperation(category: LogCategory, actionCode: string) {
 }
 
 export function formatActivityAction(category: LogCategory, code: string, text: ActivityLocale['pages']['activityRecords']) {
+  if (category === 'companies' && (
+    code.startsWith('company_business.') || code.startsWith('company_required_parameters.') ||
+    code.startsWith('company_advanced_settings.')
+  )) {
+    return (text.actionCodes as Record<string, string>)[code] ?? text.unknown;
+  }
   const operation = getActionOperation(category, code);
   return operation ? text.actionLabels[operation] : (text.actionCodes as Record<string, string>)[code] ?? text.unknown;
 }

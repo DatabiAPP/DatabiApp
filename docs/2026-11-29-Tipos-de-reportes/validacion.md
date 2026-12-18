@@ -4,6 +4,10 @@
 
 ## Evidence and acceptance criteria
 
+### Injerencia pendiente: configuración avanzada
+
+- [ ] Contrastar presentación de todos los tipos afectados, agrupación por cliente, filtros y moneda sin alterar los criterios existentes; ejecutar también la [matriz transversal](../../../../Servidor/docs/2026-12-17-Configuracion-avanzada-empresa/validacion.md). No ejecutado.
+
 ### Sales consolidated total regression, 2026-12-07
 
 - [x] The [viewer interaction test](../../tests/reportAdvancedFiltersModal.test.cjs) opens the real Totals submenu and selects Consolidado (CRC). It verifies the calculated row, the unchanged native detail rows, no extra report request, and removal of the summary when unchecked. No client-side exchange-rate calculation was added.

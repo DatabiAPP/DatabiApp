@@ -1,5 +1,5 @@
 import type { ReportColumnDefinition, ReportSummary } from '@/api/reportServices';
-import type { ReportHomeCurrencyRow, ReportSortState } from '@ikxvxn/databi-sharedtypes';
+import type { CurrencyCode, ReportHomeCurrencyRow, ReportSortState } from '@ikxvxn/databi-sharedtypes';
 import { isNumericParameterType, sumReportHomeCurrencyRows } from '@ikxvxn/databi-sharedtypes';
 import type { ReportFilterState, ReportRanking, ReportRowVisibility } from '@/app/validators/clientReportValidation';
 import type { TableColumn } from '@/types/tableViewer';
@@ -9,7 +9,7 @@ import { getLocaleTexts } from '@/i18n';
 
 export const REPORT_GROUP_COLUMN_PREFIX = '__reportGroupColumn';
 
-export type ReportTotalKind = 'CRC' | 'USD' | 'consolidated';
+export type ReportTotalKind = CurrencyCode | 'consolidated';
 
 export function filterReportTotalRows(
   rows: Record<string, unknown>[],
@@ -420,7 +420,8 @@ export function calculateLocalSummary(
   const homeCurrency = sumReportHomeCurrencyRows(
     sourceRows as ReportHomeCurrencyRow[]
   );
-  const { homeCurrency: _previousHomeCurrency, ...summaryWithoutHomeCurrency } = summary;
+  const summaryWithoutHomeCurrency = { ...summary };
+  delete summaryWithoutHomeCurrency.homeCurrency;
   return {
     ...summaryWithoutHomeCurrency,
     values,
@@ -489,9 +490,9 @@ export function buildSummaryRows(
   const homeCurrencyRow = columns.reduce<Record<string, unknown>>(
     (row, column) => {
       if (column.key === labelColumn?.key) {
-        row[column.key] = approximate
-          ? labels.consolidatedHomeCurrencyApproximate
-          : labels.consolidatedHomeCurrency;
+        row[column.key] = labels.consolidatedHomeCurrencyFor(
+          getCurrencyLabel(homeCurrency.currency), approximate
+        );
       } else if (column.key === 'currency') {
         row[column.key] = getCurrencyLabel(homeCurrency.currency);
       } else if (column.exportFormat !== 'percent' && Object.hasOwn(homeCurrency.values, column.key)) {

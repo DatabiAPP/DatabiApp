@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Building2, LoaderCircle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CompanyProfileResponse, CompanySummary, PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
@@ -9,6 +9,7 @@ import { getSession } from '@/api/authService';
 import { getPlatformCapabilities } from '@/api/authorizationService';
 import { getCompanyById, updateCompanyProfile } from '@/api/companyService';
 import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/action-button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
@@ -20,6 +21,7 @@ import CompanyBusinessProfileFields, {
   type CompanyBusinessProfileValues,
 } from '@/components/companies/CompanyBusinessProfileFields';
 import CompanyRequiredParametersTab from '@/components/companies/CompanyRequiredParametersTab';
+import CompanyAdvancedSettingsTab from '@/components/companies/CompanyAdvancedSettingsTab';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { getLocaleTexts } from '@/i18n';
 import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
@@ -34,7 +36,7 @@ function CompanyManagementLoading() {
   return (
     <div className="flex flex-1 flex-col gap-6 p-4" role="status" aria-busy="true">
       <span className="sr-only">{text.loading}</span>
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+      <div className="flex w-full flex-col gap-6">
         <div className="grid gap-2">
           <Skeleton className="h-7 w-48" />
           <Skeleton className="h-4 w-72 max-w-full" />
@@ -122,7 +124,8 @@ export default function GestionDeEmpresasPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<'profile' | 'requiredParameters'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'advanced'>('profile');
+  const tabsId = useId();
   const profileLoadController = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -290,18 +293,24 @@ export default function GestionDeEmpresasPage() {
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-4">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div className={`flex flex-1 flex-col gap-6 p-4 ${canCreateCompany ? 'pb-24 md:pb-4' : ''}`}>
+      <div className="flex w-full flex-col gap-6">
         <SeccionTitleGroup
           title={text.title}
           description={text.description}
           Icon={Building2}
           action={canCreateCompany ? (
-            <Button type="button" onClick={() => setCreateDialogOpen(true)}>
-              <Plus className="size-4" aria-hidden="true" />
+            <ActionButton
+              responsive
+              variant="primary"
+              icon={<Plus />}
+              type="button"
+              onClick={() => setCreateDialogOpen(true)}
+              aria-label={text.createCompany}
+            >
               {text.createCompany}
-            </Button>
-          ) : undefined}
+            </ActionButton>
+          ) : null}
         />
         {capabilityError ? (
           <p role="alert" className="text-sm text-destructive">{companySwitcherText.capabilityLoadError}</p>
@@ -311,155 +320,180 @@ export default function GestionDeEmpresasPage() {
           <p className="text-sm text-muted-foreground">{text.noCompanyYet}</p>
         ) : (
           <>
-            {canManageRequiredParameters && canRead ? (
-              <div
-                role="tablist"
-                aria-label={text.title}
-                className="flex flex-wrap gap-2 border-b"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'profile'}
-                  onClick={() => setActiveTab('profile')}
-                  className={`border-b-2 px-3 py-2 text-sm font-medium ${
-                    activeTab === 'profile'
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {text.profileTab}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'requiredParameters'}
-                  onClick={() => setActiveTab('requiredParameters')}
-                  className={`border-b-2 px-3 py-2 text-sm font-medium ${
-                    activeTab === 'requiredParameters'
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {text.requiredParameters.title}
-                </button>
+            {canRead ? (
+              <div role="tablist" aria-label={text.title} className="flex flex-wrap gap-2 border-b">
+                {([
+                  { key: 'profile', label: text.profileTab },
+                  { key: 'advanced', label: text.advancedSettings.title },
+                ] as const).map(({ key, label }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    id={`${tabsId}-${key}`}
+                    aria-controls={`${tabsId}-${key}-panel`}
+                    aria-selected={activeTab === key}
+                    tabIndex={activeTab === key ? 0 : -1}
+                    onClick={() => setActiveTab(key)}
+                    onKeyDown={event => {
+                      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                      event.preventDefault();
+                      const next = event.key === 'Home' ? 'profile' : event.key === 'End' ? 'advanced'
+                        : key === 'profile' ? 'advanced' : 'profile';
+                      setActiveTab(next);
+                      document.getElementById(`${tabsId}-${next}`)?.focus();
+                    }}
+                    className={`border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${
+                      activeTab === key
+                        ? 'border-primary text-primary'
+                        : 'border-transparent text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-            ) : null}
-
-            {canManageRequiredParameters && (!canRead || activeTab === 'requiredParameters') ? (
-              <CompanyRequiredParametersTab
-                key={companyId}
-                companyId={companyId}
-              />
             ) : null}
 
             {!canRead && !canManageRequiredParameters ? (
               <p role="alert" className="text-sm text-destructive">{text.accessDenied}</p>
             ) : null}
 
-            {canRead && activeTab === 'profile' ? (
-              <>
-                {showCompanyProfile && company ? (
-                  !hasBusiness && !canUpdate ? (
-                    <p className="text-sm text-muted-foreground">{text.noProfile}</p>
-                  ) : (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>{company.name}</CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        {!canUpdate ? (
-                          <p className="mb-4 text-sm text-muted-foreground">{text.readOnly}</p>
-                        ) : null}
-                        <form noValidate className="grid gap-6" onSubmit={event => void save(event)}>
-                          <section className="grid gap-3">
-                            <h3 className="text-sm font-semibold">{text.businessProfile}</h3>
-                            <CompanyBusinessProfileFields
-                              value={business}
-                              onChange={handleBusinessChange}
-                              errors={fieldErrors}
-                              disabled={!canUpdate || saving}
-                            />
-                          </section>
-                          {canUpdate ? (
-                            <>
-                              {saveError ? (
-                                <DismissibleNotice
-                                  variant="error"
-                                  closeLabel={text.closeNotice}
-                                  onDismiss={() => setSaveError(null)}
-                                >
-                                  {saveError}
-                                </DismissibleNotice>
-                              ) : null}
-                              <div className="flex justify-end">
-                                <Button type="submit" disabled={saving} aria-busy={saving}>
-                                  {saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-                                  {saving ? text.saving : text.save}
-                                </Button>
-                              </div>
-                            </>
-                          ) : null}
-                        </form>
-                      </CardContent>
-                    </Card>
-                  )
-                ) : null}
-                {showCompanyProfile && company && company.businesses.length > 1 ? (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>{text.additionalBusinesses}</CardTitle>
-                      <CardDescription>{text.additionalBusinessesDescription}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="grid gap-3 md:grid-cols-2">
-                      {company.businesses.slice(1).map(business => {
-                        const companyType = String(business.companyType ?? '');
-                        const companyTypeLabel =
-                          companyType === 'fisica' || companyType === '0'
-                            ? text.physicalPerson
-                            : companyType === 'juridica' || companyType === '1'
-                              ? text.legalPerson
-                              : null;
+            {canRead || canManageRequiredParameters ? (
+              <div
+                id={canRead ? `${tabsId}-advanced-panel` : undefined}
+                role={canRead ? 'tabpanel' : undefined}
+                aria-labelledby={canRead ? `${tabsId}-advanced` : undefined}
+                hidden={canRead && activeTab !== 'advanced'}
+              >
+                <div className="grid gap-6">
+                  {!canRead ? <h2 className="text-lg font-semibold">{text.advancedSettings.title}</h2> : null}
+                  {canRead ? (
+                    <CompanyAdvancedSettingsTab
+                      key={`advanced-${companyId}`}
+                      companyId={companyId}
+                      canUpdate={canUpdate}
+                    />
+                  ) : null}
+                  {canManageRequiredParameters ? (
+                    <CompanyRequiredParametersTab key={`required-${companyId}`} companyId={companyId} />
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
 
-                        return (
-                          <article
-                            key={String(business._id)}
-                            className="grid content-start gap-3 rounded-lg border p-4"
-                          >
-                            <h3 className="font-semibold">{business.name}</h3>
-                            <dl className="grid gap-2 text-sm">
-                              {companyTypeLabel ? (
-                                <div>
-                                  <dt className="text-muted-foreground">{text.companyType}</dt>
-                                  <dd>{companyTypeLabel}</dd>
-                                </div>
+            {canRead ? (
+              <section
+                id={`${tabsId}-profile-panel`}
+                role="tabpanel"
+                aria-labelledby={`${tabsId}-profile`}
+                hidden={activeTab !== 'profile'}
+              >
+                {activeTab === 'profile' ? (
+                  <>
+                    {showCompanyProfile && company ? (
+                      !hasBusiness && !canUpdate ? (
+                        <p className="text-sm text-muted-foreground">{text.noProfile}</p>
+                      ) : (
+                        <Card>
+                          <CardHeader>
+                            <CardTitle>{company.name}</CardTitle>
+                          </CardHeader>
+                          <CardContent>
+                            {!canUpdate ? (
+                              <p className="mb-4 text-sm text-muted-foreground">{text.readOnly}</p>
+                            ) : null}
+                            <form noValidate className="grid gap-6" onSubmit={event => void save(event)}>
+                              <section className="grid gap-3">
+                                <h3 className="text-sm font-semibold">{text.businessProfile}</h3>
+                                <CompanyBusinessProfileFields
+                                  value={business}
+                                  onChange={handleBusinessChange}
+                                  errors={fieldErrors}
+                                  disabled={!canUpdate || saving}
+                                />
+                              </section>
+                              {canUpdate ? (
+                                <>
+                                  {saveError ? (
+                                    <DismissibleNotice
+                                      variant="error"
+                                      closeLabel={text.closeNotice}
+                                      onDismiss={() => setSaveError(null)}
+                                    >
+                                      {saveError}
+                                    </DismissibleNotice>
+                                  ) : null}
+                                  <div className="flex justify-end">
+                                    <Button type="submit" disabled={saving} aria-busy={saving}>
+                                      {saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
+                                      {saving ? text.saving : text.save}
+                                    </Button>
+                                  </div>
+                                </>
                               ) : null}
-                              {business.phone ? (
-                                <div>
-                                  <dt className="text-muted-foreground">{text.phone}</dt>
-                                  <dd>{business.phone}</dd>
-                                </div>
-                              ) : null}
-                              {business.idNumber ? (
-                                <div>
-                                  <dt className="text-muted-foreground">{text.idNumber}</dt>
-                                  <dd>{business.idNumber}</dd>
-                                </div>
-                              ) : null}
-                              {business.economicActivity ? (
-                                <div>
-                                  <dt className="text-muted-foreground">{text.economicActivity}</dt>
-                                  <dd>{business.economicActivity}</dd>
-                                </div>
-                              ) : null}
-                            </dl>
-                          </article>
-                        );
-                      })}
-                    </CardContent>
-                  </Card>
+                            </form>
+                          </CardContent>
+                        </Card>
+                      )
+                    ) : null}
+                    {showCompanyProfile && company && company.businesses.length > 1 ? (
+                      <Card>
+                        <CardHeader>
+                          <CardTitle>{text.additionalBusinesses}</CardTitle>
+                          <CardDescription>{text.additionalBusinessesDescription}</CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-3 md:grid-cols-2">
+                          {company.businesses.slice(1).map(business => {
+                            const companyType = String(business.companyType ?? '');
+                            const companyTypeLabel =
+                              companyType === 'fisica' || companyType === '0'
+                                ? text.physicalPerson
+                                : companyType === 'juridica' || companyType === '1'
+                                  ? text.legalPerson
+                                  : null;
+
+                            return (
+                              <article
+                                key={String(business._id)}
+                                className="grid content-start gap-3 rounded-lg border p-4"
+                              >
+                                <h3 className="font-semibold">{business.name}</h3>
+                                <dl className="grid gap-2 text-sm">
+                                  {companyTypeLabel ? (
+                                    <div>
+                                      <dt className="text-muted-foreground">{text.companyType}</dt>
+                                      <dd>{companyTypeLabel}</dd>
+                                    </div>
+                                  ) : null}
+                                  {business.phone ? (
+                                    <div>
+                                      <dt className="text-muted-foreground">{text.phone}</dt>
+                                      <dd>{business.phone}</dd>
+                                    </div>
+                                  ) : null}
+                                  {business.idNumber ? (
+                                    <div>
+                                      <dt className="text-muted-foreground">{text.idNumber}</dt>
+                                      <dd>{business.idNumber}</dd>
+                                    </div>
+                                  ) : null}
+                                  {business.economicActivity ? (
+                                    <div>
+                                      <dt className="text-muted-foreground">{text.economicActivity}</dt>
+                                      <dd>{business.economicActivity}</dd>
+                                    </div>
+                                  ) : null}
+                                </dl>
+                              </article>
+                            );
+                          })}
+                        </CardContent>
+                      </Card>
+                    ) : null}
+                  </>
                 ) : null}
-              </>
+              </section>
             ) : null}
           </>
         )}

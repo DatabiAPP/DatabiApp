@@ -67,7 +67,7 @@ export interface UseTableViewerResult {
   hasPrevPage: boolean;
   // Timestamps
   lastFetched: number | null;
-  lastSync: number | null;
+  lastSync: string | null;
   // Estado
   loading: boolean;
   error: string | null;

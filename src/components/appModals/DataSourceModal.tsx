@@ -19,6 +19,7 @@ import { getStatusConfig } from '@/config/pagesSchema';
 import { useTablesFromShared } from '@/hooks/useTablesFromShared';
 import { originTypeMap } from '@/config/origins';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { selectCurrentCompanyId } from '@/store/authSlice';
 import { setActiveDataSourceModal } from '@/store/dataSourceSlice';
 import { useModalFormState } from '@/hooks/useModalFormState';
@@ -93,6 +94,7 @@ function DataSourceModal({
   onOpenChange,
 }: DataSourceModalProps) {
   const dispatch = useAppDispatch();
+  const { hasPermission } = useCompanyPermissions();
   const locale = getLocaleTexts();
   const common = locale.common;
   const pageDataSources = locale.pages.dataSources;
@@ -948,6 +950,8 @@ function DataSourceModal({
               dataSourceName={dataSourceName}
               onDataSourceNameChange={setDataSourceName}
               externalNameError={nameErrorMessage}
+              sourceId={open && isEditMode ? dataSourceId : undefined}
+              canUpdateCurrency={hasPermission('data_source', 'update')}
             />
             <StepTables
               isActive={stepActive[1]}

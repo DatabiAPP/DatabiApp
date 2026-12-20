@@ -2,6 +2,7 @@
 export const currencyDefinitions = [
   { code: "CRC", symbol: "₡", pattern: "^CRC$|COL[OÓ]N|COSTA RICA" },
   { code: "USD", symbol: "$", pattern: "^USD$|D[OÓ]LAR|US DOLLAR" },
+  { code: "EUR", symbol: "€", pattern: "^EUR$|\\bEUROS?\\b" },
 ] as const;
 
 export type CurrencyCode = (typeof currencyDefinitions)[number]["code"];

@@ -6,13 +6,21 @@ export type {
   DataSourceListTable,
   ManagedDataSourceListItem,
   ReducedDataSourceListItem,
+  SourceHomeCurrencyResponse,
+  SourceHomeCurrencyUpdateInput,
 } from "./dataSourceList";
 export type {
+  CompanyAdvancedSettings,
   CompanySummary,
   CompanyBusinessProfileInput,
+  CompanyCurrencyCode,
   CompanyProfileInput,
   CompanyProfileResponse,
+  CompanyAdvancedSettingsResponse,
+  CompanyAdvancedSettingsUpdateInput,
 } from "./companyContracts";
+export { currencyDefinitions, getCurrencySymbol, normalizeCurrencyCode } from "./currencies";
+export type { CurrencyCode } from "./currencies";
 export * from "./authorization";
 export * from "./authorizationTexts";
 export * from "./loggers";

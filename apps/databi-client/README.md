@@ -8,22 +8,16 @@ Para preparar el entorno, consulta [instalación](docs/2026-11-28-Entorno-de-des
 
 ## SharedTypes
 
-El [manifiesto](package.json) consume el paquete publicado `@dyland.blue/databi-sharedtypes` mediante el alias `@ikxvxn/databi-sharedtypes`. Instala las dependencias con `npm ci`; una compilación del repositorio hermano no cambia por sí sola el contrato que usa este cliente.
+El [manifiesto](package.json) enlaza el [workspace de contratos](../../packages/sharedtypes) mediante el alias `@ikxvxn/databi-sharedtypes`. Consulta el [README del monorepo](../../README.md) para instalar y arrancar ambas apps con recompilación automática de contratos.
 
-Consulta también los [estándares y especificaciones transversales del Servidor](https://github.com/IKxvxn/DATABI-Server).
+Consulta también los [estándares y especificaciones transversales del Servidor](../databi-server).
 
 ##  Getting Started
 
-First run the development server:
+Desde la raíz, para arrancar solo el cliente:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm exec turbo run dev --filter=databi-app...
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
@@ -43,6 +37,4 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Configura el proyecto con los [comandos de CI y despliegue del monorepo](../../README.md#ci-y-despliegue).

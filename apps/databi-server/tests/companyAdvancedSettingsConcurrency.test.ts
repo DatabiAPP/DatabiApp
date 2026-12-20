@@ -3,13 +3,16 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { execFile } from 'node:child_process';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
 test('settings revisions reject stale saves and serialize source creation', async () => {
-  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const mongo = await MongoMemoryReplSet.create({
+    replSet: { count: 1, args: ['--setParameter', 'maxTransactionLockRequestTimeoutMillis=1000'] },
+  });
   process.env.TENANT_CLUSTER_URI = mongo.getUri();
   await mongoose.connect(mongo.getUri(), { dbName: 'advanced_concurrency' });
   const { Company } = await import('../models/companyModel.js');
@@ -74,7 +77,7 @@ test('settings revisions reject stale saves and serialize source creation', asyn
     const orphanId = new mongoose.Types.ObjectId();
     await ExternalDb.collection.insertOne({ _id: orphanId, name: 'Legacy', endpointUrl: 'http://example.test' });
     await Company.updateOne({ _id: company._id }, { $addToSet: { externalDbs: orphanId } });
-    await promisify(execFile)(process.execPath, ['--import', 'tsx', 'scripts\\backfill-tenant-fields.ts'], {
+    await promisify(execFile)(process.execPath, ['--import', 'tsx', join('scripts', 'backfill-tenant-fields.ts')], {
       env: { ...process.env, MONGO_URI: mongo.getUri('advanced_concurrency') }, timeout: 30000,
     });
     const afterBackfill = await getCompanyAdvancedSettings(id);
@@ -84,7 +87,7 @@ test('settings revisions reject stale saves and serialize source creation', asyn
     await ExternalDb.collection.updateOne({ _id: orphanId }, { $set: { tables: [{ name: 'Customer' }] } });
     const [targetA, targetB] = await Company.create([{ name: 'Clone A' }, { name: 'Clone B' }]);
     await promisify(execFile)(process.execPath, [
-      '--import', 'tsx', 'scripts\\clone-external-db-to-companies.ts',
+      '--import', 'tsx', join('scripts', 'clone-external-db-to-companies.ts'),
       id, 'Legacy', String(targetA._id), String(targetB._id), '--confirm',
     ], { env: { ...process.env, MONGO_URI: mongo.getUri('advanced_concurrency') }, timeout: 30000 });
     const clone = await getCompanyAdvancedSettings(String(targetA._id));

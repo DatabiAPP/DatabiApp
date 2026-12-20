@@ -4,8 +4,8 @@ Consulta la [constitución del servidor](constitución.md) para el alcance, el r
 
 ## Shared types
 
-El servidor consume `@dyland.blue/databi-sharedtypes` mediante el alias público
-`@ikxvxn/databi-sharedtypes`. Para cambiar un contrato, sigue la [guía de SharedTypes](../DATABI-SharedTypes/CONTRIBUTING.md) y valida los consumidores. Compilar no publica el paquete.
+El servidor enlaza el workspace `@dyland.blue/databi-sharedtypes` mediante el alias
+`@ikxvxn/databi-sharedtypes`. Para cambiar un contrato, sigue la [guía de SharedTypes](../../packages/sharedtypes/CONTRIBUTING.md) y valida los consumidores siguiendo el [README del monorepo](../../README.md). No es necesario publicar el paquete.
 
 ## Especificaciones full-stack
 
@@ -17,8 +17,8 @@ El servidor consume `@dyland.blue/databi-sharedtypes` mediante el alias público
 Cambiar una concesión existente (por ejemplo, quitar `report:export` a `employee`) se hace en
 **Matriz de permisos** y no requiere un despliegue. Una acción nueva no se activa con solo agregarla
 a MongoDB: primero registra el recurso/acción en SharedTypes y en `AUTHORIZATION_CATALOG`,
-conecta la operación a la acción en su ruta protegida, agrega una prueba y publica el contrato si
-cambió. Tras desplegar el código, la acción aparece en la matriz sin concesiones iniciales; un admin
+conecta la operación a la acción en su ruta protegida y agrega una prueba. Tras desplegar
+el código con el contrato actualizado, la acción aparece en la matriz sin concesiones iniciales; un admin
 de plataforma debe otorgarla explícitamente.
 
 **Usuarios y roles de empresa.** «Crear usuario» en Gestión de usuarios muestra la empresa
@@ -48,12 +48,10 @@ las membresías actuales y las empresas donde el operador puede vincular la cuen
 usan el rol inicial `employee`; cada alta o baja reutiliza las rutas de asignaciones y comprueba
 los permisos de la empresa. Quitar una membresía no elimina la cuenta ni sus demás accesos.
 
-Para validar SharedTypes localmente antes de publicar:
+Para validar SharedTypes localmente desde la raíz del monorepo:
 
 ```powershell
-Set-Location ..\databi-sharedtypes
-npm ci
-npm run build
+pnpm exec turbo run test --filter=@dyland.blue/databi-sharedtypes
 ```
 
 ## Primer acceso de autorización

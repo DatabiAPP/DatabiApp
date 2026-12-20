@@ -6,7 +6,7 @@ Esta guía documenta las convenciones y patrones establecidos en el proyecto.
 - Todo selector sin opciones disponibles permanece inhabilitado. El [Select compartido](./src/components/ui/select.tsx) detecta los items habilitados en su contenido; mantén los items en ese árbol, también dentro de grupos o fragmentos. Los filtros con «Todos» y los selectores nativos deben comprobar además que su colección de opciones reales no esté vacía.
 - Centraliza texto visible, nombres accesibles y encabezados de exportación en [el catálogo vigente](./src/i18n/es.ts). Usa `getLocaleTexts()` o props traducidas; reutiliza claves y conserva la interpolación y los formatos locales.
 - Haz las llamadas HTTP mediante [`apiClient`](./src/api/apiClient.ts) y los servicios por dominio. No reimplementes credenciales, timeouts, parseo ni clasificación de errores en componentes. Usa hooks para estado o efectos reutilizables; deja las transformaciones puras en funciones TypeScript. Los componentes de `src/components/ui/` no dependen de modelos de dominio, servicios API ni autenticación. Ocultar acciones en la interfaz no sustituye la autorización del servidor.
-- Para comprobar una entrega, revisa los scripts del [manifiesto](./package.json) y ejecuta primero los checks afectados. No uses `dev` como sustituto de una prueba ni despliegues sin autorización. Si cambia un contrato compartido, sigue la [guía de SharedTypes](../../DATABI-SharedTypes/CONTRIBUTING.md).
+- Para comprobar una entrega, revisa los scripts del [manifiesto](./package.json) y ejecuta primero los checks afectados. No uses `dev` como sustituto de una prueba ni despliegues sin autorización. Si cambia un contrato compartido, sigue la [guía de SharedTypes](../../packages/sharedtypes/CONTRIBUTING.md).
 
 ---
 

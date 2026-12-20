@@ -1,0 +1,34 @@
+name: Databi Server CI
+
+on:
+  push:
+    branches: [main]
+    paths: &server-paths
+      - 'apps/databi-server/**'
+      - 'packages/sharedtypes/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - 'turbo.json'
+      - '.github/workflows/databi-server.yml'
+  pull_request:
+    paths: *server-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run lint typecheck test --filter=servidor...
+      - run: pnpm exec turbo run build --filter=servidor...

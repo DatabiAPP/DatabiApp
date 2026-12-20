@@ -1,15 +1,14 @@
 import {
   billingDocuments,
   billingReportKeys,
-  currencyDefinitions,
-  normalizeCurrencyCode,
   reportColumnKeys,
   type ReportAliasDefinition,
 } from "@ikxvxn/databi-sharedtypes-base";
+import { getCurrencySymbol, normalizeCurrencyCode } from "./currencies";
 import { sumReportHomeCurrencyRows } from "./reports";
 import type { ReportHomeCurrencyValues } from "./reports";
 
-export { sumReportHomeCurrencyRows };
+export { getCurrencySymbol, sumReportHomeCurrencyRows };
 export type {
   ReportHomeCurrencyReason,
   ReportHomeCurrencyRow,
@@ -208,11 +207,6 @@ export function getReportTexts(_locale: string = "es"): ReportTextCatalog {
 
 export function currencyCode(row: Record<string, unknown>): string | undefined {
   return normalizeCurrencyCode(row.currency);
-}
-
-export function getCurrencySymbol(value: unknown): string {
-  const code = normalizeCurrencyCode(value);
-  return currencyDefinitions.find((currency) => currency.code === code)?.symbol ?? "";
 }
 
 export function currencySymbol(row: Record<string, unknown>): string {

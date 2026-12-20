@@ -75,9 +75,8 @@ async function retryTableAndReconcile(
     tableName,
     retryRequest: async () => {
       const result = await retrySyncTable(externalDbId, run.id, tableName);
-      if (result.status === 'completed' || result.status === 'failed') {
-        return result.status;
-      }
+      if (result.status === 'completed') return 'completed';
+      if (result.status === 'failed') return 'failed';
       return 'started';
     },
     fetchRun: () => getSyncRun(externalDbId, run.id),

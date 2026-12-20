@@ -8,10 +8,12 @@
   },
   "main": "dist/api/index.js",
   "scripts": {
-    "dev": "tsx watch app.ts",
+    "dev": "tsx watch --include \"../../packages/sharedtypes/dist/index.mjs\" app.ts",
     "build": "tsup && tsc --noEmit false && node scripts/rewrite-extensions.js",
     "typecheck": "tsc --noEmit",
-    "validate": "npm run typecheck && npm run build",
+    "validate": "pnpm typecheck && pnpm build",
+    "lint": "eslint .",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "start": "node dist/api/index.js",
     "test": "node --import tsx --test tests/reportRegistry.test.ts tests/reportComparison.test.ts tests/errorHandlerUtils.test.ts tests/logicalRuleCompiler.test.ts tests/homeCurrency.test.ts tests/dateUtils.test.ts tests/importDateMetadata.test.ts tests/requiredParameterUtils.test.ts tests/companyRequiredParameterService.test.ts tests/tableDataRequiredParameters.test.ts tests/dataSourceActivity.test.ts tests/syncRunRecovery.test.ts tests/bulkInsertOnlyOperations.test.ts tests/cors.test.ts tests/session.test.ts tests/authorization.test.ts tests/rateLimit.test.ts tests/logSafety.test.ts tests/loggersFeature.test.ts tests/passwordPolicy.test.ts tests/passwordGuard.test.ts tests/emailVerification.test.ts tests/passwordReset.test.ts tests/authFlow.test.ts tests/nosqlInjection.test.ts tests/exportFormat.test.ts tests/userViewPreference.test.ts tests/customerContactEmail.test.ts tests/companyAdvancedSettings.test.ts tests/companyAdvancedSettingsService.test.ts tests/companyAdvancedSettingsConcurrency.test.ts tests/sourceCurrencyProvenance.test.ts tests/sourceHomeCurrency.test.ts tests/companyCurrencyRules.test.ts tests/companyCurrencyReports.test.ts tests/itemTypeReadFilter.test.ts tests/reportCompanyCurrencyStrategies.test.ts tests/reportCustomerConsolidation.integration.test.ts tests/reportCustomerIdentity.integration.test.ts tests/customersWithoutSalesConsolidation.integration.test.ts",
     "test:indicators": "node --import tsx --test tests/indicatorQueryService.test.ts",
@@ -29,7 +31,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.129",
+    "@ikxvxn/databi-sharedtypes": "workspace:@dyland.blue/databi-sharedtypes@*",
     "@types/cookie-parser": "^1.4.10",
     "@types/pdfkit": "^0.17.6",
     "@vercel/blob": "^2.8.1",
@@ -47,7 +49,7 @@
     "helmet": "^8.2.0",
     "jsep": "^1.4.0",
     "mongodb": "^7.3.0",
-    "mongoose": "^8.5.2",
+    "mongoose": "8.5.2",
     "nodemailer": "^10.6.1",
     "p-limit": "^7.1.1",
     "pdfkit": "^0.20.2",
@@ -61,11 +63,14 @@
     "@types/mongoose": "^5.11.96",
     "@types/node": "^24.10.2",
     "@types/nodemailer": "^8.0.2",
+    "@typescript-eslint/parser": "^8",
+    "eslint": "^9",
     "mongodb-memory-server": "^11.3.0",
     "prettier": "^2.8.8",
     "ts-node": "^10.9.2",
     "tsup": "^8.5.1",
     "tsx": "^4.19.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "undici": "^6.29.0"
   }
 }

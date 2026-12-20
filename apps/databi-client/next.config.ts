@@ -18,6 +18,7 @@ const securityHeaders = [
 
 export default function nextConfig(phase: string): NextConfig {
   return {
+    transpilePackages: ['@ikxvxn/databi-sharedtypes'],
     // Evita que `next build` sobrescriba los artefactos de un servidor dev activo.
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
     // No revelar el framework en la cabecera X-Powered-By.

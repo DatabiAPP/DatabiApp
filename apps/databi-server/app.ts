@@ -28,6 +28,7 @@ import {
 import { getServerTexts } from './i18n/index.js';
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import dns from 'node:dns';
+import { pathToFileURL } from 'node:url';
 import { requestLogging } from './middlewares/requestLogging.js';
 import { logger } from './utils/logger.js';
 dns.setServers(['1.1.1.1', '1.0.0.1']);
@@ -259,11 +260,8 @@ async function startServer() {
   }
 }
 
-// Solo iniciar si se ejecuta directamente (no es importado)
-// Normalizar para comparación multiplataforma (Windows usa backslashes, URLs usan forward slashes)
-const currentFileUrl = new URL(import.meta.url).href;
-const argPath = new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href;
-if (currentFileUrl === argPath) {
+// Solo iniciar si se ejecuta directamente (no es importado).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   startServer();
 }
 

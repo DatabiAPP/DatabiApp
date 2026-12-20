@@ -1,5 +1,19 @@
 import type { AutomaticSyncMode, DataSourceStatus, SyncMode, TypeOfOrigin } from "./dataSourceEnums";
 import type { SyncRunSummary } from "./sync";
+import type { CurrencyCode } from "./currencies";
+
+export interface SourceHomeCurrencyResponse {
+  currency: CurrencyCode | null;
+  baseCurrency: CurrencyCode;
+  revision: number;
+  detected?: boolean;
+}
+
+export interface SourceHomeCurrencyUpdateInput {
+  currency: CurrencyCode;
+  revision: number;
+  confirmMismatch?: boolean;
+}
 
 export interface DataSourceListTable {
   name: string;

@@ -97,6 +97,17 @@ test('source activity never displays unknown event or field keys as technical te
   assert.equal(queryByText('unmappedFieldName'), null);
 });
 
+test('source currency changes are identified in the activity history', () => {
+  const { getByText } = render(createElement(StepLog, {
+    ...props,
+    items: [{
+      kind: 'event',
+      event: { id: 'currency', eventType: 'configUpdated', timestamp, changedFields: ['homeCurrency'] },
+    }],
+  }));
+  assert.ok(getByText(/Detalles: moneda local/));
+});
+
 test('the open dialog applies each new table count and then shows the final mixed outcome', () => {
   const run = {
     id: 'active', status: 'syncing', trigger: 'manual', startedAt: timestamp,

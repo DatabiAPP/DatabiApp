@@ -8,6 +8,18 @@ La cuenta personal no concede acceso a una empresa. La interfaz mantiene un cont
 
 Trazabilidad: ERS §3.1–3.4 y §3.10.
 
+### Decisión aprobada: configuración avanzada y moneda por fuente
+
+El [diseño transversal](../../../../Servidor/docs/2026-12-17-Configuracion-avanzada-empresa/requerimientos.md) está aprobado; su implementación y validación siguen en curso. La interfaz opera sobre la empresa activa y no conserva datos ni respuestas de otra empresa.
+
+- La moneda base y las demás preferencias generales son por empresa. El servidor resuelve la moneda local por conexión; si no existe un dato verificable ni una declaración previa, el valor predeterminado aprobado es CRC. No presentar ese default como detección del origen. Preservar las declaraciones ya guardadas; no borrar ni convertir datos. Una declaración manual, si corresponde, se guarda por separado de la creación.
+- La edición de moneda local corresponde al permiso efectivo `data_source:update` sobre la fuente y el tenant real que el Servidor resuelve desde ella; no requiere permiso de configuración empresarial. Una diferencia con la moneda base requiere aviso y confirmación explícita. Los cambios obsoletos se rechazan y piden recargar.
+- La detección automática requiere un dato verificable; el valor CRC de respaldo no demuestra la moneda real del origen. No inventar conversiones por usar el default. Un fallo del guardado separado no revierte ni oculta la fuente creada.
+- Configuración avanzada agrupa Parámetros obligatorios en una sección sin fusionar sus permisos ni guardado propios. Las personas que solo tienen el permiso de administrar esos parámetros deben conservar acceso a su sección.
+- Presentar el origen como select, rotular **Multimoneda** y mover la explicación de moneda base y vínculos dirigidos a tooltips; no mostrar la explicación de dirección inversa.
+- La acción de crear empresa reutiliza el botón responsive de Fuentes de datos: junto al título en escritorio y flotante en móvil. Agrupar las opciones monetarias y mantener navegación accesible por teclado.
+- Mantener Desktop admitido y Online deshabilitado, conforme al contrato transversal. Reutilizar componentes, tokens, textos localizados y estados de carga, error y acceso denegado existentes. La interfaz no sustituye la autorización del servidor.
+
 ### Invitación y roles
 
 - En **Gestión de usuarios**, la invitación preselecciona **Analista** cuando está disponible. Quien invita puede elegir otro rol permitido para la empresa; no cambian los permisos para invitar.

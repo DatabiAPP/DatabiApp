@@ -67,7 +67,7 @@ const state = {
   },
 };
 const storeHooks = require('../src/hooks/useStore');
-storeHooks.useAppSelector = select => select(state);
+storeHooks.useAppSelector = select => select({ ...state });
 storeHooks.useAppDispatch = () => action => action;
 const authorization = require('../src/api/authorizationService');
 const companies = require('../src/api/companyService');
@@ -101,11 +101,13 @@ const companyText = locale.pages.companyManagement;
 
 afterEach(() => {
   cleanup();
-  state.auth.selectedCompanyId = null;
-  state.auth.session = {
-    user: { id: 'operator', companyIds: [] },
-    expiresAt: 'session-default',
-    provider: 'local',
+  state.auth = {
+    selectedCompanyId: null,
+    session: {
+      user: { id: 'operator', companyIds: [] },
+      expiresAt: 'session-default',
+      provider: 'local',
+    },
   };
   delete state.dataSources;
 });
@@ -1511,6 +1513,7 @@ test('removing a company role asks for confirmation before revoking only that me
 });
 
 test('permission matrix is unavailable to policy managers without platform-owner access', async t => {
+  state.auth.selectedCompanyId = 'company-a';
   const matrixText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
   t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
     capabilities: ['policy:manage'],
@@ -1526,6 +1529,7 @@ test('permission matrix is unavailable to policy managers without platform-owner
 });
 
 test('permission matrix lists roles and edits a selected role while history remains paginated', async t => {
+  state.auth.selectedCompanyId = 'company-a';
   const matrixText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
   const locale = require('../src/i18n').getLocaleTexts();
   const accountText = locale.pages.account;
@@ -1634,6 +1638,7 @@ test('permission matrix lists roles and edits a selected role while history rema
   fireEvent.click(editor.getByRole('button', { name: matrixText.saveRolePermissions }));
   await waitFor(() => assert.equal(updatePolicy.mock.callCount(), 1));
   assert.deepEqual(updatePolicy.mock.calls[0].arguments[0], {
+    companyId: 'company-a',
     expectedRevision: 8,
     grants: [...history[0].grants, analystTemplateCreate],
   });
@@ -1658,7 +1663,7 @@ test('permission matrix lists roles and edits a selected role while history rema
   fireEvent.click(confirmation.getByRole('button', { name: matrixText.restoreRevision }));
   await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
   await waitFor(() => assert.equal(screen.queryByRole('dialog'), null), { timeout: 3000 });
-  assert.deepEqual(restorePolicy.mock.calls[0].arguments, [3, 9]);
+  assert.deepEqual(restorePolicy.mock.calls[0].arguments, ['company-a', 3, 9]);
 });
 
 test('report template deletion is disabled without its permission', async () => {
@@ -1823,16 +1828,12 @@ test('report export, template creation and saved report creation are disabled wi
     assert.equal(screen.getByRole('combobox', { name: reportText.selectSource }).disabled, false);
   });
   const sourceTrigger = screen.getByRole('combobox', { name: reportText.selectSource });
-  fireEvent.click(sourceTrigger);
-  fireEvent.keyDown(sourceTrigger, { key: 'ArrowDown' });
-  fireEvent.click(await screen.findByRole('option', { name: 'Fuente de prueba' }));
+  await waitFor(() => assert.equal(sourceTrigger.textContent, 'Fuente de prueba'));
   await waitFor(() => assert.equal(reportServices.fetchReports.mock.calls.length, 1));
 
   const reportTrigger = screen.getByRole('combobox', { name: reportText.selectReport });
   await waitFor(() => assert.equal(reportTrigger.disabled, false));
-  fireEvent.click(reportTrigger);
-  fireEvent.keyDown(reportTrigger, { key: 'ArrowDown' });
-  fireEvent.click(await screen.findByRole('option', { name: 'Clientes' }));
+  await waitFor(() => assert.equal(reportTrigger.textContent, 'Clientes'));
   await waitFor(() => assert.equal(runReportMock.mock.calls.length, 1));
 
   for (const label of [reportText.startDate, reportText.endDate]) {

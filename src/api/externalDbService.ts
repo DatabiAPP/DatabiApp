@@ -10,8 +10,26 @@ import type {
   SyncRunHistoryPage,
   SyncRunSummary,
   SyncTableRowsPage,
+  SourceHomeCurrencyResponse,
+  SourceHomeCurrencyUpdateInput,
 } from '@ikxvxn/databi-sharedtypes';
 import type { DataSourceActivityPage } from '@/types/dataSourceModal';
+
+export function getSourceHomeCurrency(id: string, signal?: AbortSignal): Promise<SourceHomeCurrencyResponse> {
+  return apiFetch(`${EXTERNAL_DBS_PATH}/${id}/home-currency`, { signal });
+}
+
+export function saveSourceHomeCurrency(
+  id: string,
+  payload: SourceHomeCurrencyUpdateInput,
+  signal?: AbortSignal
+): Promise<SourceHomeCurrencyResponse> {
+  return apiFetch(`${EXTERNAL_DBS_PATH}/${id}/home-currency`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
 
 export function getCompanyDataSources(companyId: string): Promise<DataSourceListItem[]> {
   return apiFetch(`${COMPANY_PATH}/${companyId}${EXTERNAL_DBS_PATH}`);

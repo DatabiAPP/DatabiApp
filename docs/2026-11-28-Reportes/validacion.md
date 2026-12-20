@@ -4,6 +4,10 @@
 
 ## Evidencia y criterios de aceptación
 
+### Injerencia pendiente: configuración avanzada
+
+- [ ] Verificar exclusiones y agrupaciones, ausencia de artículos deshabilitados y etiquetas monetarias verificables en resultados, errores y estados vacíos. Ejecutar criterios existentes y [validación cruzada](../../../../Servidor/docs/2026-12-17-Configuracion-avanzada-empresa/validacion.md); no ejecutado.
+
 ### Selección automática 2026-12-07
 
 - [x] Primera fuente al terminar la carga, primer reporte permitido al recibir el catálogo y consulta automática: [prueba del visor](../../tests/reportAdvancedFiltersModal.test.cjs), con APIs simuladas y jsdom.

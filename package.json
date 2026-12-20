@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test:authorization": "node --test tests/createCompanyUser.test.cjs",
     "test:report-filters": "node --test tests/reportAdvancedFiltersModal.test.cjs",
-    "test:logs": "node --test tests/logsPage.test.cjs"
+    "test:logs": "node --test tests/logsPage.test.cjs",
+    "test:company-settings": "node --test tests/companyAdvancedSettings.test.cjs tests/companyActivityLabels.test.cjs tests/companyCurrencyPresentation.test.cjs tests/companyManagementHeader.test.cjs tests/sourceHomeCurrency.test.cjs"
   },
   "dependencies": {
     "@ikxvxn/databi-sharedtypes": "npm:@dyland.blue/databi-sharedtypes@0.0.129",

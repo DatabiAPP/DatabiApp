@@ -6,9 +6,8 @@ import {
   loadTableSchema,
   setCurrentTable,
   clearCurrentTable,
-  invalidateCache,
+  invalidateTableData,
   invalidateSearchCache,
-  selectTableViewerLoading,
   selectTableViewerError,
   type IPaginationInfo,
 } from '@/store/tableViewerSlice';
@@ -51,7 +50,6 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   } = options;
 
   const dispatch = useAppDispatch();
-  const loading = useAppSelector(selectTableViewerLoading);
   const error = useAppSelector(selectTableViewerError);
 
   // Estado local para página actual y búsqueda
@@ -81,8 +79,15 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     missingRequiredParameter,
   });
   const schemaKey = getSchemaKey(externalDbId, tableName);
+  const loading = useAppSelector((state) => Boolean(
+    state.tableViewer.pendingData[cacheKey] || state.tableViewer.pendingSchemas[schemaKey]
+  ));
   const tableData = useAppSelector((state) => state.tableViewer.tableCache[cacheKey] ?? null);
   const schema = useAppSelector((state) => state.tableViewer.schemaCache[schemaKey] ?? EMPTY_SCHEMA);
+  const tableLastSync = useAppSelector((state) =>
+    state.dataSources?.items.find((source) => source.id === externalDbId)
+      ?.tables?.find((table) => table.name === tableName)?.lastSync
+  );
   const [presentedCacheKey, setPresentedCacheKey] = useState<string | null>(null);
   const hasTableData = tableData !== null;
   const hasSelection = Boolean(externalDbId && tableName && limit > 0);
@@ -110,7 +115,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   }, [cacheKey, hasSelection, hasTableData, loading, error]);
 
   const lastFetched = tableData?.lastFetched ?? null;
-  const lastSync = lastFetched;
+  const lastSync = tableLastSync ?? null;
 
   // Establecer tabla actual al montar/cambiar
   useEffect(() => {
@@ -233,8 +238,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const refresh = useCallback(() => {
     if (!externalDbId || !tableName) return;
 
-    dispatch(invalidateCache({ dbId: externalDbId, tableName }));
-    dispatch(loadTableSchema({ externalDbId, tableName, force: true }));
+    dispatch(invalidateTableData({ dbId: externalDbId, tableName }));
     dispatch(
       loadTableData({
         externalDbId,

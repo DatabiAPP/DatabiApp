@@ -4,6 +4,10 @@
 
 ## Refactor compartido: evidencia vigente
 
+### Injerencia pendiente: configuración avanzada
+
+- [ ] Validar visualización autorizada de eventos de configuración y cambios de empresa, aislamiento y redacción, sin eventos por lectura. Ejecutar criterios existentes y [validación cruzada](../../../../Servidor/docs/2026-12-17-Configuracion-avanzada-empresa/validacion.md); no ejecutado.
+
 - [x] `node --test --test-reporter=spec tests\logsPage.test.cjs tests\activityGrantLocalization.test.cjs` (Windows, jsdom): **31/31** aprobadas. [logsPage.test.cjs](../../tests/logsPage.test.cjs) verifica listado y páginas masivas cacheadas, permiso avanzado, localización, foco inicial, carga centrada, revocación con respuesta diferida y cierre definitivo de la selección al cambiar de alcance.
 - [x] Restauración desde el modal extraído: la prueba de integración verifica previsualización, confirmación con el modo autorizado, invalidación del listado y permanencia del resultado en el diálogo.
 - [x] Retención usa el mismo hook de carga: las pruebas verifican confirmación antes de reducir, revisión actualizada en guardados sucesivos, errores visibles, cancelación al cambiar de empresa y descarte del borrador al revocar acceso.

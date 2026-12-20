@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { ALL_FILTER_VALUE } from '@/components/filters/filterConstants';
 
 type Props = {
+  id?: string;
   options: Map<number, string>;
   value?: number | undefined | null;
   onChange: (v?: number) => void;
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export function SelectOptions({
+  id,
   options,
   value,
   onChange,
@@ -48,8 +50,9 @@ export function SelectOptions({
       disabled={disabled || loading || options.size === 0}
     >
       <SelectTrigger
+        id={id}
         className={className || 'w-full'}
-        aria-label={placeholder}
+        aria-label={id ? undefined : placeholder}
         aria-busy={loading}
       >
         <SelectValue placeholder={placeholder} />

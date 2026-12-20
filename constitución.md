@@ -29,6 +29,7 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [x] Mostrar la gestión de roles ([vista](<./src/app/(dashboard)/centro-de-ajustes/roles-de-usuario/page.tsx>), ERS §3.3).
 - [x] Mostrar la configuración de fuentes ([vista](<./src/app/(dashboard)/centro-de-ajustes/fuentes-de-datos/page.tsx>), ERS §3.5).
 - [x] Mostrar la configuración de parámetros ([vista](<./src/app/(dashboard)/centro-de-ajustes/parametros/page.tsx>), ERS §3.6).
+- [ ] Completar la interfaz de configuración avanzada: moneda base por empresa, moneda local resuelta por el servidor con CRC por defecto y parámetros obligatorios agrupados sin alterar sus permisos ([requerimientos](./docs/2026-11-28-Acceso-y-empresas/requerimientos.md)).
 - [x] Guardar y reutilizar recetas (plantillas) ([flujo de reportes](./docs/2026-11-28-Plantillas-y-exportacion/requerimientos.md), ERS §3.7).
 - [x] Descargar archivos generados, separados de las plantillas ([exportación](./docs/2026-11-28-Plantillas-y-exportacion/requerimientos.md), ERS §3.7).
 - [ ] Cambiar de empresa durante una carga del visor: no debe aparecer ninguna fila de la empresa anterior (ERS §3.10).

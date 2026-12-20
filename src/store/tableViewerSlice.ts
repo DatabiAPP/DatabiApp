@@ -183,13 +183,18 @@ function pruneCache(state: TableViewerState) {
   );
   for (const key of dataKeys.slice(0, Math.max(0, dataKeys.length - CACHE_MAX_ENTRIES)))
     delete state.tableCache[key];
-  const schemaKeys = Object.keys(state.schemaCache).sort(
-    (left, right) => (state.schemaFetchedAt[left] ?? 0) - (state.schemaFetchedAt[right] ?? 0)
-  );
+  const activeSchemaKey = state.currentDbId && state.currentTableName
+    ? getSchemaKey(state.currentDbId, state.currentTableName)
+    : null;
+  const schemaKeys = Object.keys(state.schemaCache).sort((left, right) => {
+    if (left === activeSchemaKey) return 1;
+    if (right === activeSchemaKey) return -1;
+    return (state.schemaFetchedAt[left] ?? 0) - (state.schemaFetchedAt[right] ?? 0);
+  });
   for (const [index, key] of schemaKeys.entries()) {
     if (
       index < schemaKeys.length - CACHE_MAX_ENTRIES ||
-      Date.now() - (state.schemaFetchedAt[key] ?? 0) >= CACHE_TTL_MS
+      (key !== activeSchemaKey && Date.now() - (state.schemaFetchedAt[key] ?? 0) >= CACHE_TTL_MS)
     ) {
       delete state.schemaCache[key];
       delete state.schemaFetchedAt[key];

@@ -21,6 +21,7 @@ test('settings revisions reject stale saves and serialize source creation', asyn
   const { createExternalDb, deleteExternalDb } = await import('../services/externalDbService.js');
   const { getCompanyAdvancedSettings, saveCompanyAdvancedSettings } = await import('../services/companyAdvancedSettingsService.js');
   try {
+    await Promise.all([Company.init(), ExternalDb.init()]);
     const company = await Company.create({ name: 'Concurrency' });
     const id = String(company._id);
     const first = await getCompanyAdvancedSettings(id);

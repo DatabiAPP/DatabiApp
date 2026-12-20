@@ -1,0 +1,174 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
+import { Button } from '@/components/ui/button';
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  configurationCenterSchema,
+  type ConfigurationCenterItem,
+} from '@/config/configurationCenterShema';
+import { getLocaleTexts } from '@/i18n';
+import Link from 'next/link';
+import { Cog } from 'lucide-react';
+import { useAppSelector } from '@/hooks/useStore';
+import { getPlatformCapabilities } from '@/api/authorizationService';
+import type { PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
+
+export default function CentroDeAjustesPage() {
+  const locale = getLocaleTexts();
+  const pageConfig = locale.pages.configurationCenter;
+  const cardsConfig = locale.configurationCenter;
+  const { companyId, status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const session = useAppSelector(state => state.auth.session);
+  const userId = session?.user.id ?? null;
+  const sessionKey = session?.expiresAt ?? null;
+  const [capabilityState, setCapabilityState] = useState<{
+    sessionKey: string;
+    userId: string;
+    capabilities: PlatformCapabilitiesResponse;
+    error: boolean;
+  } | null>(null);
+  const currentCapabilityState =
+    capabilityState?.sessionKey === sessionKey && capabilityState.userId === userId
+      ? capabilityState
+      : null;
+  const capabilities = currentCapabilityState?.capabilities ?? null;
+  const loading =
+    !userId || currentCapabilityState === null || permissionsStatus === 'loading';
+  const loadError =
+    (currentCapabilityState?.error ?? false) || permissionsStatus === 'error';
+
+  useEffect(() => {
+    if (!userId || !sessionKey) {
+      setCapabilityState(null);
+      return;
+    }
+    const controller = new AbortController();
+    getPlatformCapabilities(controller.signal)
+      .then(platform => {
+        if (controller.signal.aborted) return;
+        setCapabilityState({
+          sessionKey,
+          userId,
+          capabilities: platform,
+          error: false,
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setCapabilityState({
+            sessionKey,
+            userId,
+            capabilities: { capabilities: [] },
+            error: true,
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [sessionKey, userId]);
+
+  const canShowItem = (key: string) => {
+    if (key === 'userManagement') return capabilities?.capabilities.includes('users:manage') ?? false;
+    if (key === 'userRoles') {
+      return hasPermission('company_membership', 'read');
+    }
+    if (key === 'permissionMatrix') {
+      return (
+        capabilities?.capabilities.includes('policy:manage') === true &&
+        capabilities.capabilities.includes('memberships:manage:any_company')
+      );
+    }
+    if (key === 'companyManagement') {
+      return (
+        hasPermission('company_settings', 'read') ||
+        hasPermission('company_settings', 'manage') ||
+        (capabilities?.capabilities.includes('companies:create') ?? false) ||
+        Boolean(companyId && capabilities?.capabilities.includes('company_required_parameters:manage'))
+      );
+    }
+    if (key === 'dataSources') {
+      return hasPermission('data_source', 'create');
+    }
+    if (key === 'parameters') {
+      return hasPermission('virtual_parameter', 'read');
+    }
+    if (key === 'logsRetention') {
+      return hasPermission('log', 'read_retention');
+    }
+    return true;
+  };
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4">
+      <SeccionTitleGroup title={pageConfig.title} description={pageConfig.description} Icon={Cog} />
+      {loadError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {locale.pages.authorizationAdmin.loadError}
+        </p>
+      ) : null}
+      {loading && !loadError ? (
+        <span role="status" className="sr-only">{locale.common.ariaLabels.loading}</span>
+      ) : null}
+      <div className="grid auto-rows-fr gap-4 sm:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
+        {loadError
+          ? null
+          : loading
+          ? Array.from({ length: 3 }, (_, index) => (
+            <Card key={index} aria-hidden="true" className="flex w-full flex-col">
+              <CardHeader className="flex-1 gap-4">
+                <div className="flex items-center gap-4">
+                  <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+                  <Skeleton className="h-5 w-36" />
+                </div>
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-3/4" />
+              </CardHeader>
+              <CardFooter className="pt-0 mt-auto">
+                <Skeleton className="h-10 w-full" />
+              </CardFooter>
+            </Card>
+          ))
+          : configurationCenterSchema.filter(item => canShowItem(item.key)).map((item: ConfigurationCenterItem) => {
+          const config = cardsConfig.find(card => card.key === item.key);
+          if (!config) return null;
+          const Icon = item.icon;
+
+          return (
+            <Card key={item.key} className="w-full flex flex-col">
+              <CardHeader className="items-center flex-1">
+                <CardTitle className="text-lg flex items-center gap-4 font-semibold tracking-tight">
+                  <div
+                    className="flex h-12 w-12 items-center justify-center bg-secondary rounded-full"
+                    aria-hidden="true"
+                  >
+                    <Icon className="h-6 w-6 text-[var(--databi-primary)]" />
+                  </div>
+                  <span>{config.title}</span>
+                </CardTitle>
+                <CardDescription className="mt-3 mb-6 text-sm text-muted-foreground">
+                  {config.description}
+                </CardDescription>
+              </CardHeader>
+              <CardFooter className="pt-0 mt-auto">
+                {item.disabled ? (
+                  <div className="btn-primary w-full btn-disabled flex items-center justify-center">
+                    {config.actionLabel}
+                  </div>
+                ) : (
+                  <Button asChild className="btn-primary w-full">
+                    <Link href={item.href} aria-label={`${config.actionLabel}: ${config.title}`}>
+                      {config.actionLabel}
+                    </Link>
+                  </Button>
+                )}
+              </CardFooter>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

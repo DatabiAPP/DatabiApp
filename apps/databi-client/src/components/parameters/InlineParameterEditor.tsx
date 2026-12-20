@@ -1,0 +1,489 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Download, FileSpreadsheet, Pencil, RefreshCw, Tags, Upload, X } from 'lucide-react';
+import type { VirtualParam, VirtualSyncMethod } from '@ikxvxn/databi-sharedtypes';
+import {
+  VirtualParameterTypeEnum,
+  VirtualPopulationMethodEnum,
+  VirtualSyncMethodEnum,
+} from '@ikxvxn/databi-sharedtypes';
+import { getLocaleTexts } from '@/i18n';
+import { updateVirtualParam, uploadVirtualParamExcel } from '@/api/virtualParamService';
+import { downloadTemplateFileForParamters } from '@/api/tableDataService';
+import { updateParameter } from '@/store/parameterSlice';
+import { useAppDispatch } from '@/hooks/useStore';
+import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
+import { buildDefaultValueValidator } from '@/app/validators/defaultValueValidation';
+import { createEnumMap, toEnumKey, toEnumValue } from '@/lib/utils';
+import {
+  getValidSyncMethods,
+  normalizeDefaultValue,
+  supportsDefaultValue,
+} from '@/lib/virtualParamEditorRules';
+import { ActionButton } from '@/components/ui/action-button';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import CategoryOptionsEditor from '@/components/appModals/parameterModalComponents/CategoryOptionsEditor';
+import { toast } from 'sonner';
+
+interface InlineParameterEditorProps {
+  parameter: VirtualParam;
+}
+
+interface DefaultValueActionProps {
+  isEditing: boolean;
+  onEdit: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  disabled: boolean;
+  editLabel: string;
+  saveLabel: string;
+  cancelLabel: string;
+}
+
+function DefaultValueAction({
+  isEditing,
+  onEdit,
+  onSave,
+  onCancel,
+  disabled,
+  editLabel,
+  saveLabel,
+  cancelLabel,
+}: DefaultValueActionProps) {
+  const primaryLabel = isEditing ? saveLabel : editLabel;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 w-7 p-0 font-light text-muted-foreground"
+            onClick={isEditing ? onSave : onEdit}
+            disabled={disabled}
+            aria-label={primaryLabel}
+          >
+            {isEditing ? <Check className="size-4" /> : <Pencil className="size-4" />}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{primaryLabel}</TooltipContent>
+      </Tooltip>
+      {isEditing && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0 font-light text-muted-foreground"
+              onClick={onCancel}
+              disabled={disabled}
+              aria-label={cancelLabel}
+            >
+              <X className="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{cancelLabel}</TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+export function InlineParameterEditor({ parameter }: InlineParameterEditorProps) {
+  const locale = getLocaleTexts();
+  const modal = locale.pages.parameters.modal;
+  const ui = modal.ui;
+  const dispatch = useAppDispatch();
+  const { validateExcelFile } = useExcelUploadValidation();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [defaultValue, setDefaultValue] = useState<unknown>(parameter.defaultValue);
+  const [, setSelectedFile] = useState<File | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [savingField, setSavingField] = useState<string | null>(null);
+  const [isEditingDefault, setIsEditingDefault] = useState(false);
+  const [draftDefaultValue, setDraftDefaultValue] = useState<unknown>(parameter.defaultValue);
+  const parameterType = toEnumValue(
+    VirtualParameterTypeEnum,
+    parameter.parameterType,
+    VirtualParameterTypeEnum.text
+  ) as VirtualParameterTypeEnum;
+  const populationMethod = toEnumValue(
+    VirtualPopulationMethodEnum,
+    parameter.populationMethod,
+    VirtualPopulationMethodEnum.manual
+  ) as VirtualPopulationMethodEnum;
+  const [syncMethod, setSyncMethod] = useState<VirtualSyncMethodEnum>(() =>
+    toEnumValue(VirtualSyncMethodEnum, parameter.syncMethod, VirtualSyncMethodEnum.empty)
+  );
+  const [categories, setCategories] = useState<string[]>(parameter.categories ?? []);
+  const discreteCount = parameter.discreteCount;
+
+  useEffect(() => {
+    setDefaultValue(parameter.defaultValue);
+    setDraftDefaultValue(parameter.defaultValue);
+    setIsEditingDefault(false);
+    setSelectedFile(null);
+    setSyncMethod(
+      toEnumValue(VirtualSyncMethodEnum, parameter.syncMethod, VirtualSyncMethodEnum.empty)
+    );
+    setCategories(parameter.categories ?? []);
+  }, [parameter.categories, parameter.defaultValue, parameter.id, parameter.syncMethod]);
+
+  const saveUpdates = useCallback(
+    async (updates: Parameters<typeof updateVirtualParam>[1], field: string) => {
+      setSavingField(field);
+      try {
+        const updated = await updateVirtualParam(parameter.id, updates);
+        dispatch(updateParameter(updated));
+        return updated;
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : modal.errors.selectSource);
+        return undefined;
+      } finally {
+        setSavingField(null);
+      }
+    },
+    [dispatch, modal.errors.selectSource, parameter.id]
+  );
+
+  const validSyncMethods = useMemo(() => getValidSyncMethods(parameterType), [parameterType]);
+  const effectiveSyncMethod = validSyncMethods.includes(syncMethod)
+    ? syncMethod
+    : VirtualSyncMethodEnum.empty;
+
+  const handleSyncChange = async (value: string) => {
+    const nextSyncMethod = Number(value) as VirtualSyncMethodEnum;
+    if (!validSyncMethods.includes(nextSyncMethod)) return;
+    const previousSyncMethod = syncMethod;
+    setSyncMethod(nextSyncMethod);
+    const updated = await saveUpdates(
+      { syncMethod: toEnumKey(VirtualSyncMethodEnum, nextSyncMethod)! as VirtualSyncMethod },
+      'sync'
+    );
+    if (!updated) setSyncMethod(previousSyncMethod);
+  };
+
+  const defaultValueValidator = useMemo(
+    () =>
+      buildDefaultValueValidator(locale, {
+        parameterType,
+        categories,
+        discreteCount,
+      }),
+    [categories, discreteCount, locale, parameterType]
+  );
+
+  const handleDefaultValueSave = async () => {
+    const normalizedValue = normalizeDefaultValue(parameterType, draftDefaultValue);
+    const validation = defaultValueValidator.validate(normalizedValue);
+    if (!validation.success) {
+      toast.error(validation.error);
+      return;
+    }
+
+    const value = normalizedValue === '' ? null : normalizedValue;
+    const previousValue = defaultValue;
+    setDefaultValue(value);
+    setDraftDefaultValue(value);
+    const updated = await saveUpdates({ defaultValue: value }, 'default');
+    if (!updated) {
+      setDefaultValue(previousValue);
+      setDraftDefaultValue(previousValue);
+      return;
+    }
+    setDefaultValue(updated.defaultValue);
+    setDraftDefaultValue(updated.defaultValue);
+    setIsEditingDefault(false);
+  };
+
+  const handleCategoryDefaultChange = async (value: string) => {
+    const validation = defaultValueValidator.validate(value);
+    if (!validation.success) {
+      toast.error(validation.error);
+      return;
+    }
+    const previousValue = defaultValue;
+    setDefaultValue(value);
+    setDraftDefaultValue(value);
+    const updated = await saveUpdates({ defaultValue: value }, 'default');
+    if (!updated) {
+      setDefaultValue(previousValue);
+      setDraftDefaultValue(previousValue);
+    }
+  };
+
+  const handleCategoriesChange = async (nextCategories: string[]) => {
+    const previousCategories = categories;
+    const previousDefaultValue = defaultValue;
+    const shouldClearDefault =
+      parameterType === VirtualParameterTypeEnum.category &&
+      effectiveSyncMethod === VirtualSyncMethodEnum.default_value &&
+      typeof defaultValue === 'string' &&
+      !nextCategories.includes(defaultValue);
+    setCategories(nextCategories);
+    if (shouldClearDefault) {
+      setDefaultValue(null);
+      setDraftDefaultValue(null);
+    }
+    const updated = await saveUpdates(
+      {
+        categories: nextCategories,
+        ...(shouldClearDefault ? { defaultValue: null } : {}),
+      },
+      'categories'
+    );
+    if (!updated) {
+      setCategories(previousCategories);
+      setDefaultValue(previousDefaultValue);
+      setDraftDefaultValue(previousDefaultValue);
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    setIsDownloading(true);
+    try {
+      await downloadTemplateFileForParamters({
+        externalDbId: parameter.externalDbId,
+        tableName: parameter.tableName,
+        parameterName: parameter.name.trim(),
+        parameterType: toEnumKey(VirtualParameterTypeEnum, parameterType)!,
+        categories: parameterType === VirtualParameterTypeEnum.category ? categories : undefined,
+        discreteCount:
+          parameterType === VirtualParameterTypeEnum.numeric_discrete ? discreteCount : undefined,
+      });
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !validateExcelFile(file)) return;
+    setSelectedFile(file);
+    setIsUploading(true);
+    try {
+      const updated = await uploadVirtualParamExcel(parameter.id, await file.arrayBuffer());
+      dispatch(updateParameter(updated));
+      if (updated.status === 'error') {
+        toast.error(updated.errorMessage ?? modal.errors.uploadExcel);
+        return;
+      }
+      setSelectedFile(null);
+      toast.success(modal.success.uploadExcel);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : modal.errors.selectSource);
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const syncMethodMap = useMemo(() => {
+    const allMethods = createEnumMap(VirtualSyncMethodEnum, modal.syncMethods);
+    return new Map(validSyncMethods.map((method) => [method, allMethods.get(method)!]));
+  }, [modal.syncMethods, validSyncMethods]);
+  const populationKey =
+    typeof parameter.populationMethod === 'number'
+      ? toEnumKey(VirtualPopulationMethodEnum, parameter.populationMethod)
+      : parameter.populationMethod;
+  const populationLabel =
+    (modal.populationMethods as Record<string, string>)[populationKey ?? ''] ?? populationKey;
+
+  return (
+    <div
+      className="flex flex-col gap-5"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {parameterType === VirtualParameterTypeEnum.category && (
+        <section className="flex flex-col gap-3">
+          <h4 className="flex items-center gap-2 text-sm font-normal">
+            <Tags className="size-4" aria-hidden="true" />
+            <span>{ui.categoriesLabel}</span>
+          </h4>
+          <CategoryOptionsEditor
+            categories={categories}
+            onChange={(next) => void handleCategoriesChange(next)}
+            disabled={savingField !== null}
+            ui={ui}
+            showLabel={false}
+          />
+        </section>
+      )}
+
+      <section className="flex flex-col gap-3">
+        <h4 className="flex items-center gap-2 text-sm font-medium">
+          <FileSpreadsheet className="size-4" aria-hidden="true" />
+          <span>
+            {ui.populationMethodLabel}: {populationLabel}
+          </span>
+        </h4>
+        {populationMethod === VirtualPopulationMethodEnum.excel && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap justify-start gap-2">
+              <ActionButton
+                type="button"
+                variant="outline"
+                icon={<Download />}
+                className="font-light"
+                onClick={() => void handleDownloadTemplate()}
+                disabled={isDownloading || isUploading}
+                loading={isDownloading}
+              >
+                {ui.downloadExcelButton}
+              </ActionButton>
+              <ActionButton
+                type="button"
+                variant="outline"
+                icon={<Upload />}
+                className="font-light"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isDownloading || isUploading}
+                loading={isUploading}
+              >
+                {ui.uploadExcelButton}
+              </ActionButton>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={(event) => void handleFileSelect(event)}
+                className="hidden"
+                disabled={isDownloading || isUploading}
+              />
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h4 className="flex items-center gap-2 text-sm font-medium">
+          <RefreshCw className="size-4" aria-hidden="true" />
+          {ui.syncStepTitle}
+        </h4>
+        <div className="flex flex-col gap-1.5">
+          <Select
+            value={String(effectiveSyncMethod)}
+            onValueChange={handleSyncChange}
+            disabled={savingField !== null}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from(syncMethodMap.entries()).map(([key, label]) => (
+                <SelectItem key={key} value={String(key)}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div
+          className={`overflow-hidden transition-all duration-500 ${
+            parameter.status === 'error' && parameter.errorMessage
+              ? 'max-h-16 opacity-100'
+              : 'max-h-0 opacity-0'
+          }`}
+        >
+          {parameter.status === 'error' && parameter.errorMessage && (
+            <p className="hint-error-text">{parameter.errorMessage}</p>
+          )}
+        </div>
+        {supportsDefaultValue(parameterType) && (
+          <div
+            className={`overflow-hidden transition-all duration-500 ${
+              effectiveSyncMethod === VirtualSyncMethodEnum.default_value
+                ? 'max-h-40 opacity-100'
+                : 'max-h-0 opacity-0'
+            }`}
+          >
+            <div className="flex flex-col gap-1.5 px-1 pb-4 pt-1">
+              <Label className="text-sm font-normal text-muted-foreground">{ui.valueLabel}</Label>
+              {parameterType === VirtualParameterTypeEnum.category ? (
+                <div className="common-tag flex items-center gap-2 px-3" data-edit-row>
+                  <Select
+                    value={String((isEditingDefault ? draftDefaultValue : defaultValue) ?? '')}
+                    onValueChange={handleCategoryDefaultChange}
+                    disabled={savingField !== null}
+                  >
+                    <SelectTrigger className="h-8 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus:ring-0">
+                      <SelectValue placeholder={ui.defaultValuePlaceholderCategory} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((category) => (
+                        <SelectItem key={category} value={category}>
+                          {category}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div className="common-tag flex items-center gap-2 px-3" data-edit-row>
+                  <Input
+                    type={
+                      parameterType === VirtualParameterTypeEnum.numeric_continuous ||
+                      parameterType === VirtualParameterTypeEnum.numeric_discrete
+                        ? 'number'
+                        : 'text'
+                    }
+                    value={String((isEditingDefault ? draftDefaultValue : defaultValue) ?? '')}
+                    onChange={(event) => setDraftDefaultValue(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && isEditingDefault) {
+                        event.preventDefault();
+                        void handleDefaultValueSave();
+                      }
+                    }}
+                    onBlur={(event) => {
+                      const row = event.currentTarget.closest('[data-edit-row]');
+                      if (!row?.contains(event.relatedTarget as Node | null)) {
+                        setDraftDefaultValue(defaultValue);
+                        setIsEditingDefault(false);
+                      }
+                    }}
+                    aria-label={ui.valueLabel}
+                    className="h-8 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                    disabled={!isEditingDefault || savingField !== null}
+                  />
+                  <DefaultValueAction
+                    isEditing={isEditingDefault}
+                    onEdit={() => {
+                      setDraftDefaultValue(defaultValue);
+                      setIsEditingDefault(true);
+                    }}
+                    onSave={handleDefaultValueSave}
+                    onCancel={() => {
+                      setDraftDefaultValue(defaultValue);
+                      setIsEditingDefault(false);
+                    }}
+                    disabled={savingField !== null}
+                    editLabel={ui.editDefaultValue}
+                    saveLabel={ui.saveDefaultValue}
+                    cancelLabel={ui.cancelDefaultValueEdit}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

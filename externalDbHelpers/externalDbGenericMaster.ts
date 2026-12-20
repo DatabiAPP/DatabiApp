@@ -986,7 +986,7 @@ export async function retryFailedTable(
   companyId: string,
   runId: string,
   tableName: string
-): Promise<{ runId: string; externalDbId: string; tableName: string; status: string }> {
+): Promise<{ runId: string; externalDbId: string; tableName: string; status: 'retrying' }> {
   const t = getServerTexts();
   const db = await ExternalDb.findById(externalDbId);
   assertOrThrow(db, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
@@ -1018,18 +1018,40 @@ export async function retryFailedTable(
       insertOnly: retry.originalTrigger === 'manual',
     };
     console.log(`${db.name} - Reintento explícito de ${tableName} en el run ${runId}`);
-    const { failed } = await overwriteTables(db, tenantConn, [table], deletionQueue, execution);
-    await finalizeSyncRun(runId, companyId);
+
+    void (async () => {
+      try {
+        const { failed } = await overwriteTables(db, tenantConn, [table], deletionQueue, execution);
+        await finalizeSyncRun(runId, companyId);
+        if (failed[tableName]) {
+          console.warn(
+            `${db.name} - Reintento de ${tableName} terminado con error: ${failed[tableName]}`
+          );
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        try {
+          await failSyncRun(runId, companyId, message);
+        } catch (syncError) {
+          console.error(
+            `${db.name} - No se pudo registrar el fallo del reintento de ${tableName}:`,
+            syncError instanceof Error ? syncError.message : String(syncError)
+          );
+        }
+        console.error(`${db.name} - Reintento de ${tableName} fallido:`, message);
+      } finally {
+        lockManager.unlock(externalDbId);
+      }
+    })();
+
     return {
       runId,
       externalDbId,
       tableName,
-      status: failed[tableName] ? 'failed' : 'completed',
+      status: 'retrying',
     };
   } catch (error) {
-    await failSyncRun(runId, companyId, error instanceof Error ? error.message : String(error));
-    throw error;
-  } finally {
     lockManager.unlock(externalDbId);
+    throw error;
   }
 }

@@ -1,6 +1,7 @@
 import type { SyncRunDetail } from '@ikxvxn/databi-sharedtypes';
 
 export type TableRetryOutcome = 'completed' | 'failed';
+export type TableRetryRequestResult = TableRetryOutcome | 'started';
 
 export interface RetryBatchResult {
   completed: string[];
@@ -12,7 +13,7 @@ export interface RetryBatchResult {
 export async function retryTableWithReconciliation(input: {
   run: SyncRunDetail;
   tableName: string;
-  retryRequest: () => Promise<TableRetryOutcome>;
+  retryRequest: () => Promise<TableRetryRequestResult>;
   fetchRun: () => Promise<SyncRunDetail>;
   waitForNextPoll: () => Promise<void>;
   maxPolls: number;
@@ -27,7 +28,8 @@ export async function retryTableWithReconciliation(input: {
 
   let requestError: unknown;
   try {
-    return await input.retryRequest();
+    const outcome = await input.retryRequest();
+    if (outcome !== 'started') return outcome;
   } catch (error: unknown) {
     requestError = error;
   }

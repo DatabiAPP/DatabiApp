@@ -224,6 +224,33 @@ test('a retry HTTP error is treated as success when persisted run shows the tabl
   assert.equal(polls, 1);
 });
 
+test('an accepted asynchronous retry waits for the persisted completion', async () => {
+  const run = {
+    id: 'run', status: 'partially_completed',
+    tables: [{ name: 'Clientes', status: 'failed', attempt: 1 }],
+  };
+  let polls = 0;
+  const outcome = await retryTableWithReconciliation({
+    run,
+    tableName: 'Clientes',
+    retryRequest: async () => 'started',
+    fetchRun: async () => {
+      polls += 1;
+      return {
+        ...run,
+        status: 'completed',
+        tables: [{ name: 'Clientes', status: 'completed', attempt: 2 }],
+      };
+    },
+    waitForNextPoll: async () => {},
+    maxPolls: 3,
+    tableNotFoundMessage: 'Missing table',
+    unconfirmedMessage: 'Unconfirmed',
+  });
+  assert.equal(outcome, 'completed');
+  assert.equal(polls, 1);
+});
+
 test('shows retry-all only when multiple tables failed', () => {
   const failedRun = {
     id: 'failed', status: 'failed', trigger: 'manual', startedAt: timestamp,

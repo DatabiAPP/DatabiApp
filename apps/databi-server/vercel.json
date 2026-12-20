@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "buildCommand": "npm run build",
+  "installCommand": "npm install",
+  "env": {
+    "NODE_ENV": "production"
+  },
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 60
+    }
+  },
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/api/index.js"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/external-dbs/cron/full-sync",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/logs/cron/retention",
+      "schedule": "0 7 * * *"
+    }
+  ]
+}

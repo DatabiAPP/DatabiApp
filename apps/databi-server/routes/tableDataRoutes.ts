@@ -1,0 +1,91 @@
+import { Router } from 'express';
+import * as tableDataController from '../controllers/tableDataController.js';
+import { validateRequest } from '../middlewares/validateRequest.js';
+import { tableDataSchemas } from '../schemas/tableData.js';
+import {
+  requireCompanyPermission,
+  resolveExternalDbCompany,
+} from '../middlewares/authorization.js';
+
+const router = Router();
+
+router.post(
+  '/:externalDbId/:tableName/:rowKey/consulted',
+  validateRequest(tableDataSchemas.recordRead),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.recordRowRead
+);
+
+// GET /table-data/:externalDbId/:tableName?page=1&limit=20&sortBy=field&sortOrder=asc&search=query
+router.get(
+  '/:externalDbId/:tableName',
+  validateRequest(tableDataSchemas.list),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getTableData
+);
+
+// GET /table-data/:externalDbId/:tableName/schema
+router.get(
+  '/:externalDbId/:tableName/schema',
+  validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getTableSchema
+);
+
+// GET /table-data/:externalDbId/:tableName/columns
+router.get(
+  '/:externalDbId/:tableName/columns',
+  validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getTableColumns
+);
+
+// GET /table-data/:externalDbId/:tableName/parameter-template
+router.get(
+  '/:externalDbId/:tableName/parameter-template',
+  validateRequest(tableDataSchemas.parameterTemplate),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getParameterTableTemplate
+);
+
+// GET /table-data/:externalDbId/:tableName/full-schema
+router.get(
+  '/:externalDbId/:tableName/full-schema',
+  validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getTableFullSchema
+);
+
+// GET /table-data/:externalDbId/:tableName/all-params-template
+router.get(
+  '/:externalDbId/:tableName/all-params-template',
+  validateRequest(tableDataSchemas.table),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getAllParamsTemplate
+);
+
+// GET /table-data/:externalDbId/:tableName/:paramName/missing-count
+router.get(
+  '/:externalDbId/:tableName/:paramName/missing-count',
+  validateRequest(tableDataSchemas.missingCount),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getMissingCount
+);
+
+// GET /table-data/:externalDbId/:tableName/:paramName/suggestions
+router.get(
+  '/:externalDbId/:tableName/:paramName/suggestions',
+  validateRequest(tableDataSchemas.paramSuggestions),
+  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  tableDataController.getParamSuggestions
+);
+
+// PATCH /table-data/:externalDbId/:tableName/:rowKey/params — editar params de UNA fila (modal)
+router.patch(
+  '/:externalDbId/:tableName/:rowKey/params',
+  validateRequest(tableDataSchemas.updateRow),
+  requireCompanyPermission('data_viewer', 'update', resolveExternalDbCompany),
+  tableDataController.updateRowParams
+);
+
+export default router;

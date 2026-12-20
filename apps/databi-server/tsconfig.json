@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    // Módulos y resolución
+    "module": "NodeNext",
+    "target": "es2020",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": false,
+
+    // Librerías
+    "lib": ["es2020"],
+    "types": ["node"],
+
+    // Salida
+    "sourceMap": false,
+    "declaration": false,
+    "declarationMap": false,
+
+    // Rutas y directorios
+    "baseUrl": ".",
+    "rootDir": ".",
+    "outDir": "./dist",
+
+    // Strictness
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["api/**/*.ts", "*.ts"],
+  "exclude": ["dist", "node_modules", "**/*.test.ts"]
+}

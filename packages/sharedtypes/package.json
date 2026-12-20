@@ -1,0 +1,24 @@
+{
+  "name": "@dyland.blue/databi-sharedtypes",
+  "version": "0.0.129",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ikxvxn/databi-sharedtypes-base": "npm:@ikxvxn/databi-sharedtypes@0.0.106"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/passwordPolicy.test.mjs tests/costaRicanIdNumber.test.mjs tests/loggers.test.mjs tests/emailFormat.test.mjs",
+    "release": "npm install && npm run build && npm version patch && npm publish --access public"
+  },
+  "devDependencies": {
+    "@types/mongoose": "^5.11.96",
+    "@types/node": "^24.10.2",
+    "mongoose": "^9.0.1",
+    "prettier": "^3.9.6",
+    "typescript": "^5.9.3"
+  }
+}

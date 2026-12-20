@@ -46,20 +46,26 @@ test('normaliza las seis entradas sin inferir valores de campos opcionales', () 
 
 test('sincroniza Items desde las tablas del origen y conserva los parámetros editados', async context => {
   const replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const previousTenantUri = process.env.TENANT_CLUSTER_URI;
   context.after(async () => {
+    const { MultiDbManager } = await import('../utils/multiDbManager.js');
+    await MultiDbManager.getInstance().closeAll();
     await mongoose.disconnect();
     await replica.stop();
+    if (previousTenantUri === undefined) delete process.env.TENANT_CLUSTER_URI;
+    else process.env.TENANT_CLUSTER_URI = previousTenantUri;
   });
   process.env.TENANT_CLUSTER_URI = replica.getUri();
   await mongoose.connect(replica.getUri(), { dbName: 'items_import_central' });
   const { Company } = await import('../models/companyModel.js');
   const { default: ExternalDb } = await import('../models/externalDbModel.js');
   const { default: VirtualParam } = await import('../models/virtualParamModel.js');
-  const { getStartupSyncDatabases, overwriteSpecificTables, syncSingleDB } = await import(
-    '../externalDbHelpers/externalDbGenericMaster.js'
-  );
+  const { fullOverwriteSingleDB, getStartupSyncDatabases, overwriteSpecificTables, syncSingleDB } =
+    await import('../externalDbHelpers/externalDbGenericMaster.js');
   const { addTableToExternalDb, createExternalDb } = await import('../services/externalDbService.js');
+  const { createSyncRun, getSyncRunDetail } = await import('../services/syncRunService.js');
   const { generateParameterTemplate } = await import('../services/virtualParamService.js');
+  const { getServerTexts } = await import('../i18n/index.js');
   const company = await Company.create({ name: 'Test', dataDbName: 'items_import_tenant' });
   context.mock.method(VirtualParam, 'distinct', () => {
     throw new Error('MongoDB API Version 1 does not support distinct');
@@ -97,7 +103,7 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   });
 
   const queries: { sql: string; nextPageToken?: string }[] = [];
-  let state: 'initial' | 'changed' = 'initial';
+  let state: 'initial' | 'changed' | 'conflicting' = 'initial';
   context.mock.method(axios, 'post', async (_url: string, query: (typeof queries)[number]) => {
     queries.push(query);
     if (/FROM ItemInventory\b/.test(query.sql)) {
@@ -135,14 +141,30 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   });
 
   for (const attempt of [0, 1]) {
-    const result = await overwriteSpecificTables(dbId, String(company._id), ['Items']);
-    assert.match(result.runId, /^[0-9a-f]{24}$/i, String(attempt));
-    assert.deepEqual(
-      { processed: result.processed, failed: result.failed, skipped: result.skipped },
-      { processed: ['Items'], failed: {}, skipped: [] },
-      String(attempt)
-    );
+    const { runId, ...result } = await overwriteSpecificTables(dbId, String(company._id), ['Items']);
+    assert.match(runId, /^[0-9a-f]{24}$/i, String(attempt));
+    assert.deepEqual(result, { processed: ['Items'], failed: {}, skipped: [] }, String(attempt));
+    const run = await getSyncRunDetail(runId, String(company._id));
+    assert.equal(run.id, runId);
+    assert.equal(run.externalDbId, dbId);
+    assert.equal(run.status, 'completed');
+    assert.equal(run.tables[0].name, 'Items');
   }
+  const manualStock = await collection('Items').findOne({ Id: 'stock' });
+  assert.equal(manualStock?.Name, 'Antes');
+  assert.equal(manualStock?.family, 'Manual');
+
+  const fullSync = async () => {
+    const { id: runId } = await createSyncRun({
+      externalDbId: dbId,
+      companyId: String(company._id),
+      tableNames: ['Items'],
+      trigger: 'automatic',
+    });
+    await fullOverwriteSingleDB(external, { runId });
+    return getSyncRunDetail(runId, String(company._id));
+  };
+  assert.equal((await fullSync()).status, 'completed');
   assert.ok(queries.some(query => query.nextPageToken === 'page-2'));
   assert.ok(queries.every(query => !/FROM Items\b/.test(query.sql)));
   assert.equal(await collection('Items').countDocuments(), 3);
@@ -168,14 +190,17 @@ test('sincroniza Items desde las tablas del origen y conserva los parámetros ed
   assert.ok(!Object.hasOwn(serialized.tables[0], 'importCheckpoints'));
   state = 'changed';
   assert.deepEqual(
-    (await overwriteSpecificTables(dbId, String(company._id), ['Items'])).processed,
+    (await fullSync()).tables.filter(table => table.status === 'completed').map(table => table.name),
     ['Items']
   );
+  state = 'conflicting';
+  const conflict = await fullSync();
+  assert.equal(conflict.tables[0].status, 'failed');
+  assert.equal(conflict.tables[0].errorMessage, getServerTexts().ERR_TABLE_IMPORT_IDENTITY_CONFLICT);
   const changed = await collection('Items').findOne({ Id: 'stock' });
-  assert.equal(changed?.Name, 'Antes');
-  assert.equal(changed?.ItemType, 'inventory');
+  assert.equal(changed?.ItemType, 'service');
   assert.equal(changed?.family, 'Manual');
-  assert.equal(changed?.QuantityOnHand, 0);
+  assert.ok(!Object.hasOwn(changed!, 'QuantityOnHand'));
   assert.equal(await collection('Items').countDocuments(), 3);
 
   state = 'initial';

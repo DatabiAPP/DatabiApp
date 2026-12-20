@@ -4,6 +4,12 @@
 
 ## Criterios y evidencia
 
+### Injerencia pendiente: configuración avanzada y cobertura de empresa
+
+- `node --import tsx --test tests\loggersFeature.test.ts tests\logSafety.test.ts` pasó 45/45, con advertencias en los fallos de escritura diferida simulados. La [validación cruzada](../2026-12-17-Configuracion-avanzada-empresa/validacion.md) completa sigue pendiente.
+
+- [ ] Auditar cambios efectivos de configuración, campos del perfil, parámetros obligatorios y negocios asociados; excluir lecturas de configuración y no-ops, y comprobar permisos, aislamiento y redacción. Se ampliaron los productores en [companyService](../../services/companyService.ts) y [companyRequiredParameterService](../../services/companyRequiredParameterService.ts), pero la validación integral sigue pendiente. Ejecutar criterios existentes y [validación cruzada](../2026-12-17-Configuracion-avanzada-empresa/validacion.md).
+
 - [x] La apertura de fila registra solo la referencia: `getDataRecordReadTarget` proyecta únicamente la clave y no agrega la etiqueta del registro. `node --import tsx --test --test-name-pattern 'advanced activity encrypts sensitive report filters' tests\\loggersFeature.test.ts` (Windows) pasó 1/1; comprueba que el evento no conserva la etiqueta y que la fila actual se reconstruye bajo demanda. No se migraron eventos históricos.
 - [x] Reconstrucción de fila: en Windows, `node --import tsx --test --test-name-pattern 'advanced activity encrypts sensitive report filters' tests\loggersFeature.test.ts` pasó 1/1 en [loggersFeature.test.ts](../../tests/loggersFeature.test.ts). Cubre referencias cifradas sin instantánea, permiso denegado, aislamiento por empresa, claves de texto y numéricas, exclusión de campos, alias y claves anidadas de contraseña y token reconocidos, fila ausente, vencimiento y purga de referencias. `npm.cmd run typecheck` pasó tras estos cambios.
 - [ ] Probar con integración la tabla antigua ambigua y la revocación durante la sesión. La detección por nombres y patrones no demuestra la ausencia de secretos arbitrarios en texto libre.

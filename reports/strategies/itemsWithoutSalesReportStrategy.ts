@@ -4,6 +4,7 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
 import { activeAnalysisMatch, queryItemDocumentActivity, getLatestItemActivity } from '../noSalesReportUtils.js';
+import { buildEnabledItemTypeFilter } from '../../services/itemTypeReadService.js';
 
 export interface ItemsWithoutSalesFilters extends Record<string, unknown> {
   startDate: string;
@@ -56,6 +57,9 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);
     assertOrThrow(lineTable, 404, t.REPORT_INVOICE_LINE_TABLE_NOT_FOUND);
     assertOrThrow(invoiceTable, 404, t.REPORT_INVOICE_TABLE_NOT_FOUND);
+    const itemFilter = buildEnabledItemTypeFilter(
+      context.companySettings && { configured: true, settings: context.companySettings }
+    );
 
     const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
@@ -69,6 +73,7 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
     const [items, invoiceActivity, receiptActivity, purchaseActivity] = await Promise.all([
       itemModel
         .aggregate<ItemsWithoutSalesRow & { itemId: string }>([
+          ...(Object.keys(itemFilter).length ? [{ $match: itemFilter }] : []),
           { $match: activeAnalysisMatch },
           { $match: { $expr: { $gt: [{ $convert: { input: '$QuantityOnHand', to: 'double', onError: null, onNull: null } }, 0] } } },
           {

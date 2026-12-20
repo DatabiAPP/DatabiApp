@@ -1,4 +1,5 @@
 import { Company } from '../models/companyModel.js';
+import { isDeepStrictEqual } from 'node:util';
 import {
   AuthorizationAssignment,
   AuthorizationAssignmentAudit,
@@ -25,7 +26,7 @@ import * as authorizationService from './authorizationService.js';
 import ExternalDb from '../models/externalDbModel.js';
 import { getLatestSyncSummary } from './syncRunService.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
-import { companyAssignmentLog, runWithCompanyLogs } from './logService.js';
+import { companyAssignmentLog, recordCommittedCompanyLog, runWithCompanyLogs } from './logService.js';
 
 // Payload type aliases
 export type CompanyPayload = Partial<ICompany>;
@@ -190,8 +191,7 @@ export async function updateCompanyProfile(
       409,
       t.ERR_DUPLICATE_ENTITY
     );
-    const previousName = company.name;
-    const previousActivity = company.businesses[0]?.economicActivity;
+    const previous = company.toObject();
 
     company.name = payload.name;
     if (company.businesses.length === 0) {
@@ -204,18 +204,27 @@ export async function updateCompanyProfile(
       company.set('businesses.0.geo', payload.business.geo);
     }
     company.set('businesses.0.companyType', CompanyTypeEnum[payload.business.companyType]);
+    const current = company.toObject();
+    const beforeBusiness = previous.businesses[0];
+    const afterBusiness = current.businesses[0];
+    const changes = [
+      { id: 'name', field: 'name', before: previous.name, after: current.name },
+      { id: 'business.name', field: 'name', label: 'businessName', before: beforeBusiness?.name, after: afterBusiness?.name },
+      { id: 'companyType', field: 'companyType', before: beforeBusiness?.companyType, after: afterBusiness?.companyType },
+      { id: 'economicActivity', field: 'economicActivity', before: beforeBusiness?.economicActivity, after: afterBusiness?.economicActivity },
+      ...(['phone', 'idNumber', 'geo'] as const)
+        .filter(field => !isDeepStrictEqual(beforeBusiness?.[field], afterBusiness?.[field]))
+        .map(field => ({ id: field, field, after: true })),
+    ].filter(change => !('before' in change) || !isDeepStrictEqual(change.before, change.after));
     await company.save({ session });
-    addEvent({
+    if (changes.length) addEvent({
       companyId,
       category: 'companies',
       actionCode: 'company.updated',
       result: 'success',
       actor: { type: 'user', id: actorId },
       entity: { type: 'company_profile', id: companyId },
-      changes: [
-        { id: 'name', field: 'name', before: previousName, after: payload.name },
-        { id: 'economicActivity', field: 'economicActivity', before: previousActivity, after: payload.business.economicActivity },
-      ],
+      changes,
     });
   });
   return getCompanyById(companyId);
@@ -232,7 +241,7 @@ export const updateCompany = async (id: string, updates: CompanyPayload, actorId
       session,
     }).exec();
     assertOrThrow(updated, 404, t.ERR_COMPANY_NOT_FOUND);
-    addEvent({
+    if (current.name !== updated.name) addEvent({
       companyId: id,
       category: 'companies',
       actionCode: 'company.updated',
@@ -336,7 +345,7 @@ export const addBusinessToCompany = async (companyId: string, newBusiness: IBusi
   );
 };
 
-export async function createBusinessInCompany(companyId: string, name: string) {
+export async function createBusinessInCompany(companyId: string, name: string, actorId: string) {
   const business: IBusiness = {
     _id: new Types.ObjectId(),
     name,
@@ -345,7 +354,17 @@ export async function createBusinessInCompany(companyId: string, name: string) {
     recipes: [],
     createdAt: new Date(),
   };
-  return addBusinessToCompany(companyId, business);
+  const updated = await addBusinessToCompany(companyId, business);
+  await recordCommittedCompanyLog({
+    companyId,
+    category: 'companies',
+    actionCode: 'company_business.created',
+    result: 'success',
+    actor: { type: 'user', id: actorId },
+    entity: { type: 'company_business', id: String(business._id) },
+    changes: [{ id: 'business', field: 'business', after: true }],
+  });
+  return updated;
 }
 
 export const updateBusinessInCompany = async (
@@ -362,10 +381,20 @@ export const updateBusinessInCompany = async (
   return atomicBusinessUpdate(companyId, { 'businesses._id': oid(businessId) }, { $set: set });
 };
 
-export const removeBusinessFromCompany = async (companyId: string, businessId: string) => {
-  return atomicBusinessUpdate(
+export const removeBusinessFromCompany = async (companyId: string, businessId: string, actorId: string) => {
+  const updated = await atomicBusinessUpdate(
     companyId,
     { 'businesses._id': oid(businessId) },
     { $pull: { businesses: { _id: oid(businessId) } } }
   );
+  await recordCommittedCompanyLog({
+    companyId,
+    category: 'companies',
+    actionCode: 'company_business.deleted',
+    result: 'success',
+    actor: { type: 'user', id: actorId },
+    entity: { type: 'company_business', id: businessId },
+    changes: [{ id: 'business', field: 'business', before: true }],
+  });
+  return updated;
 };

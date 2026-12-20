@@ -32,6 +32,7 @@ import { AppError } from '../utils/appError.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
+import { executeItemReferenceAggregate, getItemReferenceReadStages, getItemTypeReadFilter } from './itemTypeReadService.js';
 import { getServerTexts } from '../i18n/index.js';
 import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
 import { resolveOriginKey, getVisibleFieldNames } from '../utils/modelUtils.js';
@@ -930,7 +931,11 @@ export const generateParameterTemplate = async (
 ): Promise<ExcelJS.Buffer> => {
   const { externalDb, table, dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
 
-  const rows = (await dataModel.find({}).limit(TEMPLATE_ROW_LIMIT).lean().exec()) as Record<
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
+  const rows = (await executeItemReferenceAggregate(dataModel, [
+    { $match: itemFilter }, ...itemStages, { $limit: TEMPLATE_ROW_LIMIT },
+  ], lang)) as Record<
     string,
     unknown
   >[];
@@ -1301,7 +1306,11 @@ export const generateAllParamsTemplate = async (
     await geoCache.ensureLoaded();
   }
 
-  const rows = (await dataModel.find({}).limit(TEMPLATE_ROW_LIMIT).lean().exec()) as Record<
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
+  const rows = (await executeItemReferenceAggregate(dataModel, [
+    { $match: itemFilter }, ...itemStages, { $limit: TEMPLATE_ROW_LIMIT },
+  ], lang)) as Record<
     string,
     unknown
   >[];
@@ -1649,11 +1658,23 @@ export const countMissingParamValues = async (
   paramName: string,
   lang?: string
 ): Promise<number> => {
-  const { dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+  const { dataModel, externalDb, table } = await resolveTenantModel(externalDbId, tableName, lang);
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
+  if (itemStages.length) {
+    const result = await executeItemReferenceAggregate<{ total: number }>(dataModel, [
+      { $match: { $or: [{ [paramName]: { $exists: false } }, { [paramName]: null }, { [paramName]: '' }] } },
+      ...itemStages,
+      { $count: 'total' },
+    ], lang);
+    return result[0]?.total ?? 0;
+  }
   return dataModel
     .countDocuments(
       {
-        $or: [{ [paramName]: { $exists: false } }, { [paramName]: null }, { [paramName]: '' }],
+        $and: [itemFilter, {
+          $or: [{ [paramName]: { $exists: false } }, { [paramName]: null }, { [paramName]: '' }],
+        }],
       },
       { strict: false }
     )
@@ -1691,6 +1712,8 @@ export const updateRowParamValues = async (
 
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
 
   const virtualParams = await getVirtualParamsByTable(
     externalDbId,
@@ -1717,15 +1740,24 @@ export const updateRowParamValues = async (
     Object.entries(aliasEntry?.paramAliases ?? {}).map(([name, alias]) => [alias, name])
   );
 
-  const existingRow = await dataModel
-    .findOne({ [uniqueKeyParam.name]: rowKey })
-    .select(Object.fromEntries([...new Set([
-      countryParamName ?? CUSTOMER_COUNTRY_PARAM,
-      clientTypeParamName ?? CUSTOMER_TYPE_PARAM,
-      ...(displayNameField ? [displayNameField] : []),
-    ])].map(name => [name, 1])))
-    .lean()
-    .exec();
+  const rowProjection = Object.fromEntries([...new Set([
+    countryParamName ?? CUSTOMER_COUNTRY_PARAM,
+    clientTypeParamName ?? CUSTOMER_TYPE_PARAM,
+    ...(displayNameField ? [displayNameField] : []),
+    'ItemId', 'ItemName',
+  ])].map(name => [name, 1]));
+  const existingRow = itemStages.length
+    ? (await executeItemReferenceAggregate<Record<string, unknown>>(dataModel, [
+        { $match: { $and: [{ [uniqueKeyParam.name]: rowKey }, itemFilter] } },
+        ...itemStages,
+        { $project: rowProjection },
+        { $limit: 1 },
+      ], lang))[0]
+    : await dataModel.findOne({ $and: [{ [uniqueKeyParam.name]: rowKey }, itemFilter] })
+        .select(rowProjection).lean().exec() as Record<string, unknown> | null;
+  if (Object.keys(itemFilter).length || itemStages.length) {
+    assertOrThrow(existingRow, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+  }
   const canonicalValues = new Map<string, unknown>();
   for (const [inputParamName, rawValue] of Object.entries(values)) {
     const canonicalName = paramsByName.has(inputParamName)
@@ -1870,7 +1902,14 @@ export const updateRowParamValues = async (
     async session => {
       const previous = await dataModel
         .findOneAndUpdate(
-          { [uniqueKeyParam.name]: rowKey },
+          { $and: [
+            { [uniqueKeyParam.name]: rowKey }, itemFilter,
+            ...(itemStages.length && existingRow ? [{
+              _id: existingRow._id,
+              ItemId: Object.prototype.hasOwnProperty.call(existingRow, 'ItemId') ? existingRow.ItemId : { $exists: false },
+              ItemName: Object.prototype.hasOwnProperty.call(existingRow, 'ItemName') ? existingRow.ItemName : { $exists: false },
+            }] : []),
+          ] },
           { $set: setOps },
           { session, strict: false, returnDocument: 'before' }
         )
@@ -1915,13 +1954,12 @@ export const updateRowParamValues = async (
     databaseId: externalDbId,
     tableName,
   });
-  const refreshedRow = await dataModel
-    .aggregate<Record<string, unknown>>([
+  const refreshedRow = await executeItemReferenceAggregate<Record<string, unknown>>(dataModel, [
       ...(calculatedStage ? [calculatedStage] : []),
-      { $match: { [uniqueKeyParam.name]: rowKey } },
+      { $match: { $and: [{ [uniqueKeyParam.name]: rowKey }, itemFilter] } },
+      ...itemStages,
       { $limit: 1 },
-    ])
-    .exec();
+    ], lang);
   const updatedRow = refreshedRow[0];
   for (const name of result.updated) {
     if (updatedRow && name in updatedRow) result.values[name] = updatedRow[name];

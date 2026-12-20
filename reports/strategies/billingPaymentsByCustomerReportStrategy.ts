@@ -10,6 +10,7 @@ import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../reportTableUtils.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
+import { getCompanyCurrencyForSource } from '../currency.js';
 import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
@@ -57,6 +58,7 @@ interface CustomerAmountRow {
   _homeCurrency: ReportHomeCurrencyValues;
   customerId: string | null;
   customer: string;
+  unidentifiedDocumentId?: unknown;
 }
 
 interface CustomerBucket {
@@ -94,16 +96,41 @@ function findConfiguredField(table: ITable, candidates: string[]): string | unde
   return table.params?.find(param => candidates.includes(param.name))?.name;
 }
 
+function unidentifiedDocumentId(customerId: unknown) {
+  return {
+    $cond: [
+      { $eq: [{ $trim: { input: { $convert: { input: customerId, to: 'string', onError: '', onNull: '' } } } }, ''] },
+      '$_id',
+      null,
+    ],
+  };
+}
+
 function addCustomerRow(
   buckets: Map<string, CustomerBucket>,
   row: CustomerAmountRow,
   kind: 'billingRows' | 'paymentRows',
-  customerConsolidation: CustomerConsolidationMap
+  customerConsolidation: CustomerConsolidationMap,
+  consolidate: boolean,
+  strictIdentity: boolean,
+  tableName: string
 ) {
-  const customer =
-    resolveCustomerConsolidation(customerConsolidation, row.customerId, row.customer) ??
-    row.customer;
-  const key = normalizeCustomerLookup(customer) ?? '';
+  const customerId = normalizeCustomerLookup(row.customerId);
+  const group = consolidate
+    ? resolveCustomerConsolidation(
+        customerConsolidation,
+        row.customerId,
+        strictIdentity && customerId ? undefined : row.customer
+      )
+    : null;
+  const customer = group ?? row.customer;
+  const key = strictIdentity && group
+    ? `group:${normalizeCustomerLookup(group)}`
+    : (strictIdentity || !consolidate) && customerId
+      ? `id:${customerId}`
+      : !consolidate && row.unidentifiedDocumentId != null
+        ? `document:${tableName}:${String(row.unidentifiedDocumentId)}`
+        : `name:${normalizeCustomerLookup(customer) ?? ''}`;
   const bucket = buckets.get(key) ?? {
     customer,
     billingRows: [],
@@ -152,7 +179,8 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       [...new Set(billingOperands.map(operand => operand.tableName))],
       filters,
       quickBooksDesktopBillingSourceFields,
-      context.lang
+      context.lang,
+      context.companySettings
     );
   },
 
@@ -192,6 +220,13 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       context.tenantConnection
     );
     const noCustomer = t.REPORT_NO_CUSTOMER;
+    const companyCurrency = getCompanyCurrencyForSource(
+      context.companySettings,
+      String(context.externalDb._id)
+    );
+    const baseCurrency = companyCurrency?.settings.baseCurrency ?? 'CRC';
+    const consolidate = context.companySettings?.consolidatedCustomer !== false;
+    const strictIdentity = context.companySettings?.consolidatedCustomer === true;
 
     const queryBillingDocument = async (
       tableName: string,
@@ -212,13 +247,20 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
           ...buildQuickBooksHomeCurrencyFields(
             tableName,
             { totalBilling: compiledAmount },
-            context.lang
+            context.lang,
+            undefined,
+            {},
+            companyCurrency
           ).map(fields => ({ $addFields: fields })),
+          ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
           {
             $group: {
               _id: {
                 customerId: '$CustomerId',
                 customer: { $ifNull: ['$CustomerName', noCustomer] },
+                ...(!consolidate
+                  ? { unidentifiedDocumentId: unidentifiedDocumentId('$CustomerId') }
+                  : {}),
               },
               ...buildHomeCurrencyGroupFields(['totalBilling']),
             },
@@ -228,7 +270,8 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               _id: 0,
               customerId: { $ifNull: ['$_id.customerId', null] },
               customer: '$_id.customer',
-              _homeCurrency: buildHomeCurrencyProjection(['totalBilling']),
+              ...(!consolidate ? { unidentifiedDocumentId: '$_id.unidentifiedDocumentId' } : {}),
+              _homeCurrency: buildHomeCurrencyProjection(['totalBilling'], baseCurrency),
             },
           },
         ])
@@ -273,13 +316,19 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
             paymentTable.name,
             { paymentsReceived: paymentAmount },
             context.lang,
-            paymentCurrency
+            paymentCurrency,
+            {},
+            companyCurrency
           ).map(fields => ({ $addFields: fields })),
+          ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
           {
             $group: {
               _id: {
                 customerId: paymentCustomerId,
                 customer: paymentCustomerName,
+                ...(!consolidate
+                  ? { unidentifiedDocumentId: unidentifiedDocumentId(paymentCustomerId) }
+                  : {}),
               },
               ...buildHomeCurrencyGroupFields(['paymentsReceived']),
             },
@@ -289,7 +338,8 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               _id: 0,
               customerId: { $ifNull: ['$_id.customerId', null] },
               customer: '$_id.customer',
-              _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived']),
+              ...(!consolidate ? { unidentifiedDocumentId: '$_id.unidentifiedDocumentId' } : {}),
+              _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived'], baseCurrency),
             },
           },
         ])
@@ -325,26 +375,29 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
             },
           },
           'billingRows',
-          customerConsolidation
+          customerConsolidation,
+          consolidate,
+          strictIdentity,
+          term.tableName
         );
       }
     }
     for (const row of paymentRows) {
-      addCustomerRow(buckets, row, 'paymentRows', customerConsolidation);
+      addCustomerRow(buckets, row, 'paymentRows', customerConsolidation, consolidate, strictIdentity, paymentTable.name);
     }
 
     const data = [...buckets.values()]
       .map<BillingPaymentsByCustomerRow>(bucket => {
         const billingHome = sumReportHomeCurrencyRows(bucket.billingRows) ?? {
-          currency: 'CRC',
+          currency: baseCurrency,
           values: { totalBilling: '0' },
         };
         const paymentHome = sumReportHomeCurrencyRows(bucket.paymentRows) ?? {
-          currency: 'CRC',
+          currency: baseCurrency,
           values: { paymentsReceived: '0' },
         };
         const homeCurrency = normalizeReportHomeCurrencyValues({
-          currency: 'CRC',
+          currency: baseCurrency,
           values: {
             totalBilling: billingHome.values.totalBilling ?? null,
             paymentsReceived: paymentHome.values.paymentsReceived ?? null,
@@ -359,7 +412,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
         return {
           customer: bucket.customer,
           consolidatedCustomer: bucket.customer,
-          currency: 'CRC',
+          currency: baseCurrency,
           totalBilling,
           paymentsReceived,
           paymentRelationPercentage:

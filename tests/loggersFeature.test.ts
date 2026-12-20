@@ -37,6 +37,8 @@ const { confirmLogRestore, getLogChanges, getLogDetail, getLogPage, getLogViewed
   '../services/logQueryService.js'
 );
 const { companyAuthorizationFacade } = await import('../services/companyAuthorizationFacade.js');
+const { saveCompanyRequiredParameters } = await import('../services/companyRequiredParameterService.js');
+const companyService = await import('../services/companyService.js');
 const { getLog, previewRestore } = await import('../controllers/logController.js');
 const {
   createVirtualParam,
@@ -90,6 +92,380 @@ after(async () => {
   await (await import('../utils/multiDbManager.js')).MultiDbManager.getInstance().closeAll();
   await mongoose.disconnect();
   await replicaSet.stop();
+});
+
+test('advanced settings changes audit the authorized session actor and ignore equivalent saves and reads', async () => {
+  const express = (await import('express')).default;
+  const { once } = await import('node:events');
+  const routes = (await import('../routes/companyRoutes.js')).default;
+  const id = new Types.ObjectId();
+  const companyId = String(id);
+  const dataDbName = `tenant_advanced_audit_${id}`;
+  await Company.create({ _id: id, name: 'Advanced audit', dataDbName });
+  const source = await ExternalDb.create({
+    name: 'Private source', companyId: id, endpointUrl: 'https://secret.example.test', tables: [],
+  });
+  const adminId = String(actor._id);
+  const readerId = String(target._id);
+  await AuthorizationAssignment.create([
+    { userId: adminId, companyId, roleKey: 'admin' },
+    { userId: readerId, companyId, roleKey: 'employee' },
+  ]);
+  const { models } = await getCompanyLogModels(companyId);
+  let actorId = adminId;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.authSession = {
+      user: { id: actorId, email: 'test@example.invalid', name: 'Test', companyIds: [], provider: 'local' },
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      provider: 'local',
+    };
+    next();
+  });
+  app.use('/companies', routes);
+  app.use((error: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error.status ?? 500).json({ error: 'request failed' });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = `http://127.0.0.1:${address.port}/companies/${companyId}/advanced-settings`;
+    const body = {
+      dataSource: 'quickbooks_desktop', multiCurrency: true, currencies: ['CRC', 'USD'],
+      baseCurrency: 'CRC', currencyLinks: [], consolidatedCustomer: true,
+      enabledItemTypes: ['service', 'inventory'],
+      confirmMismatches: true,
+      revision: 0,
+    };
+    const put = (value: object) => fetch(url, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value),
+    });
+    assert.equal((await fetch(url)).status, 200);
+    actorId = readerId;
+    assert.equal((await put(body)).status, 403);
+    assert.equal(await models.LogEvent.countDocuments({}), 0);
+    actorId = adminId;
+    assert.equal((await put(body)).status, 200);
+    await waitForLogEventCount({ actionCode: 'company_advanced_settings.updated' }, 1, models.LogEvent);
+    const event = await models.LogEvent.findOne({ actionCode: 'company_advanced_settings.updated' }).lean();
+    assert.equal(String(event?.companyId), companyId);
+    assert.equal(event?.actor.id, adminId);
+    assert.equal(event?.category, 'companies');
+    assert.ok(event?.fields.includes('enabledItemTypes'));
+    assert.equal(event?.fields.includes('sourceHomeCurrencies'), false);
+    assert.equal(event?.fields.includes('multiCurrency'), false);
+    assert.deepEqual(event?.changes.find(change => change.field === 'enabledItemTypes')?.after, [
+      'service', 'inventory',
+    ]);
+    assert.equal(event?.changes.find(change => change.field === 'consolidatedCustomer')?.after, true);
+    const serialized = JSON.stringify(event);
+    for (const secret of ['confirmMismatches', 'secret.example.test', 'Private source', String(source._id)]) {
+      assert.equal(serialized.includes(secret), false);
+    }
+    assert.equal((await put({
+      ...body, revision: 1, currencies: ['USD', 'CRC'], enabledItemTypes: ['inventory', 'service'],
+    })).status, 200);
+    assert.equal((await fetch(url)).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(await models.LogEvent.countDocuments({ actionCode: 'company_advanced_settings.updated' }), 1);
+    assert.equal(await tenantModels.LogEvent.countDocuments({ companyId }), 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('advanced settings stay committed when the post-commit audit write fails', async context => {
+  const { saveCompanyAdvancedSettings, getEffectiveCompanyAdvancedSettings } = await import(
+    '../services/companyAdvancedSettingsService.js'
+  );
+  const record = await Company.create({ name: 'Advanced audit failure' });
+  const companyId = String(record._id);
+  const { models } = await getCompanyLogModels(companyId);
+  const insert = context.mock.method(models.LogEvent.collection, 'insertOne', async () => {
+    throw new Error('forced audit failure');
+  });
+  try {
+    const body = {
+      dataSource: 'quickbooks_desktop' as const, multiCurrency: true,
+      currencies: ['CRC', 'USD'] as ('CRC' | 'USD')[], baseCurrency: 'CRC' as const,
+      currencyLinks: [], consolidatedCustomer: true, enabledItemTypes: ['service' as const],
+    };
+    await saveCompanyAdvancedSettings(companyId, { ...body, revision: 0 }, undefined, String(actor._id));
+    for (let attempt = 0; insert.mock.callCount() < 1 && attempt < 100; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(insert.mock.callCount(), 1);
+    assert.deepEqual((await getEffectiveCompanyAdvancedSettings(companyId)).settings, body);
+  } finally {
+    insert.mock.restore();
+  }
+});
+
+test('invalid legacy settings cannot leak secrets or prevent a valid save', async () => {
+  const { saveCompanyAdvancedSettings } = await import('../services/companyAdvancedSettingsService.js');
+  const Settings = (await import('../models/companyAdvancedSettingsModel.js')).default;
+  const record = await Company.create({ name: 'Invalid legacy settings' });
+  const companyId = String(record._id);
+  const { models } = await getCompanyLogModels(companyId);
+  await Settings.create({ companyId, settings: {
+    dataSource: 'quickbooks_desktop', multiCurrency: true, currencies: ['CRC', 'USD'],
+    baseCurrency: 'CRC', currencyLinks: [null], consolidatedCustomer: true,
+    enabledItemTypes: ['private-secret'],
+  } });
+  await saveCompanyAdvancedSettings(companyId, {
+    dataSource: 'quickbooks_desktop', multiCurrency: true, currencies: ['CRC', 'USD'],
+    baseCurrency: 'CRC', currencyLinks: [], consolidatedCustomer: true, enabledItemTypes: ['service'], revision: 0,
+  }, undefined, String(actor._id));
+  await waitForLogEventCount({ actionCode: 'company_advanced_settings.updated' }, 1, models.LogEvent);
+  const event = await models.LogEvent.findOne({ actionCode: 'company_advanced_settings.updated' }).lean();
+  assert.deepEqual(new Set(event?.fields), new Set(['currencyLinks', 'enabledItemTypes']));
+  assert.equal(JSON.stringify(event).includes('private-secret'), false);
+});
+
+test('retried advanced settings transactions write one committed audit event', async context => {
+  const { saveCompanyAdvancedSettings } = await import('../services/companyAdvancedSettingsService.js');
+  const record = await Company.create({ name: 'Advanced audit retry' });
+  const companyId = String(record._id);
+  const { models } = await getCompanyLogModels(companyId);
+  const updateOne = Company.collection.updateOne.bind(Company.collection);
+  let injected = false;
+  const update = context.mock.method(Company.collection, 'updateOne', async (...args: Parameters<typeof updateOne>) => {
+    const result = await updateOne(...args);
+    if (!injected) {
+      injected = true;
+      throw new mongoose.mongo.MongoServerError({
+        message: 'forced transient transaction failure',
+        code: 112,
+        errorLabels: ['TransientTransactionError'],
+      });
+    }
+    return result;
+  });
+  try {
+    await saveCompanyAdvancedSettings(companyId, {
+      dataSource: 'quickbooks_desktop', multiCurrency: true, currencies: ['CRC', 'USD'],
+      baseCurrency: 'CRC', currencyLinks: [], consolidatedCustomer: false, enabledItemTypes: ['service'], revision: 0,
+    }, undefined, String(actor._id));
+    assert.ok(update.mock.callCount() >= 3);
+    await waitForLogEventCount({ actionCode: 'company_advanced_settings.updated' }, 1, models.LogEvent);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(await models.LogEvent.countDocuments({ actionCode: 'company_advanced_settings.updated' }), 1);
+  } finally {
+    update.mock.restore();
+  }
+});
+
+test('required parameter changes are audited with their previous and new selections', async () => {
+  const companyId = String(company._id);
+  const actorId = String(actor._id);
+  await saveCompanyRequiredParameters(actorId, companyId, 'Customer', ['alias']);
+  await waitForLogEventCount({ actionCode: 'company_required_parameters.updated' }, 1);
+  const event = await tenantModels.LogEvent.findOne({
+    actionCode: 'company_required_parameters.updated',
+  }).lean().exec();
+  assert.equal(String(event?.companyId), companyId);
+  assert.equal(event?.actor.id, actorId);
+  assert.deepEqual(event?.changes[0]?.before, []);
+  assert.deepEqual(event?.changes[0]?.after, ['alias']);
+  await saveCompanyRequiredParameters(actorId, companyId, 'Customer', ['alias']);
+  await saveCompanyRequiredParameters(actorId, companyId, 'Customer', ['personalId']);
+  await waitForLogEventCount({ actionCode: 'company_required_parameters.updated' }, 2);
+  const events = await tenantModels.LogEvent.find({ actionCode: 'company_required_parameters.updated' })
+    .sort({ occurredAt: 1 }).lean().exec();
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[1].changes[0].before, ['alias']);
+  assert.deepEqual(events[1].changes[0].after, ['personalId']);
+});
+
+test('required parameter audit does not expose unrecognized legacy values', async () => {
+  const legacyCompany = await Company.create({ name: 'Legacy parameter company' });
+  const companyId = String(legacyCompany._id);
+  const { models } = await getCompanyLogModels(companyId);
+  const CompanyRequiredParameter = (await import('../models/companyRequiredParameterModel.js')).default;
+  await CompanyRequiredParameter.create({
+    companyId,
+    provider: 'quickbooks_desktop',
+    tableName: 'Customer',
+    parameterNames: ['alias', 'private-legacy-secret'],
+    updatedAt: new Date(),
+    updatedBy: actor._id,
+  });
+  await saveCompanyRequiredParameters(String(actor._id), companyId, 'Customer', ['alias']);
+  await waitForLogEventCount({ actionCode: 'company_required_parameters.updated' }, 1, models.LogEvent);
+  const event = await models.LogEvent.findOne({ actionCode: 'company_required_parameters.updated' }).lean();
+  assert.deepEqual(event?.changes[0].before, ['alias', null]);
+  assert.equal(JSON.stringify(event).includes('private-legacy-secret'), false);
+});
+
+test('concurrent parameter saves audit the actual atomic predecessor in the configured tenant', async () => {
+  const id = new Types.ObjectId();
+  const dbName = `tenant_audit_${id}`;
+  await Company.create({ _id: id, name: 'Concurrent audit company', dataDbName: dbName });
+  const companyId = String(id);
+  const { models } = await getCompanyLogModels(companyId);
+  const actorId = String(actor._id);
+  await saveCompanyRequiredParameters(actorId, companyId, 'Customer', ['alias']);
+  await waitForLogEventCount({ actionCode: 'company_required_parameters.updated' }, 1, models.LogEvent);
+  await Promise.all([
+    saveCompanyRequiredParameters(actorId, companyId, 'Customer', ['personalId']),
+    saveCompanyRequiredParameters(actorId, companyId, 'Customer', []),
+  ]);
+  await waitForLogEventCount({ actionCode: 'company_required_parameters.updated' }, 3, models.LogEvent);
+  const events = await models.LogEvent.find({ actionCode: 'company_required_parameters.updated' }).lean();
+  const pairs = events.map(event => JSON.stringify([event.changes[0].before, event.changes[0].after]));
+  assert.ok(pairs.includes(JSON.stringify([[], ['alias']])));
+  assert.ok(
+    (pairs.includes(JSON.stringify([['alias'], ['personalId']])) &&
+      pairs.includes(JSON.stringify([['personalId'], []]))) ||
+    (pairs.includes(JSON.stringify([['alias'], []])) &&
+      pairs.includes(JSON.stringify([[], ['personalId']])))
+  );
+  assert.equal(await tenantModels.LogEvent.countDocuments({ companyId }), 0);
+});
+
+test('profile audit covers all changed fields without personal data and suppresses no-ops', async () => {
+  const actorId = String(actor._id);
+  const initial = {
+    name: 'Profile company',
+    business: {
+      name: 'Profile business', companyType: 'fisica' as const, phone: '11111111',
+      idNumber: '111111111', economicActivity: 'Retail',
+      geo: { provinceId: 1, cantonId: 1, districtId: 1 },
+    },
+  };
+  const changed = {
+    name: 'Changed company',
+    business: {
+      ...initial.business, name: 'Changed business', companyType: 'juridica' as const,
+      phone: '22222222', idNumber: '222222222', economicActivity: 'Trade',
+      geo: { provinceId: 2, cantonId: 2, districtId: 2 },
+    },
+  };
+  const profileCompany = await Company.create({ name: initial.name, businesses: [{
+    ...initial.business, companyType: 0,
+  }] });
+  const companyId = String(profileCompany._id);
+  const { models } = await getCompanyLogModels(companyId);
+  await companyService.updateCompanyProfile(companyId, changed, actorId);
+  await waitForLogEventCount({ actionCode: 'company.updated' }, 1, models.LogEvent);
+  const event = await models.LogEvent.findOne({ actionCode: 'company.updated' }).lean().exec();
+  assert.equal(event?.actor.id, actorId);
+  assert.deepEqual(new Set(event?.changes.map(change => change.id)), new Set([
+    'name', 'business.name', 'companyType', 'phone', 'idNumber', 'economicActivity', 'geo',
+  ]));
+  const serialized = JSON.stringify(event);
+  for (const value of ['11111111', '22222222', '111111111', '222222222', 'Changed business']) {
+    assert.equal(serialized.includes(value), false);
+  }
+  assert.ok(event);
+  const hidden = await getLogDetail({
+    companyId, id: event.eventId, canReadChanges: true, canReadTraces: false, canRestore: false,
+  });
+  assert.equal(JSON.stringify(hidden).includes('Changed business'), false);
+  const visible = await getLogDetail({
+    companyId, id: event.eventId, canReadChanges: true, canReadTraces: false,
+    canRestore: false, canReadResourceNames: true,
+  });
+  assert.equal(visible.changes?.find(change => change.label === 'businessName')?.after, 'Changed business');
+  await companyService.updateCompanyProfile(companyId, changed, actorId);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(await models.LogEvent.countDocuments({ actionCode: 'company.updated' }), 1);
+});
+
+test('associated business creation and removal audit only successful changes', async () => {
+  const actorId = String(actor._id);
+  const businessCompany = await Company.create({ name: 'Business audit company' });
+  const companyId = String(businessCompany._id);
+  const { models } = await getCompanyLogModels(companyId);
+  const updated = await companyService.createBusinessInCompany(companyId, 'Private business', actorId);
+  const businessId = String(updated.businesses[0]._id);
+  await waitForLogEventCount({ actionCode: 'company_business.created' }, 1, models.LogEvent);
+  await companyService.removeBusinessFromCompany(companyId, businessId, actorId);
+  await waitForLogEventCount({ actionCode: 'company_business.deleted' }, 1, models.LogEvent);
+  await assert.rejects(companyService.removeBusinessFromCompany(companyId, businessId, actorId));
+  const events = await models.LogEvent.find({}).lean().exec();
+  assert.equal(events.length, 2);
+  assert.ok(events.every(event => event.actor.id === actorId && event.entity?.id === businessId));
+  assert.equal(JSON.stringify(events).includes('Private business'), false);
+});
+
+test('company profile log never persists raw personal fields even when supplied by a producer', async () => {
+  const eventId = 'unsafe-company-profile-fields';
+  await recordCompanyLog({
+    eventId,
+    companyId: String(company._id),
+    category: 'companies',
+    actionCode: 'company.updated',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'company_profile', id: String(company._id) },
+    changes: [
+      { id: 'phone', field: 'phone', before: '11111111', after: '22222222' },
+      { id: 'idNumber', field: 'idNumber', before: '111111111', after: '222222222' },
+      { id: 'geo', field: 'geo', before: { districtId: 99 }, after: { districtId: 98 } },
+      { id: 'economicActivity', field: 'economicActivity', before: 'old secret', after: 'new secret' },
+    ],
+  });
+  const event = await tenantModels.LogEvent.findOne({ eventId }).lean().exec();
+  assert.deepEqual(event?.changes.map(change => ({ field: change.field, after: change.after })), [
+    { field: 'phone', after: true },
+    { field: 'idNumber', after: true },
+    { field: 'geo', after: true },
+    { field: 'economicActivity', after: true },
+  ]);
+  assert.equal(JSON.stringify(event).includes('11111111'), false);
+  assert.equal(JSON.stringify(event).includes('districtId'), false);
+  assert.equal(JSON.stringify(event).includes('secret'), false);
+});
+
+test('parameter audit failure does not undo the committed parameter selection', async context => {
+  const auditCompany = await Company.create({ name: 'Audit failure company' });
+  const companyId = String(auditCompany._id);
+  const { models } = await getCompanyLogModels(companyId);
+  const insert = context.mock.method(models.LogEvent.collection, 'insertOne', async () => {
+    throw new Error('forced event write failure');
+  });
+  try {
+    const saved = await saveCompanyRequiredParameters(String(actor._id), companyId, 'Customer', ['alias']);
+    assert.deepEqual(saved.parameterNames, ['alias']);
+    for (let attempt = 0; insert.mock.callCount() === 0 && attempt < 100; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(insert.mock.callCount(), 1);
+    const configs = await (await import('../services/companyRequiredParameterService.js'))
+      .getCompanyRequiredParameterConfigs(companyId);
+    assert.deepEqual(configs[0].parameterNames, ['alias']);
+  } finally {
+    insert.mock.restore();
+  }
+});
+
+test('business audit failure does not undo an added or removed business', async context => {
+  const auditCompany = await Company.create({ name: 'Business audit failure company' });
+  const companyId = String(auditCompany._id);
+  const { models } = await getCompanyLogModels(companyId);
+  const insert = context.mock.method(models.LogEvent.collection, 'insertOne', async () => {
+    throw new Error('forced event write failure');
+  });
+  try {
+    const updated = await companyService.createBusinessInCompany(companyId, 'Test', String(actor._id));
+    const businessId = String(updated.businesses[0]._id);
+    for (let attempt = 0; insert.mock.callCount() < 1 && attempt < 100; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(await Company.exists({ _id: companyId, 'businesses._id': businessId }));
+    await companyService.removeBusinessFromCompany(companyId, businessId, String(actor._id));
+    for (let attempt = 0; insert.mock.callCount() < 2 && attempt < 100; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(insert.mock.callCount(), 2);
+    assert.equal(await Company.exists({ _id: companyId, 'businesses._id': businessId }), null);
+  } finally {
+    insert.mock.restore();
+  }
 });
 
 test('company log writes sanitize fields and the list/detail projections respect resource-name permission', async () => {

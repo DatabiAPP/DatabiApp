@@ -8,6 +8,7 @@ import {
   billingSourceFields,
   billingReportKeys,
   reportColumnKeys,
+  sumReportHomeCurrencyRows,
 } from '@ikxvxn/databi-sharedtypes';
 import { getServerTexts } from '../../i18n/index.js';
 import { getTableOrThrow } from '../reportTableUtils.js';
@@ -17,6 +18,7 @@ import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
   loadReportLogicalRules,
+  normalizeCustomerLookup,
   queryReportAvailableYears,
   resolveCustomerConsolidation,
 } from '../reportModelUtils.js';
@@ -31,10 +33,14 @@ import {
   buildHomeCurrencyProjection,
   normalizeReportHomeCurrencyValues,
 } from '../homeCurrency.js';
+import { getCompanyCurrencyForSource } from '../currency.js';
 /** Agrupa facturas de la fuente seleccionada por cliente y moneda. Expande reglas configuradas
  * y suma SalesTaxTotal real en vez de recalcular un porcentaje; MongoDB hace el calculo. */
 type InvoiceReportFilters = ReportFilters & Record<string, unknown>;
-type CurrencyInvoiceReportRow = InvoiceReportRow & {
+type CurrencyInvoiceReportRow = Omit<InvoiceReportRow, 'subtotal' | 'iva' | 'total'> & {
+  subtotal: number | null;
+  iva: number | null;
+  total: number | null;
   customerId: string | null;
   currency: string;
   consolidatedCustomer: string | null;
@@ -74,7 +80,8 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       [invoice.tableName],
       filters,
       quickBooksDesktopBillingSourceFields,
-      context.lang
+      context.lang,
+      context.companySettings
     );
   },
 
@@ -103,6 +110,10 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
     const subtotalExpression = compileField(billingSourceFields.subtotal);
     const taxExpression = compileField(billingSourceFields.tax);
     const totalExpression = compileField(invoice.amountField);
+    const companyCurrency = getCompanyCurrencyForSource(
+      context.companySettings,
+      String(context.externalDb._id)
+    );
     const customerConsolidation = await loadCustomerConsolidationMap(
       context.externalDb,
       context.tenantConnection
@@ -114,8 +125,12 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
         ...buildQuickBooksHomeCurrencyFields(
           'Invoice',
           { subtotal: subtotalExpression, iva: taxExpression, total: totalExpression },
-          context.lang
+          context.lang,
+          undefined,
+          {},
+          companyCurrency
         ).map(fields => ({ $addFields: fields })),
+        ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
         {
           $group: {
             _id: {
@@ -146,26 +161,57 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
             },
             iva: { $convert: { input: '$iva', to: 'double', onError: null, onNull: null } },
             total: { $convert: { input: '$total', to: 'double', onError: null, onNull: null } },
-            _homeCurrency: buildHomeCurrencyProjection(['subtotal', 'iva', 'total']),
+            _homeCurrency: buildHomeCurrencyProjection(
+              ['subtotal', 'iva', 'total'],
+              companyCurrency?.settings.baseCurrency
+            ),
           },
         },
         { $sort: { customerName: 1 } },
       ])
       .exec();
 
-    return {
-      report: this.definition.key,
-      filters,
-      data: data.map(row => ({
-        ...row,
-        consolidatedCustomer: resolveCustomerConsolidation(
-          customerConsolidation,
-          row.customerId,
-          row.customerName
-        ),
-        _homeCurrency: normalizeReportHomeCurrencyValues(row._homeCurrency),
-      })),
-    };
+    const rows = data.map(row => ({
+      ...row,
+      consolidatedCustomer: context.companySettings?.consolidatedCustomer === false
+        ? null
+        : resolveCustomerConsolidation(
+            customerConsolidation,
+            row.customerId,
+            // Un ID distinto no debe heredar la agrupación de otro cliente con el mismo nombre.
+            context.companySettings?.consolidatedCustomer === true && normalizeCustomerLookup(row.customerId)
+              ? undefined
+              : row.customerName
+          ),
+      _homeCurrency: normalizeReportHomeCurrencyValues(row._homeCurrency),
+    }));
+    if (context.companySettings?.consolidatedCustomer !== true) {
+      return { report: this.definition.key, filters, data: rows };
+    }
+
+    const consolidated = new Map<string, CurrencyInvoiceReportRow>();
+    const result: CurrencyInvoiceReportRow[] = [];
+    for (const row of rows) {
+      if (!row.consolidatedCustomer) {
+        result.push(row);
+        continue;
+      }
+      const key = JSON.stringify([row.consolidatedCustomer, row.currency]);
+      const existing = consolidated.get(key);
+      if (!existing) {
+        const group = { ...row, customerId: null, customerName: row.consolidatedCustomer };
+        consolidated.set(key, group);
+        result.push(group);
+        continue;
+      }
+      existing.subtotal = existing.subtotal === null || row.subtotal === null
+        ? null : existing.subtotal + row.subtotal;
+      existing.iva = existing.iva === null || row.iva === null ? null : existing.iva + row.iva;
+      existing.total = existing.total === null || row.total === null ? null : existing.total + row.total;
+      existing._homeCurrency = sumReportHomeCurrencyRows([existing, row])!;
+    }
+    result.sort((a, b) => a.customerName.localeCompare(b.customerName));
+    return { report: this.definition.key, filters, data: result };
   },
 };
 

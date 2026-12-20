@@ -19,10 +19,16 @@ import { isResourceNameLabel, redactTraceLine } from '../utils/logSafety.js';
 import { encryptLogName } from '../utils/encryptationUtils.js';
 
 const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
-  company_profile: new Set(['name', 'economicActivity']),
+  company_profile: new Set(['name', 'companyType', 'phone', 'idNumber', 'economicActivity', 'geo']),
+  company_business: new Set(['business']),
+  company_required_parameters: new Set(['parameterNames']),
+  company_advanced_settings: new Set([
+    'dataSource', 'multiCurrency', 'currencies', 'baseCurrency', 'currencyLinks',
+    'consolidatedCustomer', 'enabledItemTypes', 'sourceHomeCurrencies',
+  ]),
   sync_run: new Set(['status']),
   data_source_table: new Set(['configuration']),
-  data_source: new Set(['name', 'status', 'syncMode', 'automaticSyncMode']),
+  data_source: new Set(['name', 'status', 'syncMode', 'automaticSyncMode', 'homeCurrency']),
   virtual_parameter_value: new Set(['value']),
   virtual_parameter: new Set([
     'name',
@@ -69,6 +75,9 @@ const ENTITY_TYPE_BY_ACTION_PREFIX = [
   ['virtual_parameter.', 'virtual_parameter'],
   ['data_source.', 'data_source'],
   ['company_membership.', 'company_membership'],
+  ['company_business.', 'company_business'],
+  ['company_required_parameters.', 'company_required_parameters'],
+  ['company_advanced_settings.', 'company_advanced_settings'],
   ['managed_user.', 'managed_user'],
   ['company.', 'company_profile'],
   ['authorization.policy.', 'authorization_policy'],
@@ -214,7 +223,14 @@ function sanitizeCompanyLogInput(input: CompanyLogInput): SanitizedCompanyLogInp
       (change.entity?.type ? ALLOWED_FIELDS[change.entity.type] : allowedFields)?.has(change.field)
     )
     .filter(hasLogChange)
-    .map(change => ({
+    .map(change => ((change.entity?.type ?? entity.type) === 'company_profile' &&
+      ['phone', 'idNumber', 'geo', 'economicActivity'].includes(change.field)) ||
+      ((change.entity?.type ?? entity.type) === 'company_advanced_settings' &&
+      change.field === 'sourceHomeCurrencies') ? {
+        id: change.field,
+        field: change.field,
+        after: true,
+      } : ({
       id: change.id.slice(0, 160),
       ...(change.groupId ? { groupId: safeEncryptedName(change.groupId, 500) } : {}),
       ...(change.entity?.type

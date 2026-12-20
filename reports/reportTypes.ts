@@ -1,5 +1,6 @@
 import type { LogicalRuleCompileContext } from '../utils/logicalRuleCompiler.js';
 import type mongoose from 'mongoose';
+import type { CompanyAdvancedSettings } from '../services/companyAdvancedSettingsService.js';
 import type {
   IExternalDb,
   ReportDefinition as ServerReportDefinition,
@@ -24,6 +25,7 @@ export interface ReportContext {
   externalDb: IExternalDb;
   externalDbs: IExternalDb[];
   tenantConnection: mongoose.Connection;
+  companySettings?: CompanyAdvancedSettings;
   lang?: string;
 }
 
@@ -88,5 +90,11 @@ export interface HomeCurrencyAmountValuation {
 export type HomeCurrencyAmountValuator = (
   tableName: string,
   amountExpression: unknown,
-  currencyExpression: unknown
+  currencyExpression: unknown,
+  nativeAmountField?: string,
+  context?: {
+    baseCurrency: 'CRC' | 'USD' | 'EUR';
+    sourceHomeCurrency?: 'CRC' | 'USD' | 'EUR';
+    currencyWasLinked?: unknown;
+  }
 ) => HomeCurrencyAmountValuation;

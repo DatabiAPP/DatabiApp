@@ -4,6 +4,10 @@
 
 ## Evidence and acceptance criteria
 
+### Injerencia pendiente: configuración avanzada
+
+- [ ] Verificar agrupación por cliente, población y significado monetario de cada tipo, incluidos criterios vigentes que hoy exigen CRC. Resolver incompatibilidades sin eliminar criterios; ejecutar esta validación y la [matriz transversal](../2026-12-17-Configuracion-avanzada-empresa/validacion.md). No ejecutado.
+
 ### Sales consolidated total regression, 2026-12-07
 
 - [x] Reproduced before the fix: the Sales MongoDB test returned native rows with `_homeCurrency` undefined, so the independent CRC summary could not be built.

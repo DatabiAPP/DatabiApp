@@ -46,11 +46,26 @@ async function backfillExternalDbCompanyId() {
     if (!c.externalDbs?.length) continue;
 
     for (const extId of c.externalDbs) {
-      const result = await ExternalDb.updateOne(
-        { _id: extId, $or: [{ companyId: { $exists: false } }, { companyId: null }] },
-        { companyId: c._id }
-      );
-      if (result.modifiedCount > 0) {
+      const session = await mongoose.startSession();
+      let updated = false;
+      try {
+        updated = await session.withTransaction(async () => {
+          const result = await ExternalDb.updateOne(
+            { _id: extId, $or: [{ companyId: { $exists: false } }, { companyId: null }] },
+            { companyId: c._id },
+            { session }
+          );
+          if (!result.modifiedCount) return false;
+          const company = await Company.collection.updateOne(
+            { _id: c._id }, { $inc: { advancedSettingsRevision: 1 } }, { session }
+          );
+          if (!company.matchedCount) throw new Error('La empresa ya no existe');
+          return true;
+        });
+      } finally {
+        await session.endSession();
+      }
+      if (updated) {
         console.log(`  ExternalDb ${extId} → companyId ${c._id} (${c.name})`);
         total++;
       }

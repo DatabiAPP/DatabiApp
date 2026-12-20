@@ -224,6 +224,30 @@ test('generateReportFile incluye resúmenes por moneda y la fila consolidada cua
   assert.ok(html.includes(`₡5${NBSP}300,00`));
 });
 
+test('la exportación identifica la moneda base real del total consolidado', async () => {
+  const file = await generateReportFile(
+    invoiceDefinition,
+    {
+      report: 'invoices',
+      filters: {},
+      data: [{ customerName: 'Ana', currency: 'EUR', subtotal: 10, iva: 0, total: 10 }],
+      summary: {
+        label: 'Total general',
+        values: {},
+        valuesByCurrency: { EUR: { subtotal: 10, iva: 0, total: 10 } },
+        homeCurrency: {
+          currency: 'EUR',
+          values: { subtotal: '10', iva: '0', total: '10' },
+        },
+      },
+    },
+    'print'
+  );
+  const html = file.body.toString('utf8');
+  assert.ok(html.includes('Total consolidado en EUR'));
+  assert.ok(!html.includes('Total consolidado en CRC'));
+});
+
 test('Imprimir respeta las secciones visibles, incluidos los años de comparación', async () => {
   const comparisonColumns = [
     { key: 'comparisonLabel', label: 'Cliente' },

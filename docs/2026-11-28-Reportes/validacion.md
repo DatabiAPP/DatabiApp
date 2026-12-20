@@ -4,6 +4,10 @@
 
 ## Evidencia y criterios de aceptación
 
+### Injerencia pendiente: configuración avanzada
+
+- [ ] Contrastar todos los reportes afectados, moneda base, exclusiones, cálculos QB frente a propios y joins por tipo de artículo; conservar criterios existentes mientras se resuelven sus conflictos. Ejecutar además la [validación cruzada](../2026-12-17-Configuracion-avanzada-empresa/validacion.md); no ejecutado.
+
 ### Redistribución documental
 
 - [x] Revisión estática de la matriz de responsabilidades en [requerimientos](requerimientos.md) y contraste con los specs de tipos, moneda, plantillas y cliente. Los enlaces locales del paquete siguen resolviendo.

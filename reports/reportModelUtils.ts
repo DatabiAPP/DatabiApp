@@ -1,17 +1,21 @@
-import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
+import type { CompanyAdvancedSettings, IExternalDb } from '@ikxvxn/databi-sharedtypes';
 import type mongoose from 'mongoose';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
 import { getCalculatedLogicalRules } from '../utils/logicalRuleMetadata.js';
 import { getComparisonPeriod } from './reportComparison.js';
 import { parseReportDate } from './dateUtils.js';
-import { buildCurrencyNormalizationExpression } from './currency.js';
+import {
+  buildCompanyCurrencyExpressions,
+  buildCurrencyNormalizationExpression,
+  getCompanyCurrencyForSource,
+} from './currency.js';
 import type { BillingSourceFields } from './reportTypes.js';
 
 export const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
 
 export interface CustomerConsolidationMap {
-  byId: Map<string, string>;
+  byId: Map<string, string | null>;
   byName: Map<string, string>;
 }
 
@@ -43,24 +47,35 @@ export async function loadCustomerConsolidationMap(
     )
     .toArray();
   const result: CustomerConsolidationMap = { byId: new Map(), byName: new Map() };
+  const names = new Map<string, { identity: string; group: string | null } | null>();
 
   for (const row of rows) {
     const consolidatedCustomer =
       typeof row[CONSOLIDATED_CUSTOMER_PARAM] === 'string'
         ? row[CONSOLIDATED_CUSTOMER_PARAM].trim()
         : '';
-    if (!consolidatedCustomer) continue;
-
     const customerId = normalizeCustomerLookup(row.Id);
     const customerName = normalizeCustomerLookup(row.FullName);
     if (customerId && !result.byId.has(customerId)) {
-      result.byId.set(customerId, consolidatedCustomer);
+      result.byId.set(customerId, consolidatedCustomer || null);
     }
-    if (customerName && !result.byName.has(customerName)) {
-      result.byName.set(customerName, consolidatedCustomer);
+    if (customerName) {
+      const identity = customerId ? `id:${customerId}` : `document:${String(row._id)}`;
+      const group = consolidatedCustomer || null;
+      if (!names.has(customerName)) {
+        names.set(customerName, { identity, group });
+      } else {
+        const previous = names.get(customerName);
+        if (previous && (previous.identity !== identity || previous.group !== group)) {
+          names.set(customerName, null);
+        }
+      }
     }
   }
 
+  for (const [name, candidate] of names) {
+    if (candidate?.group) result.byName.set(name, candidate.group);
+  }
   return result;
 }
 
@@ -71,8 +86,7 @@ export function resolveCustomerConsolidation(
 ): string | null {
   const byId = normalizeCustomerLookup(customerId);
   if (byId) {
-    const consolidatedById = customerMap.byId.get(byId);
-    if (consolidatedById) return consolidatedById;
+    return customerMap.byId.get(byId) ?? null;
   }
 
   const byName = normalizeCustomerLookup(customerName);
@@ -87,7 +101,8 @@ export async function queryReportAvailableYears(
   tableNames: readonly string[],
   filters: Record<string, unknown>,
   sourceFields: BillingSourceFields,
-  lang?: string
+  lang?: string,
+  companySettings?: CompanyAdvancedSettings
 ): Promise<number[]> {
   const ranges = Array.from({ length: 10 }, (_unused, index) => {
     const period = getComparisonPeriod(filters, -index - 1, lang);
@@ -109,18 +124,21 @@ export async function queryReportAvailableYears(
         const table = source.tables?.find(candidate => candidate.name === tableName);
         if (!table) return [];
         const pipeline: mongoose.PipelineStage[] = [{ $match: { $or: ranges } }];
+        const currencyInput = {
+          $ifNull: [`$${sourceFields.currencyName}`, `$${sourceFields.currencyId}`],
+        };
+        const companyCurrency = getCompanyCurrencyForSource(companySettings, String(source._id));
+        const expressions = companyCurrency
+          ? buildCompanyCurrencyExpressions(currencyInput, companyCurrency.settings, lang)
+          : undefined;
+        if (expressions) pipeline.push({ $match: { $expr: expressions.allowed } });
         if (currency && currency !== 'all' && currency !== 'todos') {
           pipeline.push({
             $match: {
               $expr: {
                 $eq: [
                   {
-                    $toLower: buildCurrencyNormalizationExpression(
-                      {
-                        $ifNull: [`$${sourceFields.currencyName}`, `$${sourceFields.currencyId}`],
-                      },
-                      lang
-                    ),
+                    $toLower: expressions?.currency ?? buildCurrencyNormalizationExpression(currencyInput, lang),
                   },
                   currency,
                 ],

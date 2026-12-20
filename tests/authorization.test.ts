@@ -145,7 +145,7 @@ test('company admins manage delegated roles only inside the owning company and c
   const role = await authorization.createCompanyRole(adminId, companyId, 'Consulta de ventas', allowed);
   assert.deepEqual((await authorization.listCompanyRoles(companyId)).find(item => item.key === role.key), role);
   assert.ok(!(await authorization.listCompanyRoles(otherId)).some(item => item.key === role.key));
-  assert.ok(!(await authorization.getPolicyResponse()).roles.some(item => item.key === role.key));
+  assert.ok(!(await authorization.getPolicyResponse(otherId)).roles.some(item => item.key === role.key));
   await authorization.setCompanyAssignment(adminId, companyId, memberId, role.key);
   assert.deepEqual((await authorization.getEffectivePermissions(memberId, companyId)).permissions, [
     { resource: 'report', action: 'read' },
@@ -176,6 +176,10 @@ test('company admins manage delegated roles only inside the owning company and c
   await authorization.setCompanyAssignment(adminId, companyId, memberId, 'analyst');
   await authorization.deleteCompanyRole(adminId, companyId, role.key);
   assert.ok(!(await authorization.listCompanyRoles(companyId)).some(item => item.key === role.key));
+});
+
+test('policy responses require a valid company', async () => {
+  await assert.rejects(authorization.getPolicyResponse(''), (error: { status?: number }) => error.status === 400);
 });
 
 test('legacy seller scope no longer restricts reports, while company access remains enforced', async context => {
@@ -260,7 +264,7 @@ test('legacy seller scope no longer restricts reports, while company access rema
   const invoices = await executeReport('invoices', externalDbId, memberId, filters);
   assert.equal(invoices.data[0]?.subtotal, 1500);
   const result = await executeReport('sales', String(other._id), memberId, filters);
-  assert.equal(result.data[0]?.netSales, 10720);
+  assert.deepEqual(result.data.map(row => row.netSales).sort((a, b) => Number(a) - Number(b)), [1720, 9000]);
   assert.deepEqual((await getReportComparisonOptions('sales', externalDbId, memberId, filters)).availableYears, [year - 1, year - 2]);
   await assert.rejects(executeReport('sales', String(unrelated._id), memberId, filters), denied);
   await authorization.requireCompanyPermission(memberId, companyId, 'data_viewer', 'read');
@@ -558,6 +562,19 @@ test('permission reads do not upsert an existing policy or recheck company exist
   );
   assert.equal(policyUpsert.mock.callCount(), 0);
   assert.equal(companyExists.mock.callCount(), 0);
+});
+
+test('effective permissions reject an assignment for a deleted company', async () => {
+  const missingCompanyId = new mongoose.Types.ObjectId();
+  await AuthorizationAssignment.create({ userId: client._id, companyId: missingCompanyId, roleKey: 'client' });
+  try {
+    await assert.rejects(
+      authorization.getEffectivePermissions(String(client._id), String(missingCompanyId)),
+      (error: { status?: number }) => error.status === 404
+    );
+  } finally {
+    await AuthorizationAssignment.deleteOne({ userId: client._id, companyId: missingCompanyId });
+  }
 });
 
 test('authorization policy changes remain isolated to the selected company', async () => {

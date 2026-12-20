@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import type { z } from 'zod';
 import ExternalDb from '../models/externalDbModel.js';
 import { Company } from '../models/companyModel.js';
+import CompanyAdvancedSettingsModel from '../models/companyAdvancedSettingsModel.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import {
@@ -27,6 +28,7 @@ import { getTenantConnection } from '../utils/tenantConnection.js';
 import { createSyncRun } from './syncRunService.js';
 import { dataSourceConfigurationLog } from './dataSourceActivityService.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
+import { decrypt } from '../utils/encryptationUtils.js';
 import type { externalDbSchemas, tableSchema } from '../schemas/externalDb.js';
 import { runWithCompanyLogs, withCompanyLogAfterCommit, type AddCompanyLog } from './logService.js';
 
@@ -128,6 +130,12 @@ export const createExternalDb = async (
   transaction?: { session: mongoose.ClientSession; addEvent: AddCompanyLog }
 ) => {
   const create = async (activeSession: mongoose.ClientSession, emit: AddCompanyLog) => {
+    const company = await Company.collection.updateOne(
+      { _id: oid(String(configuration.companyId)) },
+      { $inc: { advancedSettingsRevision: 1 } },
+      { session: activeSession }
+    );
+    assertOrThrow(company.matchedCount, 404, getServerTexts().ERR_COMPANY_NOT_FOUND);
     const [created] = await ExternalDb.create([configuration], { session: activeSession });
     emit({
       companyId: String(configuration.companyId),
@@ -165,6 +173,28 @@ export const updateExternalDb = async (
     const updatedValues = updated.toObject() as Record<string, unknown>;
     const changedFields = Object.keys(updates)
       .filter(key => !isDeepStrictEqual(previous[key], updatedValues[key]));
+    const identityChanged = changedFields.some(field => {
+      if (field === 'endpointUrl') {
+        return decrypt(previous.endpointUrl as string) !== decrypt(updatedValues.endpointUrl as string);
+      }
+      if (field === 'typeOfOrigin') {
+        return normalizeTypeOfOrigin(previous.typeOfOrigin) !== normalizeTypeOfOrigin(updatedValues.typeOfOrigin);
+      }
+      return field === 'auth';
+    });
+    if (identityChanged && updated.companyId) {
+      await ExternalDb.collection.updateOne({ _id: oid(id) }, { $unset: { homeCurrency: '' } }, { session });
+      await Company.collection.updateOne(
+        { _id: updated.companyId },
+        { $inc: { advancedSettingsRevision: 1 } },
+        { session }
+      );
+      await CompanyAdvancedSettingsModel.updateOne(
+        { companyId: updated.companyId },
+        { $pull: { 'settings.sourceHomeCurrencies': { sourceId: { $regex: `^${String(updated._id)}$`, $options: 'i' } } } },
+        { session }
+      ).exec();
+    }
     if (changedFields.length > 0) {
       const event = dataSourceConfigurationLog({
         externalDbId: String(updated._id),
@@ -203,6 +233,18 @@ export const deleteExternalDb = async (id: string, actorId?: string) => {
   await runWithCompanyLogs(async (session, addEvent) => {
     const current = await ExternalDb.findById(id).session(session).exec();
     assertOrThrow(current, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+    if (current.companyId) {
+      await Company.collection.updateOne(
+        { _id: current.companyId },
+        { $inc: { advancedSettingsRevision: 1 } },
+        { session }
+      );
+      await CompanyAdvancedSettingsModel.updateOne(
+        { companyId: current.companyId },
+        { $pull: { 'settings.sourceHomeCurrencies': { sourceId: { $regex: `^${String(current._id)}$`, $options: 'i' } } } },
+        { session }
+      ).exec();
+    }
     await ExternalDb.deleteOne({ _id: current._id }, { session }).exec();
     addEvent({
       companyId: String(current.companyId),

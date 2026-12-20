@@ -51,6 +51,7 @@ const CompanySchema = new Schema({
   // Opcional: las empresas existentes lo reciben vía script de backfill.
   dataDbName: { type: String, index: true },
   authorizationRevision: { type: Number, default: 0 },
+  advancedSettingsRevision: { type: Number, default: 0, select: false },
   createdAt: { type: Date, default: Date.now },
 });
 

@@ -7,6 +7,7 @@ import { getCalculatedLogicalRules } from '../../utils/logicalRuleMetadata.js';
 import { buildLogicalRuleSetStage } from '../../utils/logicalRuleCompiler.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
+import { buildEnabledItemTypeFilter } from '../../services/itemTypeReadService.js';
 
 export type ItemListReportFilters = Record<string, unknown>;
 
@@ -55,6 +56,9 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
     assertOrThrow(itemTable, 404, t.REPORT_ITEM_TABLE_NOT_FOUND);
 
     const model = getReportDynamicModel(context.externalDb, context.tenantConnection, itemTable);
+    const itemFilter = buildEnabledItemTypeFilter(
+      context.companySettings && { configured: true, settings: context.companySettings }
+    );
     const origin = resolveOriginKey(context.externalDb.typeOfOrigin);
     const schema = origin === undefined
       ? undefined
@@ -88,6 +92,7 @@ const itemListReportStrategy: ReportStrategy<ItemListReportFilters, ItemListRepo
     );
     const data = await model
       .aggregate<ItemListReportRow>([
+        ...(Object.keys(itemFilter).length ? [{ $match: itemFilter }] : []),
         ...(calculatedStage ? [calculatedStage] : []),
         {
           $project: {

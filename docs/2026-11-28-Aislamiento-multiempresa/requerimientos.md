@@ -16,7 +16,12 @@ Trazabilidad: ERS §3.2–3.3 y §3.10.
 - El Cliente consulta permisos efectivos para su empresa activa. La interfaz no reemplaza la decisión del Servidor. Esta versión no implementa permisos por creador, por proyecto o por cada fuente como política independiente.
 - En compilaciones sin el recurso `log`, las concesiones almacenadas de ese recurso se conservan en la política compartida, pero no se devuelven ni aplican como permisos efectivos y no bloquean otros recursos. Las demás concesiones no reconocidas siguen provocando un fallo cerrado.
 - El Admin de empresa crea, edita y elimina roles personalizados dentro de su empresa, sin alterar la matriz global. Los permisos se limitan a los delegables vigentes de Admin; editar un rol cambia los permisos efectivos de sus usuarios. El servidor rechaza la eliminación si existe al menos una asignación al rol. No se delega la administración de membresías o de la empresa por medio de estos roles.
+- La transacción de roles personalizados consulta la política del tenant y modifica los registros centrales mediante el mismo cliente MongoDB. El despliegue requiere que la base central y las de empresas estén en el mismo clúster, con transacciones entre bases y acceso de lectura y escritura de la cuenta central a las bases de empresas; esta topología fue confirmada por el usuario.
 - Los reportes no aplican restricciones por representante de ventas. El acceso sigue limitado por los permisos del rol y por la empresa de la fuente.
+
+### Injerencia aprobada: moneda local por fuente
+
+La [configuración avanzada](../2026-12-17-Configuracion-avanzada-empresa/requerimientos.md) deja la moneda base en el ámbito empresarial y sitúa la moneda local en cada conexión. Editar ese dato exige `data_source:update` sobre la fuente; no exige `company_settings:update`. El Servidor resuelve fuente, empresa propietaria y tenant desde los registros persistidos, verifica el permiso efectivo de esa empresa y rechaza fuente o tenant ajeno, aunque el Cliente envíe un ID diferente. Aplicar revisión optimista y denegar ediciones obsoletas sin sobrescribir declaraciones de otras fuentes.
 
 ### Contrato del perfil de empresa
 

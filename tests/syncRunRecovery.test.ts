@@ -4,11 +4,10 @@ import mongoose from 'mongoose';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { getInterruptedSyncRunStatus } from '../utils/syncRunRecovery.js';
-import { MongoMemoryServer } from 'mongodb-memory-server';
-import ExternalDb from '../models/externalDbModel.js';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
+const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const { Company } = await import('../models/companyModel.js');
 const { MultiDbManager } = await import('../utils/multiDbManager.js');
 const { getCompanyLogModels } = await import('../services/logService.js');
@@ -48,6 +47,7 @@ test('interrupted finalization stays completed when every table already complete
 
 test('a successful table retry clears current errors, preserves attempts, and updates the run', async t => {
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const previousTenantUri = process.env.TENANT_CLUSTER_URI;
   process.env.TENANT_CLUSTER_URI = mongo.getUri();
   const companyId = new mongoose.Types.ObjectId().toString();
   let createdRunId: string | undefined;
@@ -60,6 +60,8 @@ test('a successful table retry clears current errors, preserves attempts, and up
       await MultiDbManager.getInstance().closeAll();
       await mongoose.disconnect();
       await mongo.stop();
+      if (previousTenantUri === undefined) delete process.env.TENANT_CLUSTER_URI;
+      else process.env.TENANT_CLUSTER_URI = previousTenantUri;
     }
   });
   await mongoose.connect(mongo.getUri(), { dbName: 'sync_run_recovery' });
@@ -134,7 +136,9 @@ test('a successful table retry clears current errors, preserves attempts, and up
 });
 
 test('sync row snapshots expose inserted rows and row-change counters', async t => {
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const previousTenantUri = process.env.TENANT_CLUSTER_URI;
+  process.env.TENANT_CLUSTER_URI = mongo.getUri();
   const companyId = new mongoose.Types.ObjectId().toString();
   const externalDbId = new mongoose.Types.ObjectId().toString();
   let createdRunId: string | undefined;
@@ -142,11 +146,15 @@ test('sync row snapshots expose inserted rows and row-change counters', async t 
     try {
       if (createdRunId) await failSyncRun(createdRunId, companyId, 'Test cleanup');
     } finally {
+      await MultiDbManager.getInstance().closeAll();
       await mongoose.disconnect();
       await mongo.stop();
+      if (previousTenantUri === undefined) delete process.env.TENANT_CLUSTER_URI;
+      else process.env.TENANT_CLUSTER_URI = previousTenantUri;
     }
   });
   await mongoose.connect(mongo.getUri(), { dbName: 'sync_row_snapshots' });
+  await Company.create({ _id: companyId, name: 'Sync snapshot company' });
 
   await ExternalDb.create({
     _id: externalDbId,
@@ -216,4 +224,14 @@ test('sync row snapshots expose inserted rows and row-change counters', async t 
     { name: 'Id', type: 'string' },
     { name: 'Name', type: 'string' },
   ]);
+  await finalizeSyncRun(runId, companyId);
+  const { models } = await getCompanyLogModels(companyId);
+  const auditFilter = { actionCode: 'data_source.sync.completed', 'entity.id': runId };
+  let auditCount = await models.LogEvent.countDocuments(auditFilter);
+  for (let attempt = 0; auditCount < 1 && attempt < 40; attempt += 1) {
+    await delay(25);
+    auditCount = await models.LogEvent.countDocuments(auditFilter);
+  }
+  assert.equal(auditCount, 1);
+  createdRunId = undefined;
 });

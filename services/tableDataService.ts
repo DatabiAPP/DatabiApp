@@ -38,6 +38,8 @@ import {
   REQUIRED_PARAMETER_PROVIDER,
 } from '../utils/requiredParameterUtils.js';
 import { getRequiredParameterNamesForTable } from './companyRequiredParameterService.js';
+import { executeItemReferenceAggregate, getItemReferenceReadStages, getItemTypeReadFilter } from './itemTypeReadService.js';
+export { buildEnabledItemTypeFilter } from './itemTypeReadService.js';
 
 export interface TableDataQuery extends Omit<ITableDataRequest, 'importDate'> {
   importDate?: string;
@@ -55,10 +57,17 @@ export async function getDataRecordReadTarget(
   const key = table.params?.find(param => param.isKey);
   assertOrThrow(key, 400, getServerTexts(lang).VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
   const aliases = getTableAliasEntry(resolveOriginKey(String(externalDb.typeOfOrigin)), table.name, lang);
-  const row = await dataModel.findOne({ [key.name]: rowKey })
-    .select({ [key.name]: 1 })
-    .lean()
-    .exec();
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
+  const row = itemStages.length
+    ? (await executeItemReferenceAggregate(dataModel, [
+        { $match: { $and: [{ [key.name]: rowKey }, itemFilter] } },
+        ...itemStages,
+        { $project: { [key.name]: 1 } },
+        { $limit: 1 },
+      ], lang))[0]
+    : await dataModel.findOne({ $and: [{ [key.name]: rowKey }, itemFilter] })
+        .select({ [key.name]: 1 }).lean().exec();
   assertOrThrow(row, 404, getServerTexts(lang).VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
   return {
     companyId: String(externalDb.companyId),
@@ -106,7 +115,7 @@ export async function getParamSuggestions(
   lang?: string
 ): Promise<string[]> {
   const t = getServerTexts(lang);
-  const { dataModel } = await resolveTenantModel(externalDbId, tableName, lang);
+  const { dataModel, externalDb, table } = await resolveTenantModel(externalDbId, tableName, lang);
   const virtualParams = await getVirtualParamsByTable(externalDbId, tableName, undefined, lang);
   const virtualParam = virtualParams.find(param => param.name === paramName);
   assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
@@ -116,7 +125,15 @@ export async function getParamSuggestions(
   const query = normalizedSearch
     ? { [paramName]: { $regex: escapeRegex(normalizedSearch), $options: 'i' } }
     : {};
-  const distinctValues = await dataModel.collection.distinct(paramName, query);
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
+  const distinctValues = itemStages.length
+    ? (await executeItemReferenceAggregate<{ _id: unknown }>(dataModel, [
+        { $match: { $and: [query, itemFilter] } },
+        ...itemStages,
+        { $group: { _id: `$${paramName}` } },
+      ], lang)).map(row => row._id)
+    : await dataModel.collection.distinct(paramName, { $and: [query, itemFilter] });
   const uniqueValues = new Map<string, string>();
 
   for (const value of distinctValues) {
@@ -237,6 +254,7 @@ export async function getTableData(
   // Obtener la BD externa y validar
   const externalDb = await getExternalDbOrThrow(externalDbId, lang);
   const table = getTableOrThrow(externalDb, tableName, lang);
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
   const isQuickBooks =
     String(externalDb.typeOfOrigin) === REQUIRED_PARAMETER_PROVIDER;
   const requiredParameterNames =
@@ -281,6 +299,7 @@ export async function getTableData(
   const registry = DynamicModelRegistry.getInstance();
   const collectionName = registry.getCollectionName(tableName, externalDbId);
   const DynModel = registry.getDynamicModel(tenantConn, collectionName, table.params);
+  const itemStages = await getItemReferenceReadStages(externalDb, table);
   const virtualParams = await getVirtualParamsByTable(
     externalDbId,
     tableName,
@@ -348,7 +367,8 @@ export async function getTableData(
     sortOptions[sortBy] = sortOrder === 'asc' ? 1 : -1;
   }
 
-  const dataPipeline: PipelineStage[] = [];
+  const dataPipeline: PipelineStage.FacetPipelineStage[] = [];
+  if (Object.keys(itemFilter).length) dataPipeline.push({ $match: itemFilter });
   if (importDateMatch) dataPipeline.push({ $match: importDateMatch });
   const requiresCalculatedFieldsBeforePagination = Boolean(
     search || sortBy || incompleteOnly || missingRequiredParameter || (filters && Object.keys(filters).length)
@@ -357,34 +377,69 @@ export async function getTableData(
     dataPipeline.push(calculatedFieldsStage);
   }
   dataPipeline.push({ $match: resultMatch });
+  dataPipeline.push(...itemStages);
   if (Object.keys(sortOptions).length > 0) dataPipeline.push({ $sort: sortOptions });
   dataPipeline.push({ $skip: skip }, { $limit: safeLimit });
   if (calculatedFieldsStage && !requiresCalculatedFieldsBeforePagination) {
     dataPipeline.push(calculatedFieldsStage);
   }
 
-  const countPipeline: PipelineStage[] = [];
+  const countPipeline: PipelineStage.FacetPipelineStage[] = [];
+  if (Object.keys(itemFilter).length) countPipeline.push({ $match: itemFilter });
   if (importDateMatch) countPipeline.push({ $match: importDateMatch });
   if (calculatedFieldsStage && requiresCalculatedFieldsBeforePagination) {
     countPipeline.push(calculatedFieldsStage);
   }
-  countPipeline.push({ $match: resultMatch }, { $count: 'total' });
+  countPipeline.push({ $match: resultMatch }, ...itemStages, { $count: 'total' });
 
   const incompleteCondition = isQuickBooks
     ? buildAnyMissingRequiredParameterCondition(requiredParameterNames)
     : undefined;
-  const incompleteCountPipeline: PipelineStage[] = incompleteCondition
-    ? [{ $match: incompleteCondition }, { $count: 'total' }]
+  const incompleteCountPipeline: PipelineStage.FacetPipelineStage[] = incompleteCondition
+    ? [{ $match: { $and: [itemFilter, incompleteCondition] } }, ...itemStages, { $count: 'total' }]
     : [];
 
   // El cálculo ocurre en MongoDB antes de filtrar, ordenar y paginar.
-  const [data, countRows, incompleteCountRows] = await Promise.all([
-    DynModel.aggregate<Record<string, unknown>>(dataPipeline).exec(),
-    DynModel.aggregate<{ total: number }>(countPipeline).exec(),
-    incompleteCountPipeline.length > 0
-      ? DynModel.aggregate<{ total: number }>(incompleteCountPipeline).exec()
-      : Promise.resolve([] as { total: number }[]),
-  ]);
+  let data: Record<string, unknown>[];
+  let countRows: { total: number }[];
+  let incompleteCountRows: { total: number }[];
+  if (itemStages.length) {
+    const sharedEnd = dataPipeline.indexOf(itemStages[0]) + itemStages.length;
+    // Las reglas que modifican la referencia deben evaluarse antes del lookup de su rama.
+    const calculatedReference = calculatedFieldsStage && requiresCalculatedFieldsBeforePagination &&
+      (['ItemId', 'ItemName', '__databiReferencedItems'].some(name => calculatedFields.has(name)) ||
+        JSON.stringify(calculatedFieldsStage).includes('$__databiReferencedItems'));
+    const shareLookup = incompleteCountPipeline.length > 0 && !calculatedReference &&
+      !JSON.stringify(resultMatch).includes('__databiReferencedItems');
+    // El conteo global de incompletos obliga a consultar referencias de toda la colección.
+    const shared = shareLookup ? [itemStages[0]] :
+      incompleteCountPipeline.length ? [] : dataPipeline.slice(0, sharedEnd);
+    const branch = (pipeline: PipelineStage.FacetPipelineStage[]) =>
+      shareLookup ? pipeline.filter(stage => stage !== itemStages[0]) : pipeline;
+    const [result] = await executeItemReferenceAggregate<{
+      data: Record<string, unknown>[];
+      count: { total: number }[];
+      incomplete?: { total: number }[];
+    }>(DynModel, [
+      ...shared,
+      { $facet: {
+        data: shareLookup ? branch(dataPipeline) : shared.length ? dataPipeline.slice(sharedEnd) : dataPipeline,
+        count: shareLookup ? branch(countPipeline) : shared.length ? [{ $count: 'total' }] : countPipeline,
+        ...(incompleteCountPipeline.length ? { incomplete: branch(incompleteCountPipeline) } : {}),
+      } },
+    ], lang);
+    data = result?.data ?? [];
+    countRows = result?.count ?? [];
+    incompleteCountRows = result?.incomplete ?? [];
+  } else {
+    [data, countRows, incompleteCountRows] = await Promise.all([
+      executeItemReferenceAggregate<Record<string, unknown>>(DynModel, dataPipeline, lang),
+      executeItemReferenceAggregate<{ total: number }>(DynModel, countPipeline, lang),
+      incompleteCountPipeline.length > 0
+        ? executeItemReferenceAggregate<{ total: number }>(DynModel, incompleteCountPipeline, lang)
+        : Promise.resolve([] as { total: number }[]),
+    ]);
+  }
   const totalItems = countRows[0]?.total ?? 0;
   const incompleteRowCount = incompleteCountRows[0]?.total ?? 0;
 

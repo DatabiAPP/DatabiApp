@@ -17,6 +17,7 @@ Base actual, contrastada con el [manifiesto](./package.json) y el SAD §5.2 y §
 
 - Node.js, TypeScript y Express para la API HTTP/REST; Zod para validar entradas.
 - MongoDB y Mongoose para el estado central y los datos por empresa; adaptadores para las fuentes contables externas.
+- Para transacciones de roles entre la base central y el tenant, ambas bases comparten clúster y la cuenta central dispone de acceso al tenant ([aislamiento](./docs/2026-11-28-Aislamiento-multiempresa/requerimientos.md)).
 - `@ikxvxn/databi-sharedtypes` para el contrato con la interfaz; Vercel Blob para almacenar archivos de reportes.
 
 ## Roadmap de implementación
@@ -28,6 +29,7 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [x] Integrar QuickBooks Desktop mediante un adaptador ([handler](./externalDbHelpers/quickBooksDesktopHandler.ts), ERS §3.5).
 - [x] Definir rutas para gestionar parámetros virtuales ([rutas](./routes/virtualParamRoutes.ts), ERS §3.6).
 - [x] Separar la ejecución manual de reportes, el CRUD de plantillas y la generación de archivos ([ejecución](./routes/reportRoutes.ts), [plantillas y archivos](./routes/reportTemplateRoutes.ts), ERS §3.7, alcance parcial).
+- [ ] Completar la configuración avanzada por empresa y validar sus efectos en fuentes, moneda, permisos y cálculos; conservar moneda base empresarial y declaraciones por fuente, usar CRC por defecto donde corresponda y no introducir conversiones no verificables ([requerimientos](./docs/2026-12-17-Configuracion-avanzada-empresa/requerimientos.md)).
 - [ ] Verificar que un usuario de otra empresa no puede descargar un archivo ajeno aunque conozca su identificador (ERS §3.10).
 - [ ] Comprobar que un cambio de rol deja un registro que identifica actor, empresa y operación (ERS §3.3).
 - [ ] Comprobar que una sincronización fallida deja un resultado consultable, sin credenciales en el registro (ERS §3.5).

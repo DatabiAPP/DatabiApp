@@ -1,5 +1,9 @@
-import { billingDocuments, billingSourceFields } from '@ikxvxn/databi-sharedtypes';
-import { buildCurrencyNormalizationExpression } from '../../currency.js';
+import {
+  billingDocuments,
+  billingSourceFields,
+  type CompanyAdvancedSettings,
+} from '@ikxvxn/databi-sharedtypes';
+import { buildCompanyCurrencyExpressions, buildCurrencyNormalizationExpression } from '../../currency.js';
 import type { LogicalRuleCompileContext } from '../../../utils/logicalRuleCompiler.js';
 
 export const paymentTableCandidates = ['ReceivePayment', 'Payment', 'CustomerPayment'];
@@ -59,7 +63,12 @@ export function buildQuickBooksHomeCurrencyValuation(
   tableName: string,
   amountExpression: unknown,
   currencyExpression: unknown,
-  nativeAmountField?: string
+  nativeAmountField?: string,
+  context?: {
+    baseCurrency: 'CRC' | 'USD' | 'EUR';
+    sourceHomeCurrency?: 'CRC' | 'USD' | 'EUR';
+    currencyWasLinked?: unknown;
+  }
 ) {
   // ExchangeRate convierte moneda del documento a moneda base. CRC presupone una empresa base CRC.
   // SDK Desktop: CreditMemoQuery / SalesReceiptQuery; valorar antes de agrupar, sin tasa promedio.
@@ -79,6 +88,17 @@ export function buildQuickBooksHomeCurrencyValuation(
   // Un saldo local solo equivale a ese saldo; CreditRemainingInHomeCurrency no es la nota emitida.
   const nativeAmount = nativeAmountField ? decimal(`$${nativeAmountField}`) : null;
   const foreignTotal = recoverQuickBooksAmountInput('TotalAmount');
+  const baseCurrency = context?.baseCurrency ?? 'CRC';
+  const supportsLegacyConversion = context
+    ? {
+        $and: [
+          supported,
+          context.baseCurrency === 'CRC' && context.sourceHomeCurrency === 'CRC',
+          { $eq: [currencyExpression, 'USD'] },
+          { $not: [context.currencyWasLinked ?? false] },
+        ],
+      }
+    : { $and: [supported, { $eq: [currencyExpression, 'USD'] }] };
   return {
     value: {
       $let: {
@@ -86,9 +106,9 @@ export function buildQuickBooksHomeCurrencyValuation(
         in: {
           $switch: {
             branches: [
-              { case: { $eq: [currencyExpression, 'CRC'] }, then: '$$amount' },
+              { case: { $eq: [currencyExpression, baseCurrency] }, then: '$$amount' },
               {
-                case: { $and: [supported, { $eq: [currencyExpression, 'USD'] }] },
+                case: supportsLegacyConversion,
                 then: {
                   $switch: {
                     branches: [
@@ -126,7 +146,17 @@ export function buildQuickBooksHomeCurrencyValuation(
     failureReason: {
       $switch: {
         branches: [
-          { case: { $not: [{ $in: [currencyExpression, ['CRC', 'USD']] }] }, then: 2 },
+          ...(context
+            ? [{
+                case: {
+                  $and: [
+                    { $ne: [currencyExpression, baseCurrency] },
+                    { $not: [supportsLegacyConversion] },
+                  ],
+                },
+                then: 2,
+              }]
+            : [{ case: { $not: [{ $in: [currencyExpression, ['CRC', 'USD']] }] }, then: 2 }]),
           {
             case: { $eq: [amount, null] },
             then: { $cond: [{ $eq: [{ $ifNull: [amountExpression, null] }, null] }, 1, 3] },
@@ -160,17 +190,38 @@ export function buildQuickBooksHomeCurrencyFields(
   currencyInput: string | Record<string, unknown> = {
     $ifNull: [`$${billingSourceFields.currencyName}`, `$${billingSourceFields.currencyId}`],
   },
-  nativeAmountFields: Record<string, string> = {}
+  nativeAmountFields: Record<string, string> = {},
+  companyCurrency?: {
+    settings: Pick<CompanyAdvancedSettings, 'multiCurrency' | 'currencies' | 'baseCurrency' | 'currencyLinks'>;
+    sourceHomeCurrency?: 'CRC' | 'USD' | 'EUR';
+  }
 ) {
+  const normalized = buildCurrencyNormalizationExpression(currencyInput, lang);
+  const expressions = companyCurrency
+    ? buildCompanyCurrencyExpressions(currencyInput, companyCurrency.settings, lang)
+    : undefined;
   return [
-    { _reportCurrency: buildCurrencyNormalizationExpression(currencyInput, lang) },
+    expressions
+      ? {
+          _reportCurrency: expressions.currency,
+          _reportCurrencyAllowed: expressions.allowed,
+          _reportCurrencyWasLinked: { $ne: [normalized, expressions.currency] },
+        }
+      : { _reportCurrency: normalized },
     Object.fromEntries(
       Object.entries(amounts).flatMap(([key, amount]) => {
         const valuation = buildQuickBooksHomeCurrencyValuation(
           tableName,
           amount,
           '$_reportCurrency',
-          nativeAmountFields[key]
+          nativeAmountFields[key],
+          companyCurrency
+            ? {
+                baseCurrency: companyCurrency.settings.baseCurrency,
+                sourceHomeCurrency: companyCurrency.sourceHomeCurrency,
+                currencyWasLinked: '$_reportCurrencyWasLinked',
+              }
+            : undefined
         );
         return [
           [`_home_${key}`, valuation.value],

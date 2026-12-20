@@ -40,6 +40,7 @@ const TableSchema = new Schema(
 //Véase Business como un negocio dentro de una empresa (Company)
 const ExternalDbSchema = new Schema({
   name: { type: String, required: true },
+  homeCurrency: { type: String, enum: ['CRC', 'USD', 'EUR'] },
   // Empresa (tenant) dueña de esta conexión. Necesario para enrutar sync y lecturas
   // a la BD correcta. Las conexiones existentes lo reciben vía backfill.
   companyId: { type: Schema.Types.ObjectId, ref: 'Company', index: true },

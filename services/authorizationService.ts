@@ -332,6 +332,9 @@ async function writeCustomCompanyRole(
   const t = getServerTexts(lang);
   const policyModel = await getCompanyPolicyModel(companyId, lang);
   await getActivePolicyFromModel(companyId, policyModel, lang);
+  const transactionalPolicyModel = getCompanyAuthorizationPolicyModel(
+    mongoose.connection.useDb(policyModel.db.name, { useCache: true })
+  );
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -342,7 +345,7 @@ async function writeCustomCompanyRole(
       assertOrThrow(await AuthorizationAssignment.exists({
         userId: actorId, companyId, roleKey: 'admin',
       }).session(session), 403, t.ERR_COMPANY_ACCESS_DENIED);
-      const policy = await policyModel.findOne({ _id: POLICY_ID, companyId }).session(session).lean().exec();
+      const policy = await transactionalPolicyModel.findOne({ _id: POLICY_ID, companyId }).session(session).lean().exec();
       assertOrThrow(policy, 503, t.AUTHORIZATION_POLICY_UNAVAILABLE);
       assertOrThrow(
         policy.grants.some(grant => grant.roleKey === 'admin' &&
@@ -420,8 +423,6 @@ export async function getEffectivePermissions(
     getActivePolicy(companyId, lang),
   ]);
   assertOrThrow(assignment, 403, t.ERR_COMPANY_ACCESS_DENIED);
-  const companyExists = await Company.exists({ _id: companyId });
-  assertOrThrow(companyExists, 404, t.ERR_COMPANY_NOT_FOUND);
   const role = await AuthorizationRole.findOne({ ...rolesForCompany(companyId), key: assignment.roleKey }).lean().exec();
   assertOrThrow(role, 403, t.ERR_COMPANY_ACCESS_DENIED);
   const permissions = rolePermissions(role, policy.grants)

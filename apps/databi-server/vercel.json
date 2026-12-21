@@ -1,7 +1,7 @@
 {
   "version": 2,
   "buildCommand": "pnpm -w exec turbo run build --filter=servidor...",
-  "installCommand": "pnpm -w install --frozen-lockfile",
+  "installCommand": "pnpm -w install --frozen-lockfile --prod=false",
   "env": {
     "NODE_ENV": "production"
   },

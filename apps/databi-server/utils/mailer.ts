@@ -65,7 +65,11 @@ async function sendWithResend(message: MailMessage, apiKey: string): Promise<voi
       text: message.text,
     }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-  });
+  }) as unknown as {
+    ok: boolean;
+    status: number;
+    text(): Promise<string>;
+  };
   if (!response.ok) {
     // El cuerpo del error de Resend no incluye secretos; se deja el estado para diagnosticar.
     const detail = (await response.text().catch(() => '')).slice(0, 300);

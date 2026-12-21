@@ -9,7 +9,7 @@
   "main": "dist/api/index.js",
   "scripts": {
     "dev": "tsx watch --include \"../../packages/sharedtypes/dist/index.mjs\" app.ts",
-    "build": "tsup && tsc --noEmit false && node scripts/rewrite-extensions.js",
+    "build": "pnpm install --filter servidor... --prod=false --frozen-lockfile && tsup && tsc --noEmit false && node scripts/rewrite-extensions.js",
     "typecheck": "tsc --noEmit",
     "validate": "pnpm typecheck && pnpm build",
     "lint": "eslint .",

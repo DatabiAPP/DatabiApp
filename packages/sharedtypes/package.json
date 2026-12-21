@@ -16,7 +16,9 @@
     "dist"
   ],
   "dependencies": {
-    "@ikxvxn/databi-sharedtypes-base": "npm:@ikxvxn/databi-sharedtypes@0.0.106"
+    "@ikxvxn/databi-sharedtypes-base": "npm:@ikxvxn/databi-sharedtypes@0.0.106",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3"
   },
   "scripts": {
     "build": "tsup --clean",
@@ -29,8 +31,6 @@
     "@types/mongoose": "^5.11.96",
     "@types/node": "^24.10.2",
     "mongoose": "^9.0.1",
-    "prettier": "^3.9.6",
-    "tsup": "^8.5.1",
-    "typescript": "^5.9.3"
+    "prettier": "^3.9.6"
   }
 }

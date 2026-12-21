@@ -234,6 +234,12 @@ importers:
       pdfkit:
         specifier: ^0.20.2
         version: 0.20.2
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.23.16)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
       winston:
         specifier: ^3.19.0
         version: 3.19.0
@@ -274,15 +280,9 @@ importers:
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@types/node@24.19.5)(typescript@5.9.3)
-      tsup:
-        specifier: ^8.5.1
-        version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.23.16)(typescript@5.9.3)
       tsx:
         specifier: ^4.19.2
         version: 4.23.16
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
       undici:
         specifier: ^6.29.0
         version: 6.29.2
@@ -292,6 +292,12 @@ importers:
       '@ikxvxn/databi-sharedtypes-base':
         specifier: npm:@ikxvxn/databi-sharedtypes@0.0.106
         version: '@ikxvxn/databi-sharedtypes@0.0.106'
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.23.16)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
     devDependencies:
       '@types/mongoose':
         specifier: ^5.11.96
@@ -305,12 +311,6 @@ importers:
       prettier:
         specifier: ^3.9.6
         version: 3.10.3
-      tsup:
-        specifier: ^8.5.1
-        version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.23.16)(typescript@5.9.3)
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
 
 packages:
 

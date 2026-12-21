@@ -2,7 +2,7 @@ import { getServerTexts } from '../i18n/index.js';
 
 // Dominio oficial del Client. Es público (no es un secreto) y es el único origen remoto
 // permitido además de los que se configuren por entorno.
-export const OFFICIAL_ORIGIN = 'https://databi-client-gamma.vercel.app';
+export const OFFICIAL_ORIGIN = 'https://databi-app-client.vercel.app';
 
 const DEV_ORIGIN = 'http://localhost:3000';
 const LOCALHOST_ORIGIN = /^http:\/\/localhost:\d+$/;

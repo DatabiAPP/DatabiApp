@@ -21,7 +21,7 @@
     "typescript": "^5.9.3"
   },
   "scripts": {
-    "build": "tsup --clean",
+    "build": "pnpm dlx tsup@8.5.1 --clean",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test",

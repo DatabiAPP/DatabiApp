@@ -44,6 +44,7 @@ interface TableCacheEntry {
   data: Record<string, unknown>[];
   pagination: IPaginationInfo;
   requiredParameterStatus?: RequiredParameterStatus;
+  customerTreeMaxDepth?: number;
   lastFetched: number;
 }
 
@@ -77,6 +78,7 @@ interface LoadTableDataResult {
   data: Record<string, unknown>[];
   pagination: IPaginationInfo;
   requiredParameterStatus?: RequiredParameterStatus;
+  customerTreeMaxDepth?: number;
   fromCache: boolean;
   cacheKey: string;
 }
@@ -99,6 +101,7 @@ export const loadTableData = createAsyncThunk<
           data: cached.data,
           pagination: cached.pagination,
           requiredParameterStatus: cached.requiredParameterStatus,
+          customerTreeMaxDepth: cached.customerTreeMaxDepth,
           fromCache: true,
           cacheKey,
         };
@@ -111,6 +114,7 @@ export const loadTableData = createAsyncThunk<
         data: response.data,
         pagination: response.pagination,
         requiredParameterStatus: response.requiredParameterStatus,
+        customerTreeMaxDepth: response.customerTreeMaxDepth,
         fromCache: false,
         cacheKey,
       };
@@ -345,6 +349,7 @@ const tableViewerSlice = createSlice({
             data: action.payload.data,
             pagination: action.payload.pagination,
             requiredParameterStatus: action.payload.requiredParameterStatus,
+            customerTreeMaxDepth: action.payload.customerTreeMaxDepth,
             lastFetched: Date.now(),
           };
           pruneCache(state);

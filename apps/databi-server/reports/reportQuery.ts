@@ -94,7 +94,10 @@ function filterRows(rows: ReportRow[], filters: QueryFilters): ReportRow[] {
   if (!search && !hasCurrencyFilter) return rows;
   return rows.filter(row => {
     const matchesSearch =
-      !search || Object.values(row).some(value => normalizeText(value).includes(search));
+      !search || Object.entries(row).some(([key, value]) =>
+        key !== 'customerFamilyPath' && key !== 'customerFamilyGrouped' &&
+        normalizeText(value).includes(search)
+      );
     const matchesCurrency = !hasCurrencyFilter || normalizeText(row.currency) === currency;
     return matchesSearch && matchesCurrency;
   });

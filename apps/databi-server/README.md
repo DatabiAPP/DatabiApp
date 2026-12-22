@@ -9,10 +9,10 @@ El servidor enlaza el workspace `@dyland.blue/databi-sharedtypes` mediante el al
 
 ## Especificaciones full-stack
 
-- [Observabilidad de sincronización de fuentes de datos](docs/2026-11-28-Observabilidad-de-sincronizacion/requerimientos.md)
-- [Aislamiento multiempresa: autorización y fachada RBAC](docs/2026-11-28-Aislamiento-multiempresa/requerimientos.md)
-- [Parámetros obligatorios por empresa](docs/2026-11-29-Parametros-obligatorios-por-empresa/requerimientos.md)
-- [Filtro por fecha de importación](docs/2026-11-29-Filtro-por-fecha-de-importacion/requerimientos.md)
+- [Observabilidad de sincronización de fuentes de datos](../../docs/features/2026-11-28-Observabilidad-de-sincronizacion/requerimientos.md)
+- [Aislamiento multiempresa: autorización y fachada RBAC](../../docs/features/2026-11-28-Acceso-y-empresas/requerimientos.md)
+- [Parámetros obligatorios por empresa](../../docs/features/2026-11-29-Parametros-obligatorios-por-empresa/requerimientos.md)
+- [Filtro por fecha de importación](../../docs/features/2026-11-29-Filtro-por-fecha-de-importacion/requerimientos.md)
 
 Cambiar una concesión existente (por ejemplo, quitar `report:export` a `employee`) se hace en
 **Matriz de permisos** y no requiere un despliegue. Una acción nueva no se activa con solo agregarla

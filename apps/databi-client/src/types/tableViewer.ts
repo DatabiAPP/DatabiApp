@@ -74,6 +74,7 @@ export interface UseTableViewerResult {
   keyField: string | null;
   searchQuery: string;
   requiredParameterStatus?: RequiredParameterStatus;
+  customerTreeMaxDepth?: number;
   // Acciones
   goToPage: (page: number) => void;
   nextPage: () => void;

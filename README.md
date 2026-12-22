@@ -120,6 +120,8 @@ pnpm test       # Ejecuta las suites configuradas en los tres workspaces
 
 Las pruebas de integración de la API usan una instancia temporal de MongoDB; la primera ejecución puede descargar su binario. `pnpm clean` borra los artefactos de compilación de los workspaces, no las dependencias instaladas. Detén el modo dev antes de correrlo.
 
+Para comprobar la interfaz en el navegador o explorar relaciones del código, consulta la [guía local de Playwright CLI y Graphify](docs/herramientas-locales.md). Son herramientas opcionales y no forman parte del CI.
+
 ## CI y despliegue
 
 Cada app tiene un workflow de CI independiente: [API](.github/workflows/databi-server.yml) y [cliente](.github/workflows/databi-client.yml). Un cambio limitado a una app dispara su workflow; un cambio en los contratos, el lockfile o la configuración compartida dispara ambos. Los workflows no publican ni despliegan.

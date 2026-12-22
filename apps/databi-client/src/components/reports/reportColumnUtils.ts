@@ -66,7 +66,7 @@ export function getDefaultHiddenReportColumnKeys(
     : new Set(['Id', 'Name', 'FullName', 'IsActive', 'Phone', 'Email', 'CurrencyName']);
 
   return (report.columns ?? [])
-    .filter(column => column.key !== 'groupValue')
+    .filter(column => column.key !== 'groupValue' && column.key !== 'customerHierarchy')
     .filter(column => !defaultVisibleFields.has(
       customerReportSourceFieldByColumn[column.key] ?? column.key
     ))
@@ -83,7 +83,8 @@ export function buildReportGroupingOptions(
   const parameters = report?.parameters ?? [];
   const keys = new Set(parameters.map(parameter => parameter.key));
   const descriptiveColumns = (report?.columns ?? [])
-    .filter(column => column.key !== 'groupValue' && !keys.has(column.key) && !isNumericParameterType(column.type ?? ''))
+    .filter(column => column.key !== 'groupValue' && column.key !== 'customerHierarchy' &&
+      !keys.has(column.key) && !isNumericParameterType(column.type ?? ''))
     .map(column => ({ key: column.key, name: column.label, type: column.type ?? 'string', tableName: 'report' }));
   const currencyKey = reportColumnKeys.currency;
   const needsCurrency = rows.some(row => Object.prototype.hasOwnProperty.call(row, currencyKey)) &&

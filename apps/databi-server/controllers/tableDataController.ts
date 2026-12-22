@@ -39,6 +39,7 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
         importDate: query.importDate,
         timeZone: query.timeZone,
         incompleteOnly: query.incompleteOnly === 'true' ? true : undefined,
+        customerTree: query.customerTree === 'true' ? true : undefined,
         missingRequiredParameter: query.missingRequiredParameter,
       }),
     },

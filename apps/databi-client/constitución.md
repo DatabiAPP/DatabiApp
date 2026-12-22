@@ -29,11 +29,11 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [x] Mostrar la gestión de roles ([vista](<./src/app/(dashboard)/centro-de-ajustes/roles-de-usuario/page.tsx>), ERS §3.3).
 - [x] Mostrar la configuración de fuentes ([vista](<./src/app/(dashboard)/centro-de-ajustes/fuentes-de-datos/page.tsx>), ERS §3.5).
 - [x] Mostrar la configuración de parámetros ([vista](<./src/app/(dashboard)/centro-de-ajustes/parametros/page.tsx>), ERS §3.6).
-- [ ] Completar la interfaz de configuración avanzada: moneda base por empresa, moneda local resuelta por el servidor con CRC por defecto y parámetros obligatorios agrupados sin alterar sus permisos ([requerimientos](./docs/2026-11-28-Acceso-y-empresas/requerimientos.md)).
-- [x] Guardar y reutilizar recetas (plantillas) ([flujo de reportes](./docs/2026-11-28-Plantillas-y-exportacion/requerimientos.md), ERS §3.7).
-- [x] Descargar archivos generados, separados de las plantillas ([exportación](./docs/2026-11-28-Plantillas-y-exportacion/requerimientos.md), ERS §3.7).
+- [ ] Completar la interfaz de configuración avanzada: moneda base por empresa, moneda local resuelta por el servidor con CRC por defecto y parámetros obligatorios agrupados sin alterar sus permisos ([requerimientos](../../docs/features/2026-11-28-Acceso-y-empresas/requerimientos.md)).
+- [x] Guardar y reutilizar recetas (plantillas) ([flujo de reportes](../../docs/features/2026-11-28-Plantillas-y-archivos/requerimientos.md), ERS §3.7).
+- [x] Descargar archivos generados, separados de las plantillas ([exportación](../../docs/features/2026-11-28-Plantillas-y-archivos/requerimientos.md), ERS §3.7).
 - [ ] Cambiar de empresa durante una carga del visor: no debe aparecer ninguna fila de la empresa anterior (ERS §3.10).
-- [x] Implementar el visor de [Registros de actividad](./docs/2026-11-28-Loggers/requerimientos.md) con acceso lateral condicionado, categoría, detalle paginado, valores/trazas autorizados, confirmación de restauración y catálogo español.
+- [x] Implementar el visor de [Registros de actividad](../../docs/features/2026-11-28-Loggers/requerimientos.md) con acceso lateral condicionado, categoría, detalle paginado, valores/trazas autorizados, confirmación de restauración y catálogo español.
 - [x] Añadir al Centro de Ajustes la consulta y configuración autorizada de la retención del detalle y del log por empresa.
 - [ ] Completar selección de empresa propia del visor, validar los cambios de contexto en navegador y ampliar restauración a entidades soportadas cuando el Servidor las implemente.
 - [ ] **Pendiente aprobado:** previsualizar gráficos que respondan a los filtros del reporte (ERS §3.9).
@@ -44,6 +44,6 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 
 Esta sección separa la procedencia del contrato del detalle operativo. Fuentes oficiales: [ERS V1, §1.4 y §3–5](<../../../Documentación/ERS - Databi V1.pdf>) y [SAD V1, §5–8 y §11](<../../../Documentación/SAD - databi V1.pdf>). Los PDF están fuera del repositorio y las rutas corresponden a la estructura local de DATABI.
 
-- [Mapa de features](./docs/2026-11-28-Navegacion-de-features/requerimientos.md): especificaciones del subproyecto.
+- [Mapa global de features](../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md): fuente única de especificaciones del monorepo para FE y BE.
 - [Guía de contribución](./CONTRIBUTING.md): convenciones de trabajo.
-- [databi-feature-docs](../../.agents/skills/databi-feature-docs/SKILL.md): procedimiento de documentación y validación de features.
+- [spec-generator skill](../../.github/skills/spec-generator/SKILL.md): procedure for creating and validating global feature specifications.

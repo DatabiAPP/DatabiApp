@@ -52,6 +52,21 @@ export const es = {
       toggle: 'Abrir o cerrar navegación',
     },
     unknownCurrency: 'Moneda desconocida',
+    customerHierarchy: 'Jerarquía del cliente',
+    customerTree: {
+      view: 'Vista jerárquica',
+      customer: 'Cliente',
+      maxDepth: 'Nivel máximo',
+      availableDepth: (depth: number) => depth === 0
+        ? 'No hay subniveles verificados en estos datos.'
+        : `Nivel máximo disponible en estos datos: ${depth}.`,
+      expandManually: 'Expande cada cliente para ver sus subclientes hasta el nivel que elijas.',
+      table: 'Tabla sin jerarquía',
+      level: (depth: number) => `Nivel ${depth}`,
+      familyTotal: 'Total de la rama',
+      toggle: (name: string, expanded: boolean) => `${expanded ? 'Contraer' : 'Expandir'} ${name}`,
+      blocked: 'No disponible con agrupación, pivote, comparación, totales sin detalle o clientes consolidados.',
+    },
     ariaLabels: {
       clearSearch: 'Limpiar búsqueda',
       goToPage: 'Ir a página',

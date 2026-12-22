@@ -223,7 +223,8 @@ export const createReportRowMatcher = (options: ReportRowFilterOptions) => {
       }
     }
     return !normalizedSearch || Object.entries(row).some(([key, value]) =>
-      key !== 'rowType' && containsSearchValue(value, normalizedSearch, key, dateColumns)
+      key !== 'rowType' && key !== 'customerFamilyPath' && key !== 'customerFamilyGrouped' &&
+      containsSearchValue(value, normalizedSearch, key, dateColumns)
     );
   };
 };

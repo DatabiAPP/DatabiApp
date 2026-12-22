@@ -33,6 +33,7 @@ interface ReportResultsProps {
   sortStates: { key: string; direction: 'asc' | 'desc' }[];
   persistentSortKeys: string[];
   onSortColumnChange: (key: string, direction: 'asc' | 'desc' | null) => void;
+  enableSorting?: boolean;
   currentPage: number;
   totalPages: number;
   pageSize: number;
@@ -97,6 +98,7 @@ function ReportResults({
   sortStates,
   persistentSortKeys,
   onSortColumnChange,
+  enableSorting = true,
   currentPage,
   totalPages,
   pageSize,
@@ -145,7 +147,7 @@ function ReportResults({
         boolLabels={boolLabels}
         stickyHeader
         summaryRows={summaryRows}
-        enableSorting
+        enableSorting={enableSorting}
         sortData={false}
         sortStringColumns
         sortLabels={sortLabels}

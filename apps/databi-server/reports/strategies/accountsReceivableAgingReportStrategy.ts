@@ -5,6 +5,7 @@ import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
+  loadCustomerHierarchy,
   normalizeCustomerLookup,
   resolveCustomerConsolidation,
 } from '../reportModelUtils.js';
@@ -176,7 +177,8 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       ])
       .exec();
 
-    const customers = new Map<string, AccountsReceivableAgingRow>();
+    const hierarchy = await loadCustomerHierarchy(context.externalDb, context.tenantConnection);
+    const customers = new Map<string, { row: AccountsReceivableAgingRow; customerId: string | null }>();
     for (const invoice of rawInvoices) {
       const currency = normalizeCurrency(invoice.currency, context.lang);
       const daysOverdue = invoice.dueDate
@@ -214,7 +216,9 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
             setting === true && consolidatedCustomer ? consolidatedCustomer : customerId ?? invoice.customer,
             currency,
           ]);
-      const row: AccountsReceivableAgingRow = customers.get(rowKey) ?? {
+      const individualId = setting === true && consolidatedCustomer ? null : invoice.customerId;
+      const existing = customers.get(rowKey);
+      const row: AccountsReceivableAgingRow = existing?.row ?? {
         customer,
         consolidatedCustomer,
         currency,
@@ -231,10 +235,22 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       row.totalAmount += invoice.amount;
       row.totalPayments += invoice.payments;
       row.totalBalance += invoice.balance;
-      customers.set(rowKey, row);
+      customers.set(rowKey, {
+        row,
+        customerId: existing && existing.customerId !== individualId ? null : individualId,
+      });
     }
 
-    return { report: this.definition.key, filters, data: [...customers.values()] };
+    const data = [...customers.values()].sort((a, b) => hierarchy.compare(a.customerId, b.customerId))
+      .map(({ row, customerId }) => ({
+        ...row,
+        ...(customerId ? {
+          customerHierarchy: hierarchy.label(customerId, context.lang),
+          ...hierarchy.fields(customerId, String(context.externalDb._id)),
+        } : row.consolidatedCustomer && context.companySettings?.consolidatedCustomer === true
+          ? { customerFamilyGrouped: true } : {}),
+      }));
+    return { report: this.definition.key, filters, data };
   },
 };
 

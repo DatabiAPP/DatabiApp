@@ -66,12 +66,16 @@ test('table data reports global incompleteness and composes required-parameter a
     await tenantConnection.db!.collection(collectionName).insertMany([
       {
         Id: '1',
+        ParentId: '4',
+        Sublevel: 1,
         Name: 'Incomplete without alias',
         personalId: 'ID-1',
         importedAt: new Date('2026-11-27T18:00:00.000Z'),
       },
       {
         Id: '2',
+        ParentId: 'missing',
+        Sublevel: 1,
         Name: 'Incomplete blank values',
         alias: ' \t ',
         personalId: '',
@@ -79,6 +83,8 @@ test('table data reports global incompleteness and composes required-parameter a
       },
       {
         Id: '3',
+        ParentId: '1',
+        Sublevel: 2,
         Name: 'Complete today',
         alias: 'Client',
         personalId: 'ID-3',
@@ -86,6 +92,7 @@ test('table data reports global incompleteness and composes required-parameter a
       },
       {
         Id: '4',
+        Sublevel: 0,
         Name: 'Complete yesterday',
         alias: 'Client',
         personalId: 'ID-4',
@@ -99,6 +106,58 @@ test('table data reports global incompleteness and composes required-parameter a
         importedAt: new Date('2026-11-28T18:00:00.000Z'),
       },
     ]);
+
+    await t.test('orders customer hierarchy before pagination without widening filters', async () => {
+      const first = await getTableData({ externalDbId, tableName: 'Customer', limit: 2 });
+      const second = await getTableData({ externalDbId, tableName: 'Customer', page: 2, limit: 2 });
+      assert.deepEqual(first.data.map(row => [row.Id, row.customerHierarchy]), [
+        ['4', 'Cliente principal'], ['1', 'Subcliente · Nivel 1'],
+      ]);
+      assert.equal(second.data[0]?.Id, '3');
+      assert.equal(second.data[0]?.customerHierarchy, 'Subcliente · Nivel 2');
+      const filtered = await getTableData({
+        externalDbId, tableName: 'Customer', filters: { Id: { $in: ['2', '3'] } },
+      });
+      assert.deepEqual(filtered.data.map(row => [row.Id, row.customerHierarchy]), [
+        ['3', 'Subcliente · Nivel 2'], ['2', 'Nivel 1 · Relación sin resolver'],
+      ]);
+      assert.equal(filtered.pagination.totalItems, 2);
+    });
+
+    await t.test('pages whole customer families and returns authorized headings for filtered descendants', async () => {
+      const request = { externalDbId, tableName: 'Customer', customerTree: true, limit: 1 };
+      const first = await getTableData(request);
+      assert.deepEqual(first.data.map(row => row.Id), ['4', '1', '3']);
+      assert.equal(first.pagination.totalItems, 3);
+      assert.equal(first.customerTreeMaxDepth, 2);
+      const second = await getTableData({ ...request, page: 2 });
+      assert.deepEqual(second.data.map(row => row.Id), ['2']);
+
+      const filtered = await getTableData({ ...request, filters: { Id: '3' } });
+      assert.deepEqual(filtered.data.map(row => row.Id), ['3']);
+      assert.equal(filtered.pagination.totalItems, 1);
+      assert.deepEqual(
+        (filtered.data[0]?.customerFamilyPath as { key: string }[]).map(node => JSON.parse(node.key)),
+        ['4', '1', '3'].map(id => [externalDbId, id]),
+      );
+    });
+
+    await t.test('shows expandable customers before standalone principals without changing flat order', async () => {
+      const customers = tenantConnection.db!.collection(collectionName);
+      const standalone = await customers.insertOne({ Id: '0', Sublevel: 0, Name: 'Standalone' });
+      try {
+        const request = { externalDbId, tableName: 'Customer', limit: 1 };
+        const flat = await getTableData(request);
+        assert.deepEqual(flat.data.map(row => row.Id), ['0']);
+        assert.equal(flat.customerTreeMaxDepth, 2);
+        const tree = await getTableData({ ...request, customerTree: true });
+        assert.deepEqual(tree.data.map(row => row.Id), ['4', '1', '3']);
+        const second = await getTableData({ ...request, customerTree: true, page: 2 });
+        assert.deepEqual(second.data.map(row => row.Id), ['0']);
+      } finally {
+        await customers.deleteOne({ _id: standalone.insertedId });
+      }
+    });
 
     const incompletePage = await getTableData({
       externalDbId,
@@ -200,7 +259,8 @@ test('table data reports global incompleteness and composes required-parameter a
     });
     assert.equal(filtered.pagination.totalItems, 5);
     const filteredPipeline = aggregate.mock.calls.map(call => call.arguments[0])
-      .find(pipeline => pipeline.some(stage => '$limit' in stage));
+      .find(pipeline => pipeline.some(stage => '$project' in stage) &&
+        !pipeline.some(stage => '$limit' in stage));
     assert.ok(filteredPipeline);
     assert.ok(
       filteredPipeline.findIndex(stage => '$set' in stage) <

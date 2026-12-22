@@ -1,0 +1,67 @@
+---
+name: spec-generator
+description: Generate or update a canonical, end-to-end DATABI feature specification from a user description. Use when asked to draft, plan, refine, or validate a feature spec spanning the monorepo.
+argument-hint: "[feature description]"
+user-invocable: true
+---
+
+# Global Feature Specification Generator
+
+## Purpose
+
+Turn a user-provided feature description into one canonical specification set for the DATABI monorepo. The specification is shared by the frontend (FE), backend (BE), and public SharedTypes contracts where applicable. Do not create separate copies inside individual packages.
+
+Write all newly authored specification prose in English. Preserve the repository's existing filenames (`plan.md`, `requerimientos.md`, and `validacion.md`) because the global index and documentation tests depend on them. Keep code identifiers, API fields, permission names, and quoted user-facing strings exactly as they exist. If the target is an existing Spanish specification, ask before translating it or adding English to only part of its three-file set.
+
+## Required repository context
+
+Before drafting:
+
+1. Read the [global documentation overview](../../../docs/README.md) and the [global feature index](../../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md).
+2. Read the [feature specification template](./templates/feature-spec-template.md); use its structure and specificity bar.
+3. Check the index and `docs/features/` for an existing specification for the same or a closely related feature. Update the existing canonical set rather than creating a duplicate.
+4. Use the latest feature specification, [Advanced Company Settings](../../../docs/features/2026-12-17-Configuracion-avanzada-empresa/plan.md), [requirements](../../../docs/features/2026-12-17-Configuracion-avanzada-empresa/requerimientos.md), and [validation](../../../docs/features/2026-12-17-Configuracion-avanzada-empresa/validacion.md), as a structural example. Reuse its clarity, cross-layer ownership, explicit pending decisions, validation matrix, and evidence discipline; do not copy its business rules or historical test results into a new feature.
+5. Inspect only the relevant code, public contracts, and neighboring feature specs needed to ground the request. Treat the user's description as the requested behavior, not as evidence that it is already implemented.
+
+## Clarify before writing when necessary
+
+Ask focused questions if the description leaves a material product decision unresolved, such as feature boundaries, user roles, defaults, data ownership, permissions, migration behavior, failure handling, or acceptance criteria. Do not invent business rules, formulas, permission names, persistence changes, migration guarantees, test results, or production status.
+
+If a reasonable assumption is safe and reversible, state it explicitly in the spec. If requirements conflict with an existing canonical decision, surface the conflict and request approval instead of silently changing the contract.
+
+## Output structure
+
+For a new feature, create:
+
+```text
+docs/features/YYYY-MM-DD-<feature-slug>/
+  plan.md
+  requerimientos.md
+  validacion.md
+```
+
+Use the current date and a concise, topic-based kebab-case slug. Do not prefix the folder with `client`, `server`, or `sharedtypes`. When updating an existing feature, retain its folder and update its three canonical files.
+
+Keep all three files in English and use the shared structure and worked specificity example in the [template](./templates/feature-spec-template.md):
+
+- **`plan.md`**: purpose and scope, ordered implementation steps, dependencies, constraints, and unresolved decisions. Distinguish proposed work from completed work; mark a step complete only when its required evidence exists.
+- **`requerimientos.md`**: the cross-layer product and technical contract. Cover scope, approved decisions, behavior, data and API contracts, authorization and tenant boundaries, compatibility, errors and edge cases, and acceptance criteria as applicable. Use clear FE, BE, and SharedTypes sections within the same document. For a genuinely single-layer feature, state its layer scope without inventing requirements for other layers.
+- **`validacion.md`**: acceptance checks and evidence. Separate completed checks from planned checks; record actual commands, results, environment, limitations, and cross-layer owners. Never present an unrun test as passed or copy historical results as current evidence.
+
+Link the three files to one another and to the global feature index using relative Markdown links. Add or update one row in `docs/features/2026-11-28-Navegacion-de-features/requerimientos.md` linking the feature's plan, requirements, and validation. Keep the index topic-oriented and make it point to the single shared spec set.
+
+## Quality checks
+
+Before finishing:
+
+1. Verify the three files exist and their links resolve.
+2. Confirm the global index links to all three files and no duplicate feature entry was added.
+3. Run the focused documentation tests:
+
+   ```sh
+   node --test apps/databi-client/tests/featureDocs.test.cjs
+   node --test apps/databi-server/tests/featureDocs.test.cjs
+   node --test packages/sharedtypes/tests/featureDocs.test.cjs
+   ```
+
+4. Report what was created or updated, any assumptions or unresolved questions, and validation actually performed. Do not implement application code unless the user separately asks for implementation.

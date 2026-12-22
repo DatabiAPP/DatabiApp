@@ -13,7 +13,8 @@ import {
 } from '@/store/tableViewerSlice';
 import type { IImportDateFilter, TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
-import { DEFAULT_PAGE_SIZE, getTableValueAlias } from '@ikxvxn/databi-sharedtypes';
+import { DEFAULT_PAGE_SIZE, getTableValueAlias, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import { getLocaleTexts } from '@/i18n';
 import { getFieldAliasForSource, getValueAliasesForSource } from '@/i18n/sourceAliases';
 import {
   getLogicalExpressionsByName,
@@ -31,6 +32,7 @@ export interface UseTableViewerOptions {
   importDate?: IImportDateFilter;
   incompleteOnly?: boolean;
   missingRequiredParameter?: string;
+  customerTree?: boolean;
 }
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
@@ -47,6 +49,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     importDate,
     incompleteOnly = false,
     missingRequiredParameter,
+    customerTree,
   } = options;
 
   const dispatch = useAppDispatch();
@@ -77,6 +80,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     importDate,
     incompleteOnly: incompleteOnly || undefined,
     missingRequiredParameter,
+    customerTree,
   });
   const schemaKey = getSchemaKey(externalDbId, tableName);
   const loading = useAppSelector((state) => Boolean(
@@ -144,6 +148,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
         importDate,
         incompleteOnly: incompleteOnly || undefined,
         missingRequiredParameter,
+        customerTree,
       })
     );
   }, [
@@ -156,6 +161,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     importDate,
     incompleteOnly,
     missingRequiredParameter,
+    customerTree,
   ]);
 
   // Resetear página cuando cambia la tabla
@@ -168,13 +174,14 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
 
   // Columnas derivadas del schema
   const columns: TableColumn[] = useMemo(() => {
+    const origin = resolveOriginKey(sourceKey);
     const logicalExpressions = getLogicalExpressionsByName(
-      resolveOriginKey(sourceKey),
+      origin,
       tableName,
       []
     );
     const valueAliases = getValueAliasesForSource(sourceKey, tableName);
-    return schema.map((param: IParam) => {
+    const result = schema.map<TableColumn>((param: IParam) => {
       const aliases = valueAliases?.[param.name];
       return {
         key: param.name,
@@ -189,6 +196,14 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
           : undefined,
       };
     });
+    if (result.length && origin === TypeOfOriginEnum.quickbooks_desktop && tableName === 'Customer') {
+      result.unshift({
+        key: 'customerHierarchy',
+        label: getLocaleTexts().common.customerHierarchy,
+        type: 'string',
+      });
+    }
+    return result;
   }, [schema, sourceKey, tableName]);
 
   // Campo clave (isKey) de la tabla actual
@@ -249,6 +264,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
         importDate,
         incompleteOnly: incompleteOnly || undefined,
         missingRequiredParameter,
+        customerTree,
         force: true,
       })
     );
@@ -262,6 +278,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     importDate,
     incompleteOnly,
     missingRequiredParameter,
+    customerTree,
   ]);
 
   const search = useCallback(
@@ -292,6 +309,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     error,
     searchQuery,
     requiredParameterStatus: tableData?.requiredParameterStatus,
+    customerTreeMaxDepth: tableData?.customerTreeMaxDepth,
     goToPage,
     nextPage,
     prevPage,

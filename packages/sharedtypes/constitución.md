@@ -28,7 +28,7 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [ ] Comprobar que ambos consumidores aceptan un catálogo que omite `pivotable` y conservan el valor cuando está presente.
 - [ ] **Pendientes aprobados de producto:** envío de reportes y gráficos integrados en reportes/exportaciones (ERS §3.8–3.9). No se declaran contratos públicos para esas capacidades como implementados.
 
-- [x] Exportar los DTO del [contrato público de Loggers](./docs/2026-11-29-Loggers/requerimientos.md) para consulta, retención por empresa y restauración desde `src/index.ts`.
+- [x] Exportar los DTO del [contrato público de Loggers](../../docs/features/2026-11-28-Loggers/requerimientos.md) para consulta, retención por empresa y restauración desde `src/index.ts`.
 - [ ] Publicar/adoptar el paquete candidato y validar ambos consumidores con una instalación limpia; la persistencia, autorización en ejecución y futuras notificaciones quedan fuera del contrato.
 
 Receta y plantilla nombran la misma configuración reutilizable; no implican un contrato de programación.
@@ -37,6 +37,6 @@ Receta y plantilla nombran la misma configuración reutilizable; no implican un 
 
 Esta sección separa la procedencia del contrato del detalle operativo. Fuentes oficiales: [ERS V1, §3 y §4](<../../Documentación/ERS - Databi V1.pdf>) y [SAD V1, §5.2 y §6–9](<../../Documentación/SAD - databi V1.pdf>). Los PDF están fuera del repositorio y las rutas corresponden a la estructura local de DATABI.
 
-- [Mapa de features](./docs/2026-11-28-Navegacion-de-features/requerimientos.md): especificaciones del subproyecto.
+- [Mapa global de features](../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md): fuente única de especificaciones del monorepo para FE, BE y contratos compartidos.
 - [Guía de contribución](./CONTRIBUTING.md): convenciones de trabajo.
-- [databi-feature-docs](../.agents/skills/databi-feature-docs/SKILL.md): procedimiento de documentación y validación de features.
+- [spec-generator skill](../../.github/skills/spec-generator/SKILL.md): procedure for creating and validating global feature specifications.

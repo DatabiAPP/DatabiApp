@@ -5,6 +5,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { IExternalDb } from '@ikxvxn/databi-sharedtypes';
 import DynamicModelRegistry from '../utils/dynamicModelRegistry.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
+import { buildCustomerHierarchy } from '../utils/customerHierarchy.js';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -21,6 +22,23 @@ const { default: salesReport } = await import('../reports/strategies/salesReport
 const { default: billingReport } = await import(
   '../reports/strategies/billingPaymentsByCustomerReportStrategy.js'
 );
+
+test('hierarchy does not pick a duplicate, link a cycle, or infer a missing parent by depth', () => {
+  const hierarchy = buildCustomerHierarchy([
+    { Id: 'root', Sublevel: 0 },
+    { Id: 'duplicate', Sublevel: 0 },
+    { Id: 'duplicate', Sublevel: 0 },
+    { Id: 'ambiguous', ParentId: 'duplicate', Sublevel: 1 },
+    { Id: 'cycle-a', ParentId: 'cycle-b', Sublevel: 1 },
+    { Id: 'cycle-b', ParentId: 'cycle-a', Sublevel: 2 },
+    { Id: 'wrong-depth', ParentId: 'root', Sublevel: 2 },
+    { Id: 'no-reference', Sublevel: 1 },
+    { Id: 'no-depth' },
+  ]);
+  for (const id of ['ambiguous', 'cycle-a', 'cycle-b', 'wrong-depth', 'no-reference', 'no-depth']) {
+    assert.match(hierarchy.label(id), /Relación sin resolver/, id);
+  }
+});
 
 test('customer names resolve only when they identify a single customer', async t => {
   const mongo = await MongoMemoryServer.create();
@@ -196,5 +214,39 @@ test('customer names resolve only when they identify a single customer', async t
     assert.equal(billing.find(row => row.customer === 'Mismo')?.totalBilling, 10);
     assert.equal(billing.find(row => row.customer === 'Grupo A')?.totalBilling, 50);
     assert.equal(billing.find(row => row.customer === 'Grupo B')?.totalBilling, 60);
+  });
+
+  await t.test('sales labels a three-level family without counting any document again', async () => {
+    await collection('Customer').insertMany([
+      { Id: 'root', FullName: 'Z root', Sublevel: 0 },
+      { Id: 'child', FullName: 'A child', ParentId: 'root', Sublevel: 1 },
+      { Id: 'grandchild', FullName: 'B grandchild', ParentId: 'child', Sublevel: 2 },
+    ]);
+    await collection('Invoice').insertMany([
+      { CustomerId: 'root', CustomerName: 'Z root', Subtotal: 100 },
+      { CustomerId: 'child', CustomerName: 'A child', Subtotal: 5 },
+      { CustomerId: 'grandchild', CustomerName: 'B grandchild', Subtotal: 20 },
+    ].map(row => ({ ...row, TxnDate: date, CurrencyName: 'CRC', SalesTaxTotal: 0 })));
+    const childDocument = {
+      CustomerId: 'child', CustomerName: 'A child', TxnDate: date, CurrencyName: 'CRC', SalesTaxTotal: 0,
+    };
+    await collection('SalesReceipt').insertOne({ ...childDocument, Subtotal: 30, TotalAmount: 30 });
+    await collection('CreditMemo').insertOne({ ...childDocument, Subtotal: 5, TotalAmount: 5 });
+    for (const salesCustomerMode of ['customerCurrency', 'consolidated']) {
+      const rows = (await salesReport.execute(
+        salesReport.validateFilters({ ...filters, salesCustomerMode }), context
+      )).data.filter(row => ['Z root', 'A child', 'B grandchild'].includes(row.customerName));
+      assert.deepEqual(rows.map(row => [row.customerName, row.customerHierarchy, row.netSales]), [
+        ['Z root', 'Cliente principal', 100],
+        ['A child', 'Subcliente · Nivel 1', 30],
+        ['B grandchild', 'Subcliente · Nivel 2', 20],
+      ]);
+      assert.equal(rows.reduce((total, row) => total + (row.netSales ?? 0), 0), 150);
+    }
+    const invoicesByCustomer = (await invoiceReport.execute(filters, context)).data
+      .filter(row => ['root', 'child', 'grandchild'].includes(row.customerId ?? ''));
+    assert.deepEqual(invoicesByCustomer.map(row => [row.customerId, 'customerHierarchy' in row && row.customerHierarchy]), [
+      ['root', 'Cliente principal'], ['child', 'Subcliente · Nivel 1'], ['grandchild', 'Subcliente · Nivel 2'],
+    ]);
   });
 });

@@ -12,8 +12,24 @@ on:
       - '.npmrc'
       - 'turbo.json'
       - '.github/workflows/databi-client.yml'
+      - '!apps/databi-client/docs/**'
+      - '!apps/databi-client/*.md'
+      - '!apps/databi-client/tests/featureDocs.test.cjs'
+      - '!packages/sharedtypes/docs/**'
+      - '!packages/sharedtypes/*.md'
+      - '!packages/sharedtypes/tests/featureDocs.test.cjs'
+      - '!.github/workflows/databi-client.yml'
   pull_request:
-    paths: *client-paths
+    paths:
+      - 'docs/**'
+      - 'apps/databi-client/**'
+      - 'packages/sharedtypes/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - 'turbo.json'
+      - '.github/workflows/databi-client.yml'
   workflow_dispatch:
 
 permissions:

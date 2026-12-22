@@ -26,6 +26,7 @@ export * from "./authorizationTexts";
 export * from "./loggers";
 export * from "./importDate";
 export * from "./requiredParameters";
+export type { CustomerFamilyFields, CustomerFamilyNode } from "./customerHierarchy";
 export * from "./passwordPolicy";
 export { COSTA_RICAN_ID_NUMBER_PATTERN, hasCostaRicanIdNumberFormat } from "./costaRicanIdNumber";
 export {

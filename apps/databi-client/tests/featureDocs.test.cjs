@@ -3,17 +3,29 @@ const { existsSync, readFileSync, readdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 
-const docs = join(__dirname, '../docs');
+const apps = join(__dirname, '..', '..');
+const docsRoot = join(__dirname, '..', '..', '..', 'docs');
+const docs = join(docsRoot, 'features');
 const navigation = '2026-11-28-Navegacion-de-features';
 const documents = ['plan.md', 'requerimientos.md', 'validacion.md'];
 
-test('la constitución enlaza el paquete de navegación sin un inventario suelto', () => {
-  const constitution = readFileSync(join(docs, '../constitución.md'), 'utf8');
-  assert.ok(constitution.includes('./docs/' + navigation + '/requerimientos.md'));
-  assert.ok(!existsSync(join(docs, 'inventario.md')));
+test('FE y BE enlazan una sola especificación global', () => {
+  const index = readFileSync(join(docsRoot, 'README.md'), 'utf8');
+  const constitutions = [
+    readFileSync(join(apps, 'databi-client', 'constitución.md'), 'utf8'),
+    readFileSync(join(apps, 'databi-server', 'constitución.md'), 'utf8'),
+    readFileSync(join(__dirname, '..', '..', '..', 'packages', 'sharedtypes', 'constitución.md'), 'utf8'),
+  ];
+  assert.ok(index.includes('features/' + navigation + '/requerimientos.md'));
+  for (const constitution of constitutions) {
+    assert.ok(constitution.includes('../../docs/features/' + navigation + '/requerimientos.md'));
+  }
+  assert.ok(!existsSync(join(apps, 'databi-client', 'docs')));
+  assert.ok(!existsSync(join(apps, 'databi-server', 'docs')));
+  assert.ok(!existsSync(join(__dirname, '..', '..', '..', 'packages', 'sharedtypes', 'docs')));
 });
 
-test('la navegación reúne todos los paquetes fechados y sus tres documentos', () => {
+test('el mapa global reúne las features y sus tres documentos canónicos', () => {
   const map = readFileSync(join(docs, navigation, 'requerimientos.md'), 'utf8');
   const packages = readdirSync(docs, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}-/.test(entry.name));

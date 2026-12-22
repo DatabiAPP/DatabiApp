@@ -17,7 +17,7 @@ Base actual, contrastada con el [manifiesto](./package.json) y el SAD §5.2 y §
 
 - Node.js, TypeScript y Express para la API HTTP/REST; Zod para validar entradas.
 - MongoDB y Mongoose para el estado central y los datos por empresa; adaptadores para las fuentes contables externas.
-- Para transacciones de roles entre la base central y el tenant, ambas bases comparten clúster y la cuenta central dispone de acceso al tenant ([aislamiento](./docs/2026-11-28-Aislamiento-multiempresa/requerimientos.md)).
+- Para transacciones de roles entre la base central y el tenant, ambas bases comparten clúster y la cuenta central dispone de acceso al tenant ([aislamiento](../../docs/features/2026-11-28-Acceso-y-empresas/requerimientos.md)).
 - `@ikxvxn/databi-sharedtypes` para el contrato con la interfaz; Vercel Blob para almacenar archivos de reportes.
 
 ## Roadmap de implementación
@@ -29,12 +29,12 @@ Cada objetivo se cierra por separado. `[x]` indica una pieza localizada en códi
 - [x] Integrar QuickBooks Desktop mediante un adaptador ([handler](./externalDbHelpers/quickBooksDesktopHandler.ts), ERS §3.5).
 - [x] Definir rutas para gestionar parámetros virtuales ([rutas](./routes/virtualParamRoutes.ts), ERS §3.6).
 - [x] Separar la ejecución manual de reportes, el CRUD de plantillas y la generación de archivos ([ejecución](./routes/reportRoutes.ts), [plantillas y archivos](./routes/reportTemplateRoutes.ts), ERS §3.7, alcance parcial).
-- [ ] Completar la configuración avanzada por empresa y validar sus efectos en fuentes, moneda, permisos y cálculos; conservar moneda base empresarial y declaraciones por fuente, usar CRC por defecto donde corresponda y no introducir conversiones no verificables ([requerimientos](./docs/2026-12-17-Configuracion-avanzada-empresa/requerimientos.md)).
+- [ ] Completar la configuración avanzada por empresa y validar sus efectos en fuentes, moneda, permisos y cálculos; conservar moneda base empresarial y declaraciones por fuente, usar CRC por defecto donde corresponda y no introducir conversiones no verificables ([requerimientos](../../docs/features/2026-12-17-Configuracion-avanzada-empresa/requerimientos.md)).
 - [ ] Verificar que un usuario de otra empresa no puede descargar un archivo ajeno aunque conozca su identificador (ERS §3.10).
 - [ ] Comprobar que un cambio de rol deja un registro que identifica actor, empresa y operación (ERS §3.3).
 - [ ] Comprobar que una sincronización fallida deja un resultado consultable, sin credenciales en el registro (ERS §3.5).
-- [ ] Completar la cobertura de Registros de actividad: auditar cambios de recursos, consultas individuales permitidas de Datos, restauraciones confirmadas y, bajo `log:read_advanced_activity`, ejecuciones/exportaciones de reportes, previsualizaciones/descargas de archivos guardados y aperturas explícitas de detalles de filas. Excluir navegación, listados y lecturas de Registros de actividad; mantener autorización por categoría/detalle, redacción de secretos técnicos y retención documentadas. Registros de actividad usa exclusivamente una colección `logs` en la base existente de cada empresa; DATABI queda fuera del almacenamiento de auditoría ([requerimientos](./docs/2026-11-28-Loggers/requerimientos.md)).
-- [x] Añadir la base técnica de Registros de actividad: Winston JSON, correlación HTTP, consultas autorizadas, retención programada y fuentes reutilizadas para permisos, configuración de fuentes y exportaciones ([plan](./docs/2026-11-28-Loggers/plan.md)). La cobertura de productores y la migración del diseño anterior siguen abiertas en el objetivo anterior.
+- [ ] Completar la cobertura de Registros de actividad: auditar cambios de recursos, consultas individuales permitidas de Datos, restauraciones confirmadas y, bajo `log:read_advanced_activity`, ejecuciones/exportaciones de reportes, previsualizaciones/descargas de archivos guardados y aperturas explícitas de detalles de filas. Excluir navegación, listados y lecturas de Registros de actividad; mantener autorización por categoría/detalle, redacción de secretos técnicos y retención documentadas. Registros de actividad usa exclusivamente una colección `logs` en la base existente de cada empresa; DATABI queda fuera del almacenamiento de auditoría ([requerimientos](../../docs/features/2026-11-28-Loggers/requerimientos.md)).
+- [x] Añadir la base técnica de Registros de actividad: Winston JSON, correlación HTTP, consultas autorizadas, retención programada y fuentes reutilizadas para permisos, configuración de fuentes y exportaciones ([plan](../../docs/features/2026-11-28-Loggers/plan.md)). La cobertura de productores y la migración del diseño anterior siguen abiertas en el objetivo anterior.
 - [ ] Verificar que una plantilla con un atributo retirado no produce un reporte silenciosamente incorrecto (ERS §3.7).
 - [ ] **Pendiente aprobado:** enviar reportes por correo y registrar el resultado (ERS §3.8). No confundir con el correo de cuenta.
 - [ ] **Pendiente aprobado:** conservar gráficos integrados en los archivos de reporte (ERS §3.9).
@@ -46,6 +46,6 @@ Receta es sinónimo de plantilla: guarda configuración reutilizable, no implica
 
 Esta sección separa la procedencia del contrato del detalle operativo. Fuentes oficiales: [ERS V1, §3–5](<../../Documentación/ERS - Databi V1.pdf>) y [SAD V1, §5–11](<../../Documentación/SAD - databi V1.pdf>). Los PDF están fuera del repositorio y las rutas corresponden a la estructura local de DATABI.
 
-- [Mapa de features](./docs/2026-11-28-Navegacion-de-features/requerimientos.md): especificaciones del subproyecto.
+- [Mapa global de features](../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md): fuente única de especificaciones del monorepo para FE y BE.
 - [Guía de contribución](./CONTRIBUTING.md): convenciones de trabajo.
-- [databi-feature-docs](../.agents/skills/databi-feature-docs/SKILL.md): procedimiento de documentación y validación de features.
+- [spec-generator skill](../../.github/skills/spec-generator/SKILL.md): procedure for creating and validating global feature specifications.

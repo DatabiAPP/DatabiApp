@@ -34,6 +34,7 @@ export const tableDataSchemas = {
       importDate: z.string().max(10).optional(),
       timeZone: z.string().max(100).optional(),
       incompleteOnly: z.enum(['true', 'false']).optional(),
+      customerTree: z.enum(['true', 'false']).optional(),
       missingRequiredParameter: fieldNameSchema.optional(),
     }),
   },

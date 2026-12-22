@@ -48,30 +48,48 @@ const reportStrategies: Record<string, ReportStrategy<Record<string, unknown>, u
   [itemsWithoutSalesReportStrategy.definition.key]: itemsWithoutSalesReportStrategy,
 };
 
-function getReportCatalog(lang?: string): ReportDefinition[] {
-  return Object.values(reportStrategies).map(({ definition }) => ({
+function withCustomerHierarchy(definition: ReportDefinition, lang?: string): ReportDefinition {
+  if (!hierarchyReports.has(definition.key) || !definition.columns) return definition;
+  return {
     ...definition,
-    columns: definition.columns?.map(column => {
-      if (!column.logicalExpression) return column;
-      const operands = getAggregateRuleOperands(
-        compileAggregateLogicalRule(column.logicalExpression)
-      );
-      const dependsOn = operands.flatMap(operand => {
-        const expression = sumReportField(operand.tableName, operand.fieldName);
-        const dependency = definition.columns?.find(
-          candidate => candidate.logicalExpression === expression
-        );
-        assertOrThrow(
-          dependency,
-          500,
-          getServerTexts(lang).REPORT_MISSING_OPERAND_COLUMN(expression)
-        );
-        return dependency.key === column.key ? [] : [dependency.key];
-      });
-      return { ...column, dependsOn };
-    }),
-  }));
+    columns: [...definition.columns, {
+      key: 'customerHierarchy', label: getServerTexts(lang).CUSTOMER_HIERARCHY_COLUMN, type: 'string',
+    }],
+  };
 }
+
+function getReportCatalog(lang?: string): ReportDefinition[] {
+  return Object.values(reportStrategies).map(({ definition: original }) => {
+    const definition = withCustomerHierarchy(original, lang);
+    return {
+      ...definition,
+      columns: definition.columns?.map(column => {
+        if (!column.logicalExpression) return column;
+        const operands = getAggregateRuleOperands(
+          compileAggregateLogicalRule(column.logicalExpression)
+        );
+        const dependsOn = operands.flatMap(operand => {
+          const expression = sumReportField(operand.tableName, operand.fieldName);
+          const dependency = definition.columns?.find(
+            candidate => candidate.logicalExpression === expression
+          );
+          assertOrThrow(
+            dependency,
+            500,
+            getServerTexts(lang).REPORT_MISSING_OPERAND_COLUMN(expression)
+          );
+          return dependency.key === column.key ? [] : [dependency.key];
+        });
+        return { ...column, dependsOn };
+      }),
+    };
+  });
+}
+
+const hierarchyReports = new Set([
+  billingReportKeys.invoices, billingReportKeys.sales, 'customer-list',
+  'billing-payments-by-customer', 'accounts-receivable-aging', 'customers-without-sales',
+]);
 
 const customerReportColumnSourceFields: Record<string, string> = {
   Id: 'Id',
@@ -404,7 +422,8 @@ export const quickBooksDesktopReportProvider: ReportProvider = {
   getReportStrategy(reportKey, lang) {
     const strategy = reportStrategies[reportKey];
     assertOrThrow(strategy, 404, getServerTexts(lang).REPORT_NOT_FOUND);
-    return strategy;
+    const definition = withCustomerHierarchy(strategy.definition, lang);
+    return definition === strategy.definition ? strategy : { ...strategy, definition };
   },
   getReportCatalog,
   getReportCatalogForTables,

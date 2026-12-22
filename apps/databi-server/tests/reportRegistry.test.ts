@@ -80,6 +80,11 @@ test('expone el catálogo de reportes registrados', () => {
         label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.total],
         type: 'number',
       },
+      {
+        key: 'customerHierarchy',
+        label: getServerTexts().CUSTOMER_HIERARCHY_COLUMN,
+        type: 'string',
+      },
     ],
     filters: [
       { key: 'startDate', type: 'date', required: true },
@@ -124,6 +129,7 @@ test('el catálogo mantiene las columnas estándar y no ofrece parámetros sin s
     'currency',
     'customerName',
     'netSales',
+    'customerHierarchy',
   ]);
   assert.equal(sales?.viewFeatures?.pivot, false);
   const provider = getReportProvider(quickBooksDesktopOrigin)!;
@@ -369,6 +375,7 @@ test('el listado proyecta campos y parámetros visibles y excluye configuración
     'getDynamicModel',
     () =>
       ({
+        collection: { find: () => ({ toArray: async () => [] }) },
         aggregate: (nextPipeline: Record<string, unknown>[]) => {
           pipeline = nextPipeline;
           return { exec: async () => [] };
@@ -421,6 +428,7 @@ test('el listado resuelve las dimensiones geograficas guardadas como identificad
     'getDynamicModel',
     () =>
       ({
+        collection: { find: () => ({ toArray: async () => [] }) },
         aggregate: () => ({
           exec: async () => [
             {
@@ -484,6 +492,7 @@ test('el listado resuelve las dimensiones geograficas guardadas como identificad
     'getDynamicModel',
     () =>
       ({
+        collection: { find: () => ({ toArray: async () => [] }) },
         aggregate: () => ({
           exec: async () => [
             {
@@ -592,7 +601,7 @@ test('No Ventas y Facturación Pagos mantienen período, sin totales ni pivote n
     assert.deepEqual(definition.filters.map(filter => filter.key), ['startDate', 'endDate']);
   }
   assert.deepEqual(getReportStrategy('customers-without-sales').definition.columns?.map(column => column.key),
-    ['alias', 'customerName', 'lastPurchaseDate', 'lastPurchaseAmount']);
+    ['alias', 'customerName', 'lastPurchaseDate', 'lastPurchaseAmount', 'customerHierarchy']);
   assert.deepEqual(getReportStrategy('items-without-sales').definition.columns?.map(column => column.key),
     ['code', 'description', 'lastSaleDate', 'lastSaleQuantity', 'lastPurchaseDate', 'lastPurchaseQuantity']);
 });

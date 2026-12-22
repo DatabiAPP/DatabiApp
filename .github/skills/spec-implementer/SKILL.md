@@ -1,0 +1,59 @@
+---
+name: spec-implementer
+description: Implement an approved DATABI feature specification across the monorepo. Use when asked to implement all or part of a canonical feature spec and verify its FE, BE, contract, and UI acceptance criteria.
+argument-hint: "[feature spec path or name]"
+user-invocable: true
+---
+
+# DATABI Spec Implementer
+
+## Purpose
+
+Implement the user's requested scope from the canonical feature specification in `docs/features/`. Carry approved requirements through every affected layer and verify them; do not stop after changing the first package.
+
+## Required foundation
+
+1. Read and apply the repository's [ponytail skill](../ponytail/SKILL.md) in `full` mode. Keep the change minimal, but complete every directly required caller, test, fixture, and documentation update.
+2. Read the target feature's `plan.md`, `requerimientos.md`, and `validacion.md`, plus the [global documentation overview](../../../docs/README.md). Treat the specification as the feature contract; distinguish approved behavior from pending work and historical evidence.
+3. Use Graphify as the first code-discovery step. If `graphify` is available and `graphify-out/graph.json` exists, query the graph using feature terms or symbols from the spec. Use the results to locate the owning code, callers, shared contracts, and tests before searching or opening implementation files.
+4. Read the relevant package guidance before editing:
+   - [Client AGENTS](../../../apps/databi-client/AGENTS.md), [Client contribution guide](../../../apps/databi-client/CONTRIBUTING.md), and [Client constitution](../../../apps/databi-client/constitución.md).
+   - [Server AGENTS](../../../apps/databi-server/AGENTS.md), [Server contribution guide](../../../apps/databi-server/CONTRIBUTING.md), and [Server constitution](../../../apps/databi-server/constitución.md).
+   - [SharedTypes AGENTS](../../../packages/sharedtypes/AGENTS.md), [SharedTypes contribution guide](../../../packages/sharedtypes/CONTRIBUTING.md), and [SharedTypes constitution](../../../packages/sharedtypes/constitución.md).
+   Read the root `AGENTS.md` too if one exists.
+5. Open only the source sections needed to make the change, verify behavior and impacted callers, and select the right tests. Reuse context already read; do not reread unchanged files unless a concrete question requires it. If the graph is missing, unusable, or does not reflect the current code, use targeted source searches for the gaps. Verify relevant graph findings against the current source before editing; a missing edge is not proof that there are no other callers. Do not install or rebuild the graph while implementing a spec; use the [start-workday skill](../start-workday/SKILL.md) for a local refresh.
+6. If updating specification files or their validation evidence, also follow the [spec-generator skill](../spec-generator/SKILL.md).
+
+## Scope and implementation
+
+- Implement only what the user asked for and the approved, applicable requirements. If they request the full spec, work through all approved pending items and their cross-layer dependencies. Do not silently implement unrelated roadmap items.
+- Map each applicable acceptance criterion to its owner: FE presentation/interaction, BE validation/authorization/data behavior, and SharedTypes public contracts. Keep one canonical feature spec; do not create app-local copies.
+- Preserve existing authorization, tenant isolation, validation, error handling, privacy, accessibility, and data compatibility. Never trust a client-supplied tenant or permission, hide failures, or perform destructive migrations without explicit approval.
+- Search affected callers and consumers before changing a shared function or contract. Update every directly affected caller and test; avoid unrelated refactors.
+- If the spec is ambiguous, contradictory, or missing a product decision that materially affects behavior, ask the user before coding. Do not invent permissions, defaults, formulas, migration behavior, or public contracts.
+- Do not deploy, publish packages, use production accounts, or change production data unless explicitly authorized.
+
+## Verification
+
+### Automated checks
+
+- Inspect the relevant `package.json` scripts and contribution guide. Run the smallest existing test, lint, typecheck, and build commands that cover the change; expand to broader suites only when targeted checks warrant it.
+- For SharedTypes changes, test the contract and affected FE/BE consumers. Do not publish a package as part of local verification.
+- Update the feature's `validacion.md` with commands and results actually observed. Mark plan items complete only when their acceptance evidence exists. Keep unrun checks and environmental limitations explicitly pending.
+- Preserve the existing language of the canonical feature set. Do not mix languages or translate a legacy set without approval; follow the spec-generator's language rule and ask when it conflicts with the feature's current language.
+
+### Playwright UI checks
+
+For any change that affects FE behavior, layout, navigation, responsive behavior, or a shared contract consumed by the UI:
+
+1. Use a local development/test environment with isolated test data; never use production credentials or modify production data. Check `playwright-cli --help` for the installed CLI commands. Do not install additional packages unless the user approves or the repository instructions require them.
+2. If the UI should remain visually unchanged, capture a baseline before editing. Afterward, use the same local route, state, data, and viewport to compare the relevant screen. Do not claim "no visual change" without a baseline comparison.
+3. Exercise the affected user flow with `playwright-cli`: open the local app, take a snapshot, interact with the returned element references, inspect the resulting state, and check relevant console errors. Capture a screenshot for meaningful visual changes.
+4. Check the affected viewport sizes and states, including loading, empty, error, disabled, and responsive states where relevant. Reuse local fixtures or test accounts; do not guess selectors or rely on production data.
+5. Close the browser session when finished. Keep temporary screenshots and state outside tracked source, preferably under the ignored `.playwright-cli/` directory. Do not commit generated snapshots.
+
+If the app cannot be started, test data or authentication is unavailable, or Playwright is missing, report that UI validation as blocked or not run. Do not substitute a successful build for a browser check, and do not claim a UI regression is ruled out without checking the affected flow.
+
+## Completion report
+
+Summarize the implemented criteria and affected layers, list the exact checks and Playwright flows run, update the feature validation evidence, and state remaining gaps and risks. End with the brief skipped-check/risk note required by ponytail.

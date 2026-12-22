@@ -25,6 +25,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { SearchInput } from '@/components/searchInput';
 import { TableState } from '@/components/tableState';
 import { getLocaleTexts } from '@/i18n';
+import { CustomerTreeAction, CustomerTreeModal, useCustomerTreeDisplay } from '@/components/tableViewer/CustomerTreeControls';
+import { buildCustomerTree } from '@/components/tableViewer/customerTree';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
@@ -99,6 +101,8 @@ function DataViewerPageContent({
 
   const [selectedDbId, setSelectedDbId] = useState<string>('');
   const [selectedTableName, setSelectedTableName] = useState<string>('');
+  const [customerDepth, setCustomerDepth] = useState<number | null>(null);
+  const [customerTreeModalOpen, setCustomerTreeModalOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [importDate, setImportDate] = useState('');
   const [incompleteOnly, setIncompleteOnly] = useState(false);
@@ -144,6 +148,8 @@ function DataViewerPageContent({
   const resolvedTableName = availableTables.some((table) => table.name === selectedTableName)
     ? selectedTableName
     : availableTables[0]?.name ?? '';
+  const supportsCustomerTree = isQuickBooksSource && resolvedTableName === 'Customer';
+  const customerTreeActive = supportsCustomerTree && customerDepth !== null;
 
   // Determinar si hay selección válida
   const canLoadData =
@@ -161,6 +167,7 @@ function DataViewerPageContent({
     importDate: importDateFilter,
     incompleteOnly,
     missingRequiredParameter: missingRequiredParameter || undefined,
+    customerTree: customerTreeActive || undefined,
   });
   const applyTableSearch = viewerResult.search;
   const refreshViewerData = viewerResult.refresh;
@@ -174,6 +181,7 @@ function DataViewerPageContent({
   // Handlers
   const handleDbChange = useCallback((dbId: string) => {
     setSelectedDbId(dbId);
+    setCustomerDepth(null);
     setSelectedTableName(''); // Reset tabla al cambiar BD
     setSearchInput('');
     setImportDate('');
@@ -184,6 +192,7 @@ function DataViewerPageContent({
   }, []);
 
   const handleTableChange = useCallback((tableName: string) => {
+    setCustomerDepth(null);
     setSelectedTableName(tableName);
     setSearchInput('');
     setImportDate('');
@@ -518,6 +527,7 @@ function DataViewerPageContent({
         if (hasVisiblePhysicalField) {
           const curated = viewerResult.columns.filter(
             (col) =>
+              col.key === 'customerHierarchy' ||
               col.populationMethod ===
                 VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule] ||
               tableInfo.fieldsByName.get(col.key)?.visible === true
@@ -561,6 +571,15 @@ function DataViewerPageContent({
   const columnOptions = useMemo(
     () => defaultVisibleColumns.map(column => ({ value: column.key, label: column.label })),
     [defaultVisibleColumns]
+  );
+  const viewerTree = useMemo(
+    () => buildCustomerTree(customerTreeActive ? viewerResult.data : [], false),
+    [customerTreeActive, viewerResult.data],
+  );
+  const viewerTreeDepth = viewerResult.customerTreeMaxDepth ?? viewerTree.maxDepth;
+  const viewerTreeDisplay = useCustomerTreeDisplay(
+    viewerTree.roots, visibleColumns, customerTreeActive, Math.min(customerDepth ?? 0, viewerTreeDepth),
+    JSON.stringify([selectedDbId, viewerResult.searchQuery, importDate, incompleteOnly, missingRequiredParameter, customerTreeActive]),
   );
 
   const selectedColumnKeys = useMemo(() => {
@@ -620,6 +639,9 @@ function DataViewerPageContent({
                 showLabel={false}
                 showActionColumnControl
               />
+              {canLoadData && supportsCustomerTree && (
+                <CustomerTreeAction loading={viewerResult.loading} onSelect={() => setCustomerTreeModalOpen(true)} />
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         }
@@ -881,8 +903,8 @@ function DataViewerPageContent({
 
         {canLoadData ? (
           <DataViewer
-            columns={visibleColumns}
-            data={viewerResult.data}
+            columns={viewerTreeDisplay?.columns ?? visibleColumns}
+            data={viewerTreeDisplay?.rows ?? viewerResult.data}
             pageSize={ITEMS_PER_PAGE}
             totalItems={viewerResult.totalItems}
             loading={viewerResult.loading}
@@ -896,6 +918,7 @@ function DataViewerPageContent({
             boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
             layoutKey={columnLayoutKey}
             onRowDetail={handleRowDetail}
+            isRowDetailAvailable={customerTreeActive ? row => !row.customerTreeHeading : undefined}
             rowDetailTooltip={pageTexts.rowDetailTooltip}
             pagination={{
               currentPage: viewerResult.page,
@@ -914,6 +937,16 @@ function DataViewerPageContent({
         )}
       </Card>
 
+      <CustomerTreeModal
+        open={customerTreeModalOpen && supportsCustomerTree}
+        onOpenChange={setCustomerTreeModalOpen}
+        depth={customerDepth}
+        maxDepth={viewerTreeDepth}
+        onApply={depth => {
+          if ((depth === null) !== (customerDepth === null)) goToPage(1);
+          setCustomerDepth(depth);
+        }}
+      />
       <ColumnVisibilityModal
         open={columnVisibilityModalOpen}
         onOpenChange={setColumnVisibilityModalOpen}

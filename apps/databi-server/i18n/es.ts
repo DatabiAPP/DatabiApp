@@ -423,6 +423,12 @@ export const es = {
   REPORT_INVALID_AMOUNTS: (field: string, count: number, currency: string) =>
     `${field}: ${count} documento(s) con monto ausente o no numérico (${currency}). Verifica los campos configurados y sincroniza la fuente.`,
   REPORT_NO_CUSTOMER: 'Sin cliente',
+  CUSTOMER_HIERARCHY_COLUMN: 'Jerarquía del cliente',
+  CUSTOMER_TREE_CUSTOMER_ONLY: 'La vista jerárquica solo está disponible para clientes de QuickBooks Desktop sin orden personalizado.',
+  CUSTOMER_HIERARCHY_ROOT: 'Cliente principal',
+  CUSTOMER_HIERARCHY_LEVEL: (level: number) => `Subcliente · Nivel ${level}`,
+  CUSTOMER_HIERARCHY_UNRESOLVED: (level: number | null) =>
+    level === null ? 'Relación sin resolver' : `Nivel ${level} · Relación sin resolver`,
   REPORT_COLUMN_LABELS: reportTexts.columnLabels,
   REPORT_ALIASES: reportAliases,
   REPORT_EXTERNAL_DB_NOT_FOUND: 'Conexión externa de reportes no encontrada',

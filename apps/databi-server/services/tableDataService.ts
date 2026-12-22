@@ -38,6 +38,7 @@ import {
   REQUIRED_PARAMETER_PROVIDER,
 } from '../utils/requiredParameterUtils.js';
 import { getRequiredParameterNamesForTable } from './companyRequiredParameterService.js';
+import { buildCustomerHierarchy, readCustomerReferences } from '../utils/customerHierarchy.js';
 import { executeItemReferenceAggregate, getItemReferenceReadStages, getItemTypeReadFilter } from './itemTypeReadService.js';
 export { buildEnabledItemTypeFilter } from './itemTypeReadService.js';
 
@@ -104,6 +105,7 @@ export interface RequiredParameterCompleteness {
 
 export interface TableDataResponse extends IPaginatedResponse<Record<string, unknown>> {
   requiredParameterStatus?: RequiredParameterCompleteness;
+  customerTreeMaxDepth?: number;
 }
 
 export async function getParamSuggestions(
@@ -241,6 +243,7 @@ export async function getTableData(
     importDate,
     timeZone,
     incompleteOnly = false,
+    customerTree = false,
     missingRequiredParameter,
     filters,
   } = query;
@@ -257,6 +260,8 @@ export async function getTableData(
   const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
   const isQuickBooks =
     String(externalDb.typeOfOrigin) === REQUIRED_PARAMETER_PROVIDER;
+  assertOrThrow(!customerTree || (isQuickBooks && table.name === 'Customer' && !sortBy),
+    400, t.CUSTOMER_TREE_CUSTOMER_ONLY);
   const requiredParameterNames =
     isQuickBooks && externalDb.companyId
       ? await getRequiredParameterNamesForTable(String(externalDb.companyId), tableName)
@@ -318,6 +323,10 @@ export async function getTableData(
     databaseId: externalDbId,
     tableName,
   });
+  const customerReferences = isQuickBooks && table.name === 'Customer'
+    ? await readCustomerReferences(DynModel)
+    : undefined;
+  const customerHierarchy = customerReferences && buildCustomerHierarchy(customerReferences);
 
   // Construir query de MongoDB
   const mongoQuery: Record<string, unknown> = {};
@@ -378,8 +387,45 @@ export async function getTableData(
   }
   dataPipeline.push({ $match: resultMatch });
   dataPipeline.push(...itemStages);
-  if (Object.keys(sortOptions).length > 0) dataPipeline.push({ $sort: sortOptions });
-  dataPipeline.push({ $skip: skip }, { $limit: safeLimit });
+  let hierarchyPageOrder: Map<string, number> | undefined;
+  let familyCount: number | undefined;
+  if (customerHierarchy && customerReferences && !sortBy) {
+    // Choose the page from lightweight references before loading the full rows.
+    const candidates = importDateMatch || Object.keys(resultMatch).length
+      ? await DynModel.aggregate<{ _id: Types.ObjectId; Id?: string }>([
+          ...dataPipeline,
+          { $project: { Id: 1 } },
+        ]).exec()
+      : customerReferences;
+    candidates.sort((a, b) =>
+      customerHierarchy.compare(a.Id, b.Id) || String(a._id).localeCompare(String(b._id))
+    );
+    let pageIds: Types.ObjectId[];
+    if (customerTree) {
+      const families = new Map<string, { rows: Types.ObjectId[]; hasSubcustomers: boolean }>();
+      for (const row of candidates) {
+        const root = customerHierarchy.root(row.Id);
+        const key = root === undefined ? `row:${row._id}` : `family:${root}`;
+        const family = families.get(key) ?? { rows: [], hasSubcustomers: false };
+        family.rows.push(row._id);
+        if (root !== undefined && root !== row.Id) family.hasSubcustomers = true;
+        families.set(key, family);
+      }
+      familyCount = families.size;
+      pageIds = [...families.values()]
+        .sort((a, b) => Number(b.hasSubcustomers) - Number(a.hasSubcustomers))
+        .slice(skip, skip + safeLimit)
+        .flatMap(family => family.rows);
+    } else {
+      pageIds = candidates.slice(skip, skip + safeLimit).map(row => row._id);
+    }
+    hierarchyPageOrder = new Map(pageIds.map((id, index) => [String(id), index]));
+    dataPipeline.unshift({ $match: { _id: { $in: pageIds } } });
+    if (!customerTree) dataPipeline.push({ $limit: safeLimit });
+  } else {
+    if (Object.keys(sortOptions).length > 0) dataPipeline.push({ $sort: sortOptions });
+    dataPipeline.push({ $skip: skip }, { $limit: safeLimit });
+  }
   if (calculatedFieldsStage && !requiresCalculatedFieldsBeforePagination) {
     dataPipeline.push(calculatedFieldsStage);
   }
@@ -434,7 +480,9 @@ export async function getTableData(
   } else {
     [data, countRows, incompleteCountRows] = await Promise.all([
       executeItemReferenceAggregate<Record<string, unknown>>(DynModel, dataPipeline, lang),
-      executeItemReferenceAggregate<{ total: number }>(DynModel, countPipeline, lang),
+      familyCount === undefined
+        ? executeItemReferenceAggregate<{ total: number }>(DynModel, countPipeline, lang)
+        : Promise.resolve([{ total: familyCount }]),
       incompleteCountPipeline.length > 0
         ? executeItemReferenceAggregate<{ total: number }>(DynModel, incompleteCountPipeline, lang)
         : Promise.resolve([] as { total: number }[]),
@@ -442,6 +490,11 @@ export async function getTableData(
   }
   const totalItems = countRows[0]?.total ?? 0;
   const incompleteRowCount = incompleteCountRows[0]?.total ?? 0;
+  if (hierarchyPageOrder) {
+    const order = hierarchyPageOrder;
+    data.sort((a, b) => (order.get(String(a._id)) ?? order.size) -
+      (order.get(String(b._id)) ?? order.size));
+  }
 
   // Mover cada VirtualParam a row.virtualParams[name] (fuera del top-level del row).
   // geolocation se resuelve a { provincia, canton, distrito } (mismo shape que
@@ -506,6 +559,10 @@ export async function getTableData(
     if (String(externalDb.typeOfOrigin) === 'quickbooks_desktop') {
       visibleRow[IMPORTED_AT_FIELD] = visibleRow[IMPORTED_AT_FIELD] ?? null;
     }
+    if (customerHierarchy) {
+      visibleRow.customerHierarchy = customerHierarchy.label(row.Id, lang);
+      if (customerTree) Object.assign(visibleRow, customerHierarchy.fields(row.Id, externalDbId));
+    }
     return visibleRow;
   });
 
@@ -513,6 +570,7 @@ export async function getTableData(
 
   return {
     data: resolvedData,
+    ...(customerHierarchy ? { customerTreeMaxDepth: customerHierarchy.maxDepth() } : {}),
     pagination: {
       page: safePage,
       limit: safeLimit,

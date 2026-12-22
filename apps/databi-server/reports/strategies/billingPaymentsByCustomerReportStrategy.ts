@@ -14,6 +14,7 @@ import { getCompanyCurrencyForSource } from '../currency.js';
 import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
+  loadCustomerHierarchy,
   loadReportLogicalRules,
   normalizeCustomerLookup,
   queryReportAvailableYears,
@@ -52,6 +53,7 @@ export interface BillingPaymentsByCustomerRow {
   paymentsReceived: number | null;
   paymentRelationPercentage: number | null;
   _homeCurrency: ReportHomeCurrencyValues;
+  customerHierarchy?: string;
 }
 
 interface CustomerAmountRow {
@@ -63,6 +65,8 @@ interface CustomerAmountRow {
 
 interface CustomerBucket {
   customer: string;
+  customerId: string | null;
+  grouped: boolean;
   billingRows: CustomerAmountRow[];
   paymentRows: CustomerAmountRow[];
 }
@@ -133,9 +137,15 @@ function addCustomerRow(
         : `name:${normalizeCustomerLookup(customer) ?? ''}`;
   const bucket = buckets.get(key) ?? {
     customer,
+    customerId: group ? null : row.customerId,
+    grouped: Boolean(group),
     billingRows: [],
     paymentRows: [],
   };
+  if (group || bucket.customerId !== row.customerId) {
+    bucket.customerId = null;
+    bucket.grouped = true;
+  }
   bucket[kind].push(row);
   buckets.set(key, bucket);
 }
@@ -386,7 +396,10 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       addCustomerRow(buckets, row, 'paymentRows', customerConsolidation, consolidate, strictIdentity, paymentTable.name);
     }
 
+    const hierarchy = await loadCustomerHierarchy(context.externalDb, context.tenantConnection);
     const data = [...buckets.values()]
+      .sort((left, right) => hierarchy.compare(left.customerId, right.customerId) ||
+        left.customer.localeCompare(right.customer))
       .map<BillingPaymentsByCustomerRow>(bucket => {
         const billingHome = sumReportHomeCurrencyRows(bucket.billingRows) ?? {
           currency: baseCurrency,
@@ -411,6 +424,10 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
         const paymentsReceived = getCompleteHomeCurrencyAmount(homeCurrency, 'paymentsReceived');
         return {
           customer: bucket.customer,
+          ...(bucket.customerId ? {
+            customerHierarchy: hierarchy.label(bucket.customerId, context.lang),
+            ...hierarchy.fields(bucket.customerId, String(context.externalDb._id)),
+          } : bucket.grouped ? { customerFamilyGrouped: true } : {}),
           consolidatedCustomer: bucket.customer,
           currency: baseCurrency,
           totalBilling,
@@ -421,8 +438,7 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
               : null,
           _homeCurrency: homeCurrency,
         };
-      })
-      .sort((left, right) => left.customer.localeCompare(right.customer));
+      });
 
     return { report: this.definition.key, filters, data };
   },

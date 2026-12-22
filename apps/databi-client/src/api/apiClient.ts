@@ -1,8 +1,7 @@
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import { API_BASE_URL, AUTH_PATH } from '@/config/api';
-import { getLocaleTexts } from '@/i18n';
+import { currentLang, getLocaleTexts } from '@/i18n';
 
-const LANG = process.env.NEXT_PUBLIC_DEFAULT_LANG || 'es';
 const DEFAULT_API_TIMEOUT_MS = 15_000;
 
 export class ApiError extends Error {
@@ -61,7 +60,7 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'Accept-Language': LANG,
+        'Accept-Language': currentLang,
         ...fetchOptions.headers,
       },
       signal: controller.signal,
@@ -125,7 +124,7 @@ export async function apiFetchBlob(
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'Accept-Language': LANG,
+        'Accept-Language': currentLang,
         ...fetchOptions.headers,
       },
       signal: controller.signal,

@@ -3,7 +3,7 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { resolveOriginKey } from '../../utils/modelUtils.js';
 import { buildReportSummary } from '../reportSummary.js';
-import { getReportDynamicModel } from '../reportModelUtils.js';
+import { getReportDynamicModel, loadCustomerHierarchy } from '../reportModelUtils.js';
 import { normalizeCurrency } from '../currency.js';
 import { GeoDataCache } from '../../utils/geoDataCache.js';
 import type { IGeoRef } from '@ikxvxn/databi-sharedtypes';
@@ -263,6 +263,7 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       const detailRows = await model
         .aggregate<CustomerListReportRow>(pipeline as unknown as mongoose.PipelineStage[])
         .exec();
+      const hierarchy = await loadCustomerHierarchy(context.externalDb, context.tenantConnection);
       const geoCache = GeoDataCache.getInstance();
       if (detailRows.some(row => row.location)) await geoCache.ensureLoaded();
       const geoGroupPart =
@@ -291,21 +292,23 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
             row.location?.[geoGroupPart] ?? row.groupValue ?? t.REPORT_GROUP_EMPTY_VALUE;
         }
       });
-      if (geoGroupPart) {
-        detailRows.sort(
-          (left, right) =>
-            String(left.groupValue).localeCompare(String(right.groupValue)) ||
-            left.currency.localeCompare(right.currency)
-        );
-      }
+      detailRows.sort((left, right) =>
+        (groupBy ? String(left.groupValue).localeCompare(String(right.groupValue)) : 0) ||
+        hierarchy.compare(left.Id, right.Id) ||
+        (geoGroupPart ? left.currency.localeCompare(right.currency) : 0)
+      );
+      const hierarchicalRows = detailRows.map(row => ({
+        ...row, customerHierarchy: hierarchy.label(row.Id, context.lang),
+        ...hierarchy.fields(row.Id, String(context.externalDb._id)),
+      }));
       const data = groupBy
         ? this.definition.viewFeatures?.totals === false
-          ? detailRows.map(row => ({ ...row, rowType: 'detail' as const }))
-          : addGroupSubtotals(detailRows, {
+          ? hierarchicalRows.map(row => ({ ...row, rowType: 'detail' as const }))
+          : addGroupSubtotals(hierarchicalRows, {
               total: t.REPORT_GROUP_TOTAL,
               emptyGroup: t.REPORT_GROUP_EMPTY_VALUE,
             })
-        : detailRows;
+        : hierarchicalRows;
 
       return {
         report: this.definition.key,

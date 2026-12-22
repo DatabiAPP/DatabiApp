@@ -12,8 +12,24 @@ on:
       - '.npmrc'
       - 'turbo.json'
       - '.github/workflows/databi-server.yml'
+      - '!apps/databi-server/docs/**'
+      - '!apps/databi-server/*.md'
+      - '!apps/databi-server/tests/featureDocs.test.cjs'
+      - '!packages/sharedtypes/docs/**'
+      - '!packages/sharedtypes/*.md'
+      - '!packages/sharedtypes/tests/featureDocs.test.cjs'
+      - '!.github/workflows/databi-server.yml'
   pull_request:
-    paths: *server-paths
+    paths:
+      - 'docs/**'
+      - 'apps/databi-server/**'
+      - 'packages/sharedtypes/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - 'turbo.json'
+      - '.github/workflows/databi-server.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +46,7 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: node --test apps/databi-server/tests/featureDocs.test.cjs
       - run: pnpm exec turbo run lint typecheck test --filter=servidor...
       - run: pnpm exec turbo run build --filter=servidor...
 

@@ -4,7 +4,7 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 Consulta la [constitución del cliente](constitución.md) para el alcance, el roadmap y las especificaciones por feature.
 
-Para preparar el entorno, consulta [instalación](docs/2026-11-28-Entorno-de-desarrollo/requerimientos.md#instalación) y [mapa del proyecto](docs/2026-11-28-Entorno-de-desarrollo/requerimientos.md#mapa-del-proyecto).
+Para preparar el entorno, consulta [instalación](../../docs/features/2026-11-28-Entorno-de-desarrollo/requerimientos.md#instalación) y [mapa del proyecto](../../docs/features/2026-11-28-Entorno-de-desarrollo/requerimientos.md#mapa-del-proyecto).
 
 ## SharedTypes
 

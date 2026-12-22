@@ -2,7 +2,7 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
-import { getReportDynamicModel, loadReportLogicalRules, normalizeCustomerLookup } from '../reportModelUtils.js';
+import { getReportDynamicModel, loadCustomerHierarchy, loadReportLogicalRules, normalizeCustomerLookup } from '../reportModelUtils.js';
 import { activeAnalysisMatch } from '../noSalesReportUtils.js';
 import { compileCalculatedField } from '../../utils/logicalRuleCompiler.js';
 import { quickBooksAmountCompilation } from '../origins/quickbooksDesktop/homeCurrency.js';
@@ -89,7 +89,7 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
           context.lang
         )
       : undefined;
-    const [customers, activityByTable] = await Promise.all([
+    const [customers, activityByTable, hierarchy] = await Promise.all([
       customerModel
         .aggregate<CustomersWithoutSalesRow & { customerId: string }>([
           { $match: activeAnalysisMatch },
@@ -133,6 +133,7 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
             },
           ]).exec();
       })),
+      loadCustomerHierarchy(context.externalDb, context.tenantConnection),
     ]);
 
     const activityById = new Map<string, CustomerActivity>();
@@ -167,7 +168,7 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
       return { consolidatedCustomer, key };
     });
 
-    const groups = new Map<string, { row: CustomersWithoutSalesRow; activity?: CustomerActivity }>();
+    const groups = new Map<string, { row: CustomersWithoutSalesRow; activity?: CustomerActivity; customerId?: string }>();
     customers.forEach(({ customerId, ...customer }, index) => {
       const id = normalizeCustomerLookup(customerId);
       const name = normalizeCustomerLookup(customer.customerName);
@@ -186,14 +187,21 @@ const customersWithoutSalesReportStrategy: ReportStrategy<
             ? { ...customer, alias: null, executive: null, customerName: consolidatedCustomer, consolidatedCustomer }
             : customer,
           activity: sales,
+          customerId: consolidatedCustomer ? undefined : customerId,
         });
       }
     });
 
     const data = [...groups.values()]
       .filter(group => !group.activity?.soldInPeriod)
-      .map(({ row, activity }) => ({
+      .sort((a, b) => hierarchy.compare(a.customerId, b.customerId))
+      .map(({ row, activity, customerId }) => ({
         ...row,
+        ...(customerId ? {
+          customerHierarchy: hierarchy.label(customerId, context.lang),
+          ...hierarchy.fields(customerId, String(context.externalDb._id)),
+        } : row.consolidatedCustomer && context.companySettings?.consolidatedCustomer === true
+          ? { customerFamilyGrouped: true } : {}),
         lastPurchaseDate: activity?.lastPurchaseDate ?? null,
         lastPurchaseAmount: activity?.lastPurchaseAmount ?? null,
         ...(currencyExpressions ? { currency: activity?.currency ?? null } : {}),

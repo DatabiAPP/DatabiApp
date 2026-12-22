@@ -3,14 +3,26 @@ const { existsSync, readFileSync, readdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 
-const docs = join(__dirname, '../docs');
+const repoRoot = join(__dirname, '..', '..', '..');
+const docsRoot = join(repoRoot, 'docs');
+const docs = join(docsRoot, 'features');
 const navigation = '2026-11-28-Navegacion-de-features';
 const documents = ['plan.md', 'requerimientos.md', 'validacion.md'];
 
-test('la constitución enlaza el paquete de navegación sin un inventario suelto', () => {
-  const constitution = readFileSync(join(docs, '../constitución.md'), 'utf8');
-  assert.ok(constitution.includes('./docs/' + navigation + '/requerimientos.md'));
-  assert.ok(!existsSync(join(docs, 'inventario.md')));
+test('FE, BE y SharedTypes enlazan una sola especificación global', () => {
+  const index = readFileSync(join(docsRoot, 'README.md'), 'utf8');
+  const constitutions = [
+    readFileSync(join(repoRoot, 'apps', 'databi-client', 'constitución.md'), 'utf8'),
+    readFileSync(join(repoRoot, 'apps', 'databi-server', 'constitución.md'), 'utf8'),
+    readFileSync(join(repoRoot, 'packages', 'sharedtypes', 'constitución.md'), 'utf8'),
+  ];
+  assert.ok(index.includes('features/' + navigation + '/requerimientos.md'));
+  for (const constitution of constitutions) {
+    assert.ok(constitution.includes('../../docs/features/' + navigation + '/requerimientos.md'));
+  }
+  assert.ok(!existsSync(join(repoRoot, 'apps', 'databi-client', 'docs')));
+  assert.ok(!existsSync(join(repoRoot, 'apps', 'databi-server', 'docs')));
+  assert.ok(!existsSync(join(repoRoot, 'packages', 'sharedtypes', 'docs')));
 });
 
 test('la navegación reúne todos los paquetes fechados y sus tres documentos', () => {

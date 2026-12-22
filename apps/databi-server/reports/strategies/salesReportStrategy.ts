@@ -27,6 +27,7 @@ import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
+  loadCustomerHierarchy,
   loadReportLogicalRules,
   normalizeCustomerLookup,
   queryReportAvailableYears,
@@ -68,6 +69,7 @@ export interface SalesReportRow {
   currency: string;
   customerName: string;
   netSales: number | null;
+  customerHierarchy?: string;
   _homeCurrency?: ReportHomeCurrencyValues;
 }
 
@@ -87,6 +89,8 @@ interface SourceSalesRow extends AggregatedSalesRow {
 }
 
 interface NativeSalesBucket {
+  sourceId: string;
+  customerId: string | null;
   customerName: string;
   currency: string;
   netSales: number;
@@ -95,8 +99,30 @@ interface NativeSalesBucket {
 }
 
 interface ConsolidatedSalesBucket {
+  sourceId: string;
+  customerId: string | null;
   customerName: string;
   homeCurrencyRows: Array<{ _homeCurrency: ReportHomeCurrencyValues }>;
+}
+
+type SalesHierarchies = Map<string, Awaited<ReturnType<typeof loadCustomerHierarchy>>>;
+
+function compareSalesCustomers(
+  a: NativeSalesBucket | ConsolidatedSalesBucket,
+  b: NativeSalesBucket | ConsolidatedSalesBucket,
+  hierarchies: SalesHierarchies
+) {
+  return a.sourceId.localeCompare(b.sourceId) ||
+    (hierarchies.get(a.sourceId)?.compare(a.customerId, b.customerId) ?? 0) ||
+    a.customerName.localeCompare(b.customerName);
+}
+
+function salesCustomerHierarchy(row: NativeSalesBucket | ConsolidatedSalesBucket, hierarchies: SalesHierarchies, lang?: string) {
+  const hierarchy = hierarchies.get(row.sourceId);
+  return row.customerId && hierarchy ? {
+    customerHierarchy: hierarchy.label(row.customerId, lang),
+    ...hierarchy.fields(row.customerId, row.sourceId),
+  } : {};
 }
 
 function isSalesCustomerMode(value: unknown): value is SalesReportFilters['salesCustomerMode'] {
@@ -142,6 +168,7 @@ function buildSalesPipeline(
     ...homeCurrencyFields.map(fields => ({ $addFields: fields })),
     ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
     {
+      // These collections contain individual documents, not customer rollups.
       $group: {
         _id: {
           customerId: { $ifNull: ['$CustomerId', null] },
@@ -236,7 +263,7 @@ async function querySalesRows(
   return (await Promise.all(tasks)).flat();
 }
 
-function makeNativeCurrencyRows(rows: SourceSalesRow[]): SalesReportRow[] {
+function makeNativeCurrencyRows(rows: SourceSalesRow[], hierarchies: SalesHierarchies, lang?: string): SalesReportRow[] {
   const buckets = new Map<string, NativeSalesBucket>();
   for (const row of rows) {
     const identity = row.unidentifiedDocumentId != null
@@ -246,6 +273,8 @@ function makeNativeCurrencyRows(rows: SourceSalesRow[]): SalesReportRow[] {
         : `name:${normalizeCustomerLookup(row.customerName) ?? ''}`;
     const key = `${row.sourceId}|${identity}|${row.currency}`;
     const bucket = buckets.get(key) ?? {
+      sourceId: row.sourceId,
+      customerId: row.customerId,
       customerName: row.customerName,
       currency: row.currency,
       netSales: 0,
@@ -262,24 +291,23 @@ function makeNativeCurrencyRows(rows: SourceSalesRow[]): SalesReportRow[] {
   }
 
   return [...buckets.values()]
+    .sort((left, right) => compareSalesCustomers(left, right, hierarchies) ||
+      left.currency.localeCompare(right.currency))
     .map(row => ({
       currency: normalizeCurrency(row.currency),
       customerName: row.customerName,
+      ...salesCustomerHierarchy(row, hierarchies, lang),
       netSales: row.hasMissingAmount ? null : row.netSales,
       _homeCurrency: normalizeReportHomeCurrencyValues(
         sumReportHomeCurrencyRows(row.homeCurrencyRows)!
       ),
-    }))
-    .sort(
-      (left, right) =>
-        left.customerName.localeCompare(right.customerName) ||
-        left.currency.localeCompare(right.currency)
-    );
+    }));
 }
 
 async function makeConsolidatedCustomerRows(
   rows: SourceSalesRow[],
-  context: ReportContext
+  context: ReportContext,
+  hierarchies: SalesHierarchies
 ): Promise<SalesReportRow[]> {
   if (rows.length === 0) return [];
   const sourceIds = new Set(rows.map(row => row.sourceId));
@@ -312,24 +340,34 @@ async function makeConsolidatedCustomerRows(
           ? ['group', normalizeCustomerLookup(group)]
           : [row.sourceId, customerId ? 'id' : 'name', customerId ?? normalizeCustomerLookup(customerName)])
       : normalizeCustomerLookup(customerName) ?? '';
-    const bucket = buckets.get(key) ?? { customerName, homeCurrencyRows: [] };
+    const bucket = buckets.get(key) ?? {
+      customerName,
+      sourceId: group ? '' : row.sourceId,
+      customerId: group ? null : row.customerId,
+      homeCurrencyRows: [],
+    };
+    if (group || bucket.sourceId !== row.sourceId || bucket.customerId !== row.customerId) {
+      bucket.sourceId = '';
+      bucket.customerId = null;
+    }
     if (row._homeCurrency) bucket.homeCurrencyRows.push({ _homeCurrency: row._homeCurrency });
     buckets.set(key, bucket);
   }
 
   return [...buckets.values()]
-    .map(({ customerName, homeCurrencyRows }) => {
+    .sort((left, right) => compareSalesCustomers(left, right, hierarchies))
+    .map(row => {
       const homeCurrency = normalizeReportHomeCurrencyValues(
-        sumReportHomeCurrencyRows(homeCurrencyRows)!
+        sumReportHomeCurrencyRows(row.homeCurrencyRows)!
       );
       return {
         currency: context.companySettings?.baseCurrency ?? 'CRC',
-        customerName,
+        customerName: row.customerName,
+        ...salesCustomerHierarchy(row, hierarchies, context.lang),
         netSales: getCompleteHomeCurrencyAmount(homeCurrency, 'netSales'),
         _homeCurrency: homeCurrency,
       };
-    })
-    .sort((left, right) => left.customerName.localeCompare(right.customerName));
+    });
 }
 
 const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = {
@@ -396,11 +434,17 @@ const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = 
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
     const rows = await querySalesRows(context, startDate, endExclusive);
+    const sourceIds = new Set(rows.filter(row => row.customerId).map(row => row.sourceId));
+    const hierarchies = new Map(await Promise.all(
+      context.externalDbs.filter(source => sourceIds.has(String(source._id))).map(async source =>
+        [String(source._id), await loadCustomerHierarchy(source, context.tenantConnection)] as const
+      )
+    ));
     const data =
       filters.salesCustomerMode === CONSOLIDATED_CUSTOMER_MODE &&
       context.companySettings?.consolidatedCustomer !== false
-        ? await makeConsolidatedCustomerRows(rows, context)
-        : makeNativeCurrencyRows(rows);
+        ? await makeConsolidatedCustomerRows(rows, context, hierarchies)
+        : makeNativeCurrencyRows(rows, hierarchies, context.lang);
 
     return { report: this.definition.key, filters, data };
   },

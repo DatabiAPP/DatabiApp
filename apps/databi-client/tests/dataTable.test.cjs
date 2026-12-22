@@ -13,7 +13,8 @@ require('tsconfig-paths').register({
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost', pretendToBeVisual: true,
 });
-for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'NodeFilter',
+dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Element', 'Node', 'NodeFilter',
   'MutationObserver', 'CustomEvent', 'Event', 'MouseEvent', 'DocumentFragment']) {
   globalThis[name] = name === 'window' ? dom.window : dom.window[name];
 }
@@ -48,17 +49,113 @@ const dataSourceSlice = require('../src/store/dataSourceSlice');
 const { useTableViewer } = require('../src/hooks/useTableViewer');
 const DataTable = require('../src/components/tableViewer/DataTable').default;
 const DataViewer = require('../src/components/tableViewer/DataViewer').default;
+const { buildCustomerTree, flattenCustomerTree } = require('../src/components/tableViewer/customerTree');
+const { CustomerTreeAction, CustomerTreeModal, useCustomerTreeDisplay } = require('../src/components/tableViewer/CustomerTreeControls');
+const { createReportRowMatcher } = require('../src/components/reports/reportViewUtils');
 const { DataViewerProvider, useColumnSizing } = require('../src/components/tableViewer/DataViewerContext');
 const { ColumnSizingMenu } = require('../src/components/tableViewer/ColumnSizingMenu');
 const { ReportControls } = require('../src/components/reports/ReportControls');
 const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } = require('../src/components/ui/dropdown-menu');
-const { buildReportColumns } = require('../src/components/reports/reportColumnUtils');
+const {
+  buildReportColumns, buildReportGroupingOptions, getDefaultHiddenReportColumnKeys,
+} = require('../src/components/reports/reportColumnUtils');
 const { getLocaleTexts } = require('../src/i18n');
 const texts = getLocaleTexts().pages.dataViewer;
 const columns = [
   { key: 'customer', label: 'Cliente', type: 'string' },
   { key: 'amount', label: 'Monto', type: 'number' },
 ];
+
+test('hierarchy settings allow manual expansion up to the selected level', () => {
+  const family = (...path) => ({ customerFamilyPath: path.map(name => ({ key: name, name })) });
+  const { roots, maxDepth } = buildCustomerTree([
+    family('Sin hijos'),
+    family('Principal', 'Hijo', 'Nieto', 'Bisnieto'),
+    family('Principal', 'Otro hijo'),
+  ], false);
+  assert.equal(roots[0].name, 'Principal');
+  assert.equal(maxDepth, 3);
+  function Example() {
+    const [depth, setDepth] = React.useState(null);
+    const [open, setOpen] = React.useState(false);
+    const tree = useCustomerTreeDisplay(roots, columns, depth !== null, depth ?? 0, 'fixture');
+    return React.createElement(React.Fragment, null,
+      React.createElement(DropdownMenu, null,
+        React.createElement(DropdownMenuTrigger, null, 'Más acciones'),
+        React.createElement(DropdownMenuContent, null,
+          React.createElement(CustomerTreeAction, { onSelect: () => setOpen(true) }))),
+      React.createElement(CustomerTreeModal, { open, onOpenChange: setOpen, depth, onApply: setDepth, maxDepth }),
+      tree?.rows.map(row => React.createElement('div', { key: row.customerTreeNode },
+        tree.columns[0].render(row.customerTreeNode, row))),
+    );
+  }
+  const screen = render(React.createElement(Example));
+  const choose = (value, button = 'Aplicar') => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Más acciones' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Vista jerárquica' }));
+    assert.ok(screen.getByRole('dialog', { name: 'Vista jerárquica' }));
+    assert.ok(screen.getByText(/Nivel máximo disponible en estos datos: 3\./));
+    const select = screen.getByRole('combobox', { name: 'Nivel máximo' });
+    assert.deepEqual([...select.options].map(option => option.value), ['table', '0', '1', '2', '3']);
+    assert.deepEqual([...select.options].slice(1).map(option => option.label), ['Nivel 0', 'Nivel 1', 'Nivel 2', 'Nivel 3']);
+    fireEvent.change(select, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+  };
+  assert.equal(screen.queryByText('Principal'), null);
+  choose('3', 'Cancelar');
+  assert.equal(screen.queryByText('Principal'), null);
+  choose('0');
+  assert.ok(screen.getByText('Principal'));
+  assert.equal(screen.queryByText('Hijo'), null);
+  choose('1');
+  assert.equal(screen.queryByText('Hijo'), null);
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Principal' }));
+  assert.ok(screen.getByText('Hijo'));
+  assert.equal(screen.queryByText('Nieto'), null);
+  assert.equal(screen.queryByRole('button', { name: 'Expandir Hijo' }), null);
+  choose('2');
+  assert.equal(screen.queryByText('Hijo'), null);
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Principal' }));
+  assert.equal(screen.queryByText('Nieto'), null);
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Hijo' }));
+  assert.ok(screen.getByText('Nieto'));
+  assert.ok(screen.getByText('Otro hijo'));
+  assert.ok(screen.getByText('Sin hijos'));
+  assert.equal(screen.queryByText('Bisnieto'), null);
+  assert.equal(screen.getByRole('button', { name: 'Contraer Hijo' }).getAttribute('aria-expanded'), 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Contraer Principal' }));
+  assert.equal(screen.queryByText('Hijo'), null);
+  choose('3');
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Principal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Hijo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Nieto' }));
+  assert.ok(screen.getByText('Bisnieto'));
+  choose('table');
+  assert.equal(screen.queryByText('Principal'), null);
+});
+
+test('sales rolls up only eligible rows and separates currencies and source identities', () => {
+  const row = (source, currency, netSales, ...path) => ({
+    currency, netSales, customerFamilyPath: path.map(name => ({ key: `${source}:${name}`, name })),
+  });
+  const rows = [
+    row('a', 'CRC', 0.1, 'Principal', 'Hijo'),
+    row('a', 'CRC', 0.2, 'Principal', 'Hijo', 'Nieto'),
+    row('a', 'USD', 2, 'Principal', 'Hijo'),
+    row('b', 'CRC', 8, 'Principal'),
+    row('b', 'CRC', null, 'Principal', 'Hijo'),
+  ];
+  assert.equal(createReportRowMatcher({ filters: [], search: 'Principal' })(rows[0]), false);
+  const { roots } = buildCustomerTree(rows, true);
+  const collapsed = flattenCustomerTree(roots, 2, new Set(), true);
+  assert.deepEqual(collapsed.map(node => [node.row.currency, node.row.netSales]), [
+    ['CRC', 0.3], ['USD', 2], ['CRC', null],
+  ]);
+  const expanded = flattenCustomerTree(roots, 2, new Set([roots[0].key]), true);
+  assert.equal(expanded[0].row.netSales, 0.3);
+  assert.equal(expanded[1].row.netSales, 0.3);
+  assert.equal(rows[0].netSales, 0.1);
+});
 function props(overrides = {}) {
   return {
     columns, data: [{ customer: 'Ana', amount: 10 }], loading: false,
@@ -606,6 +703,24 @@ function cachedViewerStore() {
     },
   });
 }
+
+test('QuickBooks customer hierarchy is visible in the viewer and reports, not a grouping option', async () => {
+  const store = cachedViewerStore();
+  const view = renderHook(({ tableName }) => useTableViewer({
+    externalDbId: 'db', sourceKey: 'quickbooks_desktop', tableName, limit: 50,
+  }), {
+    initialProps: { tableName: 'Customer' },
+    wrapper: ({ children }) => React.createElement(Provider, { store }, children),
+  });
+  await waitFor(() => assert.equal(view.result.current.columns[0]?.key, 'customerHierarchy'));
+  view.rerender({ tableName: 'Invoice' });
+  await waitFor(() => assert.ok(view.result.current.columns.some(column => column.key === 'name')));
+  assert.ok(!view.result.current.columns.some(column => column.key === 'customerHierarchy'));
+
+  const report = { key: 'customer-list', columns: [{ key: 'customerHierarchy', label: 'Jerarquía del cliente' }] };
+  assert.deepEqual(getDefaultHiddenReportColumnKeys(report, 'quickbooks_desktop'), []);
+  assert.deepEqual(buildReportGroupingOptions(report, [], 'Moneda'), []);
+});
 
 test('last synchronization survives an uncached page and follows the selected table, not fetch time', async t => {
   const store = cachedViewerStore();

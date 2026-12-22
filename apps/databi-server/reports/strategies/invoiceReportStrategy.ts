@@ -17,6 +17,7 @@ import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
   loadCustomerConsolidationMap,
+  loadCustomerHierarchy,
   loadReportLogicalRules,
   normalizeCustomerLookup,
   queryReportAvailableYears,
@@ -114,10 +115,10 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       context.companySettings,
       String(context.externalDb._id)
     );
-    const customerConsolidation = await loadCustomerConsolidationMap(
-      context.externalDb,
-      context.tenantConnection
-    );
+    const [customerConsolidation, hierarchy] = await Promise.all([
+      loadCustomerConsolidationMap(context.externalDb, context.tenantConnection),
+      loadCustomerHierarchy(context.externalDb, context.tenantConnection),
+    ]);
 
     const data = await invoiceModel
       .aggregate<CurrencyInvoiceReportRow>([
@@ -185,21 +186,17 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
           ),
       _homeCurrency: normalizeReportHomeCurrencyValues(row._homeCurrency),
     }));
-    if (context.companySettings?.consolidatedCustomer !== true) {
-      return { report: this.definition.key, filters, data: rows };
-    }
-
     const consolidated = new Map<string, CurrencyInvoiceReportRow>();
     const result: CurrencyInvoiceReportRow[] = [];
     for (const row of rows) {
-      if (!row.consolidatedCustomer) {
+      if (context.companySettings?.consolidatedCustomer !== true || !row.consolidatedCustomer) {
         result.push(row);
         continue;
       }
       const key = JSON.stringify([row.consolidatedCustomer, row.currency]);
       const existing = consolidated.get(key);
       if (!existing) {
-        const group = { ...row, customerId: null, customerName: row.consolidatedCustomer };
+        const group = { ...row, customerId: null, customerName: row.consolidatedCustomer, customerFamilyGrouped: true };
         consolidated.set(key, group);
         result.push(group);
         continue;
@@ -210,8 +207,15 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       existing.total = existing.total === null || row.total === null ? null : existing.total + row.total;
       existing._homeCurrency = sumReportHomeCurrencyRows([existing, row])!;
     }
-    result.sort((a, b) => a.customerName.localeCompare(b.customerName));
-    return { report: this.definition.key, filters, data: result };
+    result.sort((a, b) => hierarchy.compare(a.customerId, b.customerId) ||
+      a.customerName.localeCompare(b.customerName));
+    return { report: this.definition.key, filters, data: result.map(row => ({
+      ...row,
+      ...(row.customerId ? {
+        customerHierarchy: hierarchy.label(row.customerId, context.lang),
+        ...hierarchy.fields(row.customerId, String(context.externalDb._id)),
+      } : {}),
+    })) };
   },
 };
 

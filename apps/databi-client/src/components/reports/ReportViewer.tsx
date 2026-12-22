@@ -171,6 +171,8 @@ import { filterComparisonRows } from '@/components/reports/reportComparisonUtils
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
+import { CustomerTreeAction, CustomerTreeModal, useCustomerTreeDisplay } from '@/components/tableViewer/CustomerTreeControls';
+import { buildCustomerTree, getCustomerTreeMaxDepth } from '@/components/tableViewer/customerTree';
 import { ReportControls } from '@/components/reports/ReportControls';
 import type { getLocaleTexts } from '@/i18n';
 
@@ -352,12 +354,15 @@ function ReportViewerContent({
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const [customerTreeModalOpen, setCustomerTreeModalOpen] = useState(false);
   const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>([]);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
   const [salesCustomerMode, setSalesCustomerMode] = useState<SalesCustomerMode>(
     DEFAULT_SALES_CUSTOMER_MODE
   );
+  const [customerTreeSelection, setCustomerTreeSelection] = useState('');
+  const [customerDepth, setCustomerDepth] = useState(0);
   const [datePreset, setDatePreset] = useState<DatePresetKey | ''>('');
   const [customPeriodActive, setCustomPeriodActive] = useState(false);
   const [datePresetRefreshKey, setDatePresetRefreshKey] = useState(0);
@@ -1186,7 +1191,33 @@ function ReportViewerContent({
   );
   const displayedSummary =
     supportsTotals && activeRowVisibility === 'all' && !pivotResult ? calculatedSummary : null;
-  const totalLocalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
+  const supportsCustomerTree = selectedReport?.columns?.some(column => column.key === 'customerHierarchy') ?? false;
+  const customerTreeBlocked = Boolean(
+    activeGroupBy.length || activePivotBy || comparisonYears.length ||
+    activeRowVisibility !== 'all' || (isSalesReport && salesCustomerMode === 'consolidated') ||
+    allRows.some(row => row.customerFamilyGrouped === true)
+  );
+  const customerTreeScope = JSON.stringify([selectedSourceId, selectedReportKey]);
+  const customerTreeActive = supportsCustomerTree && !customerTreeBlocked && customerTreeSelection === customerTreeScope;
+  const customerTreeMaxDepth = useMemo(
+    () => supportsCustomerTree ? getCustomerTreeMaxDepth(allRows) : 0,
+    [allRows, supportsCustomerTree],
+  );
+  const customerTree = useMemo(
+    () => buildCustomerTree(customerTreeActive ? filteredRows : [], isSalesReport),
+    [customerTreeActive, filteredRows, isSalesReport],
+  );
+  const treePage = useMemo(() =>
+    customerTree.roots.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE),
+    [customerTree.roots, currentPage],
+  );
+  const customerTreeDisplay = useCustomerTreeDisplay(
+    treePage, visibleReportColumns, customerTreeActive, Math.min(customerDepth, customerTreeMaxDepth),
+    JSON.stringify([customerTreeScope, debouncedSearch, filterStates, customerTreeActive]),
+    isSalesReport,
+  );
+  const displayedRowCount = customerTreeActive ? customerTree.roots.length : filteredRows.length;
+  const totalLocalPages = Math.ceil(displayedRowCount / ITEMS_PER_PAGE);
   const visibleRows = useMemo(
     () => filteredRows.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE),
     [filteredRows, currentPage]
@@ -1202,7 +1233,11 @@ function ReportViewerContent({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, filterStates, groupBy, activePivotBy, activeRanking, activeRowVisibility]);
+  }, [debouncedSearch, filterStates, groupBy, activePivotBy, activeRanking, activeRowVisibility, customerTreeActive]);
+
+  useEffect(() => {
+    if (customerTreeBlocked) setCustomerTreeSelection('');
+  }, [customerTreeBlocked]);
 
   const hasDateError = Boolean(
     fieldErrors.startDate || fieldErrors.endDate || (startDate && endDate && startDate > endDate)
@@ -2150,6 +2185,13 @@ function ReportViewerContent({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{commonLabels.viewerMenu}</DropdownMenuLabel>
+              {supportsCustomerTree && (
+                <CustomerTreeAction
+                  blocked={customerTreeBlocked}
+                  loading={loading}
+                  onSelect={() => setCustomerTreeModalOpen(true)}
+                />
+              )}
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger className="gap-2 text-[13px]">
                   <SlidersHorizontal className="size-4 stroke-[1.5]" />
@@ -2328,6 +2370,17 @@ function ReportViewerContent({
         </p>
       ) : null}
 
+      <CustomerTreeModal
+        open={customerTreeModalOpen && supportsCustomerTree && !customerTreeBlocked}
+        onOpenChange={setCustomerTreeModalOpen}
+        depth={customerTreeActive ? customerDepth : null}
+        maxDepth={customerTreeMaxDepth}
+        onApply={depth => {
+          if ((depth !== null) !== customerTreeActive) setCurrentPage(1);
+          setCustomerDepth(depth ?? 0);
+          setCustomerTreeSelection(depth !== null ? customerTreeScope : '');
+        }}
+      />
       <Dialog open={isReportFilesOpen} onOpenChange={setIsReportFilesOpen}>
         <ReportDialogContent
           title={labels.reportFiles}
@@ -2572,7 +2625,7 @@ function ReportViewerContent({
       />
 
       <Card
-        className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-x-hidden p-4 ${comparisonYears.length > 0 ? 'overflow-y-auto' : 'overflow-hidden'}`}
+        className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-x-hidden p-4 ${comparisonYears.length > 0 || customerTreeActive ? 'overflow-y-auto' : 'overflow-hidden'}`}
       >
         <ReportControls
           id={`${idPrefix}-controls`}
@@ -2875,7 +2928,7 @@ function ReportViewerContent({
           )}
 
         {comparisonYears.length === 0 && (
-          <div className="report-print-area flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
+          <div className={`report-print-area flex w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden ${customerTreeActive ? 'min-h-72 print:min-h-0' : 'min-h-0'}`}>
             <div className="report-print-header">
               <h1>{selectedReport?.name ?? labels.title}</h1>
               <p>{labels.description}</p>
@@ -2931,10 +2984,10 @@ function ReportViewerContent({
                   selected={Boolean(selectedSourceId && selectedReportKey)}
                   hasDateError={hasDateError}
                   rowCount={allRows.length}
-                  filteredRowCount={filteredRows.length}
-                  columns={visibleReportColumns}
+                  filteredRowCount={displayedRowCount}
+                  columns={customerTreeDisplay?.columns ?? visibleReportColumns}
                   layoutKey={reportColumnLayoutKey}
-                  rows={visibleRows}
+                  rows={customerTreeDisplay?.rows ?? visibleRows}
                   summary={displayedSummary}
                   visibleTotals={activeVisibleTotals}
                   loading={loading}
@@ -2947,6 +3000,7 @@ function ReportViewerContent({
                   sortStates={activeSortStates}
                   persistentSortKeys={persistentSortKeys}
                   onSortColumnChange={handleReportSortColumnChange}
+                  enableSorting={!customerTreeActive}
                   currentPage={currentPage}
                   totalPages={totalLocalPages}
                   pageSize={ITEMS_PER_PAGE}

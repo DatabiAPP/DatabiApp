@@ -11,6 +11,18 @@ import {
   getCompanyCurrencyForSource,
 } from './currency.js';
 import type { BillingSourceFields } from './reportTypes.js';
+import { buildCustomerHierarchy, readCustomerReferences } from '../utils/customerHierarchy.js';
+
+export async function loadCustomerHierarchy(
+  externalDb: IExternalDb,
+  tenantConnection: mongoose.Connection
+) {
+  const table = externalDb.tables?.find(candidate => candidate.name === 'Customer');
+  if (!table) return buildCustomerHierarchy([]);
+  return buildCustomerHierarchy(await readCustomerReferences(
+    getReportDynamicModel(externalDb, tenantConnection, table)
+  ));
+}
 
 export const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
 

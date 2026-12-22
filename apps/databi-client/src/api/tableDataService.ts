@@ -20,6 +20,7 @@ export type TableDataRequest = ITableDataRequest & {
 
 export type TableDataResponse = IPaginatedResponse<Record<string, unknown>> & {
   requiredParameterStatus?: RequiredParameterStatus;
+  customerTreeMaxDepth?: number;
 };
 
 export interface ParameterTemplateRequest {

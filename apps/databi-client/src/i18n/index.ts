@@ -1,9 +1,12 @@
 import { es } from './es';
-export const currentLang = process.env.NEXT_PUBLIC_DEFAULT_LANG || 'es';
-const supportedLangs = { es: es };
+
+const configuredLang = process.env.NEXT_PUBLIC_DEFAULT_LANG;
+export const currentLang = 'es';
+
+if (configuredLang && configuredLang !== currentLang) {
+  console.warn('[i18n] NEXT_PUBLIC_DEFAULT_LANG no soportado; se usará es.');
+}
 
 export function getLocaleTexts() {
-  const lang = supportedLangs[currentLang as keyof typeof supportedLangs];
-
-  return lang;
+  return es;
 }

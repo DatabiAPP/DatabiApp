@@ -2,6 +2,11 @@
   "version": 2,
   "buildCommand": "pnpm -w exec turbo run build --filter=servidor...",
   "installCommand": "pnpm -w install --frozen-lockfile --prod=false",
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  },
   "functions": {
     "api/index.js": {
       "maxDuration": 60

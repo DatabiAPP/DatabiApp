@@ -2,5 +2,10 @@
   "version": 2,
   "framework": "nextjs",
   "installCommand": "pnpm -w install --frozen-lockfile --prod=false",
-  "buildCommand": "pnpm -w exec turbo run build --filter=databi-app..."
+  "buildCommand": "pnpm -w exec turbo run build --filter=databi-app...",
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  }
 }

@@ -397,6 +397,75 @@ test('shared viewer keeps pagination inside the border and outside the scrolling
   assert.equal(view.getByRole('link', { name: pagination.nextText }).getAttribute('aria-disabled'), 'true');
 });
 
+test('shared viewer hides population controls when the table has no parameters', () => {
+  const locale = getLocaleTexts();
+  const pagination = {
+    currentPage: 1, totalPages: 1, onPageChange: () => {},
+    ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+    nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage,
+  };
+  const view = render(React.createElement(DataViewer, {
+    ...props({ pagination, population: {
+      parameters: [],
+      selectedParameterId: '',
+      onParameterChange: () => {},
+      rowKeyField: 'id',
+      selectedRowKeys: new Set(),
+      onRowSelectionChange: () => {},
+      onSelectAllRows: () => {},
+      onCellCommit: async () => {},
+      onApplyValue: async () => {},
+      busy: false,
+      labels: {
+        parameter: 'Parámetro a poblar',
+        parameterPlaceholder: 'Seleccione',
+        applyValue: 'Aplicar valor',
+        applying: 'Aplicando',
+        selected: count => `${count} seleccionados`,
+        valuePlaceholder: 'Valor',
+      },
+    } }),
+  }));
+  assert.equal(view.queryByText('Parámetro a poblar'), null);
+  assert.equal(view.queryByRole('checkbox'), null);
+});
+
+test('shared viewer shows parameter loading state before population controls', () => {
+  const locale = getLocaleTexts();
+  const pagination = {
+    currentPage: 1, totalPages: 1, onPageChange: () => {},
+    ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+    nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage,
+  };
+  const view = render(React.createElement(DataViewer, {
+    ...props({ pagination, population: {
+      parameters: [],
+      loading: true,
+      selectedParameterId: '',
+      onParameterChange: () => {},
+      rowKeyField: 'id',
+      selectedRowKeys: new Set(),
+      onRowSelectionChange: () => {},
+      onSelectAllRows: () => {},
+      onCellCommit: async () => {},
+      onApplyValue: async () => {},
+      busy: false,
+      labels: {
+        parameter: 'Parámetro a poblar',
+        parameterPlaceholder: 'Seleccione',
+        applyValue: 'Aplicar valor',
+        applying: 'Aplicando',
+        loading: 'Cargando parámetros...',
+        selected: count => `${count} seleccionados`,
+        valuePlaceholder: 'Valor',
+      },
+    } }),
+  }));
+  assert.ok(view.getByRole('status'));
+  assert.equal(view.getByText('Cargando parámetros...').textContent, 'Cargando parámetros...');
+  assert.equal(view.queryByText('Parámetro a poblar'), null);
+});
+
 test('initial loads have no mock columns, including known schemas and empty results', () => {
   const initial = props({ data: [], loading: true, totalItems: 0 });
   const view = render(React.createElement(DataTable, initial));

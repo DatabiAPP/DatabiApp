@@ -12,6 +12,7 @@ import {
   deleteVirtualParam,
   startExcelUpload,
   processAllParamsUpload,
+  renameVirtualParameterCategory,
 } from '../services/virtualParamService.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizationUtils.js';
@@ -95,6 +96,18 @@ export const updateParam = asyncHandler(async (req: Request, res: Response) => {
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
   res.json(virtualParam);
+});
+
+export const renameCategory = asyncHandler(async (req: Request, res: Response) => {
+  const { params, body } = getValidated<typeof virtualParamSchemas.renameCategory>(req);
+  res.json(
+    await renameVirtualParameterCategory(
+      params.id,
+      body,
+      res.locals.lang,
+      { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
+    )
+  );
 });
 
 /**

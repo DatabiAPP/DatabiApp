@@ -81,6 +81,30 @@ export const tableDataSchemas = {
       ),
     }),
   },
+  updateParameterCell: {
+    params: z.object({
+      externalDbId: objectIdSchema,
+      tableName: tableNameSchema,
+      rowKey: rowKeySchema,
+      parameterId: objectIdSchema,
+    }),
+    body: z.object({
+      value: safeJsonSchema({ maxDepth: 4, maxNodes: 200 }),
+      expectedRevision: z.number().int().min(0).max(1_000_000_000).optional(),
+    }),
+  },
+  updateParameterBatch: {
+    params: z.object({
+      externalDbId: objectIdSchema,
+      tableName: tableNameSchema,
+      parameterId: objectIdSchema,
+    }),
+    body: z.object({
+      recordIds: z.array(rowKeySchema).min(1).max(500),
+      value: safeJsonSchema({ maxDepth: 4, maxNodes: 200 }),
+      expectedRevisions: z.record(rowKeySchema, z.number().int().min(0).max(1_000_000_000)).optional(),
+    }),
+  },
   recordRead: {
     params: z.object({
       externalDbId: objectIdSchema,

@@ -57,7 +57,12 @@ import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualPara
 import { getSourceTableOptions, getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { getParamAliasForSource, getTableAliasForSource } from '@/i18n/sourceAliases';
 import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
-import { downloadAllParamsTemplate, recordTableRowRead } from '@/api/tableDataService';
+import {
+  downloadAllParamsTemplate,
+  recordTableRowRead,
+  updateDataViewerParameterBatch,
+  updateDataViewerParameterCell,
+} from '@/api/tableDataService';
 import { toast } from 'sonner';
 import { TypeOfOriginEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
 import type { RequiredParameterStatus, TableColumn } from '@/types/tableViewer';
@@ -89,6 +94,8 @@ function DataViewerPageContent({
   const canReadVirtualParameters = hasPermission('virtual_parameter', 'read');
   const canImportParameters =
     canEditDataRows && hasPermission('virtual_parameter', 'update');
+  const canPopulateParameters =
+    canEditDataRows && hasPermission('virtual_parameter', 'update');
   const dataSourcesState = useAppSelector((state) => state.dataSources);
   const dataSourcesDisabled =
     !selectedCompanyId ||
@@ -118,9 +125,15 @@ function DataViewerPageContent({
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailRow, setDetailRow] = useState<Record<string, unknown> | null>(null);
   const [detailColumns, setDetailColumns] = useState<TableColumn[]>([]);
+  const [populationParameterId, setPopulationParameterId] = useState('');
+  const [populationRowKeys, setPopulationRowKeys] = useState<Set<string>>(new Set());
+  const [populationEditingRowKey, setPopulationEditingRowKey] = useState<string | null>(null);
+  const [populationBusy, setPopulationBusy] = useState(false);
   const [detailVirtualParams, setDetailVirtualParams] = useState<VirtualParam[]>([]);
+  const [detailVirtualParamsLoading, setDetailVirtualParamsLoading] = useState(false);
   // Ref para cargar virtualParams solo una vez por tabla seleccionada
   const vpLoadedForRef = useRef<string>('');
+  const virtualParamsCacheRef = useRef<Map<string, VirtualParam[]>>(new Map());
 
   // Estado para descarga/subida de plantilla de parámetros
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
@@ -168,6 +181,7 @@ function DataViewerPageContent({
     incompleteOnly,
     missingRequiredParameter: missingRequiredParameter || undefined,
     customerTree: customerTreeActive || undefined,
+    incremental: true,
   });
   const applyTableSearch = viewerResult.search;
   const refreshViewerData = viewerResult.refresh;
@@ -189,6 +203,10 @@ function DataViewerPageContent({
     setMissingRequiredParameter('');
     setLastCompleteness(null);
     vpLoadedForRef.current = '';
+    setDetailVirtualParams([]);
+    setDetailVirtualParamsLoading(true);
+    setPopulationParameterId('');
+    setPopulationRowKeys(new Set());
   }, []);
 
   const handleTableChange = useCallback((tableName: string) => {
@@ -200,6 +218,10 @@ function DataViewerPageContent({
     setMissingRequiredParameter('');
     setLastCompleteness(null);
     vpLoadedForRef.current = '';
+    setDetailVirtualParams([]);
+    setDetailVirtualParamsLoading(true);
+    setPopulationParameterId('');
+    setPopulationRowKeys(new Set());
   }, []);
 
   const handleSearchChange = useCallback((query: string) => {
@@ -281,32 +303,87 @@ function DataViewerPageContent({
   // Cargar VirtualParams UNA vez por tabla (no por fila), apenas se selecciona la tabla,
   // para que ya estén listos cuando el usuario abra el primer detalle de fila.
   useEffect(() => {
-    if (!selectedDbId || !selectedTableName) return;
+    if (!selectedDbId || !resolvedTableName) {
+      setDetailVirtualParamsLoading(false);
+      return;
+    }
 
-    const cacheKey = `${selectedDbId}:${selectedTableName}`;
+    const cacheKey = `${selectedDbId}:${resolvedTableName}`;
     if (vpLoadedForRef.current === cacheKey) return;
     vpLoadedForRef.current = cacheKey;
 
+    const cachedParams = virtualParamsCacheRef.current.get(cacheKey);
+    if (cachedParams) {
+      setDetailVirtualParams(cachedParams);
+      setDetailVirtualParamsLoading(false);
+      return;
+    }
+
+    setDetailVirtualParamsLoading(true);
     let cancelled = false;
-    getVirtualParamsByTable(selectedDbId, selectedTableName)
+    getVirtualParamsByTable(selectedDbId, resolvedTableName)
       .then((vps) => {
-        if (!cancelled) setDetailVirtualParams(vps);
+        virtualParamsCacheRef.current.set(cacheKey, vps);
+        if (!cancelled) {
+          setDetailVirtualParams(vps);
+          setDetailVirtualParamsLoading(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setDetailVirtualParams([]);
+        if (!cancelled) {
+          setDetailVirtualParams([]);
+          setDetailVirtualParamsLoading(false);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [selectedDbId, selectedTableName]);
+  }, [resolvedTableName, selectedDbId]);
+
+  const populationParameters = useMemo(
+    () =>
+      detailVirtualParams
+        .filter(param =>
+          canPopulateParameters &&
+          param.id &&
+          param.populationMethod !==
+            VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule]
+        )
+        .map(param => ({
+          id: String(param.id),
+          name: param.name,
+          label: getParamAliasForSource(
+            selectedDb?.typeOfOrigin,
+            resolvedTableName,
+            param.name,
+            param.name
+          ),
+          parameterType: String(param.parameterType),
+          categories: param.categories,
+          discreteCount: param.discreteCount,
+        })),
+    [canPopulateParameters, detailVirtualParams, resolvedTableName, selectedDb?.typeOfOrigin]
+  );
+  const populationParameter = populationParameters.find(
+    parameter => parameter.id === populationParameterId
+  );
+
+  useEffect(() => {
+    if (
+      populationParameterId &&
+      !populationParameters.some(parameter => parameter.id === populationParameterId)
+    ) {
+      setPopulationParameterId('');
+    }
+  }, [populationParameterId, populationParameters]);
 
   // Handler de detalle de fila: todos los campos del row (virtualParams ya están cargados por tabla).
   const handleRowDetail = useCallback(
     (row: Record<string, unknown>) => {
       const rowKey = viewerResult.keyField ? row[viewerResult.keyField] : undefined;
-      if (selectedDbId && selectedTableName && rowKey !== undefined && rowKey !== null) {
-        void recordTableRowRead(selectedDbId, selectedTableName, String(rowKey))
+      if (selectedDbId && resolvedTableName && rowKey !== undefined && rowKey !== null) {
+        void recordTableRowRead(selectedDbId, resolvedTableName, String(rowKey))
           .catch(() => toast.error(pageTexts.rowReadTrackingError));
       }
       setDetailRow(row);
@@ -314,7 +391,7 @@ function DataViewerPageContent({
 
       // Derivar columnas desde el índice estático (todos los campos del schema de la tabla)
       const origin = (selectedDb?.typeOfOrigin ?? -1) as TypeOfOriginEnum;
-      const tableInfo = getTableInfo(origin, selectedTableName);
+      const tableInfo = getTableInfo(origin, resolvedTableName);
       const physicalCols: TableColumn[] = tableInfo
         ? Array.from(tableInfo.fieldsByName.values()).map((f) => ({
             key: f.name,
@@ -340,7 +417,7 @@ function DataViewerPageContent({
       pageTexts.rowReadTrackingError,
       selectedDb,
       selectedDbId,
-      selectedTableName,
+      resolvedTableName,
       viewerResult.columns,
       viewerResult.keyField,
     ]
@@ -405,7 +482,7 @@ function DataViewerPageContent({
         dispatch(
           updateCachedRow({
             dbId: selectedDbId,
-            tableName: selectedTableName,
+            tableName: resolvedTableName,
             keyField: viewerResult.keyField,
             rowKey: detailRowKey,
             values: updatedValues,
@@ -419,7 +496,7 @@ function DataViewerPageContent({
       dispatch,
       refreshViewerData,
       selectedDbId,
-      selectedTableName,
+      resolvedTableName,
       viewerResult.keyField,
     ]
   );
@@ -568,6 +645,114 @@ function DataViewerPageContent({
     return configuredColumns.length > 0 ? configuredColumns : defaultVisibleColumns.slice(0, 1);
   }, [columnPreference.hiddenColumnKeys, defaultVisibleColumns]);
 
+  const populationColumns = useMemo(() => {
+    if (!populationParameter) return visibleColumns;
+    if (visibleColumns.some(column => column.key === populationParameter.name)) {
+      return visibleColumns;
+    }
+    return [
+      ...visibleColumns,
+      {
+        key: populationParameter.name,
+        label: populationParameter.label ?? populationParameter.name,
+        type: populationParameter.parameterType,
+      },
+    ];
+  }, [populationParameter, visibleColumns]);
+
+  const handlePopulationCellCommit = useCallback(
+    async (rowKey: string, value: unknown) => {
+      if (
+        !selectedDbId ||
+        !resolvedTableName ||
+        !populationParameter ||
+        !viewerResult.keyField
+      ) {
+        return;
+      }
+      setPopulationEditingRowKey(rowKey);
+      try {
+        const result = await updateDataViewerParameterCell(
+          selectedDbId,
+          resolvedTableName,
+          rowKey,
+          populationParameter.id,
+          value
+        );
+        dispatch(
+          updateCachedRow({
+            dbId: selectedDbId,
+            tableName: resolvedTableName,
+            keyField: viewerResult.keyField,
+            rowKey,
+            values: { [populationParameter.name]: result.value },
+          })
+        );
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : pageTexts.errors.loadError);
+      } finally {
+        setPopulationEditingRowKey(null);
+      }
+    },
+    [
+      dispatch,
+      pageTexts.errors.loadError,
+      populationParameter,
+      resolvedTableName,
+      selectedDbId,
+      viewerResult.keyField,
+    ]
+  );
+
+  const handlePopulationApplyValue = useCallback(
+    async (value: unknown) => {
+      if (
+        !selectedDbId ||
+        !resolvedTableName ||
+        !populationParameter ||
+        !viewerResult.keyField ||
+        populationRowKeys.size === 0
+      ) {
+        return;
+      }
+      setPopulationBusy(true);
+      try {
+        await updateDataViewerParameterBatch(
+          selectedDbId,
+          resolvedTableName,
+          populationParameter.id,
+          [...populationRowKeys],
+          value
+        );
+        populationRowKeys.forEach(rowKey => {
+          dispatch(
+            updateCachedRow({
+              dbId: selectedDbId,
+              tableName: resolvedTableName,
+              keyField: viewerResult.keyField!,
+              rowKey,
+              values: { [populationParameter.name]: value },
+            })
+          );
+        });
+        setPopulationRowKeys(new Set());
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : pageTexts.errors.loadError);
+      } finally {
+        setPopulationBusy(false);
+      }
+    },
+    [
+      dispatch,
+      pageTexts.errors.loadError,
+      populationParameter,
+      populationRowKeys,
+      resolvedTableName,
+      selectedDbId,
+      viewerResult.keyField,
+    ]
+  );
+
   const columnOptions = useMemo(
     () => defaultVisibleColumns.map(column => ({ value: column.key, label: column.label })),
     [defaultVisibleColumns]
@@ -578,7 +763,7 @@ function DataViewerPageContent({
   );
   const viewerTreeDepth = viewerResult.customerTreeMaxDepth ?? viewerTree.maxDepth;
   const viewerTreeDisplay = useCustomerTreeDisplay(
-    viewerTree.roots, visibleColumns, customerTreeActive, Math.min(customerDepth ?? 0, viewerTreeDepth),
+    viewerTree.roots, populationColumns, customerTreeActive, Math.min(customerDepth ?? 0, viewerTreeDepth),
     JSON.stringify([selectedDbId, viewerResult.searchQuery, importDate, incompleteOnly, missingRequiredParameter, customerTreeActive]),
   );
 
@@ -903,7 +1088,7 @@ function DataViewerPageContent({
 
         {canLoadData ? (
           <DataViewer
-            columns={viewerTreeDisplay?.columns ?? visibleColumns}
+            columns={viewerTreeDisplay?.columns ?? populationColumns}
             data={viewerTreeDisplay?.rows ?? viewerResult.data}
             pageSize={ITEMS_PER_PAGE}
             totalItems={viewerResult.totalItems}
@@ -920,6 +1105,59 @@ function DataViewerPageContent({
             onRowDetail={handleRowDetail}
             isRowDetailAvailable={customerTreeActive ? row => !row.customerTreeHeading : undefined}
             rowDetailTooltip={pageTexts.rowDetailTooltip}
+            incremental
+            onLoadMore={viewerResult.nextPage}
+            population={
+              canPopulateParameters && viewerResult.keyField && populationParameters.length > 0
+                ? {
+                    parameters: populationParameters,
+                    loading: detailVirtualParamsLoading,
+                    selectedParameterId: populationParameterId,
+                    onParameterChange: parameterId => {
+                      setPopulationParameterId(parameterId);
+                      setPopulationRowKeys(new Set());
+                    },
+                    rowKeyField: viewerResult.keyField,
+                    selectedRowKeys: populationRowKeys,
+                    onRowSelectionChange: (rowKey, selected) => {
+                      setPopulationRowKeys(current => {
+                        const next = new Set(current);
+                        if (selected) next.add(rowKey);
+                        else next.delete(rowKey);
+                        return next;
+                      });
+                    },
+                    onSelectAllRows: selected => {
+                      const pageRows = (viewerTreeDisplay?.rows ?? viewerResult.data)
+                        .filter(row => row.rowType !== 'summary')
+                        .map(row => (row as Record<string, unknown>)[viewerResult.keyField!])
+                        .filter(value => value !== null && value !== undefined)
+                        .map(String);
+                      setPopulationRowKeys(current => {
+                        const next = new Set(current);
+                        pageRows.forEach(rowKey => {
+                          if (selected) next.add(rowKey);
+                          else next.delete(rowKey);
+                        });
+                        return next;
+                      });
+                    },
+                    onCellCommit: handlePopulationCellCommit,
+                    onApplyValue: handlePopulationApplyValue,
+                    busy: populationBusy,
+                    editingRowKey: populationEditingRowKey,
+                    labels: {
+                      parameter: pageTexts.population.parameter,
+                      parameterPlaceholder: pageTexts.population.parameterPlaceholder,
+                      applyValue: pageTexts.population.applyValue,
+                      applying: pageTexts.population.applying,
+                      loading: pageTexts.population.loading,
+                      selected: pageTexts.population.selected,
+                      valuePlaceholder: pageTexts.population.valuePlaceholder,
+                    },
+                  }
+                : undefined
+            }
             pagination={{
               currentPage: viewerResult.page,
               totalPages: viewerResult.totalPages,
@@ -967,7 +1205,7 @@ function DataViewerPageContent({
           columns={detailColumns}
           virtualParams={detailVirtualParams}
           externalDbId={selectedDbId}
-          tableName={selectedTableName}
+          tableName={resolvedTableName}
           sourceKey={selectedDb?.typeOfOrigin}
           rowKey={detailRowKey}
           rowKeyLoading={rowKeyLoading}

@@ -8,14 +8,18 @@ import {
   CategoryValidator,
   GeolocationValidator,
   TextValidator,
+  DateValidator,
+  BooleanValidator,
 } from './validators.js';
 
-const registry = new Map<VirtualParameterType, IParamValidator>([
+const registry = new Map<string, IParamValidator>([
   ['numeric_continuous', new NumericContinuousValidator()],
   ['numeric_discrete', new NumericDiscreteValidator()],
   ['category', new CategoryValidator()],
   ['geolocation', new GeolocationValidator()],
   ['text', new TextValidator()],
+  ['date', new DateValidator()],
+  ['boolean', new BooleanValidator()],
 ]);
 
 /**
@@ -23,7 +27,7 @@ const registry = new Map<VirtualParameterType, IParamValidator>([
  * Lanza si el tipo no está registrado.
  */
 export function getParamValidator(
-  parameterType: VirtualParameterType,
+  parameterType: VirtualParameterType | string,
   lang?: string
 ): IParamValidator {
   const validator = registry.get(parameterType);

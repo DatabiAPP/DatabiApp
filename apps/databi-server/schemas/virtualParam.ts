@@ -75,6 +75,14 @@ export const virtualParamSchemas = {
       })
       .refine(body => Object.values(body).some(value => value !== undefined), 'el cuerpo no puede estar vacío'),
   },
+  renameCategory: {
+    params: idParams,
+    body: z.object({
+      oldValue: z.string().trim().min(1).max(200),
+      newValue: z.string().trim().min(1).max(200),
+      expectedRevision: z.number().int().min(0).max(1_000_000_000),
+    }),
+  },
   upload: { params: idParams },
   uploadAll: { params: z.object({ externalDbId: objectIdSchema, tableName: tableNameSchema }) },
 };

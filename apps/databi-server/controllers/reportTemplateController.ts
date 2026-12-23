@@ -155,3 +155,49 @@ export const deleteSnapshot = asyncHandler(async (req, res) => {
   );
   res.status(204).send();
 });
+
+export const bulkDownloadSnapshots = asyncHandler(async (req, res) => {
+  const { body } = getValidated<typeof reportTemplateSchemas.bulkSnapshots>(req);
+  const session = sessionOrThrow(req, res);
+  const result = await service.bulkDownloadSnapshots(
+    body,
+    getAuthorizedCompanyId(res),
+    session.user.id,
+    res.locals.lang
+  );
+  res.attachment('reportes.zip');
+  res.type('application/zip');
+  res.send(result.archive);
+});
+
+export const bulkDeleteSnapshots = asyncHandler(async (req, res) => {
+  const { body } = getValidated<typeof reportTemplateSchemas.bulkSnapshots>(req);
+  const session = sessionOrThrow(req, res);
+  res.json(
+    await service.bulkDeleteSnapshots(
+      body,
+      getAuthorizedCompanyId(res),
+      session.user.id,
+      res.locals.lang
+    )
+  );
+});
+
+export const emailSnapshots = asyncHandler(async (req, res) => {
+  const { body } = getValidated<typeof reportTemplateSchemas.bulkSnapshots>(req);
+  const session = sessionOrThrow(req, res);
+  assertOrThrow(
+    session.user.email,
+    422,
+    getServerTexts(res.locals.lang).AUTH_EMAIL_REQUIRED
+  );
+  res.json(
+    await service.emailSnapshots(
+      body,
+      getAuthorizedCompanyId(res),
+      session.user.id,
+      session.user.email,
+      res.locals.lang
+    )
+  );
+});

@@ -22,9 +22,9 @@ export function useParamSuggestions({
 
   useEffect(() => {
     if (!enabled || !externalDbId || !tableName || !paramName) {
-      setSuggestions([]);
-      setLoading(false);
-      setError(false);
+      setSuggestions((current) => current.length === 0 ? current : []);
+      setLoading((current) => current ? false : current);
+      setError((current) => current ? false : current);
       return;
     }
 

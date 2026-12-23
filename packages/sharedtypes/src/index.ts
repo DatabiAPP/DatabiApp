@@ -52,6 +52,8 @@ export type {
   RegisterResponse,
 } from "./auth";
 export * from "./reportApiExtensions";
+export * from "./reportBulk";
+export * from "./dataViewerParameterPopulation";
 export {
   getTableAliasEntry,
   getTableAliasesForOrigin,

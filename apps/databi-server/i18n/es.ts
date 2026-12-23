@@ -92,6 +92,14 @@ export const es = {
   // Parameters
   PARAM_NAME_REQUIRED: 'El nombre del parámetro es requerido',
   PARAM_TYPE_REQUIRED: 'El tipo del parámetro es requerido',
+  VIRTUALPARAM_CATEGORY_RENAME_SAME_VALUE:
+    'El nuevo valor debe ser diferente del valor actual',
+  VIRTUALPARAM_CATEGORY_NOT_FOUND:
+    'El valor de categoría indicado no existe en el parámetro',
+  VIRTUALPARAM_CATEGORY_RENAME_COLLISION:
+    'El nuevo valor ya existe en una de las conexiones',
+  VIRTUALPARAM_CATEGORY_RENAME_CONCURRENT_DATA:
+    'Los registros cambiaron mientras se corregía el valor. No se aplicó la operación.',
 
   LOGICAL_RULE_EMPTY: 'La expresión debe ser una fórmula no vacía',
   LOGICAL_RULE_LENGTH: (limit: number) => `La fórmula excede el máximo de ${limit} caracteres`,
@@ -112,6 +120,8 @@ export const es = {
 
   // VirtualParams
   VIRTUALPARAM_NOT_FOUND: 'Parámetro enriquecido no encontrado',
+  VIRTUALPARAM_STALE:
+    'El parámetro cambió. Recargue la información antes de corregir el valor.',
   VIRTUALPARAM_RESERVED_IMPORT_DATE: 'Este nombre de parámetro está reservado por el sistema',
   VIRTUALPARAM_SUGGESTIONS_TEXT_ONLY:
     'Las sugerencias solo están disponibles para parámetros de texto',
@@ -164,6 +174,8 @@ export const es = {
   ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_RANGE:
     'Las coordenadas de la geolocalización están fuera de rango',
   ERR_INVALID_DEFAULT_VALUE_TEXT_TYPE: 'El valor por defecto debe ser texto',
+  ERR_INVALID_DEFAULT_VALUE_DATE_TYPE: 'El valor debe ser una fecha válida',
+  ERR_INVALID_DEFAULT_VALUE_BOOLEAN_TYPE: 'El valor debe ser verdadero o falso',
   ERR_UNKNOWN_PARAMETER_TYPE: 'Tipo de parámetro desconocido',
 
   // Company
@@ -456,6 +468,15 @@ export const es = {
   REPORT_SNAPSHOT_GENERATION_FAILED: 'No se pudo generar el snapshot del reporte',
   REPORT_SNAPSHOT_NOT_READY: 'El archivo de reporte todavía se está generando',
   REPORT_SNAPSHOT_DOWNLOAD_FAILED: 'No se pudo descargar el archivo de reporte',
+  REPORT_SNAPSHOT_DELETE_FAILED: 'No se pudo eliminar el archivo de reporte',
+  REPORT_SNAPSHOT_BULK_SIZE_LIMIT:
+    'El archivo se omitió porque se alcanzó el límite de tamaño de la operación',
+  REPORT_SNAPSHOT_NO_DOWNLOADABLE_FILES:
+    'No hay archivos de reporte completados y disponibles para descargar',
+  REPORT_SNAPSHOT_NO_EMAIL_FILES:
+    'No hay archivos de reporte completados y disponibles para enviar',
+  REPORT_SNAPSHOT_EMAIL_SUBJECT: 'Archivos de reportes de Databi',
+  REPORT_SNAPSHOT_EMAIL_TEXT: 'Se adjuntan los archivos de reportes seleccionados.',
   REPORT_STORAGE_NOT_CONFIGURED:
     'El almacenamiento de reportes no está configurado. Contacta al administrador para habilitar la generación, descarga y vista previa de archivos.',
   REPORT_TEMPLATE_NAME_ALREADY_EXISTS: 'Ya existe una plantilla con ese nombre',

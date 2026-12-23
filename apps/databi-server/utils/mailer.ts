@@ -11,6 +11,7 @@ export interface MailMessage {
   subject: string;
   html: string;
   text: string;
+  attachments?: Array<{ filename: string; content: Buffer }>;
 }
 
 export type MailTransport = (message: MailMessage) => Promise<void>;
@@ -63,6 +64,14 @@ async function sendWithResend(message: MailMessage, apiKey: string): Promise<voi
       subject: message.subject,
       html: message.html,
       text: message.text,
+      ...(message.attachments?.length
+        ? {
+            attachments: message.attachments.map(attachment => ({
+              filename: attachment.filename,
+              content: attachment.content.toString('base64'),
+            })),
+          }
+        : {}),
     }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   }) as unknown as {
@@ -98,6 +107,7 @@ async function sendWithGmail(message: MailMessage, user: string, appPassword: st
     subject: message.subject,
     html: message.html,
     text: message.text,
+    attachments: message.attachments,
   });
 }
 

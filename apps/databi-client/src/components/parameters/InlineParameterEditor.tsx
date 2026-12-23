@@ -42,7 +42,7 @@ import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/Confirm
 import { toast } from 'sonner';
 
 interface InlineParameterEditorProps {
-  parameter: VirtualParam;
+  parameter: VirtualParam & { revision?: number };
 }
 
 interface DefaultValueActionProps {
@@ -120,9 +120,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const dispatch = useAppDispatch();
   const { validateExcelFile } = useExcelUploadValidation();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const parameterRevisionRef = useRef(
-    'revision' in parameter && typeof parameter.revision === 'number' ? parameter.revision : 0
-  );
+  const parameterRevisionRef = useRef(parameter.revision ?? 0);
   const [defaultValue, setDefaultValue] = useState<unknown>(parameter.defaultValue);
   const [, setSelectedFile] = useState<File | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -149,6 +147,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const discreteCount = parameter.discreteCount;
 
   useEffect(() => {
+    parameterRevisionRef.current = parameter.revision ?? 0;
     setDefaultValue(parameter.defaultValue);
     setDraftDefaultValue(parameter.defaultValue);
     setIsEditingDefault(false);
@@ -157,7 +156,13 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
       toEnumValue(VirtualSyncMethodEnum, parameter.syncMethod, VirtualSyncMethodEnum.empty)
     );
     setCategories(parameter.categories ?? []);
-  }, [parameter.categories, parameter.defaultValue, parameter.id, parameter.syncMethod]);
+  }, [
+    parameter.categories,
+    parameter.defaultValue,
+    parameter.id,
+    parameter.revision,
+    parameter.syncMethod,
+  ]);
 
   const saveUpdates = useCallback(
     async (updates: Parameters<typeof updateVirtualParam>[1], field: string) => {
@@ -296,17 +301,17 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
         defaultValue.trim() === pendingCategoryRename.oldValue
           ? pendingCategoryRename.newValue
           : defaultValue;
+      parameterRevisionRef.current = result.revision;
       setCategories(pendingCategoryRename.nextCategories);
       setDefaultValue(nextDefaultValue);
       setDraftDefaultValue(nextDefaultValue);
-      dispatch(
-        updateParameter({
-          ...parameter,
-          categories: pendingCategoryRename.nextCategories,
-          defaultValue: nextDefaultValue,
-        })
-      );
-      parameterRevisionRef.current = result.revision;
+      const updatedParameter = {
+        ...parameter,
+        revision: result.revision,
+        categories: pendingCategoryRename.nextCategories,
+        defaultValue: nextDefaultValue,
+      };
+      dispatch(updateParameter(updatedParameter));
       return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : modal.errors.selectSource);

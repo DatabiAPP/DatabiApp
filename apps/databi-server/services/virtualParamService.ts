@@ -903,7 +903,11 @@ type TenantCategoryChange = {
   registry: DynamicModelRegistry;
   tenantConn: mongoose.Connection;
   collectionName: string;
-  ids: mongoose.Types.ObjectId[];
+  fields: Array<{
+    id: mongoose.Types.ObjectId;
+    path: string;
+    previous: string;
+  }>;
 };
 
 /**
@@ -950,24 +954,57 @@ export const renameVirtualParameterCategory = async (
       sourceParam.tableName,
       lang
     );
+    const nestedParameterPath = `virtualParams.${sourceParam.name}`;
     const recordFilter = {
-      [sourceParam.name]: { $type: 'string' },
-      $expr: {
-        $eq: [{ $trim: { input: `$${sourceParam.name}` } }, oldValue],
-      },
+      $or: [
+        { [sourceParam.name]: { $type: 'string' } },
+        { [nestedParameterPath]: { $type: 'string' } },
+      ],
     };
     const records = await dataModel.collection
-      .find(recordFilter, { projection: { _id: 1 } })
+      .find(recordFilter, {
+        projection: {
+          _id: 1,
+          [sourceParam.name]: 1,
+          [nestedParameterPath]: 1,
+        },
+      })
       .toArray();
-    const ids = records.map(record => record._id as mongoose.Types.ObjectId);
-    tenantChanges.push({ dataModel, registry, tenantConn, collectionName, ids });
-    if (ids.length > 0) {
-      const update = await dataModel.collection.updateMany(
-        { _id: { $in: ids }, ...recordFilter },
-        { $set: { [sourceParam.name]: newValue } }
+    const fields = records.flatMap(record => {
+      const matchingFields: TenantCategoryChange['fields'] = [];
+      const rootValue = record[sourceParam.name];
+      if (typeof rootValue === 'string' && rootValue.trim() === oldValue) {
+        matchingFields.push({
+          id: record._id as mongoose.Types.ObjectId,
+          path: sourceParam.name,
+          previous: rootValue,
+        });
+      }
+      const nestedValues = record.virtualParams as Record<string, unknown> | undefined;
+      const nestedValue = nestedValues?.[sourceParam.name];
+      if (typeof nestedValue === 'string' && nestedValue.trim() === oldValue) {
+        matchingFields.push({
+          id: record._id as mongoose.Types.ObjectId,
+          path: nestedParameterPath,
+          previous: nestedValue,
+        });
+      }
+      return matchingFields;
+    });
+    tenantChanges.push({ dataModel, registry, tenantConn, collectionName, fields });
+    if (fields.length > 0) {
+      const update = await dataModel.collection.bulkWrite(
+        fields.map(field => ({
+          updateOne: {
+            filter: { _id: field.id, [field.path]: field.previous },
+            update: { $set: { [field.path]: newValue } },
+            upsert: false,
+          },
+        })),
+        { ordered: true }
       );
-      assertOrThrow(update.matchedCount === ids.length, 409, t.VIRTUALPARAM_CATEGORY_RENAME_CONCURRENT_DATA);
-      updatedRecords += update.modifiedCount;
+      assertOrThrow(update.matchedCount === fields.length, 409, t.VIRTUALPARAM_CATEGORY_RENAME_CONCURRENT_DATA);
+      updatedRecords += new Set(fields.map(field => String(field.id))).size;
     }
 
     const expectedSourceRevision =
@@ -1042,11 +1079,12 @@ export const renameVirtualParameterCategory = async (
     return result!;
   } catch (error) {
     for (const change of tenantChanges.reverse()) {
-      if (!change.ids.length) continue;
-      await change.dataModel.collection.updateMany(
-        { _id: { $in: change.ids }, [sourceParam.name]: newValue },
-        { $set: { [sourceParam.name]: oldValue } }
-      );
+      for (const field of change.fields) {
+        await change.dataModel.collection.updateOne(
+          { _id: field.id, [field.path]: newValue },
+          { $set: { [field.path]: field.previous } }
+        );
+      }
     }
     throw error;
   }

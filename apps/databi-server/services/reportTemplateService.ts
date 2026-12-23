@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { Buffer } from 'node:buffer';
+import { Readable } from 'node:stream';
 import { del, get, put } from '@vercel/blob';
 import { Types } from 'mongoose';
 import { ReportTemplate, type IReportTemplate } from '../models/reportTemplateModel.js';
@@ -24,8 +26,18 @@ import type {
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
 import type { CompanyLogInput } from './logService.js';
 import { recordCommittedCompanyLog, withCompanyLogAfterCommit } from './logService.js';
+import { sendMail } from '../utils/mailer.js';
+import { createZipArchive } from '../utils/zipArchive.js';
+import type {
+  BulkReportSnapshotPayload,
+  ReportSnapshotBulkItemResult,
+  ReportSnapshotBulkResult,
+} from '@ikxvxn/databi-sharedtypes';
 
 type TemplateInput = Partial<CreateReportTemplatePayload>;
+const MAX_BULK_SNAPSHOT_IDS = 100;
+const MAX_BULK_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_EMAIL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 function reportActivityContext(source: {
   _id: unknown;
@@ -283,7 +295,7 @@ function snapshotLog(snapshot: IReportSnapshot, action: string, actorId?: string
 
 export function snapshotAccessLog(
   snapshot: IReportSnapshot,
-  action: 'previewed' | 'downloaded',
+  action: 'previewed' | 'downloaded' | 'emailed',
   actorId: string,
   correlationId?: string
 ): CompanyLogInput {
@@ -578,11 +590,207 @@ export async function deleteSnapshot(
   actorId?: string
 ) {
   const snapshot = await getSnapshot(id, companyId, lang);
-  if (snapshot.fileUrl) await del(snapshot.fileUrl, { token: getBlobToken(lang) });
+  if (snapshot.fileUrl || snapshot.blobPathname) {
+    await del(snapshot.blobPathname || snapshot.fileUrl!, { token: getBlobToken(lang) });
+  }
   await withCompanyLogAfterCommit<boolean>(
     deleted => deleted ? snapshotLog(snapshot, 'deleted', actorId) : null,
     async session => (await ReportSnapshot.deleteOne({ _id: snapshot._id, companyId }, { session })).deletedCount === 1
   );
+}
+
+function validateBulkSnapshotIds(payload: BulkReportSnapshotPayload): string[] {
+  const ids = [...new Set(payload.snapshotIds)];
+  assertOrThrow(
+    ids.length > 0 && ids.length <= MAX_BULK_SNAPSHOT_IDS,
+    400,
+    'Seleccione entre 1 y 100 archivos de reporte'
+  );
+  ids.forEach(id => objectId(id, 'Identificador de archivo de reporte inválido'));
+  return ids;
+}
+
+function bulkResult(requested: number): ReportSnapshotBulkResult {
+  return { requested, processed: [], skipped: [], failed: [] };
+}
+
+function resultItem(
+  id: string,
+  status: ReportSnapshotBulkItemResult['status'],
+  reason?: string,
+  reportName?: string
+): ReportSnapshotBulkItemResult {
+  return {
+    id,
+    ...(reportName ? { reportName } : {}),
+    status,
+    ...(reason ? { reason } : {}),
+  };
+}
+
+async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of Readable.fromWeb(stream)) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
+function uniqueFileName(fileName: string, used: Set<string>): string {
+  const dot = fileName.lastIndexOf('.');
+  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const extension = dot > 0 ? fileName.slice(dot) : '';
+  let candidate = fileName;
+  let suffix = 2;
+  while (used.has(candidate)) {
+    candidate = `${base}-${suffix}${extension}`;
+    suffix += 1;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+async function collectCompletedSnapshotFiles(
+  payload: BulkReportSnapshotPayload,
+  companyId: string,
+  lang: string | undefined,
+  maxBytes: number
+) {
+  const ids = validateBulkSnapshotIds(payload);
+  const snapshots = await ReportSnapshot.find({ _id: { $in: ids }, companyId }).exec();
+  const byId = new Map(snapshots.map(snapshot => [String(snapshot._id), snapshot]));
+  const result = bulkResult(ids.length);
+  const files: Array<{ name: string; content: Buffer; snapshot: IReportSnapshot }> = [];
+  const usedNames = new Set<string>();
+  let totalBytes = 0;
+  const texts = getServerTexts(lang);
+
+  for (const id of ids) {
+    const snapshot = byId.get(id);
+    if (!snapshot) {
+      result.failed.push(resultItem(id, 'failed', texts.REPORT_SNAPSHOT_NOT_FOUND));
+      continue;
+    }
+    if (snapshot.status !== 'completed') {
+      result.skipped.push(
+        resultItem(
+          id,
+          'skipped',
+          snapshot.status === 'failed'
+            ? texts.REPORT_SNAPSHOT_GENERATION_FAILED
+            : texts.REPORT_SNAPSHOT_NOT_READY,
+          snapshot.reportName
+        )
+      );
+      continue;
+    }
+    try {
+      const file = await getSnapshotFile(id, companyId, lang);
+      const content = await streamToBuffer(file.stream);
+      if (totalBytes + content.byteLength > maxBytes) {
+        result.skipped.push(
+          resultItem(id, 'skipped', texts.REPORT_SNAPSHOT_BULK_SIZE_LIMIT, snapshot.reportName)
+        );
+        continue;
+      }
+      totalBytes += content.byteLength;
+      files.push({
+        name: uniqueFileName(file.fileName, usedNames),
+        content,
+        snapshot,
+      });
+      result.processed.push(resultItem(id, 'processed', undefined, snapshot.reportName));
+    } catch {
+      result.skipped.push(
+        resultItem(id, 'skipped', texts.REPORT_SNAPSHOT_DOWNLOAD_FAILED, snapshot.reportName)
+      );
+    }
+  }
+  return { ids, result, files };
+}
+
+export async function bulkDownloadSnapshots(
+  payload: BulkReportSnapshotPayload,
+  companyId: string,
+  actorId: string,
+  lang?: string
+) {
+  const collected = await collectCompletedSnapshotFiles(payload, companyId, lang, MAX_BULK_FILE_BYTES);
+  assertOrThrow(
+    collected.files.length > 0,
+    409,
+    getServerTexts(lang).REPORT_SNAPSHOT_NO_DOWNLOADABLE_FILES
+  );
+  for (const item of collected.files) {
+    recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'downloaded', actorId));
+  }
+  const archive = createZipArchive([
+    ...collected.files.map(file => ({ name: file.name, content: file.content })),
+    {
+      name: '_databi/bulk-result.json',
+      content: Buffer.from(JSON.stringify(collected.result), 'utf8'),
+    },
+  ]);
+  return { archive, result: collected.result };
+}
+
+export async function bulkDeleteSnapshots(
+  payload: BulkReportSnapshotPayload,
+  companyId: string,
+  actorId: string,
+  lang?: string
+): Promise<ReportSnapshotBulkResult> {
+  const ids = validateBulkSnapshotIds(payload);
+  const result = bulkResult(ids.length);
+  for (const id of ids) {
+    try {
+      const snapshot = await getSnapshot(id, companyId, lang);
+      await deleteSnapshot(id, companyId, lang, actorId);
+      result.processed.push(resultItem(id, 'processed', undefined, snapshot.reportName));
+    } catch (error: unknown) {
+      result.failed.push(
+        resultItem(
+          id,
+          'failed',
+          error instanceof AppError
+            ? error.message
+            : getServerTexts(lang).REPORT_SNAPSHOT_DELETE_FAILED
+        )
+      );
+    }
+  }
+  return result;
+}
+
+export async function emailSnapshots(
+  payload: BulkReportSnapshotPayload,
+  companyId: string,
+  actorId: string,
+  recipient: string,
+  lang?: string
+): Promise<ReportSnapshotBulkResult> {
+  const collected = await collectCompletedSnapshotFiles(
+    payload,
+    companyId,
+    lang,
+    MAX_EMAIL_ATTACHMENT_BYTES
+  );
+  assertOrThrow(
+    collected.files.length > 0,
+    409,
+    getServerTexts(lang).REPORT_SNAPSHOT_NO_EMAIL_FILES
+  );
+  await sendMail({
+    to: recipient,
+    subject: getServerTexts(lang).REPORT_SNAPSHOT_EMAIL_SUBJECT,
+    text: getServerTexts(lang).REPORT_SNAPSHOT_EMAIL_TEXT,
+    html: `<p>${getServerTexts(lang).REPORT_SNAPSHOT_EMAIL_TEXT}</p>`,
+    attachments: collected.files.map(file => ({ filename: file.name, content: file.content })),
+  });
+  for (const item of collected.files) {
+    recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'emailed', actorId));
+  }
+  return collected.result;
 }
 
 export async function getSnapshotFile(

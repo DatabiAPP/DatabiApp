@@ -16,6 +16,9 @@ router.get('/snapshots', validateRequest(reportTemplateSchemas.listSnapshots), r
 router.get('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'read', resolveReportTemplateCompany), controller.getSnapshot);
 router.get('/snapshots/:id/download', validateRequest(reportTemplateSchemas.downloadSnapshot), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.downloadSnapshot);
 router.delete('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'delete', resolveReportTemplateCompany), controller.deleteSnapshot);
+router.post('/snapshots/bulk-download', validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.bulkDownloadSnapshots);
+router.post('/snapshots/bulk-email', validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.emailSnapshots);
+router.post('/snapshots/bulk-delete', validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'delete', resolveReportTemplateCompany), controller.bulkDeleteSnapshots);
 router.post(
   '/snapshots',
   exportLimiter,

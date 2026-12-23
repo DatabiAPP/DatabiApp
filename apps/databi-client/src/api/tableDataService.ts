@@ -4,6 +4,8 @@ import {
   TABLE_PARAMETER_TEMPLATE_PATH,
   TABLE_ALL_PARAMS_TEMPLATE_PATH,
   TABLE_ROW_PARAMS_PATH,
+  TABLE_PARAMETER_CELL_PATH,
+  TABLE_PARAMETER_BATCH_PATH,
   TABLE_ROW_READ_PATH,
   TABLE_PARAM_SUGGESTIONS_PATH,
 } from '@/config/api';
@@ -41,6 +43,23 @@ export interface UpdateRowParamsResult {
   updated: string[];
   errors: UpdateRowParamsError[];
   values: Record<string, unknown>;
+}
+
+export interface DataViewerParameterCellUpdateResult {
+  status: 'updated' | 'rejected';
+  recordId: string;
+  parameterId: string;
+  value?: unknown;
+}
+
+export interface DataViewerParameterBatchUpdateResult {
+  status: 'updated' | 'rejected' | 'partial';
+  parameterId: string;
+  requestedCount: number;
+  updatedCount: number;
+  rejectedCount: number;
+  failedCount: number;
+  errors: { recordId?: string; code: string; message: string }[];
 }
 
 export async function fetchParamSuggestions(
@@ -100,6 +119,32 @@ export async function updateRowParams(
   return apiFetch(endpoint, {
     method: 'PATCH',
     body: JSON.stringify({ values }),
+  });
+}
+
+export async function updateDataViewerParameterCell(
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  parameterId: string,
+  value: unknown
+): Promise<DataViewerParameterCellUpdateResult> {
+  return apiFetch(TABLE_PARAMETER_CELL_PATH(externalDbId, tableName, rowKey, parameterId), {
+    method: 'PATCH',
+    body: JSON.stringify({ value }),
+  });
+}
+
+export async function updateDataViewerParameterBatch(
+  externalDbId: string,
+  tableName: string,
+  parameterId: string,
+  recordIds: string[],
+  value: unknown
+): Promise<DataViewerParameterBatchUpdateResult> {
+  return apiFetch(TABLE_PARAMETER_BATCH_PATH(externalDbId, tableName, parameterId), {
+    method: 'POST',
+    body: JSON.stringify({ recordIds, value }),
   });
 }
 

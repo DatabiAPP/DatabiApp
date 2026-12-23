@@ -98,6 +98,11 @@ export const reportSchemas = {
 export const reportTemplateSchemas = {
   list: { query: z.object({ companyId: objectIdSchema }) },
   listSnapshots: { query: z.object({ companyId: objectIdSchema }) },
+  bulkSnapshots: {
+    body: z.object({
+      snapshotIds: z.array(objectIdSchema).min(1).max(100),
+    }),
+  },
   create: {
     body: z.object({
       ...templateFields,

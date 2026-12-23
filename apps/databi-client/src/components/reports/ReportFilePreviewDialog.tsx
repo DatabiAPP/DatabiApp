@@ -30,7 +30,7 @@ interface ReportFilePreviewDialogProps {
   snapshot: ReportSnapshot | null;
   labels: ReportFilePreviewLabels;
   downloadDisabled?: boolean;
-  onDownload: (snapshot: ReportSnapshot) => void;
+  onDownload: (snapshot: ReportSnapshot) => Promise<void>;
   onClose: () => void;
 }
 
@@ -73,6 +73,7 @@ export default function ReportFilePreviewDialog({
   const [content, setContent] = useState<PreviewContent | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState(0);
+  const [downloading, setDownloading] = useState(false);
   const urlRef = useRef<string | null>(null);
   const snapshotId = snapshot?.id;
   const snapshotFormat = snapshot?.format;
@@ -112,6 +113,15 @@ export default function ReportFilePreviewDialog({
   }, [snapshotId, snapshotFormat, labels.error, downloadDisabled]);
 
   const sheet = content?.kind === 'xlsx' ? content.sheets[activeSheet] : undefined;
+  const handleDownload = async () => {
+    if (!snapshot || downloadDisabled || downloading) return;
+    setDownloading(true);
+    try {
+      await onDownload(snapshot);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <Dialog open={snapshot !== null} onOpenChange={(open) => !open && onClose()}>
@@ -203,7 +213,8 @@ export default function ReportFilePreviewDialog({
           onSecondary={onClose}
           primaryText={labels.download}
           primaryIcon={<Download />}
-          onPrimary={() => { if (snapshot) onDownload(snapshot); }}
+          onPrimary={() => void handleDownload()}
+          primaryLoading={downloading}
           primaryDisabled={!snapshot || downloadDisabled}
         />
       </ReportDialogContent>

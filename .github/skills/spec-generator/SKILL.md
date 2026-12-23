@@ -9,9 +9,11 @@ user-invocable: true
 
 ## Purpose
 
-Turn a user-provided feature description into one canonical specification set for the DATABI monorepo. The specification is shared by the frontend (FE), backend (BE), and public SharedTypes contracts where applicable. Do not create separate copies inside individual packages.
+Turn a user-provided feature description into one new canonical specification set for the DATABI monorepo by default. The specification is shared by the frontend (FE), backend (BE), and public SharedTypes contracts where applicable. Do not create separate copies inside individual packages.
 
 Write all newly authored specification prose in English. Preserve the repository's existing filenames (`plan.md`, `requerimientos.md`, and `validacion.md`) because the global index and documentation tests depend on them. Keep code identifiers, API fields, permission names, and quoted user-facing strings exactly as they exist. If the target is an existing Spanish specification, ask before translating it or adding English to only part of its three-file set.
+
+**New-spec default.** A related or overlapping existing feature is not a reason to update its documents. Create a new dated feature folder and add a new topic-oriented row to the global index unless the user explicitly asks to update, extend, replace, or merge an identified existing specification. If the user has not clearly chosen between a new spec and an existing spec, ask before writing. When a new spec touches an existing domain, link the existing spec as an owner/dependency and leave its documents unchanged.
 
 ## Required repository context
 
@@ -19,7 +21,7 @@ Before drafting:
 
 1. Read the [global documentation overview](../../../docs/README.md) and the [global feature index](../../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md).
 2. Read the [feature specification template](./templates/feature-spec-template.md); use its structure and specificity bar.
-3. Check the index and `docs/features/` for an existing specification for the same or a closely related feature. Update the existing canonical set rather than creating a duplicate.
+3. Check the index and `docs/features/` for an existing specification for the same or a closely related feature. Use that inspection to identify owners, dependencies, and conflicts, but create a new canonical set by default. Only update an existing set when the user explicitly requests that change.
 4. Use the latest feature specification, [Advanced Company Settings](../../../docs/features/2026-12-17-Configuracion-avanzada-empresa/plan.md), [requirements](../../../docs/features/2026-12-17-Configuracion-avanzada-empresa/requerimientos.md), and [validation](../../../docs/features/2026-12-17-Configuracion-avanzada-empresa/validacion.md), as a structural example. Reuse its clarity, cross-layer ownership, explicit pending decisions, validation matrix, and evidence discipline; do not copy its business rules or historical test results into a new feature.
 5. Inspect only the relevant code, public contracts, and neighboring feature specs needed to ground the request. Treat the user's description as the requested behavior, not as evidence that it is already implemented.
 
@@ -40,7 +42,7 @@ docs/features/YYYY-MM-DD-<feature-slug>/
   validacion.md
 ```
 
-Use the current date and a concise, topic-based kebab-case slug. Do not prefix the folder with `client`, `server`, or `sharedtypes`. When updating an existing feature, retain its folder and update its three canonical files.
+Use the current date and a concise, topic-based kebab-case slug. Do not prefix the folder with `client`, `server`, or `sharedtypes`. When updating an existing feature by explicit user request, retain its folder and update its three canonical files. Otherwise, create the new dated folder even when related specs exist.
 
 Keep all three files in English and use the shared structure and worked specificity example in the [template](./templates/feature-spec-template.md):
 
@@ -48,7 +50,7 @@ Keep all three files in English and use the shared structure and worked specific
 - **`requerimientos.md`**: the cross-layer product and technical contract. Cover scope, approved decisions, behavior, data and API contracts, authorization and tenant boundaries, compatibility, errors and edge cases, and acceptance criteria as applicable. Use clear FE, BE, and SharedTypes sections within the same document. For a genuinely single-layer feature, state its layer scope without inventing requirements for other layers.
 - **`validacion.md`**: acceptance checks and evidence. Separate completed checks from planned checks; record actual commands, results, environment, limitations, and cross-layer owners. Never present an unrun test as passed or copy historical results as current evidence.
 
-Link the three files to one another and to the global feature index using relative Markdown links. Add or update one row in `docs/features/2026-11-28-Navegacion-de-features/requerimientos.md` linking the feature's plan, requirements, and validation. Keep the index topic-oriented and make it point to the single shared spec set.
+Link the three files to one another and to the global feature index using relative Markdown links. For a new feature, add one new row in `docs/features/2026-11-28-Navegacion-de-features/requerimientos.md` linking the new plan, requirements, and validation; do not replace or silently merge an existing row. For an explicitly requested update, update the existing row without adding a duplicate. Keep the index topic-oriented and make each row point to one shared spec set.
 
 ## Quality checks
 

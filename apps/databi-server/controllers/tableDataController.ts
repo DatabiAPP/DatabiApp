@@ -5,6 +5,8 @@ import {
   generateAllParamsTemplate,
   countMissingParamValues,
   updateRowParamValues,
+  updateDataViewerParameterCell,
+  updateDataViewerParameterBatch,
 } from '../services/virtualParamService.js';
 import { assertOrThrow, asyncHandler } from '../utils/errorHandlerUtils.js';
 import { setExcelDownloadHeaders } from '../utils/fileUtils.js';
@@ -218,6 +220,33 @@ export const updateRowParams = asyncHandler(async (req: Request, res: Response) 
     params.tableName,
     params.rowKey,
     body.values,
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
+  );
+  res.json(result);
+});
+
+export const updateParameterCell = asyncHandler(async (req: Request, res: Response) => {
+  const { params, body } = getValidated<typeof tableDataSchemas.updateParameterCell>(req);
+  const result = await updateDataViewerParameterCell(
+    params.externalDbId,
+    params.tableName,
+    params.rowKey,
+    params.parameterId,
+    body,
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
+  );
+  res.json(result);
+});
+
+export const updateParameterBatch = asyncHandler(async (req: Request, res: Response) => {
+  const { params, body } = getValidated<typeof tableDataSchemas.updateParameterBatch>(req);
+  const result = await updateDataViewerParameterBatch(
+    params.externalDbId,
+    params.tableName,
+    params.parameterId,
+    body,
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );

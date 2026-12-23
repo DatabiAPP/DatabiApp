@@ -107,9 +107,14 @@ async function sendWithGmail(message: MailMessage, user: string, appPassword: st
     subject: message.subject,
     html: message.html,
     text: message.text,
+<<<<<<< HEAD
     ...(message.attachments?.length ? { attachments: message.attachments } : {}),
   };
   await gmailTransporter.sendMail(mail);
+=======
+    attachments: message.attachments,
+  });
+>>>>>>> e3980be284eb0f0bf31d08e09b5ee0979c616804
 }
 
 function gmailCredentials() {

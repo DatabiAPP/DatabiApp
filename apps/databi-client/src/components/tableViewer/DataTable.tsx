@@ -38,6 +38,7 @@ import { useDynamicPageSize } from '@/hooks/useDynamicPageSize';
 type TableSortState = { key: string; direction: 'asc' | 'desc' };
 
 const MIN_COLUMN_WIDTH = 80;
+const SELECTION_COLUMN_WIDTH = 40;
 const ACTION_COLUMN_WIDTH = 96;
 const MAX_NAME_COLUMN_WIDTH = 520;
 const MAX_TEXT_COLUMN_WIDTH = 440;
@@ -99,7 +100,117 @@ interface DataTableProps {
   stickyColumnKeys?: string[];
   onSortChange?: (sortState: TableSortState | null) => void;
   onSortColumnChange?: (key: string, direction: 'asc' | 'desc' | null) => void;
+  rowKeyField?: string;
+  selectedRowKeys?: Set<string>;
+  onRowSelectionChange?: (rowKey: string, selected: boolean) => void;
+  onSelectAllRows?: (selected: boolean) => void;
+  editableParameter?: {
+    id: string;
+    name: string;
+    parameterType: string;
+    categories?: string[];
+    discreteCount?: number;
+  };
+  onEditableValueCommit?: (rowKey: string, value: unknown) => Promise<void>;
+  editingRowKey?: string | null;
 }
+
+function EditableParameterCell({
+  value,
+  parameter,
+  saving,
+  onCommit,
+}: {
+  value: unknown;
+  parameter: NonNullable<DataTableProps['editableParameter']>;
+  saving: boolean;
+  onCommit: (value: unknown) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(
+    value === null || value === undefined ? '' : String(value)
+  );
+  useEffect(() => {
+    setDraft(value === null || value === undefined ? '' : String(value));
+  }, [value]);
+
+  const commit = () => {
+    let nextValue: unknown = draft;
+    const type = parameter.parameterType.toLowerCase();
+    if (draft === '') nextValue = null;
+    else if (type.includes('numeric')) nextValue = Number(draft);
+    else if (type === 'boolean' || type === 'bool') nextValue = draft === 'true';
+    void onCommit(nextValue);
+  };
+
+  if (parameter.parameterType === 'category' && parameter.categories?.length) {
+    return (
+      <select
+        className="h-8 w-full min-w-28 rounded border border-input bg-background px-2 text-sm"
+        value={draft}
+        disabled={saving}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          void onCommit(event.target.value);
+        }}
+        onClick={(event) => event.stopPropagation()}
+        aria-label={parameter.name}
+      >
+        <option value="">-</option>
+        {parameter.categories.map((category) => <option key={category} value={category}>{category}</option>)}
+      </select>
+    );
+  }
+
+  if (parameter.parameterType === 'boolean' || parameter.parameterType === 'bool') {
+    return (
+      <select
+        className="h-8 w-full min-w-24 rounded border border-input bg-background px-2 text-sm"
+        value={draft}
+        disabled={saving}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          void onCommit(event.target.value);
+        }}
+        onClick={(event) => event.stopPropagation()}
+        aria-label={parameter.name}
+      >
+        <option value="">-</option>
+        <option value="true">{boolLabelsForEditor.true}</option>
+        <option value="false">{boolLabelsForEditor.false}</option>
+      </select>
+    );
+  }
+
+  return (
+    <input
+      type={
+        parameter.parameterType.toLowerCase().includes('numeric')
+          ? 'number'
+          : parameter.parameterType.toLowerCase().includes('date')
+            ? 'date'
+            : 'text'
+      }
+      className="h-8 w-full min-w-24 rounded border border-input bg-background px-2 text-sm"
+      value={draft}
+      disabled={saving}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit();
+        }
+        if (event.key === 'Escape') {
+          setDraft(value === null || value === undefined ? '' : String(value));
+        }
+      }}
+      onClick={(event) => event.stopPropagation()}
+      aria-label={parameter.name}
+    />
+  );
+}
+
+const boolLabelsForEditor = { true: 'Sí', false: 'No' };
 
 /**
  * Formatea el valor de una celda para mostrar.
@@ -286,7 +397,6 @@ function distributeAvailableColumnWidth(
     (total, column) => total + (widths[column.key] ?? getBaseColumnWidth(column)),
     0
   ));
-
   while (remaining > 0) {
     const growableColumns = columns.filter((column) =>
       (widths[column.key] ?? getBaseColumnWidth(column)) < getMaxFittedColumnWidth(column)
@@ -497,6 +607,13 @@ function DataTable({
   stickyColumnKeys = EMPTY_COLUMN_KEYS,
   onSortChange,
   onSortColumnChange,
+  rowKeyField,
+  selectedRowKeys = new Set<string>(),
+  onRowSelectionChange,
+  onSelectAllRows,
+  editableParameter,
+  onEditableValueCommit,
+  editingRowKey = null,
 }: DataTableProps) {
   const { pageSize: visibleRowCapacity, containerRef } = useDynamicPageSize({
     maxPageSize: pageSize,
@@ -520,6 +637,7 @@ function DataTable({
     summaryRows.some((row) => !isRowDetailAvailable || isRowDetailAvailable(row)) ||
     (loading && cachedLayout?.hasActions)
   ));
+  const selectionEnabled = Boolean(rowKeyField && onRowSelectionChange);
   const measuredLayout = useMemo(() => {
     if (loading || errorText || !columns.length || !data.length) return null;
     return {
@@ -540,11 +658,13 @@ function DataTable({
       if (!initialColumnWidths) return undefined;
       const availableColumnWidth = Math.max(
         0,
-        availableTableWidth - (hasRowActions ? ACTION_COLUMN_WIDTH : 0)
+        availableTableWidth -
+          (hasRowActions ? ACTION_COLUMN_WIDTH : 0) -
+          (selectionEnabled ? SELECTION_COLUMN_WIDTH : 0)
       );
       return distributeAvailableColumnWidth(columns, initialColumnWidths, availableColumnWidth);
     },
-    [availableTableWidth, columns, hasRowActions, initialColumnWidths]
+    [availableTableWidth, columns, hasRowActions, initialColumnWidths, selectionEnabled]
   );
   const actionColumnWidth = useMemo(() => {
     if (!hasRowActions) return ACTION_COLUMN_WIDTH;
@@ -552,8 +672,11 @@ function DataTable({
       (total, column) => total + (columnWidths?.[column.key] ?? getBaseColumnWidth(column)),
       0
     );
-    return Math.max(ACTION_COLUMN_WIDTH, availableTableWidth - contentWidth);
-  }, [availableTableWidth, columnWidths, columns, hasRowActions]);
+    return Math.max(
+      ACTION_COLUMN_WIDTH,
+      availableTableWidth - contentWidth - (selectionEnabled ? SELECTION_COLUMN_WIDTH : 0)
+    );
+  }, [availableTableWidth, columnWidths, columns, hasRowActions, selectionEnabled]);
   const skeletonRows = layout
     ? layout.paginated ? pageSize : Math.min(layout.rowCount, visibleRowCapacity)
     : 0;
@@ -584,10 +707,14 @@ function DataTable({
     const tableRegion = tableContainer.querySelector<HTMLElement>('[data-slot="table-container"]');
     const actionHeader = tableContainer.querySelector<HTMLElement>('[data-action-column]');
     const updateWidth = () => {
-      setAvailableTableWidth(tableRegion?.clientWidth ?? tableContainer.clientWidth);
-      setActionSeparatorRight(actionHeader && stickyActionColumn
+      const nextWidth = tableRegion?.clientWidth ?? tableContainer.clientWidth;
+      const nextSeparatorRight = actionHeader && stickyActionColumn
         ? tableContainer.getBoundingClientRect().right - actionHeader.getBoundingClientRect().left - 1
-        : null);
+        : null;
+      setAvailableTableWidth((current) => current === nextWidth ? current : nextWidth);
+      setActionSeparatorRight((current) =>
+        current === nextSeparatorRight ? current : nextSeparatorRight
+      );
     };
     updateWidth();
     const observer = new ResizeObserver(updateWidth);
@@ -638,6 +765,11 @@ function DataTable({
       return compareOrderedValues(leftValue, rightValue, sortState.direction);
     });
   }, [columns, data, enableSorting, sortData, sortState, sortStringColumns]);
+  const selectableRows = sortedData.filter((row) => row.rowType !== 'summary');
+  const selectedPageCount = selectableRows.filter((row) =>
+    selectedRowKeys.has(String(row[rowKeyField ?? '']))
+  ).length;
+  const allPageRowsSelected = selectableRows.length > 0 && selectedPageCount === selectableRows.length;
 
   /** Alterna ascendente, descendente y sin orden; respeta claves persistentes y control externo. */
   const handleSort = (column: TableColumn) => {
@@ -706,6 +838,7 @@ function DataTable({
         {loading ? (
           Array.from({ length: skeletonRows }).map((_, rowIdx) => (
             <TableRow key={`skeleton-${rowIdx}`} className="h-[37px]">
+              {selectionEnabled && <TableCell className="w-10 min-w-10" />}
               {columns.map((col) => (
                 <TableCell
                   key={col.key}
@@ -760,6 +893,23 @@ function DataTable({
                   }
                   onClick={canShowRowDetail(row) ? () => onRowDetail?.(row) : undefined}
                 >
+                  {selectionEnabled && (
+                    <TableCell
+                      className="w-10 min-w-10 p-1 text-center"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {!isSummaryRow && rowKeyField ? (
+                        <input
+                          type="checkbox"
+                          checked={selectedRowKeys.has(String(row[rowKeyField]))}
+                          onChange={(event) =>
+                            onRowSelectionChange?.(String(row[rowKeyField]), event.target.checked)
+                          }
+                          aria-label={`Seleccionar ${String(row[rowKeyField])}`}
+                        />
+                      ) : null}
+                    </TableCell>
+                  )}
                   {columns.map((col, columnIndex) => {
                     if (isSummaryRow && columnIndex < summarySpan) {
                       if (columnIndex > 0) return null;
@@ -814,7 +964,22 @@ function DataTable({
                         key={col.key}
                         className={`${contentSized ? 'max-w-0 overflow-hidden text-ellipsis' : ''} ${numericColumnKeys.has(col.key) ? 'text-right tabular-nums' : ''} ${getStickyColumnClass(col.key)} ${columnIndex === 0 && isIncompleteRequiredRow ? 'inset-shadow-[4px_0_0_var(--color-amber-500)]' : ''}`}
                       >
-                        <TruncatedCellContent>{renderCellValue(col, row, boolLabels)}</TruncatedCellContent>
+                        {editableParameter &&
+                        onEditableValueCommit &&
+                        col.key === editableParameter.name &&
+                        rowKeyField &&
+                        row.rowType !== 'summary' ? (
+                          <EditableParameterCell
+                            value={getCellValue(row, col.key)}
+                            parameter={editableParameter}
+                            saving={editingRowKey === String(row[rowKeyField])}
+                            onCommit={(value) =>
+                              onEditableValueCommit(String(row[rowKeyField]), value)
+                            }
+                          />
+                        ) : (
+                          <TruncatedCellContent>{renderCellValue(col, row, boolLabels)}</TruncatedCellContent>
+                        )}
                       </TableCell>
                     );
                   })}
@@ -855,7 +1020,8 @@ function DataTable({
     );
   }, [loading, skeletonRows, columns, onRowDetail, hasRowActions, canShowRowDetail, summaryRows, sortedData,
     boolTrueLabel, boolFalseLabel, getStickyColumnClass, contentSized, handleRowDetailClick, stickyActionColumn,
-    rowDetailTooltip]);
+    rowDetailTooltip, selectionEnabled, rowKeyField, selectedRowKeys, onRowSelectionChange,
+    editableParameter, onEditableValueCommit, editingRowKey]);
 
   return (
     <div ref={setContainerRefs} className="relative h-full min-h-0 min-w-0">
@@ -875,6 +1041,9 @@ function DataTable({
         >
           {contentSized && (
             <colgroup>
+              {selectionEnabled && (
+                <col style={{ width: SELECTION_COLUMN_WIDTH, minWidth: SELECTION_COLUMN_WIDTH }} />
+              )}
               {columns.map((column) => (
                 <col
                   key={column.key}
@@ -894,6 +1063,19 @@ function DataTable({
             }
           >
             <TableRow>
+              {selectionEnabled && (
+                <TableHead className="w-10 min-w-10 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allPageRowsSelected}
+                    ref={(element) => {
+                      if (element) element.indeterminate = selectedPageCount > 0 && !allPageRowsSelected;
+                    }}
+                    onChange={(event) => onSelectAllRows?.(event.target.checked)}
+                    aria-label="Seleccionar filas visibles"
+                  />
+                </TableHead>
+              )}
               {columns.map((col) => {
                 const headerLabel = toSentenceCase(col.label);
                 const accessibleHeaderLabel = col.headerAdornment

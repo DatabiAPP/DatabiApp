@@ -96,3 +96,31 @@ export class TextValidator implements IParamValidator {
     return typeof value === 'string' || value !== null;
   }
 }
+
+export class DateValidator implements IParamValidator {
+  validateDefaultValue(value: unknown, _opts: ValidatorOptions, t: ServerTexts): void {
+    assertOrThrow(
+      (value instanceof Date && !Number.isNaN(value.getTime())) ||
+        (typeof value === 'string' && !Number.isNaN(Date.parse(value))),
+      400,
+      t.ERR_INVALID_DEFAULT_VALUE_DATE_TYPE
+    );
+  }
+
+  isValidExcelCellValue(value: unknown, _opts: ValidatorOptions): boolean {
+    return (
+      (value instanceof Date && !Number.isNaN(value.getTime())) ||
+      (typeof value === 'string' && !Number.isNaN(Date.parse(value)))
+    );
+  }
+}
+
+export class BooleanValidator implements IParamValidator {
+  validateDefaultValue(value: unknown, _opts: ValidatorOptions, t: ServerTexts): void {
+    assertOrThrow(typeof value === 'boolean', 400, t.ERR_INVALID_DEFAULT_VALUE_BOOLEAN_TYPE);
+  }
+
+  isValidExcelCellValue(value: unknown, _opts: ValidatorOptions): boolean {
+    return typeof value === 'boolean' || value === 'true' || value === 'false';
+  }
+}

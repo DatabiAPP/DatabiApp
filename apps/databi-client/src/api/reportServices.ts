@@ -11,6 +11,8 @@ import type {
   ReportSnapshot,
   CreateReportSnapshotPayload,
   ReportSnapshotExportSection,
+  BulkReportSnapshotPayload,
+  ReportSnapshotBulkResult,
 } from '@ikxvxn/databi-sharedtypes';
 
 export type {
@@ -137,6 +139,30 @@ export function fetchReportSnapshots(
 /** Elimina un archivo generado por identificador. */
 export function deleteReportSnapshot(id: string): Promise<void> {
   return apiFetch<void>(`/report-templates/snapshots/${id}`, { method: 'DELETE' });
+}
+
+export function downloadReportSnapshots(snapshotIds: string[]): Promise<Blob> {
+  const payload: BulkReportSnapshotPayload = { snapshotIds };
+  return apiFetchBlob('/report-templates/snapshots/bulk-download', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteReportSnapshots(snapshotIds: string[]): Promise<ReportSnapshotBulkResult> {
+  const payload: BulkReportSnapshotPayload = { snapshotIds };
+  return apiFetch<ReportSnapshotBulkResult>('/report-templates/snapshots/bulk-delete', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function emailReportSnapshots(snapshotIds: string[]): Promise<ReportSnapshotBulkResult> {
+  const payload: BulkReportSnapshotPayload = { snapshotIds };
+  return apiFetch<ReportSnapshotBulkResult>('/report-templates/snapshots/bulk-email', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 /** Descarga el binario del archivo; no transforma su contenido. */

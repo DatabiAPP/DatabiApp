@@ -1,7 +1,7 @@
 import mongoose, { Schema, model, type Model } from 'mongoose';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 
-const VirtualParamSchema = new Schema<VirtualParam>(
+const VirtualParamSchema = new Schema<VirtualParam & { revision: number }>(
   {
     externalDbId: {
       type: String,
@@ -54,6 +54,12 @@ const VirtualParamSchema = new Schema<VirtualParam>(
     expression: {
       type: String,
     },
+    revision: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
   },
   {
     timestamps: true,
@@ -72,6 +78,7 @@ VirtualParamSchema.set('toJSON', {
   virtuals: true,
   versionKey: false,
   transform(_doc, ret: Record<string, unknown>) {
+    if (typeof ret.revision !== 'number') ret.revision = 0;
     delete ret._id;
     return ret;
   },

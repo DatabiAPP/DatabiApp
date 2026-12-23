@@ -93,6 +93,7 @@ import {
 import ReportResults from '@/components/reports/ReportResults';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useAppSelector } from '@/hooks/useStore';
+import { selectCurrentUser } from '@/store/authSlice';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
@@ -105,8 +106,10 @@ import {
   deleteReportTemplate,
   createReportSnapshot,
   fetchReportSnapshots,
-  deleteReportSnapshot,
   downloadReportSnapshot,
+  downloadReportSnapshots,
+  deleteReportSnapshots,
+  emailReportSnapshots,
   updateReportTemplate,
   type CreateReportTemplatePayload,
   type ReportTemplate,
@@ -161,6 +164,10 @@ import {
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
 import {
+  exportReportToExcel,
+  exportReportToPdf,
+} from '@/components/reports/export';
+import {
   createReportAmountFormatter,
   hasReportNegativeParentheses,
   isWholeReportNumberFormat,
@@ -198,6 +205,7 @@ interface ReportValidator {
     success: boolean;
     fieldErrors: Record<string, string | null>;
   };
+
 }
 
 interface ReportViewerProps {
@@ -308,6 +316,7 @@ function ReportViewerContent({
   runReport,
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
+  const currentUser = useAppSelector(selectCurrentUser);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const {
     companyId,
@@ -1485,17 +1494,60 @@ function ReportViewerContent({
     }
   };
 
-  const handleDeleteSnapshot = async (snapshot: ReportSnapshot) => {
+  const handleBulkDownloadSnapshots = async (items: ReportSnapshot[]) => {
+    if (!permissionsReady || !canDownloadSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
+    try {
+      const blob = await downloadReportSnapshots(items.map((item) => item.id));
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'reportes.zip';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(labels.reportFilesBulkDownloaded);
+    } catch (requestError: unknown) {
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
+    }
+  };
+
+  const handleBulkDeleteSnapshots = async (items: ReportSnapshot[]) => {
     if (!permissionsReady || !canDeleteSnapshots) {
       toast.error(labels.permissionDenied);
       return;
     }
     try {
-      await deleteReportSnapshot(snapshot.id);
+      const result = await deleteReportSnapshots(items.map((item) => item.id));
+      const processedIds = new Set(result.processed.map((item) => item.id));
       snapshotRevision.current += 1;
-      requestedSnapshots.current.delete(snapshot.id);
-      setSnapshots((current) => current.filter((item) => item.id !== snapshot.id));
-      toast.success(labels.reportFileDeleted);
+      processedIds.forEach((id) => requestedSnapshots.current.delete(id));
+      setSnapshots((current) => current.filter((item) => !processedIds.has(item.id)));
+      toast.success(
+        result.failed.length || result.skipped.length
+          ? labels.reportFilesBulkPartial
+          : labels.reportFilesBulkDeleted
+      );
+    } catch (requestError: unknown) {
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
+    }
+  };
+
+  const handleBulkEmailSnapshots = async (items: ReportSnapshot[]) => {
+    if (!permissionsReady || !canDownloadSnapshots) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
+    try {
+      const result = await emailReportSnapshots(items.map((item) => item.id));
+      toast.success(
+        result.failed.length || result.skipped.length
+          ? labels.reportFilesBulkPartial
+          : labels.reportFilesBulkEmailed
+      );
     } catch (requestError: unknown) {
       toast.error(requestError instanceof ApiError ? requestError.message : labels.reportFileError);
     }
@@ -1673,6 +1725,38 @@ function ReportViewerContent({
         columnPreference.numberFormat,
         columnPreference.amountScale
       );
+    } catch (requestError: unknown) {
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    if (!selectedReport || !selectedSourceId) return;
+    if (!permissionsReady || !canExportReports) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
+    try {
+      exportReportToExcel({
+        fileName: `${selectedReport.name}.xlsx`,
+        sections: getExportSections(),
+      });
+    } catch (requestError: unknown) {
+      toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!selectedReport || !selectedSourceId) return;
+    if (!permissionsReady || !canExportReports) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
+    try {
+      await exportReportToPdf({
+        fileName: `${selectedReport.name}.pdf`,
+        sections: getExportSections(),
+      });
     } catch (requestError: unknown) {
       toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
     }
@@ -2176,6 +2260,31 @@ function ReportViewerContent({
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger
+                  className="gap-2 text-[13px]"
+                  disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
+                >
+                  <FileSpreadsheet className="size-4 stroke-[1.5]" />
+                  {labels.export}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-40 text-[13px]">
+                  <DropdownMenuItem
+                    disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
+                    onSelect={() => void handleExportExcel()}
+                  >
+                    <FileSpreadsheet className="size-4 stroke-[1.5]" />
+                    {labels.downloadExcel}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
+                    onSelect={() => void handleExportPdf()}
+                  >
+                    <FileDown className="size-4 stroke-[1.5]" />
+                    {labels.downloadPdf}
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuItem
                 disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
                 onSelect={() => void handlePrint()}
@@ -2391,8 +2500,12 @@ function ReportViewerContent({
             <ReportFilesList
               snapshots={snapshots}
               loading={snapshotsLoading}
-              onDownload={(snapshot) => void handleDownloadSnapshot(snapshot)}
-              onDelete={(snapshot) => void handleDeleteSnapshot(snapshot)}
+              onDownload={handleDownloadSnapshot}
+              onBulkDownload={handleBulkDownloadSnapshots}
+              onBulkDelete={handleBulkDeleteSnapshots}
+              onBulkEmail={handleBulkEmailSnapshots}
+              email={currentUser?.email}
+              selectionScope={companyId}
               canDownload={canDownloadSnapshots}
               canDelete={canDeleteSnapshots}
               labels={{
@@ -2412,6 +2525,16 @@ function ReportViewerContent({
                 download: labels.reportFileDownload,
                 preview: labels.reportFilePreview,
                 remove: labels.reportFileDelete,
+                select: labels.reportFileSelect,
+                selectAll: labels.reportFileSelectAll,
+                bulkActions: labels.reportFileBulkActions,
+                bulkDownload: labels.reportFileBulkDownload,
+                bulkDelete: labels.reportFileBulkDelete,
+                bulkEmail: labels.reportFileBulkEmail,
+                deleteTitle: labels.reportFileDeleteTitle,
+                bulkDeleteDescription: labels.reportFileBulkDeleteDescription,
+                selectedCount: labels.reportFileSelectedCount,
+                emailRecipient: labels.reportFileEmailRecipient,
                 pagination: {
                   ariaLabel: labels.reportFilesPagination,
                   previousText: commonLabels.previous,

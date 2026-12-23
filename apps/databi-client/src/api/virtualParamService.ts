@@ -10,6 +10,8 @@ import type {
   VirtualParam,
   CreateVirtualParameterPayload,
   UpdateVirtualParameterPayload,
+  RenameVirtualParameterCategoryPayload,
+  RenameVirtualParameterCategoryResult,
 } from '@ikxvxn/databi-sharedtypes';
 
 /**
@@ -57,6 +59,16 @@ export async function updateVirtualParam(
   return apiFetch(endpoint, {
     method: 'PUT',
     body: JSON.stringify(updates),
+  });
+}
+
+export async function renameVirtualParameterCategory(
+  id: string,
+  payload: RenameVirtualParameterCategoryPayload
+): Promise<RenameVirtualParameterCategoryResult> {
+  return apiFetch(`${VIRTUAL_PARAM_BY_ID_PATH(id)}/rename-category`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
 

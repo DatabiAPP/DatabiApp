@@ -24,6 +24,25 @@ export const TABLE_ALL_PARAMS_TEMPLATE_PATH = (externalDbId: string, tableName: 
 export const TABLE_ROW_PARAMS_PATH = (externalDbId: string, tableName: string, rowKey: string) =>
   `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/${encodeURIComponent(rowKey)}/params`;
 
+export const TABLE_PARAMETER_CELL_PATH = (
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  parameterId: string
+) =>
+  `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/${encodeURIComponent(
+    rowKey
+  )}/virtual-params/${parameterId}`;
+
+export const TABLE_PARAMETER_BATCH_PATH = (
+  externalDbId: string,
+  tableName: string,
+  parameterId: string
+) =>
+  `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(
+    tableName
+  )}/virtual-params/${parameterId}/bulk`;
+
 export const TABLE_ROW_READ_PATH = (externalDbId: string, tableName: string, rowKey: string) =>
   `${TABLE_DATA_PATH}/${externalDbId}/${encodeURIComponent(tableName)}/${encodeURIComponent(rowKey)}/consulted`;
 

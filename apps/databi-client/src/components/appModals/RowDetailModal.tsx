@@ -236,6 +236,7 @@ export function RowDetailModal({
   const [resolvedGeoByParam, setResolvedGeoByParam] = useState<Record<string, IGeoAncestry>>({});
   const savedParamValuesRef = useRef<Record<string, unknown>>({});
   const autoSuggestedClientTypeRef = useRef<string | undefined>(undefined);
+  const initializedParamsRef = useRef<string | null>(null);
   const detailContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -271,6 +272,14 @@ export function RowDetailModal({
   // referencia que ya incluye los valores guardados, y no queremos pisar otras ediciones
   // en curso que el usuario no haya guardado todavía.
   useEffect(() => {
+    if (!open) {
+      initializedParamsRef.current = null;
+      return;
+    }
+    const paramsSignature = `${rowKey ?? ''}:${virtualParams.map((param) => `${param.id}:${param.name}`).join('|')}`;
+    if (initializedParamsRef.current === paramsSignature) return;
+    initializedParamsRef.current = paramsSignature;
+
     const initial: Record<string, unknown> = {};
     for (const vp of virtualParams) {
       initial[vp.name] = getParamValue(row, vp.name);
@@ -555,15 +564,24 @@ export function RowDetailModal({
 
     const countryNeedsNormalization = currentCountry !== countryCode;
     autoSuggestedClientTypeRef.current = suggestion;
-    setParamValues((prev) => ({
-      ...prev,
-      ...(countryNeedsNormalization ? { [countryParamName]: countryCode } : {}),
-      [clientTypeParamName]: suggestion,
-    }));
+    setParamValues((prev) => {
+      const needsCountryUpdate =
+        countryNeedsNormalization && prev[countryParamName] !== countryCode;
+      const needsClientTypeUpdate = prev[clientTypeParamName] !== suggestion;
+      if (!needsCountryUpdate && !needsClientTypeUpdate) return prev;
+      return {
+        ...prev,
+        ...(needsCountryUpdate ? { [countryParamName]: countryCode } : {}),
+        ...(needsClientTypeUpdate ? { [clientTypeParamName]: suggestion } : {}),
+      };
+    });
     setTouchedParams((prev) => {
       const next = new Set(prev);
-      if (countryNeedsNormalization) next.add(countryParamName);
-      next.add(clientTypeParamName);
+      const shouldTouchCountry = countryNeedsNormalization && !next.has(countryParamName);
+      const shouldTouchClientType = !next.has(clientTypeParamName);
+      if (!shouldTouchCountry && !shouldTouchClientType) return prev;
+      if (shouldTouchCountry) next.add(countryParamName);
+      if (shouldTouchClientType) next.add(clientTypeParamName);
       return next;
     });
   }, [clientTypeParamName, countryParamName, paramValues, resolveCountryCode]);

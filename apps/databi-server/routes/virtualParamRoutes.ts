@@ -22,6 +22,7 @@ router.get('/:id', validateRequest(virtualParamSchemas.byId), requireCompanyPerm
 
 // PUT /virtual-params/:id — actualizar
 router.put('/:id', validateRequest(virtualParamSchemas.update), requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany), virtualParamController.updateParam);
+router.post('/:id/rename-category', validateRequest(virtualParamSchemas.renameCategory), requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany), virtualParamController.renameCategory);
 
 // DELETE /virtual-params/:id — eliminar (transaccional)
 router.delete('/:id', validateRequest(virtualParamSchemas.byId), requireCompanyPermission('virtual_parameter', 'delete', resolveVirtualParamCompany), virtualParamController.deleteParam);

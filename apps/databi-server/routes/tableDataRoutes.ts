@@ -88,4 +88,18 @@ router.patch(
   tableDataController.updateRowParams
 );
 
+router.patch(
+  '/:externalDbId/:tableName/:rowKey/virtual-params/:parameterId',
+  validateRequest(tableDataSchemas.updateParameterCell),
+  requireCompanyPermission('virtual_parameter', 'update', resolveExternalDbCompany),
+  tableDataController.updateParameterCell
+);
+
+router.post(
+  '/:externalDbId/:tableName/virtual-params/:parameterId/bulk',
+  validateRequest(tableDataSchemas.updateParameterBatch),
+  requireCompanyPermission('virtual_parameter', 'update', resolveExternalDbCompany),
+  tableDataController.updateParameterBatch
+);
+
 export default router;

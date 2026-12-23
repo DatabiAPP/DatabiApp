@@ -16,6 +16,7 @@ import {
 } from '@/api/virtualParamService';
 import { downloadTemplateFileForParamters } from '@/api/tableDataService';
 import { updateParameter } from '@/store/parameterSlice';
+import { replaceCachedParameterValue } from '@/store/tableViewerSlice';
 import { useAppDispatch } from '@/hooks/useStore';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { buildDefaultValueValidator } from '@/app/validators/defaultValueValidation';
@@ -312,6 +313,15 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
         defaultValue: nextDefaultValue,
       };
       dispatch(updateParameter(updatedParameter));
+      dispatch(
+        replaceCachedParameterValue({
+          dbId: parameter.externalDbId,
+          tableName: parameter.tableName,
+          parameterName: parameter.name,
+          oldValue: pendingCategoryRename.oldValue,
+          newValue: pendingCategoryRename.newValue,
+        })
+      );
       return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : modal.errors.selectSource);

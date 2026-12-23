@@ -327,6 +327,37 @@ const tableViewerSlice = createSlice({
         });
       });
     },
+    replaceCachedParameterValue(
+      state,
+      action: PayloadAction<{
+        dbId: string;
+        tableName: string;
+        parameterName: string;
+        oldValue: string;
+        newValue: string;
+      }>
+    ) {
+      const { dbId, tableName, parameterName, oldValue, newValue } = action.payload;
+      const prefix = `${dbId}:${tableName}:`;
+
+      Object.entries(state.tableCache).forEach(([key, entry]) => {
+        if (!key.startsWith(prefix)) return;
+        entry.data = entry.data.map(row => {
+          const virtualParams = row.virtualParams as Record<string, unknown> | undefined;
+          const currentValue = virtualParams?.[parameterName];
+          if (typeof currentValue !== 'string' || currentValue.trim() !== oldValue) {
+            return row;
+          }
+          return {
+            ...row,
+            virtualParams: {
+              ...virtualParams,
+              [parameterName]: newValue,
+            },
+          };
+        });
+      });
+    },
     clearError(state) {
       state.error = null;
     },
@@ -403,6 +434,7 @@ export const {
   invalidateTableData,
   invalidateTableNameCache,
   updateCachedRow,
+  replaceCachedParameterValue,
   clearError,
 } = tableViewerSlice.actions;
 

@@ -6,6 +6,7 @@ import reducer, {
   invalidateSearchCache,
   loadTableData,
   loadTableSchema,
+  replaceCachedParameterValue,
 } from '../src/store/tableViewerSlice';
 import { clearSession, setSelectedCompany } from '../src/store/authSlice';
 
@@ -109,4 +110,52 @@ test('changing company or ending the session clears cached and pending data', ()
     assert.deepEqual(cleared.tableCache, {});
     assert.equal(cleared.loading, false);
   }
+});
+
+test('renames cached parameter values without touching other tables or fields', () => {
+  const otherQuery = { ...query, tableName: 'Customer' };
+  let state = reducer(undefined, { type: 'init' });
+  for (const request of [query, otherQuery]) {
+    state = reducer(state, loadTableData.pending(request.tableName, request));
+    state = reducer(
+      state,
+      loadTableData.fulfilled(
+        {
+          data: [
+            { Id: '1', virtualParams: { Brand: ' Nikes ', Other: 'keep' } },
+            { Id: '2', virtualParams: { Brand: 'Nike' } },
+          ],
+          pagination,
+          fromCache: false,
+          cacheKey: getTableCacheKey(request),
+        },
+        request.tableName,
+        request
+      )
+    );
+  }
+
+  state = reducer(
+    state,
+    replaceCachedParameterValue({
+      dbId: 'db',
+      tableName: 'Invoice',
+      parameterName: 'Brand',
+      oldValue: 'Nikes',
+      newValue: 'Nike',
+    })
+  );
+
+  const invoiceRows = state.tableCache[getTableCacheKey(query)].data;
+  const invoiceFirstVirtualParams = invoiceRows[0].virtualParams as Record<string, unknown>;
+  const invoiceSecondVirtualParams = invoiceRows[1].virtualParams as Record<string, unknown>;
+  const customerVirtualParams = state.tableCache[getTableCacheKey(otherQuery)].data[0]
+    .virtualParams as Record<string, unknown>;
+  assert.equal(
+    invoiceFirstVirtualParams.Brand,
+    'Nike'
+  );
+  assert.equal(invoiceFirstVirtualParams.Other, 'keep');
+  assert.equal(invoiceSecondVirtualParams.Brand, 'Nike');
+  assert.equal(customerVirtualParams.Brand, ' Nikes ');
 });

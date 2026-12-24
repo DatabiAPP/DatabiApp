@@ -73,9 +73,14 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
   // Preselecciona la cascada apenas se resuelve la ubicación actual del valor inicial.
   useEffect(() => {
     if (!resolved.provincia || !resolved.canton) return;
-    setProvince(String(resolved.provincia.idProvincia));
-    setCanton(String(resolved.canton.idCanton));
-    if (resolved.distrito) setSelectedDistrictId(resolved.distrito.idDistrito);
+    const nextProvince = String(resolved.provincia.idProvincia);
+    const nextCanton = String(resolved.canton.idCanton);
+    setProvince((current) => current === nextProvince ? current : nextProvince);
+    setCanton((current) => current === nextCanton ? current : nextCanton);
+    if (resolved.distrito) {
+      const nextDistrict = resolved.distrito.idDistrito;
+      setSelectedDistrictId((current) => current === nextDistrict ? current : nextDistrict);
+    }
   }, [resolved.provincia, resolved.canton, resolved.distrito]);
 
   const provinceMap = useMemo(

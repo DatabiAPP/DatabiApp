@@ -141,6 +141,7 @@ export const resolveReportTemplateCompany: AuthorizationTargetResolver = async r
   const snapshotIds = [
     value(req.params.snapshotId),
     req.path.match(/^\/snapshots\/[^/]+(?:\/download)?$/) ? value(req.params.id) : undefined,
+    ...(Array.isArray(req.body?.snapshotIds) ? req.body.snapshotIds.map(value) : []),
   ].filter((id): id is string => id !== undefined);
   const templateIds = [
     value(req.params.templateId),

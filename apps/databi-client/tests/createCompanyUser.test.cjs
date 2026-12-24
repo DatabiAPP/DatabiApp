@@ -541,6 +541,59 @@ test('row details list pending parameters and direct editors to edit the record,
   assert.equal(dialog.queryByText(/plantilla/i), null);
 });
 
+test('row details with country and client type parameters open without a render loop', async () => {
+  const { RowDetailModal } = require('../src/components/appModals/RowDetailModal');
+  render(React.createElement(RowDetailModal, {
+    open: true,
+    onOpenChange: () => {},
+    row: {
+      Id: 'customer-1',
+      virtualParams: { country: 'CR', clientType: undefined },
+    },
+    rowKey: 'customer-1',
+    columns: [],
+    virtualParams: [
+      { id: 'vp-country', name: 'country', parameterType: 'category', categories: ['CR'], populationMethod: 'excel' },
+      { id: 'vp-client-type', name: 'clientType', parameterType: 'category', categories: ['Nacional', 'Exportación'], populationMethod: 'excel' },
+    ],
+    externalDbId: 'source-1',
+    sourceKey: 'quickbooks_desktop',
+    tableName: 'Customer',
+    canEditRows: true,
+  }));
+  await screen.findByRole('dialog');
+  assert.ok(screen.getByText('Nacional'));
+});
+
+test('row details with a resolved geolocation parameter open without a render loop', async () => {
+  const { RowDetailModal } = require('../src/components/appModals/RowDetailModal');
+  render(React.createElement(RowDetailModal, {
+    open: true,
+    onOpenChange: () => {},
+    row: {
+      Id: 'customer-1',
+      virtualParams: {
+        location: {
+          provincia: { idProvincia: 1, nombre: 'San José' },
+          canton: { idCanton: 101, idProvincia: 1, nombre: 'Central' },
+          distrito: { idDistrito: 10101, idCanton: 101, nombre: 'Carmen' },
+        },
+      },
+    },
+    rowKey: 'customer-1',
+    columns: [],
+    virtualParams: [
+      { id: 'vp-location', name: 'location', parameterType: 'geolocation', populationMethod: 'excel' },
+    ],
+    externalDbId: 'source-1',
+    sourceKey: 'quickbooks_desktop',
+    tableName: 'Customer',
+    canEditRows: true,
+  }));
+  await screen.findByRole('dialog');
+  assert.ok(screen.getByText('San José'));
+});
+
 test('row details place the contact email under location and contact and validate it before saving', async t => {
   const { RowDetailModal } = require('../src/components/appModals/RowDetailModal');
   const tableData = require('../src/api/tableDataService');
@@ -1718,6 +1771,14 @@ test('saved report download and deletion are disabled without their permissions'
     download: reportText.reportFileDownload,
     preview: reportText.reportFilePreview,
     remove: reportText.reportFileDelete,
+    bulkActions: reportText.reportFileBulkActions,
+    bulkDownload: reportText.reportFileBulkDownload,
+    bulkDelete: reportText.reportFileBulkDelete,
+    bulkEmail: reportText.reportFileBulkEmail,
+    deleteTitle: reportText.reportFileDeleteTitle,
+    bulkDeleteDescription: (count) => reportText.reportFileBulkDeleteDescription(count),
+    selectedCount: (count) => reportText.reportFileSelectedCount(count),
+    emailRecipient: (email) => reportText.reportFileEmailRecipient(email),
     pagination: {
       ariaLabel: reportText.reportFilesPagination,
       previousText: locale.common.previous,
@@ -1751,11 +1812,18 @@ test('saved report download and deletion are disabled without their permissions'
     canDownload: false,
     canDelete: false,
     onDownload: () => {},
-    onDelete: () => {},
+    onBulkDownload: () => Promise.resolve(),
+    onBulkDelete: () => Promise.resolve(),
+    onBulkEmail: () => Promise.resolve(),
   }));
 
-  assert.equal(screen.getByRole('button', { name: `${reportText.reportFileDownload}: Clientes` }).disabled, true);
-  assert.equal(screen.getByRole('button', { name: `${reportText.reportFileDelete}: Clientes` }).disabled, true);
+  assert.equal(
+    screen.getByRole('button', { name: `${reportText.reportFilePreview}: Clientes` }).disabled,
+    true
+  );
+  assert.equal(screen.getByRole('button', { name: reportText.reportFileBulkDownload }).disabled, true);
+  assert.equal(screen.getByRole('button', { name: reportText.reportFileBulkDelete }).disabled, true);
+  assert.equal(screen.getByRole('button', { name: reportText.reportFileBulkEmail }).disabled, true);
 });
 
 test('report export, template creation and saved report creation are disabled without grants', async t => {

@@ -10,6 +10,8 @@ import type {
   IParam,
   ITablexParamsSuggestions,
   LogicalRuleExpression,
+  RenameVirtualParameterCategoryPayload,
+  RenameVirtualParameterCategoryResult,
 } from '@ikxvxn/databi-sharedtypes';
 import {
   AMOUNT_IN_BASE_CURRENCY_FIELD,
@@ -835,10 +837,11 @@ export const updateVirtualParam = async (
       'updated',
       auditContext ?? {},
       async session => {
-        const updated = await VirtualParamModel.findByIdAndUpdate(id, filteredUpdates, {
-          new: true,
-          session,
-        }).exec();
+        const updated = await VirtualParamModel.findByIdAndUpdate(
+          id,
+          { $set: filteredUpdates, $inc: { revision: 1 } },
+          { new: true, session }
+        ).exec();
         assertOrThrow(updated, 404, t.VIRTUALPARAM_NOT_FOUND);
         return updated;
       },
@@ -863,10 +866,11 @@ export const updateVirtualParam = async (
     'updated',
     auditContext ?? {},
     async session => {
-      const updated = await VirtualParamModel.findByIdAndUpdate(id, safeUpdates, {
-        new: true,
-        session,
-      }).exec();
+      const updated = await VirtualParamModel.findByIdAndUpdate(
+        id,
+        { $set: safeUpdates, $inc: { revision: 1 } },
+        { new: true, session }
+      ).exec();
       assertOrThrow(updated, 404, t.VIRTUALPARAM_NOT_FOUND);
       return updated;
     },
@@ -875,6 +879,228 @@ export const updateVirtualParam = async (
 
   await invalidateTenantCache(String(updatedParam!.externalDbId), updatedParam!.tableName, lang);
   return updatedParam;
+};
+
+function replaceCategoryDefault(value: unknown, oldValue: string, newValue: string): { value: unknown; changed: boolean } {
+  if (typeof value === 'string') {
+    return value.trim() === oldValue
+      ? { value: newValue, changed: true }
+      : { value, changed: false };
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map(item => {
+      const replacement = replaceCategoryDefault(item, oldValue, newValue);
+      changed ||= replacement.changed;
+      return replacement.value;
+    });
+    return { value: next, changed };
+  }
+  return { value, changed: false };
+}
+
+function replaceCategoryLiteral(expression: string | undefined, oldValue: string, newValue: string) {
+  if (!expression) return { value: expression, changed: false };
+  const escaped = oldValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(['"])${escaped}\\1`, 'g');
+  let changed = false;
+  const value = expression.replace(pattern, (_match, quote: string) => {
+    changed = true;
+    return `${quote}${newValue}${quote}`;
+  });
+  return { value, changed };
+}
+
+type TenantCategoryChange = {
+  dataModel: mongoose.Model<Record<string, unknown>>;
+  registry: DynamicModelRegistry;
+  tenantConn: mongoose.Connection;
+  collectionName: string;
+  fields: Array<{
+    id: mongoose.Types.ObjectId;
+    path: string;
+    previous: string;
+  }>;
+};
+
+/**
+ * Renames one category value in the selected connection's parameter metadata and tenant rows.
+ * Tenant writes are preflighted and compensated if the central optimistic update fails.
+ */
+export const renameVirtualParameterCategory = async (
+  id: string,
+  payload: RenameVirtualParameterCategoryPayload,
+  lang?: string,
+  auditContext: VirtualParamAuditContext = {}
+): Promise<RenameVirtualParameterCategoryResult> => {
+  const t = getServerTexts(lang);
+  const oldValue = payload.oldValue.trim();
+  const newValue = payload.newValue.trim();
+  assertOrThrow(oldValue !== newValue, 400, t.VIRTUALPARAM_CATEGORY_RENAME_SAME_VALUE);
+
+  const sourceParam = await VirtualParamModel.findById(id).exec();
+  assertOrThrow(sourceParam, 404, t.VIRTUALPARAM_NOT_FOUND);
+  const sourceExternalDb = await ExternalDb.findById(sourceParam.externalDbId)
+    .select('_id companyId')
+    .lean<{ _id: unknown; companyId: unknown } | null>()
+    .exec();
+  assertOrThrow(sourceExternalDb, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
+
+  const sourceCategories = sourceParam.categories ?? [];
+  assertOrThrow(
+    sourceCategories.some(category => category.trim() === oldValue),
+    404,
+    t.VIRTUALPARAM_CATEGORY_NOT_FOUND
+  );
+
+  assertOrThrow(
+    !sourceCategories.some(category => category.trim() === newValue && category.trim() !== oldValue),
+    409,
+    t.VIRTUALPARAM_CATEGORY_RENAME_COLLISION
+  );
+
+  const tenantChanges: TenantCategoryChange[] = [];
+  let updatedRecords = 0;
+  try {
+    const { dataModel, registry, tenantConn, collectionName } = await resolveTenantModel(
+      String(sourceParam.externalDbId),
+      sourceParam.tableName,
+      lang
+    );
+    const nestedParameterPath = `virtualParams.${sourceParam.name}`;
+    const recordFilter = {
+      $or: [
+        { [sourceParam.name]: { $type: 'string' } },
+        { [nestedParameterPath]: { $type: 'string' } },
+      ],
+    };
+    const records = await dataModel.collection
+      .find(recordFilter, {
+        projection: {
+          _id: 1,
+          [sourceParam.name]: 1,
+          [nestedParameterPath]: 1,
+        },
+      })
+      .toArray();
+    const fields = records.flatMap(record => {
+      const matchingFields: TenantCategoryChange['fields'] = [];
+      const rootValue = record[sourceParam.name];
+      if (typeof rootValue === 'string' && rootValue.trim() === oldValue) {
+        matchingFields.push({
+          id: record._id as mongoose.Types.ObjectId,
+          path: sourceParam.name,
+          previous: rootValue,
+        });
+      }
+      const nestedValues = record.virtualParams as Record<string, unknown> | undefined;
+      const nestedValue = nestedValues?.[sourceParam.name];
+      if (typeof nestedValue === 'string' && nestedValue.trim() === oldValue) {
+        matchingFields.push({
+          id: record._id as mongoose.Types.ObjectId,
+          path: nestedParameterPath,
+          previous: nestedValue,
+        });
+      }
+      return matchingFields;
+    });
+    tenantChanges.push({ dataModel, registry, tenantConn, collectionName, fields });
+    if (fields.length > 0) {
+      const update = await dataModel.collection.bulkWrite(
+        fields.map(field => ({
+          updateOne: {
+            filter: { _id: field.id, [field.path]: field.previous },
+            update: { $set: { [field.path]: newValue } },
+            upsert: false,
+          },
+        })),
+        { ordered: true }
+      );
+      assertOrThrow(update.matchedCount === fields.length, 409, t.VIRTUALPARAM_CATEGORY_RENAME_CONCURRENT_DATA);
+      updatedRecords += new Set(fields.map(field => String(field.id))).size;
+    }
+
+    const expectedSourceRevision =
+      typeof sourceParam.get('revision') === 'number'
+        ? sourceParam.get('revision')
+        : Number(sourceParam.get('__v') ?? 0);
+    assertOrThrow(payload.expectedRevision === expectedSourceRevision, 409, t.VIRTUALPARAM_STALE);
+
+    let result: RenameVirtualParameterCategoryResult;
+    await runWithCompanyLogs(async (session, addEvent) => {
+      let updatedParameters = 0;
+      let updatedDefaults = 0;
+      let updatedLogicalRules = 0;
+      const categories = sourceParam.categories ?? [];
+      const nextCategories = categories.map(category =>
+        category.trim() === oldValue ? newValue : category
+      );
+      const defaultReplacement = replaceCategoryDefault(sourceParam.defaultValue, oldValue, newValue);
+      const expressionReplacement = replaceCategoryLiteral(sourceParam.expression, oldValue, newValue);
+      const update = await VirtualParamModel.updateOne(
+        {
+          _id: sourceParam._id,
+          $or: [{ revision: expectedSourceRevision }, { revision: { $exists: false } }],
+        },
+        {
+          $set: {
+            categories: nextCategories,
+            ...(defaultReplacement.changed ? { defaultValue: defaultReplacement.value } : {}),
+            ...(expressionReplacement.changed ? { expression: expressionReplacement.value } : {}),
+          },
+          $inc: { revision: 1 },
+        },
+        { session }
+      ).exec();
+      assertOrThrow(update.matchedCount === 1, 409, t.VIRTUALPARAM_STALE);
+      updatedParameters = 1;
+      if (defaultReplacement.changed) updatedDefaults = 1;
+      if (expressionReplacement.changed) updatedLogicalRules = 1;
+
+      const nextRevision = expectedSourceRevision + 1;
+      result = {
+        parameterId: String(sourceParam._id),
+        tableName: sourceParam.tableName,
+        parameterName: sourceParam.name,
+        oldValue,
+        newValue,
+        affectedConnections: 1,
+        updatedParameters,
+        updatedRecords,
+        updatedDefaults,
+        updatedLogicalRules,
+        updatedRequiredParameterRules: 0,
+        revision: nextRevision,
+      };
+      addEvent({
+        companyId: String(sourceExternalDb.companyId),
+        category: 'parameters',
+        actionCode: 'virtual_parameter.category_renamed',
+        result: 'success',
+        actor: auditContext.actorId ? { type: 'user', id: auditContext.actorId } : { type: 'system' },
+        entity: { type: 'virtual_parameter', id: String(sourceParam._id), label: sourceParam.name },
+        context: { table: sourceParam.tableName },
+        changes: [{ id: 'category', field: 'category', before: oldValue, after: newValue }],
+        correlationId: auditContext.correlationId,
+      });
+      return result;
+    });
+
+    for (const change of tenantChanges) {
+      change.registry.removeModel(change.tenantConn, change.collectionName);
+    }
+    return result!;
+  } catch (error) {
+    for (const change of tenantChanges.reverse()) {
+      for (const field of change.fields) {
+        await change.dataModel.collection.updateOne(
+          { _id: field.id, [field.path]: newValue },
+          { $set: { [field.path]: field.previous } }
+        );
+      }
+    }
+    throw error;
+  }
 };
 
 /**
@@ -1993,4 +2219,188 @@ export const updateRowParamValues = async (
 
   registry.removeModel(tenantConn, collectionName);
   return result;
+};
+
+type PopulationUpdateContext = {
+  actorId?: string;
+  correlationId?: string;
+};
+
+const getPopulationParameter = async (
+  externalDbId: string,
+  tableName: string,
+  parameterId: string,
+  lang?: string
+) => {
+  const externalDb = await getExternalDbOrThrow(externalDbId, lang);
+  const virtualParams = await getVirtualParamsByTable(
+    externalDbId,
+    tableName,
+    String(externalDb.typeOfOrigin)
+  );
+  const parameter = virtualParams.find(param => String(param.id) === parameterId);
+  assertOrThrow(parameter, 404, getServerTexts(lang).VIRTUALPARAM_NOT_FOUND);
+  return { externalDb, parameter };
+};
+
+export const updateDataViewerParameterCell = async (
+  externalDbId: string,
+  tableName: string,
+  rowKey: string,
+  parameterId: string,
+  input: { value: unknown; expectedRevision?: number },
+  lang?: string,
+  audit: PopulationUpdateContext = {}
+) => {
+  const { parameter } = await getPopulationParameter(externalDbId, tableName, parameterId, lang);
+  const result = await updateRowParamValues(
+    externalDbId,
+    tableName,
+    rowKey,
+    { [parameter.name]: input.value },
+    lang,
+    audit
+  );
+  return {
+    status: 'updated' as const,
+    recordId: rowKey,
+    parameterId,
+    value: result.values[parameter.name] ?? input.value,
+  };
+};
+
+export const updateDataViewerParameterBatch = async (
+  externalDbId: string,
+  tableName: string,
+  parameterId: string,
+  input: { recordIds: string[]; value: unknown; expectedRevisions?: Record<string, number> },
+  lang?: string,
+  audit: PopulationUpdateContext = {}
+) => {
+  const t = getServerTexts(lang);
+  const { externalDb, parameter } = await getPopulationParameter(
+    externalDbId,
+    tableName,
+    parameterId,
+    lang
+  );
+  assertOrThrow(
+    parameter.populationMethod !== VirtualPopulationMethodEnum[VirtualPopulationMethodEnum.logical_rule],
+    400,
+    t.VIRTUALPARAM_LOGICAL_RULE_NOT_EDITABLE(parameter.name)
+  );
+
+  const { table, dataModel, tenantConn, registry, collectionName } =
+    await resolveTenantModel(externalDbId, tableName, lang);
+  const uniqueKeyParam = table.params?.find(p => p.isKey === true);
+  assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
+  const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const recordIds = [...new Set(input.recordIds)];
+  assertOrThrow(recordIds.length === input.recordIds.length, 400, t.VIRTUALPARAM_VALUES_REQUIRED);
+  const rows = await dataModel
+    .find({ $and: [{ [uniqueKeyParam.name]: { $in: recordIds } }, itemFilter] })
+    .select({ [uniqueKeyParam.name]: 1, [parameter.name]: 1, [CUSTOMER_COUNTRY_PARAM]: 1 })
+    .lean()
+    .exec() as Array<Record<string, unknown>>;
+  assertOrThrow(rows.length === recordIds.length, 404, t.VIRTUALPARAM_ROW_NOT_FOUND('selected'));
+
+  const countryParam = parameter.name.toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase()
+    ? parameter.name
+    : CUSTOMER_COUNTRY_PARAM;
+  const geoCache = GeoDataCache.getInstance();
+  let normalizedValue: unknown = input.value;
+  if (input.value === null || input.value === undefined || input.value === '') {
+    normalizedValue = null;
+  } else if (requiresEmailFormat(tableName, parameter.name)) {
+    assertOrThrow(
+      typeof input.value === 'string' &&
+        (input.value.trim() === '' || normalizeEmailParamValue(input.value.trim())),
+      400,
+      t.ERR_EMAIL_INVALID
+    );
+    normalizedValue = (input.value as string).trim();
+  } else if (parameter.name.toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase()) {
+    normalizedValue = String(input.value).trim().toUpperCase();
+    assertOrThrow(await isActiveCountryCode(normalizedValue), 400, t.ERR_COUNTRY_INVALID);
+  } else if (parameter.name.toLowerCase() === CUSTOMER_LOCATION_PARAM.toLowerCase() ||
+             String(parameter.parameterType) === 'geolocation') {
+    assertOrThrow(
+      rows.every(row => String(row[countryParam] ?? '').toUpperCase() === COSTA_RICA_COUNTRY_CODE),
+      400,
+      t.ERR_LOCATION_COUNTRY_RESTRICTED
+    );
+    await geoCache.ensureLoaded();
+    const districtId = Number(input.value);
+    assertOrThrow(!Number.isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
+    normalizedValue = geoCache.resolveGeoRefByDistrictId(districtId);
+    assertOrThrow(normalizedValue, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
+  } else {
+    validateDefaultValue(
+      input.value,
+      String(parameter.parameterType) as VirtualParameterType,
+      parameter.categories,
+      parameter.discreteCount,
+      lang
+    );
+  }
+
+  const companyId = String(externalDb.companyId);
+  const changesByRow = await withCompanyLog<LogChange[]>(
+    {
+      companyId,
+      category: 'data',
+      dataDbName: tenantConn.name,
+      actionCode: 'data_record.updated',
+      result: 'success',
+      actor: audit.actorId ? { type: 'user', id: audit.actorId } : { type: 'system' },
+      correlationId: audit.correlationId,
+      context: {
+        dataSource: { type: 'data_source', id: externalDbId, label: externalDb.name },
+        table: tableName,
+      },
+      entity: { type: 'virtual_parameter_value', id: parameterId },
+    },
+    async session => {
+      const changes: LogChange[] = [];
+      for (const rowKey of recordIds) {
+        const previous = await dataModel
+          .findOneAndUpdate(
+            { $and: [{ [uniqueKeyParam.name]: rowKey }, itemFilter] },
+            normalizedValue === null
+              ? { $unset: { [parameter.name]: 1 } }
+              : { $set: { [parameter.name]: normalizedValue } },
+            { session, strict: false, returnDocument: 'before' }
+          )
+          .lean()
+          .exec() as Record<string, unknown> | null;
+        assertOrThrow(previous, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+        if (!isDeepStrictEqual(previous[parameter.name], normalizedValue)) {
+          changes.push({
+            id: rowKey,
+            entity: { type: 'virtual_parameter_value', id: parameterId },
+            field: 'value',
+            label: parameter.name,
+            ...(Object.prototype.hasOwnProperty.call(previous, parameter.name)
+              ? { before: previous[parameter.name] }
+              : {}),
+            after: normalizedValue,
+          });
+        }
+      }
+      return changes;
+    },
+    changes => changes
+  );
+  registry.removeModel(tenantConn, collectionName);
+
+  const updatedCount = changesByRow.result.length;
+  return {
+    status: 'updated' as const,
+    parameterId,
+    requestedCount: recordIds.length,
+    updatedCount,
+    rejectedCount: 0,
+    failedCount: 0,
+    errors: [],
+  };
 };

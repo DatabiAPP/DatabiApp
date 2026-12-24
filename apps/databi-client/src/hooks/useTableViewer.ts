@@ -1,4 +1,5 @@
 import { startTransition, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { createSelector } from '@reduxjs/toolkit';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
   loadTableData,
@@ -27,6 +28,7 @@ import {
   localizeLogicalExpression,
 } from '@/lib/utils';
 import { resolveOriginKey } from '@/config/visibleSchema';
+import type { RootState } from '@/store/store';
 
 export interface UseTableViewerOptions {
   externalDbId: string;
@@ -38,6 +40,7 @@ export interface UseTableViewerOptions {
   incompleteOnly?: boolean;
   missingRequiredParameter?: string;
   customerTree?: boolean;
+  incremental?: boolean;
 }
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
@@ -55,6 +58,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     incompleteOnly = false,
     missingRequiredParameter,
     customerTree,
+    incremental = false,
   } = options;
 
   const dispatch = useAppDispatch();
@@ -92,6 +96,44 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     state.tableViewer.pendingData[cacheKey] || state.tableViewer.pendingSchemas[schemaKey]
   ));
   const tableData = useAppSelector((state) => state.tableViewer.tableCache[cacheKey] ?? null);
+  const incrementalPageKeys = useMemo(() => {
+    if (!incremental) return [];
+    return Array.from({ length: page }, (_, index) => index + 1).map(pageNumber => {
+      const pageKey = getTableCacheKey({
+        externalDbId,
+        tableName,
+        page: pageNumber,
+        limit,
+        search: searchQuery || undefined,
+        importDate,
+        incompleteOnly: incompleteOnly || undefined,
+        missingRequiredParameter,
+        customerTree,
+      });
+      return pageKey;
+    });
+  }, [
+    customerTree,
+    externalDbId,
+    importDate,
+    incremental,
+    incompleteOnly,
+    limit,
+    missingRequiredParameter,
+    page,
+    searchQuery,
+    tableName,
+  ]);
+  const incrementalDataSelector = useMemo(() => {
+    if (incrementalPageKeys.length === 0) {
+      return () => EMPTY_DATA;
+    }
+    const pageSelectors = incrementalPageKeys.map(
+      (pageKey) => (state: RootState) => state.tableViewer.tableCache[pageKey]?.data ?? EMPTY_DATA
+    );
+    return createSelector(pageSelectors, (...pages) => pages.flatMap(pageData => pageData));
+  }, [incrementalPageKeys]);
+  const incrementalData = useAppSelector(incrementalDataSelector);
   const schema = useAppSelector((state) => state.tableViewer.schemaCache[schemaKey] ?? EMPTY_SCHEMA);
   const tableLastSync = useAppSelector((state) =>
     state.dataSources?.items.find((source) => source.id === externalDbId)
@@ -239,7 +281,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       hasPrevPage: false,
     };
 
-  const data = presentationPending ? EMPTY_DATA : tableData?.data ?? EMPTY_DATA;
+  const data = incremental ? incrementalData : presentationPending ? EMPTY_DATA : tableData?.data ?? EMPTY_DATA;
 
   // Acciones
   const goToPage = useCallback((newPage: number) => {

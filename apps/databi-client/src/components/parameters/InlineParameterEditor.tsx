@@ -9,9 +9,14 @@ import {
   VirtualSyncMethodEnum,
 } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
-import { updateVirtualParam, uploadVirtualParamExcel } from '@/api/virtualParamService';
+import {
+  renameVirtualParameterCategory,
+  updateVirtualParam,
+  uploadVirtualParamExcel,
+} from '@/api/virtualParamService';
 import { downloadTemplateFileForParamters } from '@/api/tableDataService';
 import { updateParameter } from '@/store/parameterSlice';
+import { replaceCachedParameterValue } from '@/store/tableViewerSlice';
 import { useAppDispatch } from '@/hooks/useStore';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { buildDefaultValueValidator } from '@/app/validators/defaultValueValidation';
@@ -34,10 +39,11 @@ import {
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import CategoryOptionsEditor from '@/components/appModals/parameterModalComponents/CategoryOptionsEditor';
+import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import { toast } from 'sonner';
 
 interface InlineParameterEditorProps {
-  parameter: VirtualParam;
+  parameter: VirtualParam & { revision?: number };
 }
 
 interface DefaultValueActionProps {
@@ -49,6 +55,12 @@ interface DefaultValueActionProps {
   editLabel: string;
   saveLabel: string;
   cancelLabel: string;
+}
+
+interface PendingCategoryRename {
+  oldValue: string;
+  newValue: string;
+  nextCategories: string[];
 }
 
 function DefaultValueAction({
@@ -109,6 +121,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const dispatch = useAppDispatch();
   const { validateExcelFile } = useExcelUploadValidation();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const parameterRevisionRef = useRef(parameter.revision ?? 0);
   const [defaultValue, setDefaultValue] = useState<unknown>(parameter.defaultValue);
   const [, setSelectedFile] = useState<File | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -116,6 +129,8 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const [savingField, setSavingField] = useState<string | null>(null);
   const [isEditingDefault, setIsEditingDefault] = useState(false);
   const [draftDefaultValue, setDraftDefaultValue] = useState<unknown>(parameter.defaultValue);
+  const [pendingCategoryRename, setPendingCategoryRename] =
+    useState<PendingCategoryRename | null>(null);
   const parameterType = toEnumValue(
     VirtualParameterTypeEnum,
     parameter.parameterType,
@@ -133,6 +148,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const discreteCount = parameter.discreteCount;
 
   useEffect(() => {
+    parameterRevisionRef.current = parameter.revision ?? 0;
     setDefaultValue(parameter.defaultValue);
     setDraftDefaultValue(parameter.defaultValue);
     setIsEditingDefault(false);
@@ -141,13 +157,22 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
       toEnumValue(VirtualSyncMethodEnum, parameter.syncMethod, VirtualSyncMethodEnum.empty)
     );
     setCategories(parameter.categories ?? []);
-  }, [parameter.categories, parameter.defaultValue, parameter.id, parameter.syncMethod]);
+  }, [
+    parameter.categories,
+    parameter.defaultValue,
+    parameter.id,
+    parameter.revision,
+    parameter.syncMethod,
+  ]);
 
   const saveUpdates = useCallback(
     async (updates: Parameters<typeof updateVirtualParam>[1], field: string) => {
       setSavingField(field);
       try {
         const updated = await updateVirtualParam(parameter.id, updates);
+        if ('revision' in updated && typeof updated.revision === 'number') {
+          parameterRevisionRef.current = updated.revision;
+        }
         dispatch(updateParameter(updated));
         return updated;
       } catch (error) {
@@ -229,6 +254,16 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const handleCategoriesChange = async (nextCategories: string[]) => {
     const previousCategories = categories;
     const previousDefaultValue = defaultValue;
+    const removedCategory = categories.find((category) => !nextCategories.includes(category));
+    const addedCategory = nextCategories.find((category) => !categories.includes(category));
+    if (removedCategory && addedCategory && categories.length === nextCategories.length) {
+      setPendingCategoryRename({
+        oldValue: removedCategory,
+        newValue: addedCategory,
+        nextCategories,
+      });
+      return;
+    }
     const shouldClearDefault =
       parameterType === VirtualParameterTypeEnum.category &&
       effectiveSyncMethod === VirtualSyncMethodEnum.default_value &&
@@ -250,6 +285,49 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
       setCategories(previousCategories);
       setDefaultValue(previousDefaultValue);
       setDraftDefaultValue(previousDefaultValue);
+    }
+  };
+
+  const handleCategoryRenameConfirm = async () => {
+    if (!pendingCategoryRename) return;
+    setSavingField('categories');
+    try {
+      const result = await renameVirtualParameterCategory(parameter.id, {
+        oldValue: pendingCategoryRename.oldValue,
+        newValue: pendingCategoryRename.newValue,
+        expectedRevision: parameterRevisionRef.current,
+      });
+      const nextDefaultValue =
+        typeof defaultValue === 'string' &&
+        defaultValue.trim() === pendingCategoryRename.oldValue
+          ? pendingCategoryRename.newValue
+          : defaultValue;
+      parameterRevisionRef.current = result.revision;
+      setCategories(pendingCategoryRename.nextCategories);
+      setDefaultValue(nextDefaultValue);
+      setDraftDefaultValue(nextDefaultValue);
+      const updatedParameter = {
+        ...parameter,
+        revision: result.revision,
+        categories: pendingCategoryRename.nextCategories,
+        defaultValue: nextDefaultValue,
+      };
+      dispatch(updateParameter(updatedParameter));
+      dispatch(
+        replaceCachedParameterValue({
+          dbId: parameter.externalDbId,
+          tableName: parameter.tableName,
+          parameterName: parameter.name,
+          oldValue: pendingCategoryRename.oldValue,
+          newValue: pendingCategoryRename.newValue,
+        })
+      );
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : modal.errors.selectSource);
+      return false;
+    } finally {
+      setSavingField(null);
     }
   };
 
@@ -484,6 +562,17 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
           </div>
         )}
       </section>
+      <ConfirmModal
+        open={pendingCategoryRename !== null}
+        onOpenChange={(open) => {
+          if (!open && savingField === null) setPendingCategoryRename(null);
+        }}
+        intent={ConfirmModalIntent.Action}
+        title={ui.editCategoryElement}
+        description={ui.categoryRenameWarning}
+        confirmText={ui.saveCategoryElement}
+        onConfirm={handleCategoryRenameConfirm}
+      />
     </div>
   );
 }

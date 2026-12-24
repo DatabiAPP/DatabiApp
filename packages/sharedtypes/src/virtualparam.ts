@@ -6,6 +6,8 @@ export enum VirtualParameterTypeEnum {
   category = 2,
   geolocation = 3,
   text = 4,
+  date = 5,
+  boolean = 6,
 }
 export type VirtualParameterType = keyof typeof VirtualParameterTypeEnum;
 

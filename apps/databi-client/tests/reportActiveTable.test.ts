@@ -58,11 +58,8 @@ test('el cliente reutiliza el vocabulario compartido de reportes', () => {
   const labels = getLocaleTexts().pages.clientReports;
   const texts = getReportTexts('es');
   assert.equal(labels.reportAliases, texts.reportAliases);
-  assert.equal(
-    labels.consolidatedHomeCurrencyApproximateCalculation,
-    texts.consolidatedHomeCurrencyApproximateCalculation
-  );
-  assert.equal(labels.consolidatedHomeCurrency, texts.consolidatedHomeCurrency);
+  assert.equal(labels.unavailableAmount, texts.unavailableAmount);
+  assert.equal(labels.consolidatedHomeCurrencyFor('CRC', false), texts.consolidatedHomeCurrency);
 });
 
 test('las categorías de reportes clasifican clientes y artículos por clave de reporte', () => {
@@ -1700,11 +1697,11 @@ test('partial consolidation sums recovered amounts and labels them as approximat
   const labels = getLocaleTexts().pages.clientReports;
   assert.equal(
     last._summaryDescription,
-    `${labels.consolidatedHomeCurrencyCalculation} − Σ(Excluidos)`
+    labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)
   );
   assert.equal(
-    labels.consolidatedHomeCurrencyApproximateCalculation('Σ(Prueba)'),
-    'Σ(Prueba) − Σ(Excluidos)'
+    labels.consolidatedHomeCurrencyApproximateCalculation('Prueba'),
+    'Prueba Algunos importes no están disponibles.'
   );
   const sections = buildExportSections(
     source,
@@ -1720,7 +1717,7 @@ test('partial consolidation sums recovered amounts and labels them as approximat
   const filtered = calculateLocalSummary(summary, source.slice(0, 1), report.columns);
   assert.equal(
     buildSummaryRows(tableColumns, filtered).at(-1)?.customer,
-    getLocaleTexts().pages.clientReports.consolidatedHomeCurrency
+    labels.consolidatedHomeCurrencyFor('CRC', false)
   );
   const missing = buildSummaryRows(
     tableColumns,

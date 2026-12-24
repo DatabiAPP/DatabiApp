@@ -42,3 +42,4 @@
 11. [x] Documentar el [estándar integral](requerimientos.md#estándar-integral-para-reportes) en el paquete existente y enlazar los contratos y consumidores de las tres capas.
 12. [x] Derivar el cálculo y la descripción de Facturación-Pagos del Composite aditivo; cargar overrides de pagos y operandos, y comprobar los requisitos en la fuente seleccionada. La evidencia y el recorrido real pendiente están en [validación](validacion.md).
 13. [x] Redistribuir la documentación: API/ejecución quedan aquí, significado y tipos en Tipos de reportes, moneda en Consolidación monetaria, archivos en Plantillas y presentación en el cliente.
+14. [ ] Alinear los helpers y estrategias de reportes con el motor unificado de Etapa 1 en [Consolidación monetaria](../2026-11-28-Consolidacion-monetaria/plan.md) (`baseCurrency` sin `CRC` hardcodeado, `sourceHomeCurrency === baseCurrency`, `consolidatedCustomer` true/false y regla de `SalesReceipt` / líneas de detalle).

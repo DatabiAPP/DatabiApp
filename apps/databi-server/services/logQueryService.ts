@@ -39,6 +39,11 @@ import { isResourceNameLabel } from '../utils/logSafety.js';
 import { resolveOriginKey } from '../utils/modelUtils.js';
 import { getTableData, getTableSchema } from './tableDataService.js';
 import { getExternalDbOrThrow } from './externalDbService.js';
+import {
+  executeItemReferenceAggregate,
+  getItemReferenceReadStages,
+  getItemTypeReadFilter,
+} from './itemTypeReadService.js';
 import { redactTraceLine } from '../utils/logSafety.js';
 import { resolveTenantModel } from './virtualParamService.js';
 import {
@@ -70,6 +75,156 @@ function canReadEventResourceNames(
   canReadAdvancedActivity: boolean
 ) {
   return category === 'advanced_activity' ? canReadAdvancedActivity : canReadResourceNames;
+}
+
+function isMultiRowParameterValueUpdate(
+  event: Pick<ILogEvent, 'actionCode' | 'bulk' | 'changes' | 'entity'>
+): boolean {
+  if (event.bulk === true) return false;
+  if (event.entity?.type === 'data_record') return false;
+  if (
+    event.actionCode !== 'data_record.updated' &&
+    event.actionCode !== 'virtual_parameter.values_updated'
+  ) {
+    return false;
+  }
+  const changes = event.changes ?? [];
+  if (changes.length < 2) return false;
+  if (!changes.every(change => change.entity?.type === 'virtual_parameter_value')) return false;
+  const distinctRowIds = new Set(changes.map(change => change.id).filter(Boolean));
+  return distinctRowIds.size > 1;
+}
+
+async function resolveMissingMultiRowLabels(
+  events: readonly ILogEvent[],
+  companyId: string,
+  lang?: string
+): Promise<Map<string, Map<string, string>>> {
+  const result = new Map<string, Map<string, string>>();
+  const candidates = events.filter(event => {
+    if (!isMultiRowParameterValueUpdate(event)) return false;
+    const sourceId = event.context?.dataSource?.id;
+    const encryptedTable = event.context?.table;
+    if (!sourceId || !encryptedTable || !Types.ObjectId.isValid(sourceId)) return false;
+    return (event.changes ?? []).some(change => !change.entity?.label && Boolean(change.id));
+  });
+  if (!candidates.length) return result;
+  const sourceIds = [...new Set(candidates.map(event => event.context!.dataSource!.id!))];
+  const sources = await ExternalDb.find({ _id: { $in: sourceIds }, companyId })
+    .select('_id companyId typeOfOrigin tables')
+    .lean<ViewedRowDescriptor['source'][]>()
+    .exec();
+  const sourcesById = new Map(sources.map(source => [String(source._id), source]));
+  type Group = {
+    sourceId: string;
+    source: ViewedRowDescriptor['source'];
+    tableName: string;
+    keyName: string;
+    nameField: string;
+    entries: Array<{ eventId: string; changeId: string; rowKey: string }>;
+  };
+  const groups = new Map<string, Group>();
+  for (const event of candidates) {
+    const sourceId = event.context!.dataSource!.id!;
+    const source = sourcesById.get(sourceId);
+    if (!source) continue;
+    const origin = resolveOriginKey(String(source.typeOfOrigin));
+    const displayTable = tryDecryptLogName(event.context!.table!);
+    if (!displayTable) continue;
+    const matches = (source.tables ?? []).filter(table =>
+      table.name === displayTable ||
+      (getTableAliasEntry(origin, table.name, lang)?.alias ?? table.name) === displayTable
+    );
+    if (matches.length !== 1) continue;
+    const table = matches[0];
+    const key = table.params?.find(param => param.isKey);
+    const aliasEntry = getTableAliasEntry(origin, table.name, lang);
+    const nameField = table.params?.find(param => {
+      if (param.isKey) return false;
+      const configuredLabel = aliasEntry?.fields?.[param.name] ?? aliasEntry?.paramAliases?.[param.name];
+      return isResourceNameLabel(configuredLabel ?? param.name);
+    })?.name;
+    if (!key || !nameField) continue;
+    const groupKey = `${sourceId}::${table.name}`;
+    const group = groups.get(groupKey) ?? {
+      sourceId,
+      source,
+      tableName: table.name,
+      keyName: key.name,
+      nameField,
+      entries: [],
+    };
+    for (const change of event.changes ?? []) {
+      if (change.entity?.label || !change.id) continue;
+      group.entries.push({ eventId: String(event.eventId), changeId: change.id, rowKey: change.id });
+    }
+    if (group.entries.length) groups.set(groupKey, group);
+  }
+  await Promise.all([...groups.values()].map(async group => {
+    try {
+      const { dataModel } = await resolveTenantModel(group.sourceId, group.tableName, lang);
+      const itemFilter = await getItemTypeReadFilter(group.source, group.tableName);
+      const keyValues: unknown[] = [];
+      for (const entry of group.entries) {
+        keyValues.push(entry.rowKey);
+        if (entry.rowKey.trim() !== '') {
+          const numeric = Number(entry.rowKey);
+          if (Number.isFinite(numeric)) keyValues.push(numeric);
+        }
+      }
+      const keyMatch = { [group.keyName]: { $in: [...new Set(keyValues)] } };
+      const matchFilter = Object.keys(itemFilter).length
+        ? { $and: [keyMatch, itemFilter] }
+        : keyMatch;
+      const docs = await dataModel
+        .find(matchFilter)
+        .select({ [group.keyName]: 1, [group.nameField]: 1 })
+        .lean<Record<string, unknown>[]>()
+        .exec();
+      const labelsByKey = new Map<string, string>();
+      for (const doc of docs) {
+        const rawKey = doc[group.keyName];
+        const rawName = doc[group.nameField];
+        if (rawKey !== undefined && rawKey !== null && typeof rawName === 'string' && rawName.trim()) {
+          labelsByKey.set(String(rawKey), rawName.trim());
+        }
+      }
+      for (const entry of group.entries) {
+        const label = labelsByKey.get(entry.rowKey);
+        if (!label) continue;
+        const eventMap = result.get(entry.eventId) ?? new Map<string, string>();
+        eventMap.set(entry.changeId, label);
+        result.set(entry.eventId, eventMap);
+      }
+    } catch {
+      // Fail safe: keep generic row labels on transient read errors without exposing IDs.
+    }
+  }));
+  return result;
+}
+
+function applyResolvedMultiRowLabels(
+  rows: readonly LogChangeRow[],
+  rawChanges: readonly ILogEvent['changes'][number][],
+  eventRowLabels: ReadonlyMap<string, string> | undefined,
+  startOffset = 0
+): LogChangeRow[] {
+  if (!eventRowLabels?.size) return [...rows];
+  let offset = startOffset;
+  return rows.map(row => {
+    const rawFirstChange = rawChanges[offset];
+    offset += row.changes.length;
+    const resolvedRowLabel = rawFirstChange?.id
+      ? eventRowLabels.get(rawFirstChange.id)
+      : undefined;
+    if (
+      resolvedRowLabel &&
+      (!row.entity?.label || row.entity.isGenericLabel || row.entity.type === 'virtual_parameter_value')
+    ) {
+      return { ...row, entity: { type: 'data_record' as const, label: resolvedRowLabel } };
+    }
+    return row;
+  });
 }
 
 function buildLogChangeRows(
@@ -194,25 +349,62 @@ function isUserReference(reference: LogEntityReference) {
   return reference.type === 'company_membership' || reference.type === 'managed_user';
 }
 
+type ParameterLocalizationContext = {
+  typeOfOrigin?: string;
+  tableName: string;
+};
+
+function resolveTableAliasEntry(
+  typeOfOrigin: string | undefined,
+  tableName: string,
+  lang?: string
+) {
+  const origin = resolveOriginKey(typeOfOrigin);
+  if (origin === undefined) return undefined;
+  const tableAliases = getTableAliasesForOrigin(origin, lang);
+  const normalizedTableName = tableName.trim().toLowerCase();
+  return getTableAliasEntry(origin, tableName, lang) ??
+    Object.entries(tableAliases ?? {}).find(([name, entry]) =>
+      name.trim().toLowerCase() === normalizedTableName ||
+      entry.alias.trim().toLowerCase() === normalizedTableName
+    )?.[1];
+}
+
+function getLocalizedTableName(
+  tableName: string,
+  typeOfOrigin: string | undefined,
+  lang?: string
+) {
+  return resolveTableAliasEntry(typeOfOrigin, tableName, lang)?.alias ?? tableName;
+}
+
 function getLocalizedParameterName(
   name: string,
   typeOfOrigin: string | undefined,
   tableName: string,
   lang?: string
 ) {
-  const origin = resolveOriginKey(typeOfOrigin);
-  const tableAliases = getTableAliasesForOrigin(origin, lang);
-  const normalizedTableName = tableName.trim().toLowerCase();
-  const tableEntry = getTableAliasEntry(origin, tableName, lang) ??
-    Object.entries(tableAliases ?? {}).find(([name, entry]) =>
-      name.trim().toLowerCase() === normalizedTableName ||
-      entry.alias.trim().toLowerCase() === normalizedTableName
-    )?.[1];
+  const tableEntry = resolveTableAliasEntry(typeOfOrigin, tableName, lang);
   const aliases = tableEntry?.paramAliases;
   const exactAlias = getAliasForColumnName(aliases, name);
   return exactAlias !== name
     ? exactAlias
     : Object.entries(aliases ?? {}).find(([key]) => key.trim().toLowerCase() === name.trim().toLowerCase())?.[1] ?? name;
+}
+
+function getLocalizedLogicalExpression(
+  expression: string,
+  typeOfOrigin: string | undefined,
+  tableName: string,
+  lang?: string
+) {
+  const tableEntry = resolveTableAliasEntry(typeOfOrigin, tableName, lang);
+  if (!tableEntry) return expression;
+  return expression.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, token => {
+    const fieldAlias = getAliasForColumnName(tableEntry.fields, token);
+    if (fieldAlias !== token) return fieldAlias;
+    return getLocalizedParameterName(token, typeOfOrigin, tableName, lang);
+  });
 }
 
 async function projectNamedReferences(
@@ -273,7 +465,10 @@ async function projectNamedReferences(
   for (const template of templates) namesByType.set(`report_template:${String(template._id)}`, template.name);
   for (const snapshot of snapshots) namesByType.set(`report_snapshot:${String(snapshot._id)}`, snapshot.reportName);
   const names = new Map(userIds.map(id => [id, namesByType.get(`user:${id}`) ?? '']));
-  const projectReference = (reference: LogEntityReference): LogEntityReference => {
+  const projectReference = (
+    reference: LogEntityReference,
+    fallbackContext?: LogResourceContext
+  ): LogEntityReference => {
     if (reference.type === 'log') return { type: 'log' };
     const genericLabel = (text.LOG_ENTITY_TYPE_LABELS as Record<string, string>)[reference.type]
       ?? text.LOG_GENERIC_RESOURCE;
@@ -284,7 +479,7 @@ async function projectNamedReferences(
     const parameter = reference.type === 'virtual_parameter' && reference.id
       ? parametersById.get(reference.id)
       : undefined;
-    const parameterContext = reference.id ? parameterContextsById.get(reference.id) : undefined;
+    const parameterContext = (reference.id ? parameterContextsById.get(reference.id) : undefined) ?? fallbackContext;
     const parameterName = reference.label
       ? decryptLogName(reference.label)
       : (reference.id ? namesByType.get(`${type}:${reference.id}`) : undefined);
@@ -320,12 +515,10 @@ async function projectNamedReferences(
             ...(sourcesById.get(sourceId)?.name ? { label: sourcesById.get(sourceId)!.name } : {}),
           },
         } : {}),
-        table: getTableAliasEntry(
-          resolveOriginKey(source?.typeOfOrigin),
-          parameter.tableName,
-          lang
-        )?.alias ?? parameter.tableName,
+        table: getLocalizedTableName(parameter.tableName, source?.typeOfOrigin, lang),
       } : undefined);
+      const contextSourceId = context?.dataSource?.id ?? sourceId;
+      const contextSource = contextSourceId ? sourcesById.get(contextSourceId) : undefined;
       return {
         ...item,
         actor: item.actor.type === 'user'
@@ -336,7 +529,7 @@ async function projectNamedReferences(
                 : text.LOG_REDACTED_ACTOR,
             }
           : item.actor,
-        ...(item.entity ? { entity: projectReference(item.entity) } : {}),
+        ...(item.entity ? { entity: projectReference(item.entity, context) } : {}),
         ...(context ? { context: {
           ...(context.dataSource
             ? { dataSource: {
@@ -348,7 +541,7 @@ async function projectNamedReferences(
             : {}),
           ...(context.table
             ? { table: canReadResourceNames
-                ? decryptLogName(context.table)
+                ? getLocalizedTableName(decryptLogName(context.table), contextSource?.typeOfOrigin, lang)
                 : text.LOG_REDACTED_TABLE }
             : {}),
           ...(context.report
@@ -363,13 +556,27 @@ async function projectNamedReferences(
       };
     }),
     references: references.map(reference => reference && projectReference(reference)),
+    parameterContexts: items.map(item => {
+      if (!canReadResourceNames) return undefined;
+      const parameter = item.entity?.type === 'virtual_parameter' && item.entity.id
+        ? parametersById.get(item.entity.id)
+        : undefined;
+      const rawTable = item.context?.table
+        ? decryptLogName(item.context.table)
+        : parameter?.tableName;
+      if (!rawTable) return undefined;
+      const sourceId = item.context?.dataSource?.id ?? (parameter ? String(parameter.externalDbId) : undefined);
+      const source = sourceId ? sourcesById.get(sourceId) : undefined;
+      return { typeOfOrigin: source?.typeOfOrigin, tableName: rawTable } satisfies ParameterLocalizationContext;
+    }),
   };
 }
 
 async function projectResourceValues(
   changes: LogChange[],
   canReadResourceNames: boolean | readonly boolean[],
-  lang?: string
+  lang?: string,
+  parameterContexts?: ReadonlyArray<ParameterLocalizationContext | undefined>
 ): Promise<LogChange[]> {
   if (Array.isArray(canReadResourceNames)) {
     const groups = new Map<boolean, Array<{ change: LogChange; index: number }>>();
@@ -381,7 +588,12 @@ async function projectResourceValues(
     });
     const projected = new Array<LogChange>(changes.length);
     await Promise.all([...groups.entries()].map(async ([allowed, group]) => {
-      const values = await projectResourceValues(group.map(item => item.change), allowed, lang);
+      const values = await projectResourceValues(
+        group.map(item => item.change),
+        allowed,
+        lang,
+        parameterContexts ? group.map(item => parameterContexts[item.index]) : undefined
+      );
       group.forEach((item, index) => { projected[item.index] = values[index]; });
     }));
     return projected;
@@ -428,7 +640,8 @@ async function projectResourceValues(
   ]);
   const roleNames = new Map(roles.map(role => [role.key, role.name]));
   const sourceNames = new Map(sources.map(source => [String(source._id), source.name]));
-  return changes.map(change => {
+  return changes.map((change, index) => {
+    const parameterContext = parameterContexts?.[index];
     const projectedChange = change.field === 'value' && change.label
       ? { ...change, label: decryptLogName(change.label) }
       : change;
@@ -445,12 +658,35 @@ async function projectResourceValues(
           ...('after' in change ? { after: decodeReportValue(change.after) } : {}),
         }
       : projectedChange;
-    if (!names) return change.field === 'name' ||
-      (change.field === 'value' && isResourceNameLabel(projectedChange.label)) ? {
-      ...projectedChange,
-      ...('before' in change ? { before: typeof change.before === 'string' ? decryptLogName(change.before) : change.before } : {}),
-      ...('after' in change ? { after: typeof change.after === 'string' ? decryptLogName(change.after) : change.after } : {}),
-    } : decodedChange;
+    const localizeParamNameValue = (value: unknown) => {
+      if (typeof value !== 'string') return value;
+      const decrypted = decryptLogName(value);
+      return parameterContext && change.entity?.type === 'virtual_parameter' && change.field === 'name'
+        ? getLocalizedParameterName(decrypted, parameterContext.typeOfOrigin, parameterContext.tableName, lang)
+        : decrypted;
+    };
+    if (!names) {
+      if (change.field === 'name' ||
+        (change.field === 'value' && isResourceNameLabel(projectedChange.label))) {
+        return {
+          ...projectedChange,
+          ...('before' in change ? { before: localizeParamNameValue(change.before) } : {}),
+          ...('after' in change ? { after: localizeParamNameValue(change.after) } : {}),
+        };
+      }
+      if (change.field === 'expression' && change.entity?.type === 'virtual_parameter' && parameterContext) {
+        return {
+          ...decodedChange,
+          ...('before' in change && typeof change.before === 'string'
+            ? { before: getLocalizedLogicalExpression(change.before, parameterContext.typeOfOrigin, parameterContext.tableName, lang) }
+            : {}),
+          ...('after' in change && typeof change.after === 'string'
+            ? { after: getLocalizedLogicalExpression(change.after, parameterContext.typeOfOrigin, parameterContext.tableName, lang) }
+            : {}),
+        };
+      }
+      return decodedChange;
+    }
     const projectValue = (value: unknown) => typeof value === 'string' ? names.get(value) ?? redactedValue : value;
     return {
       ...projectedChange,
@@ -458,6 +694,160 @@ async function projectResourceValues(
       ...('after' in change ? { after: projectValue(change.after) } : {}),
     };
   });
+}
+
+function tryDecryptLogName(value: string): string | undefined {
+  try {
+    return decryptLogName(value);
+  } catch {
+    return undefined;
+  }
+}
+
+type ViewedRowDescriptor = {
+  eventId: string;
+  sourceId: string;
+  tableName: string;
+  keyName: string;
+  rowKey: string;
+  source: { _id: unknown; companyId: unknown; typeOfOrigin?: unknown; tables?: Array<{ name: string; params?: Array<{ name: string; isKey?: boolean }> }> };
+};
+
+function resolveViewedRowDescriptor(
+  event: Pick<ILogEvent, 'eventId' | 'context' | 'entity' | 'rowTable'>,
+  source: ViewedRowDescriptor['source'] | undefined,
+  companyId: string,
+  lang?: string
+): ViewedRowDescriptor | null {
+  const sourceId = event.context?.dataSource?.id;
+  const encryptedKey = event.entity?.id;
+  const encryptedDisplayTable = event.context?.table;
+  if (!sourceId || !encryptedKey || !encryptedDisplayTable || !encryptedKey.startsWith('log:v1:')) {
+    return null;
+  }
+  if (!source || String(source.companyId) !== companyId) return null;
+  const origin = resolveOriginKey(String(source.typeOfOrigin));
+  const displayTable = tryDecryptLogName(encryptedDisplayTable);
+  if (!displayTable) return null;
+  const matches = (source.tables ?? []).filter(table =>
+    (getTableAliasEntry(origin, table.name, lang)?.alias ?? table.name) === displayTable
+  );
+  const storedTable = event.rowTable ? tryDecryptLogName(event.rowTable) : undefined;
+  if (event.rowTable && (!storedTable || !storedTable.startsWith('table:'))) return null;
+  const tableName = storedTable ? storedTable.slice(6) : matches.length === 1 ? matches[0].name : undefined;
+  if (!tableName) return null;
+  const table = (source.tables ?? []).find(candidate => candidate.name === tableName);
+  const key = table?.params?.find(param => param.isKey);
+  if (!key) return null;
+  const decryptedKey = tryDecryptLogName(encryptedKey);
+  if (!decryptedKey || (storedTable && !decryptedKey.startsWith('row:'))) return null;
+  const rowKey = storedTable ? decryptedKey.slice(4) : decryptedKey;
+  if (!rowKey) return null;
+  return { eventId: String(event.eventId), sourceId, tableName, keyName: key.name, rowKey, source };
+}
+
+/**
+ * Checks whether `data_record.detail_viewed` events on the current page can still be reconstructed.
+ * Permanently missing/deleted/legacy/purged references are excluded from `hasDetails`.
+ * Transient database/lookup errors fail safe (keep `hasDetails: true`) so the user can see the error or retry.
+ */
+async function findUnavailableViewedRowEventIds(
+  events: ReadonlyArray<Pick<ILogEvent, 'eventId' | 'category' | 'actionCode' | 'context' | 'entity' | 'rowTable'>>,
+  companyId: string,
+  lang?: string
+): Promise<Set<string>> {
+  const unavailable = new Set<string>();
+  const sourceIds = [...new Set(
+    events
+      .map(event => event.context?.dataSource?.id)
+      .filter((id): id is string => typeof id === 'string' && Types.ObjectId.isValid(id))
+  )];
+  let sourcesById: Map<string, ViewedRowDescriptor['source']>;
+  try {
+    const sources = sourceIds.length
+      ? await ExternalDb.find({ _id: { $in: sourceIds } })
+          .select('_id companyId typeOfOrigin tables')
+          .lean<ViewedRowDescriptor['source'][]>()
+          .exec()
+      : [];
+    sourcesById = new Map(sources.map(source => [String(source._id), source]));
+  } catch {
+    return unavailable;
+  }
+
+  const groups = new Map<string, ViewedRowDescriptor[]>();
+  for (const event of events) {
+    const sourceId = event.context?.dataSource?.id;
+    const descriptor = resolveViewedRowDescriptor(
+      event,
+      sourceId ? sourcesById.get(sourceId) : undefined,
+      companyId,
+      lang
+    );
+    if (!descriptor) {
+      unavailable.add(String(event.eventId));
+      continue;
+    }
+    const groupKey = `${descriptor.sourceId}:${descriptor.tableName}`;
+    const group = groups.get(groupKey) ?? [];
+    group.push(descriptor);
+    groups.set(groupKey, group);
+  }
+
+  await Promise.all([...groups.values()].map(async group => {
+    const first = group[0];
+    try {
+      const { table, dataModel } = await resolveTenantModel(first.sourceId, first.tableName, lang);
+      const itemFilter = await getItemTypeReadFilter(first.source, first.tableName);
+      const itemStages = await getItemReferenceReadStages(first.source, table);
+      const byKeyName = new Map<string, ViewedRowDescriptor[]>();
+      for (const descriptor of group) {
+        const list = byKeyName.get(descriptor.keyName) ?? [];
+        list.push(descriptor);
+        byKeyName.set(descriptor.keyName, list);
+      }
+      for (const [keyName, descriptors] of byKeyName.entries()) {
+        const keyValues: unknown[] = [];
+        for (const descriptor of descriptors) {
+          keyValues.push(descriptor.rowKey);
+          if (descriptor.rowKey.trim() !== '') {
+            const numeric = Number(descriptor.rowKey);
+            if (Number.isFinite(numeric)) keyValues.push(numeric);
+          }
+        }
+        const uniqueKeyValues = [...new Set(keyValues)];
+        const matchFilter = Object.keys(itemFilter).length
+          ? { $and: [{ [keyName]: { $in: uniqueKeyValues } }, itemFilter] }
+          : { [keyName]: { $in: uniqueKeyValues } };
+        const foundDocs = itemStages.length
+          ? await executeItemReferenceAggregate<Record<string, unknown>>(
+              dataModel,
+              [
+                { $match: matchFilter },
+                ...itemStages,
+                { $project: { _id: 0, [keyName]: 1 } },
+              ],
+              lang
+            )
+          : await dataModel.find(matchFilter).select({ _id: 0, [keyName]: 1 }).lean().exec();
+        const foundKeys = new Set(
+          foundDocs
+            .map(doc => doc[keyName])
+            .filter(value => value !== undefined && value !== null)
+            .map(value => String(value))
+        );
+        for (const descriptor of descriptors) {
+          if (!foundKeys.has(String(descriptor.rowKey))) {
+            unavailable.add(descriptor.eventId);
+          }
+        }
+      }
+    } catch {
+      // Fail safe on transient read errors so real errors remain visible when opening the modal.
+    }
+  }));
+
+  return unavailable;
 }
 
 function itemFromEvent(event: Pick<ILogEvent, 'eventId' | 'companyId' | 'occurredAt' | 'detailsPurgedAt' | 'category' | 'actionCode' | 'result' | 'actor' | 'entity' | 'context' | 'changeCount' | 'fields' | 'bulk' | 'traces' | 'correlationId' | 'relatedEventId'>, detailCutoff: Date): LogListItem {
@@ -478,7 +868,8 @@ function itemFromEvent(event: Pick<ILogEvent, 'eventId' | 'companyId' | 'occurre
     hasDetails: detailsRetained && (
       Number(event.changeCount) > 0 || event.bulk === true ||
       (event.category === 'advanced_activity' && event.actionCode === 'data_record.detail_viewed' &&
-        Boolean(event.entity?.id && event.context?.table && event.context?.dataSource?.id))
+        Boolean(event.entity?.id && String(event.entity.id).startsWith('log:v1:') &&
+          event.context?.table && event.context?.dataSource?.id))
     ),
     hasTraces: detailsRetained && Array.isArray(event.traces) && event.traces.length > 0,
   };
@@ -543,17 +934,33 @@ export async function getLogPage(
     models.LogEvent.countDocuments(eventFilter).exec(),
   ]);
   const items = events.map(event => itemFromEvent(event, detailCutoff));
+  const viewedRowCandidates = canReadAdvancedActivity
+    ? events.filter((event, index) =>
+        items[index].hasDetails === true &&
+        event.category === 'advanced_activity' &&
+        event.actionCode === 'data_record.detail_viewed'
+      )
+    : [];
+  const unavailableViewedRowIds = viewedRowCandidates.length
+    ? await findUnavailableViewedRowEventIds(viewedRowCandidates, input.companyId, input.lang)
+    : new Set<string>();
+  if (unavailableViewedRowIds.size > 0) {
+    items.forEach(item => {
+      if (unavailableViewedRowIds.has(item.id)) item.hasDetails = false;
+    });
+  }
   const detailCandidates = events.map((event, index) => {
     const item = items[index];
+    const isBulk = event.bulk === true || isMultiRowParameterValueUpdate(event);
     const expired = Boolean(event.detailsPurgedAt) || new Date(event.occurredAt) < detailCutoff;
     const readChanges = canReadEventDetails(event.category, canReadChanges, canReadAdvancedActivity) &&
-      !expired && (event.changeCount > 0 || event.bulk === true);
+      !expired && (event.changeCount > 0 || isBulk);
     const readResourceNames = canReadEventResourceNames(
       event.category,
       input.canReadResourceNames ?? false,
       canReadAdvancedActivity
     );
-    const rawChanges: LogChange[] = readChanges && !event.bulk
+    const rawChanges: LogChange[] = readChanges && !isBulk
       ? (event.changes ?? []).map((change, changeIndex) => ({
           id: `${event.eventId}:${change.index ?? changeIndex}`,
           entity: change.entity ?? item.entity,
@@ -564,11 +971,11 @@ export async function getLogPage(
           ...('after' in change ? { after: change.after } : {}),
         }))
       : [];
-    const allRows = readChanges && event.bulk
+    const allRows = readChanges && isBulk
       ? buildLogChangeRows(event.eventId, event.changes ?? [], item.entity)
       : [];
     const firstPageRows = allRows.slice(0, BULK_CHANGE_PAGE_SIZE);
-    const changesToProject = event.bulk
+    const changesToProject = isBulk
       ? firstPageRows.flatMap(row => row.changes)
       : rawChanges;
     const needsDetail = !expired && (
@@ -581,7 +988,7 @@ export async function getLogPage(
     ];
     const changeReferenceIndexes: number[] = [];
     const rowReferenceIndexes: number[] = [];
-    if (needsDetail && event.bulk) {
+    if (needsDetail && isBulk) {
       firstPageRows.forEach(row => {
         rowReferenceIndexes.push(references.length);
         references.push(row.entity);
@@ -600,6 +1007,7 @@ export async function getLogPage(
       event,
       item,
       index,
+      isBulk,
       expired,
       needsDetail,
       readChanges,
@@ -629,7 +1037,15 @@ export async function getLogPage(
   );
   const projectedItems = [...projected.items];
   const projectedReferences = [...projected.references];
+  const projectedParameterContexts: Array<ParameterLocalizationContext | undefined> = [...projected.parameterContexts];
   const namedCandidates = detailCandidates.filter(candidate => candidate.readResourceNames);
+  const resolvedMultiRowLabels = namedCandidates.length
+    ? await resolveMissingMultiRowLabels(
+        namedCandidates.map(candidate => candidate.event),
+        input.companyId,
+        input.lang
+      )
+    : new Map<string, Map<string, string>>();
   if (namedCandidates.length) {
     const namedReferences = namedCandidates.flatMap(candidate => candidate.references);
     const namedProjection = await projectNamedReferences(
@@ -641,6 +1057,7 @@ export async function getLogPage(
     let namedReferenceOffset = 0;
     namedCandidates.forEach((candidate, candidateIndex) => {
       projectedItems[candidate.index] = namedProjection.items[candidateIndex];
+      projectedParameterContexts[candidate.index] = namedProjection.parameterContexts[candidateIndex];
       candidate.references.forEach((_, index) => {
         projectedReferences[candidate.referenceStart + index] =
           namedProjection.references[namedReferenceOffset + index];
@@ -660,7 +1077,10 @@ export async function getLogPage(
     detailCandidates.flatMap(candidate =>
       candidate.changesToProject.map(() => candidate.readResourceNames)
     ),
-    input.lang
+    input.lang,
+    detailCandidates.flatMap(candidate =>
+      candidate.changesToProject.map(() => projectedParameterContexts[candidate.index])
+    )
   );
   let valueOffset = 0;
   const details: Record<string, LogDetailResponse> = {};
@@ -672,7 +1092,7 @@ export async function getLogPage(
     if (!candidate.needsDetail) continue;
     const detailStatus = candidate.expired
       ? 'purged'
-      : candidate.event.changeCount > 0 || candidate.event.bulk || candidate.event.traces?.length
+      : candidate.event.changeCount > 0 || candidate.isBulk || candidate.event.traces?.length
         ? 'available'
         : 'not_applicable';
     const summaryFields = [...new Set((candidate.event.fields?.length
@@ -683,36 +1103,43 @@ export async function getLogPage(
           : getServerTexts(input.lang).LOG_GENERIC_FIELD
       ))];
     const context: LogResourceContext | undefined = candidate.event.context as LogResourceContext | undefined;
-    const columnProjection = candidate.event.bulk
+    const columnProjection = candidate.isBulk
       ? getBulkChangeColumnProjection(
           candidate.event.changes ?? [],
           candidate.readResourceNames,
           input.lang
         )
       : undefined;
-    const changeRows = candidate.event.bulk
-      ? candidate.firstPageRows.map((row, rowIndex) => {
-          const rowChangeStart = candidate.firstPageRows
-            .slice(0, rowIndex)
-            .reduce((count, previous) => count + previous.changes.length, 0);
-          const rowReference = projectedReferences[candidate.rowReferenceIndexes[rowIndex]];
-          const changes = projectedChanges
-            .slice(rowChangeStart, rowChangeStart + row.changes.length)
-            .map((change, index) => {
-              const label = columnProjection?.labelFor(
-                row.changes[index] as ILogEvent['changes'][number]
-              );
-              return label ? { ...change, label } : change;
-            });
-          return {
-            ...row,
-            ...(rowReference ? { entity: rowReference } : {}),
-            changes,
-          };
-        })
+    const eventRowLabels = candidate.readResourceNames
+      ? resolvedMultiRowLabels.get(candidate.item.id)
+      : undefined;
+    const changeRows = candidate.isBulk
+      ? applyResolvedMultiRowLabels(
+          candidate.firstPageRows.map((row, rowIndex) => {
+            const rowChangeStart = candidate.firstPageRows
+              .slice(0, rowIndex)
+              .reduce((count, previous) => count + previous.changes.length, 0);
+            const rowReference = projectedReferences[candidate.rowReferenceIndexes[rowIndex]];
+            const changes = projectedChanges
+              .slice(rowChangeStart, rowChangeStart + row.changes.length)
+              .map((change, index) => {
+                const label = columnProjection?.labelFor(
+                  row.changes[index] as ILogEvent['changes'][number]
+                );
+                return label ? { ...change, label } : change;
+              });
+            return {
+              ...row,
+              ...(rowReference ? { entity: rowReference } : {}),
+              changes,
+            };
+          }),
+          candidate.event.changes ?? [],
+          eventRowLabels
+        )
       : undefined;
     const safeColumns = columnProjection?.columns;
-    const firstPageSize = candidate.event.bulk ? BULK_CHANGE_PAGE_SIZE : Math.max(1, candidate.changesToProject.length);
+    const firstPageSize = candidate.isBulk ? BULK_CHANGE_PAGE_SIZE : Math.max(1, candidate.changesToProject.length);
     details[candidate.item.id] = {
       item: projectedItem,
       detailStatus,
@@ -720,7 +1147,7 @@ export async function getLogPage(
       ...(candidate.readChanges
         ? {
             summary: { changeCount: candidate.event.changeCount, fields: summaryFields },
-            ...(candidate.event.bulk
+            ...(candidate.isBulk
               ? {
                   changeRows,
                   changeColumns: safeColumns,
@@ -729,7 +1156,7 @@ export async function getLogPage(
               : { changes: projectedChanges }),
           }
         : {}),
-      bulk: candidate.event.bulk === true,
+      bulk: candidate.isBulk,
       ...(!candidate.expired && canReadTraces && candidate.event.traces?.length
         ? { traces: candidate.event.traces }
         : {}),
@@ -896,9 +1323,10 @@ export async function getLogDetail(input: {
     input.canReadAdvancedActivity ?? false
   );
   const changes = Array.isArray(event.changes) ? event.changes : [];
-  const allRows = event.bulk ? buildLogChangeRows(event.eventId, changes, item.entity) : [];
-  const pageSize = event.bulk ? BULK_CHANGE_PAGE_SIZE : Math.max(1, changes.length);
-  const detailChanges = (event.bulk ? [] : changes).map((change, index) => ({
+  const isBulk = event.bulk === true || isMultiRowParameterValueUpdate(event);
+  const allRows = isBulk ? buildLogChangeRows(event.eventId, changes, item.entity) : [];
+  const pageSize = isBulk ? BULK_CHANGE_PAGE_SIZE : Math.max(1, changes.length);
+  const detailChanges = (isBulk ? [] : changes).map((change, index) => ({
     id: `${event.eventId}:${change.index ?? index}`,
     entity: change.entity ?? item.entity,
     field: change.field,
@@ -924,22 +1352,33 @@ export async function getLogDetail(input: {
     new Date(event.occurredAt) < detailCutoff;
   const detailStatus = detailsExpired
     ? 'purged'
-    : event.changeCount > 0 || event.bulk || event.traces?.length
+    : event.changeCount > 0 || isBulk || event.traces?.length
       ? 'available'
       : 'not_applicable';
-  const visibleChanges = event.bulk
+  const visibleChanges = isBulk
     ? undefined
-    : await projectResourceValues(projectedChanges, canReadResourceNames, input.lang);
-  const columnProjection = event.bulk
+    : await projectResourceValues(
+        projectedChanges,
+        canReadResourceNames,
+        input.lang,
+        projectedChanges.map(() => projected.parameterContexts[0])
+      );
+  const columnProjection = isBulk
     ? getBulkChangeColumnProjection(changes, canReadResourceNames, input.lang)
     : undefined;
-  const visibleChangeRows = event.bulk
+  const eventRowLabels = isBulk && canReadResourceNames
+    ? (await resolveMissingMultiRowLabels([event], input.companyId, input.lang)).get(event.eventId)
+    : undefined;
+  const rawVisibleChangeRows = isBulk
     ? await projectLogChangeRows(
         allRows.slice(0, pageSize),
         canReadResourceNames,
         input.lang,
         columnProjection?.labelFor
       )
+    : undefined;
+  const visibleChangeRows = rawVisibleChangeRows
+    ? applyResolvedMultiRowLabels(rawVisibleChangeRows, changes, eventRowLabels)
     : undefined;
   const changeColumns = columnProjection?.columns;
   const summaryFields = [...new Set((event.fields?.length ? event.fields : changes.map(change => change.field)).map(field =>
@@ -951,13 +1390,13 @@ export async function getLogDetail(input: {
     item: projectedItem,
     detailStatus,
     ...(projectedItem.context ? { context: projectedItem.context } : {}),
-    ...(canReadChanges && (event.changeCount > 0 || event.bulk)
+    ...(canReadChanges && (event.changeCount > 0 || isBulk)
       ? {
           summary: {
             changeCount: event.changeCount,
             fields: summaryFields,
           },
-          ...(event.bulk
+          ...(isBulk
             ? {
                 changeRows: visibleChangeRows,
                 changeColumns,
@@ -966,10 +1405,10 @@ export async function getLogDetail(input: {
             : { changes: visibleChanges }),
         }
       : {}),
-    bulk: event.bulk === true,
+    bulk: isBulk,
     ...(!detailsExpired && input.canReadTraces && event.traces?.length ? { traces: event.traces } : {}),
     capabilities: {
-      readChanges: canReadChanges && detailStatus === 'available' && (event.changeCount > 0 || event.bulk),
+      readChanges: canReadChanges && detailStatus === 'available' && (event.changeCount > 0 || isBulk),
       readTraces: input.canReadTraces && !detailsExpired && Boolean(event.traces?.length),
       restore: input.canRestore && canReadChanges && event.category === 'users' &&
         event.entity?.type === 'company_membership' && !event.relatedEventId &&
@@ -1019,12 +1458,17 @@ export async function getLogChanges(input: {
     canReadResourceNames,
     input.lang
   );
-  const items = await projectLogChangeRows(
+  const projectedRows = await projectLogChangeRows(
     rows,
     canReadResourceNames,
     input.lang,
     columnProjection.labelFor
   );
+  const eventRowLabels = canReadResourceNames
+    ? (await resolveMissingMultiRowLabels([event], input.companyId, input.lang)).get(event.eventId)
+    : undefined;
+  const startOffset = allRows.slice(0, skip).reduce((count, row) => count + row.changes.length, 0);
+  const items = applyResolvedMultiRowLabels(projectedRows, changes, eventRowLabels, startOffset);
   return {
     items,
     columns: columnProjection.columns,

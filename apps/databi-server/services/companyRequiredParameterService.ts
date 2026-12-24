@@ -2,7 +2,11 @@ import mongoose from 'mongoose';
 import type { PlatformCapability } from '../models/authorizationModels.js';
 import { Company } from '../models/companyModel.js';
 import CompanyRequiredParameter from '../models/companyRequiredParameterModel.js';
-import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
+import {
+  getTableAliasEntry,
+  TypeOfOriginEnum,
+  type CompanySummary,
+} from '@ikxvxn/databi-sharedtypes';
 import { getPlatformCapabilities } from './authorizationService.js';
 import { companyAuthorizationFacade } from './companyAuthorizationFacade.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -152,7 +156,9 @@ export async function saveCompanyRequiredParameters(
       result: 'success',
       actor: { type: 'user', id: actorId },
       entity: { type: 'company_required_parameters', id: companyId },
-      context: { table: tableName },
+      context: {
+        table: getTableAliasEntry(TypeOfOriginEnum.quickbooks_desktop, tableName)?.alias ?? tableName,
+      },
       changes: [{
         id: 'parameterNames',
         field: 'parameterNames',

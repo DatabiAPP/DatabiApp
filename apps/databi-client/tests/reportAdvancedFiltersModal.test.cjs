@@ -304,22 +304,26 @@ test('sales totals menu displays consolidated CRC without converting native cust
   await waitFor(() => assert.ok(view.getByText('Cliente USD')));
   assert.equal(run.mock.calls[0].arguments[1].filters.salesCustomerMode, 'customerCurrency');
   const tableRows = () => [...view.container.querySelectorAll('.report-screen-only tbody tr')];
-  const nativeRows = tableRows().map(row => row.textContent);
-  assert.equal(nativeRows.length, 2);
+  const initialRows = tableRows().map(row => row.textContent);
+  // 3 default summary rows (CRC, USD, consolidated) + 2 native customer rows
+  assert.equal(initialRows.length, 5);
+  assert.ok(tableRows()[2].textContent.includes(texts.consolidatedHomeCurrency));
+  assert.ok(tableRows()[2].textContent.includes(
+    new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(4105)
+  ));
+  const nativeRows = initialRows.slice(3);
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
   fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerColumnsRows }), { key: 'ArrowRight' });
   fireEvent.keyDown(view.getByRole('menuitem', { name: texts.totalsMenu }), { key: 'ArrowRight' });
   const consolidatedControl = view.getByRole('menuitemcheckbox', { name: texts.totalOptions.consolidated });
+  assert.equal(consolidatedControl.getAttribute('aria-checked'), 'true');
   fireEvent.click(consolidatedControl);
-  await waitFor(() => assert.equal(tableRows().length, 3));
-  assert.ok(tableRows()[0].textContent.includes(texts.consolidatedHomeCurrency));
-  assert.ok(tableRows()[0].textContent.includes(
-    new Intl.NumberFormat('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(4105)
-  ));
-  assert.deepEqual(tableRows().slice(1).map(row => row.textContent), nativeRows);
+  await waitFor(() => assert.equal(tableRows().length, 4));
+  assert.deepEqual(tableRows().slice(2).map(row => row.textContent), nativeRows);
   assert.equal(run.mock.callCount(), 1);
   fireEvent.click(consolidatedControl);
-  assert.deepEqual(tableRows().map(row => row.textContent), nativeRows);
+  await waitFor(() => assert.equal(tableRows().length, 5));
+  assert.deepEqual(tableRows().slice(3).map(row => row.textContent), nativeRows);
 });
 
 test('report preferences accept rapid changes in order and restore the last saved value on failure', async (context) => {
@@ -484,9 +488,10 @@ test('source revalidation keeps the report and filter modal stable and local vis
   const crcTotal = view.getByRole('menuitemcheckbox', { name: texts.totalOptions.CRC });
   const usdTotal = view.getByRole('menuitemcheckbox', { name: texts.totalOptions.USD });
   assert.equal(crcTotal.querySelector('svg.lucide-coins').outerHTML, usdTotal.querySelector('svg.lucide-coins').outerHTML);
+  assert.equal(crcTotal.getAttribute('aria-checked'), 'true');
   act(() => crcTotal.focus());
   fireEvent.click(crcTotal);
-  assert.equal(crcTotal.getAttribute('aria-checked'), 'true');
+  assert.equal(crcTotal.getAttribute('aria-checked'), 'false');
   assert.equal(document.activeElement, crcTotal);
   fireEvent.keyDown(crcTotal, { key: 'ArrowLeft' });
   fireEvent.keyDown(view.getByRole('menuitem', { name: texts.totalsMenu }), { key: 'ArrowLeft' });

@@ -26,3 +26,7 @@
 | Modales y diálogos | [Plan](../2026-12-01-Modales-y-dialogos/plan.md) | [Requerimientos](../2026-12-01-Modales-y-dialogos/requerimientos.md) | [Validación](../2026-12-01-Modales-y-dialogos/validacion.md) |
 | Configuración avanzada por empresa | [Plan](../2026-12-17-Configuracion-avanzada-empresa/plan.md) | [Requerimientos](../2026-12-17-Configuracion-avanzada-empresa/requerimientos.md) | [Validación](../2026-12-17-Configuracion-avanzada-empresa/validacion.md) |
 | Customer Sublevels | [Plan](../2026-12-22-customer-sublevels/plan.md) | [Requirements](../2026-12-22-customer-sublevels/requerimientos.md) | [Validation](../2026-12-22-customer-sublevels/validacion.md) |
+
+## Reglas transversales obligatorias
+
+- **Cobertura del logger de actividad:** toda nueva sección o feature que realice mutaciones de negocio o lecturas sensibles debe cumplir la lista de verificación de [Registros de actividad — Regla obligatoria para nuevas secciones y features](../2026-11-28-Loggers/requerimientos.md#regla-obligatoria-para-nuevas-secciones-y-features) (SharedTypes, Servidor, Cliente y pruebas de contrato/redacción).

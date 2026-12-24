@@ -15,6 +15,7 @@ El visor presenta tablas de la fuente elegida para la empresa activa y permite c
 - Este paquete gobierna componentes y comportamiento genéricos de tablas: caché, paginación, medición, fijación de columnas, acciones y parámetros virtuales.
 - Las columnas disponibles, filtros permitidos y datos calculados de un reporte siguen al [catálogo de tipos](../2026-11-29-Tipos-de-reportes/requerimientos.md) y al [servidor](../2026-11-28-Reportes/requerimientos.md).
 - El layout específico de filtros de Reportes puede conservarse en [Reportes del cliente](../2026-11-28-Reportes/requerimientos.md), sin convertir el visor genérico en propietario de reglas de negocio.
+- Los campos calculados de moneda base evaluados en el Servidor (Etapa 1: `amountInBaseCurrency` en las 6 tablas de ventas, propiedad de [Consolidación monetaria](../2026-11-28-Consolidacion-monetaria/requerimientos.md)) son de solo lectura: el visor nunca realiza multiplicaciones de tipo de cambio, distingue `null` (no disponible) de `0` y el Servidor aplaza el `$lookup` hasta después de paginar cuando no hay filtro, búsqueda ni orden sobre ese campo.
 
 #### Consulta, estado y caché
 
@@ -73,10 +74,11 @@ Use the QuickBooks Desktop `defaultParams` in the [SharedTypes table catalog](ht
 |---|---|---|
 | `Customer` | `personalIdType`, `personalId`, `personalEmail`, `contactEmail`, `country`, `location`, `postalCode`, `alias`, `consolidatedCustomer`, `economicGroup`, `clientType`, `customerType`, `geoZone`, `segment`, `zone`, `route`, `category`, `executive`, `activeAnalysis`, `contact`, `observations` | None |
 | `Items` | `businessLine`, `family`, `category`, `productType`, `brand`, `supplier`, `activeAnalysis`, `VATRate`, `clientMargin` | `publicPrice`, `totalQuantity` |
-| `CreditMemo`, `Invoice`, `SalesReceipt` | None | `creditMemoBilling`, `invoiceBilling`, `salesReceiptBilling`, respectively |
+| `CreditMemo`, `Invoice`, `SalesReceipt` | None | `creditMemoBilling`, `invoiceBilling`, `salesReceiptBilling`, respectively; read-only server-calculated `amountInBaseCurrency` (Stage 1) |
+| `CreditMemoLineItem`, `InvoiceLineItem`, `SalesReceiptLineItem` | None | Read-only server-calculated `amountInBaseCurrency` (Stage 1) |
 | Other tables, including `Vendor` | None | None |
 
-Use canonical keys in storage and requests and aliases for display. Raw fields, source-specific custom parameters, and computed rules are out of scope. QuickBooks item source tables routed into `Items` share its rules. `location` is one selectable parameter and uses the existing geographic validation rules.
+Use canonical keys in storage and requests and aliases for display. Raw fields, source-specific custom parameters, and computed rules are out of scope. QuickBooks item source tables routed into `Items` share its rules. `location` is one selectable parameter and uses the existing geographic validation rules. The read-only `amountInBaseCurrency` field governed by [Currency consolidation](../2026-11-28-Consolidacion-monetaria/requerimientos.md) is computed on read, non-editable, and ineligible as a required parameter.
 
 #### Company Management and Data Viewer
 

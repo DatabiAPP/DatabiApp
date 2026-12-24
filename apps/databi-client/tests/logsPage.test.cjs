@@ -387,7 +387,7 @@ test('only bulk details paginate and keep the viewer mounted while loading the n
   fireEvent.click(await view.findByRole('button', { name: pageText.details }));
   const dialog = await view.findByRole('dialog');
   assert.ok(await within(dialog).findByText(/Observaciones/));
-  assert.deepEqual([...dialog.querySelectorAll('col')].map(column => column.style.width), ['256px', '256px']);
+  assert.deepEqual([...dialog.querySelectorAll('col')].map(column => column.style.width), ['176px', '163.2px']);
   assert.equal(within(dialog).queryByText('observations'), null);
   assert.ok(within(dialog).getByRole('navigation', { name: locale.common.ariaLabels.pagination }));
   fireEvent.click(within(dialog).getByRole('link', { name: `${locale.common.ariaLabels.goToPage} 2` }));
@@ -426,7 +426,7 @@ test('revoking advanced activity aborts a pending row and never reopens its old 
     companyId: 'company-a', userId: 'user-a', status: 'ready', permissions,
   }));
   const item = {
-    ...logItem('pending-view', false),
+    ...logItem('pending-view', true),
     category: 'advanced_activity',
     actionCode: 'data_record.detail_viewed',
   };
@@ -723,7 +723,7 @@ test('viewed row opens its current data without requiring ordinary detail permis
   };
   context.mock.method(permissionHook, 'useCompanyPermissions', () => permissions);
   const item = {
-    ...logItem('row-view', false),
+    ...logItem('row-view', true),
     category: 'advanced_activity',
     actionCode: 'data_record.detail_viewed',
     actor: { type: 'user', name: 'Audit Actor' },
@@ -1027,12 +1027,96 @@ test('parameter definition deltas use the shared field comparison presentation',
   assert.ok(within(dialog).getAllByRole('img', { name: `${pageText.table}: Artículos` }).length >= 1);
   assert.ok(within(dialog).getAllByRole('img', { name: `${pageText.dataSource}: Fuente A` }).length >= 1);
   for (const field of ['syncMethod', 'discreteCount', 'defaultValue', 'expression']) {
-    assert.ok(await within(dialog).findByText(`Marca · ${pageText.fieldLabels[field]}`));
+    assert.ok(await within(dialog).findByText(pageText.fieldLabels[field]));
+    assert.equal(within(dialog).queryByText(`Marca · ${pageText.fieldLabels[field]}`), null);
   }
   for (let index = 0; index < 4; index += 1) {
     assert.ok(within(dialog).getByText(`before-${index}`));
     assert.ok(within(dialog).getByText(`after-${index}`));
   }
+});
+
+test('single parameter creation localizes name, table, empty categories, and expression without repeating parameter prefix', async context => {
+  mockDataSourceStore(context, [{ id: 'source-a', name: 'Fuente A', typeOfOrigin: 0 }]);
+  const permissionResponse = {
+    companyId: 'company-a', status: 'ready', permissions: [
+      { resource: 'log', action: 'read_parameters' },
+      { resource: 'log', action: 'read_detail' },
+    ],
+  };
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => permissionResponse);
+  const id = 'parameter-created-localized';
+  const entity = { type: 'virtual_parameter', label: 'publicPrice' };
+  const changes = [
+    { id: `${id}:0`, entity, field: 'name', after: 'publicPrice' },
+    { id: `${id}:1`, entity, field: 'categories', after: [] },
+    { id: `${id}:2`, entity, field: 'expression', after: 'SalesPrice * (1 + clientMargin / 100)' },
+  ];
+  const detail = {
+    item: { ...logItem(id, true), category: 'parameters', actionCode: 'virtual_parameter.created', entity },
+    detailStatus: 'available',
+    context: { dataSource: { type: 'data_source', id: 'source-a', label: 'Fuente A' }, table: 'Items' },
+    summary: { changeCount: changes.length, fields: changes.map(change => change.field) },
+    changes,
+    changesPage: { page: 1, pageSize: 25, total: changes.length },
+    bulk: false,
+    capabilities: { readChanges: true, readTraces: false, restore: false },
+  };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1, pageSize: 25, total: 1, categories: ['parameters'],
+    items: [detail.item],
+    details: { [id]: detail },
+  }));
+
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  const dialog = await view.findByRole('dialog');
+  assert.ok(within(dialog).getAllByRole('img', { name: `${pageText.table}: Artículos` }).length >= 1);
+  assert.ok(within(dialog).getAllByText('Precio Público').length >= 2);
+  assert.ok(within(dialog).getByText(pageText.fieldLabels.name));
+  assert.ok(within(dialog).getByText(pageText.fieldLabels.categories));
+  assert.ok(within(dialog).getByText(pageText.fieldLabels.expression));
+  assert.equal(within(dialog).queryByText(`Precio Público · ${pageText.fieldLabels.name}`), null);
+  assert.equal(within(dialog).queryByText('[]'), null);
+  assert.equal(within(dialog).queryByText('SalesPrice * (1 + clientMargin / 100)'), null);
+  assert.ok(within(dialog).getByText(/Margen del Cliente/));
+});
+
+test('multiple distinct parameters in one event keep parameter prefix on each line', async context => {
+  mockDataSourceStore(context, [{ id: 'source-a', name: 'Fuente A', typeOfOrigin: 0 }]);
+  const permissionResponse = {
+    companyId: 'company-a', status: 'ready', permissions: [
+      { resource: 'log', action: 'read_parameters' },
+      { resource: 'log', action: 'read_detail' },
+    ],
+  };
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => permissionResponse);
+  const id = 'parameter-multi-distinct';
+  const changes = [
+    { id: `${id}:0`, entity: { type: 'virtual_parameter', label: 'brand' }, field: 'status', before: 'configuring', after: 'active' },
+    { id: `${id}:1`, entity: { type: 'virtual_parameter', label: 'category' }, field: 'status', before: 'configuring', after: 'active' },
+  ];
+  const detail = {
+    item: { ...logItem(id, true), category: 'parameters' },
+    detailStatus: 'available',
+    context: { dataSource: { type: 'data_source', id: 'source-a', label: 'Fuente A' }, table: 'Items' },
+    summary: { changeCount: 2, fields: ['status'] },
+    changes,
+    changesPage: { page: 1, pageSize: 25, total: 2 },
+    bulk: false,
+    capabilities: { readChanges: true, readTraces: false, restore: false },
+  };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1, pageSize: 25, total: 1, categories: ['parameters'],
+    items: [detail.item],
+    details: { [id]: detail },
+  }));
+
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  const dialog = await view.findByRole('dialog');
+  assert.ok(await within(dialog).findByText(`Marca · ${pageText.fieldLabels.status}`));
+  assert.ok(await within(dialog).findByText(`Categoría · ${pageText.fieldLabels.status}`));
 });
 
 test('parameter detail hides missing before and after values instead of presenting false deltas', async context => {
@@ -1069,4 +1153,28 @@ test('parameter detail hides missing before and after values instead of presenti
   for (const field of ['syncMethod', 'discreteCount', 'defaultValue', 'expression']) {
     assert.equal(within(dialog).queryByText(pageText.fieldLabels[field]), null);
   }
+});
+
+test('viewed row marked unavailable by the server does not allow opening the detail modal', async context => {
+  mockDataSourceStore(context, [{ id: 'source-a', typeOfOrigin: 0 }]);
+  const permissions = {
+    companyId: 'company-a',
+    status: 'ready',
+    permissions: [{ resource: 'log', action: 'read_advanced_activity' }],
+  };
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => permissions);
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1, pageSize: 25, total: 1, categories: ['advanced_activity'],
+    items: [{
+      ...logItem('unavailable-view', false),
+      category: 'advanced_activity',
+      actionCode: 'data_record.detail_viewed',
+      actor: { type: 'user', name: 'Audit Actor' },
+      entity: { type: 'data_record', isGenericLabel: true },
+      context: { dataSource: { type: 'data_source', id: 'source-a' }, table: 'Cliente' },
+    }],
+  }));
+  const view = render(React.createElement(LogsPage));
+  assert.ok(await view.findByText('Registro de Cliente'));
+  assert.equal(view.queryByRole('button', { name: pageText.details }), null);
 });

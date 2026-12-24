@@ -62,7 +62,9 @@ export async function getEffectiveCompanyAdvancedSettings(
 ): Promise<{ settings: CompanyAdvancedSettings; configured: boolean }> {
   await assertCompany(companyId);
   const record = await CompanyAdvancedSettingsModel.findOne({ companyId }).lean().exec();
-  const settings = record ? record.settings as CompanyAdvancedSettings : legacySettings();
+  const settings = record
+    ? ({ ...legacySettings(), ...(record.settings as Partial<CompanyAdvancedSettings>) } as CompanyAdvancedSettings)
+    : legacySettings();
   const detected = await ExternalDb.find({ companyId, homeCurrency: { $exists: true, $ne: null } })
     .select('name homeCurrency').lean<Source[]>().exec();
   const detectedCurrencies = detected.map(source => ({ sourceId: String(source._id), currency: detectedHomeCurrency(source)! }));

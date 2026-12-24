@@ -24,3 +24,4 @@
 4. [x] Compartir la marca opcional de visibilidad inicial y las etiquetas del listado de artículos en [reportes](../../../packages/sharedtypes/src/reportApiExtensions.ts).
 5. [x] Mantener en el mismo vocabulario los nuevos encabezados de No Ventas y Facturación-Pagos.
 6. [x] Añadir `ReceivePayment` al [catálogo](../../../packages/sharedtypes/src/defaultTablesByExternalDb.ts) y sus [alias](../../../packages/sharedtypes/src/tableAliases.ts), con los campos mínimos requeridos por Facturación-Pagos.
+7. [x] Publicar metadatos, `formatBaseCurrencyAmountLabel` (`Monto <baseCurrency>`, p. ej., `Monto CRC`) y alias compatibles hacia atrás para el campo calculado de solo lectura `amountInBaseCurrency` en las 6 tablas de ventas de Etapa 1 (`Invoice`, `InvoiceLineItem`, `CreditMemo`, `CreditMemoLineItem`, `SalesReceipt`, `SalesReceiptLineItem`), en coordinación con [Consolidación monetaria](../2026-11-28-Consolidacion-monetaria/plan.md).

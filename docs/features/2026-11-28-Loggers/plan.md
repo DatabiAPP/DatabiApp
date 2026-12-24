@@ -22,6 +22,8 @@
 12. [x] Mostrar consultas con campos de detalle y un ojo; abrir la fila consultada bajo demanda, con carga, error y aviso de valores actuales.
 13. [x] Ubicar el aviso de valores actuales en un tooltip accesible, reutilizar el estado de carga centrado y localizar opciones conocidas de reportes y filas.
 14. [x] Separar el modal y su estado en [ActivityLogDetail](../../../apps/databi-client/src/components/logActivity/ActivityLogDetail.tsx), concentrar transformaciones en [activityRecordPresentation](../../../apps/databi-client/src/components/logActivity/activityRecordPresentation.ts) y compartir carga, cancelación y caché mediante [useScopedQuery](../../../apps/databi-client/src/hooks/useScopedQuery.ts) con la [página de Retención](<../../../apps/databi-client/src/app/(dashboard)/centro-de-ajustes/retencion-de-registros-de-actividad/page.tsx>). Verificar revocación durante carga, navegación cacheada, restauración y guardado con revisión.
+15. [x] Eliminar los fallbacks `No disponible` y `Elemento` en listados/modales (`data_record`, `log`, `company_role`, `company_required_parameters` bajo `parameters` y fallback por sufijo de acción) y añadir prueba de contrato sobre todo `LOG_ACTION_CODES`.
+16. [x] Localizar tablas, parámetros y expresiones lógicas desde SharedTypes en servidor y cliente; evitar prefijo duplicado cuando los cambios pertenecen a un solo parámetro; formatear `[]` como `-`; proyectar actualizaciones multi-fila de `virtual_parameter_value` como `bulk: true` (`DataViewer` ajustado al ancho, sin íconos redundantes) con resolución en lote de `Recurso` en listado, detalle y páginas siguientes (`getLogChanges`).
 
 ## Backend (BE) — Plan: Registros de actividad — Servidor
 

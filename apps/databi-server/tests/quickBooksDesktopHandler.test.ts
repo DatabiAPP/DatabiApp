@@ -6,7 +6,7 @@ import type { IExternalDb, ITable } from '@ikxvxn/databi-sharedtypes';
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
-const { default: quickBooksDesktopHandler } = await import(
+const { default: quickBooksDesktopHandler, reconcileQuickBooksCurrencyParams } = await import(
   '../externalDbHelpers/quickBooksDesktopHandler.js'
 );
 
@@ -105,4 +105,47 @@ test('reports a localized source timeout that can be retried', async context => 
       (error as Error & { code?: string }).code === 'EXTERNAL_SOURCE_TIMEOUT' &&
       error.message.includes('fuente de datos')
   );
+});
+
+test('reconciles missing ExchangeRate on legacy CreditMemo without adding non-selectable TotalAmountInHomeCurrency', async context => {
+  const requests: { sql: string }[] = [];
+  context.mock.method(axios, 'post', async (_url, body) => {
+    requests.push(body as { sql: string });
+    return { data: { data: [] } } as never;
+  });
+
+  const table: ITable = {
+    name: 'CreditMemo',
+    params: [
+      { name: 'Id', type: 'string', isKey: true },
+      { name: 'CurrencyName', type: 'string' },
+      { name: 'CurrencyId', type: 'string' },
+      { name: 'Subtotal', type: 'number' },
+      { name: 'SalesTaxTotal', type: 'number' },
+      { name: 'TotalAmount', type: 'number' },
+    ],
+    initiallySynced: true,
+  };
+
+  const reconciled = reconcileQuickBooksCurrencyParams(table);
+  assert.deepEqual(
+    reconciled.added.map(param => param.name),
+    ['ExchangeRate']
+  );
+  assert.equal(
+    reconciled.params.some(param => param.name === 'TotalAmountInHomeCurrency'),
+    false
+  );
+
+  const db = {
+    name: 'Skyvia legacy test',
+    typeOfOrigin: 'quickbooks_desktop',
+    endpointUrl: 'https://example.invalid',
+    auth: {},
+    tables: [table],
+  } as IExternalDb;
+
+  await quickBooksDesktopHandler.syncTable(db, table);
+  assert.ok(requests[0]?.sql.includes('ExchangeRate'));
+  assert.equal(requests[0]?.sql.includes('TotalAmountInHomeCurrency'), false);
 });

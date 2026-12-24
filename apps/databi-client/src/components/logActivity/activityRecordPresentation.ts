@@ -20,12 +20,12 @@ type ActivityLocale = ReturnType<typeof getLocaleTexts>;
 const MUTATION_CATEGORIES = new Set<LogCategory>(['parameters', 'data_sources', 'companies', 'users', 'roles']);
 
 function getActionCategory(actionCode: string): LogCategory | undefined {
-  if (actionCode.startsWith('virtual_parameter.')) return 'parameters';
+  if (actionCode.startsWith('virtual_parameter.') || actionCode.startsWith('company_required_parameters.')) return 'parameters';
   if (actionCode.startsWith('data_source.')) return 'data_sources';
   if (actionCode.startsWith('company.') || actionCode.startsWith('company_business.') ||
-    actionCode.startsWith('company_required_parameters.') || actionCode.startsWith('company_advanced_settings.')) return 'companies';
+    actionCode.startsWith('company_advanced_settings.')) return 'companies';
   if (actionCode.startsWith('managed_user.') || actionCode.startsWith('company_membership.') || actionCode.startsWith('auth.')) return 'users';
-  if (actionCode.startsWith('authorization.policy.')) return 'roles';
+  if (actionCode.startsWith('authorization.policy.') || actionCode.startsWith('company_role.')) return 'roles';
   if (actionCode.startsWith('report.query.') || actionCode.startsWith('report.export.') ||
     actionCode === 'report_snapshot.previewed' || actionCode === 'report_snapshot.downloaded' ||
     actionCode === 'data_record.detail_viewed') return 'advanced_activity';
@@ -68,15 +68,33 @@ function getActionOperation(category: LogCategory, actionCode: string) {
   return undefined;
 }
 
+function getFallbackActionLabel(code: string, text: ActivityLocale['pages']['activityRecords']) {
+  if (code.endsWith('.created')) return text.actionLabels.create;
+  if (code.endsWith('.updated') || code.endsWith('.upserted') || code.endsWith('.values_updated')) return text.actionLabels.update;
+  if (code.endsWith('.deleted')) return text.actionLabels.delete;
+  if (code.endsWith('.exported')) return text.actionLabels.export;
+  if (code.endsWith('.imported') || code.endsWith('.values_imported')) return text.actionLabels.load;
+  if (code.endsWith('.downloaded')) return text.actionLabels.download;
+  if (code.endsWith('.previewed')) return text.actionLabels.preview;
+  if (code.endsWith('.restored')) return text.actionLabels.restore;
+  if (code.endsWith('.read') || code.endsWith('.executed')) return text.actionLabels.query;
+  return text.unknown;
+}
+
 export function formatActivityAction(category: LogCategory, code: string, text: ActivityLocale['pages']['activityRecords']) {
-  if (category === 'companies' && (
-    code.startsWith('company_business.') || code.startsWith('company_required_parameters.') ||
-    code.startsWith('company_advanced_settings.')
-  )) {
-    return (text.actionCodes as Record<string, string>)[code] ?? text.unknown;
+  if (
+    code.startsWith('company_required_parameters.') ||
+    (category === 'companies' && (
+      code.startsWith('company_business.') || code.startsWith('company_advanced_settings.')
+    )) ||
+    (category === 'roles' && code.startsWith('company_role.'))
+  ) {
+    return (text.actionCodes as Record<string, string>)[code] ?? getFallbackActionLabel(code, text);
   }
   const operation = getActionOperation(category, code);
-  return operation ? text.actionLabels[operation] : (text.actionCodes as Record<string, string>)[code] ?? text.unknown;
+  return operation
+    ? text.actionLabels[operation]
+    : (text.actionCodes as Record<string, string>)[code] ?? getFallbackActionLabel(code, text);
 }
 
 export function buildActivitySearchQuery(value: string, text: ActivityLocale['pages']['activityRecords']) {
@@ -120,10 +138,16 @@ export function getActivityResource(
   const entityLabel = reference?.type
     ? entityTypes[reference.type] ?? locale.pages.authorizationAdmin.resources[reference.type as keyof typeof locale.pages.authorizationAdmin.resources] ?? text.unknown
     : text.unknown;
+  const resolvedTable = context?.table
+    ? getParameterPresentation(sourceKey, context.table, '').table
+    : undefined;
+  const isRedactedTable = !resolvedTable || resolvedTable.toLocaleLowerCase('es-CR').includes('no disponible');
+  const isDataRecord = category === 'data' || reference?.type === 'data_record';
+  const dataLabel = parameterName ?? (!isRedactedTable && resolvedTable ? text.dataRecordOfTable(resolvedTable) : entityLabel);
   const report = reference?.type === 'report_template' ? undefined : context?.report;
   return {
-    label: category === 'data' ? text.dataElement : parameterName ?? entityLabel,
-    table: context?.table && isParameter ? getParameterPresentation(sourceKey, context.table, '').table : context?.table,
+    label: isDataRecord ? dataLabel : parameterName ?? entityLabel,
+    table: resolvedTable,
     dataSource: context?.dataSource?.label,
     report: report?.label && !report.isGenericLabel ? report.label : report ? entityTypes.report : undefined,
   };
@@ -131,6 +155,12 @@ export function getActivityResource(
 
 export function displayActivityValue(value: unknown, unknownLabel: string) {
   if (value === null) return '-';
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '-';
+    if (value.every(item => item === null || typeof item !== 'object')) {
+      return value.map(item => (item === null ? '-' : String(item))).join(', ');
+    }
+  }
   return typeof value === 'string' ? value : JSON.stringify(value) ?? unknownLabel;
 }
 
@@ -165,7 +195,7 @@ export function localizeAuthorizationGrantChange(
   change: LogChange,
   locale: ReturnType<typeof getLocaleTexts>
 ): { resourceKey: AuthorizationResource; resource: string; role: string; before?: string; after?: string } | undefined {
-  if (actionCode !== 'authorization.policy.updated' || change.field !== 'grant' || change.outcome === 'rejected') return undefined;
+  if ((actionCode !== 'authorization.policy.updated' && !actionCode?.startsWith('company_role.')) || change.field !== 'grant' || change.outcome === 'rejected') return undefined;
   const { resources, actions, roles } = locale.pages.authorizationAdmin;
   const parse = (value: unknown) => {
     if (typeof value !== 'string') return undefined;

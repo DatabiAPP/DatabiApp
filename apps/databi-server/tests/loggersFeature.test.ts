@@ -26,6 +26,7 @@ const { getLogModels } = await import(
 const { defaultTenantDbName, getTenantConnection } = await import('../utils/tenantConnection.js');
 const DynamicModelRegistry = (await import('../utils/dynamicModelRegistry.js')).default;
 const {
+  getAllowedLogEntityTypes,
   getCompanyLogModels,
   recordCompanyLog,
   withCompanyLog,
@@ -950,6 +951,190 @@ test('parameter labels localize from the company source when the stored table na
   const item = named.items.find(row => row.id === eventId);
   assert.equal(item?.entity?.label, 'Marca');
   assert.equal(item?.context?.table, 'Artículos');
+});
+
+test('getLogPage localizes raw parameter table, name, and logical expression when names are allowed', async context => {
+  const suffix = new mongoose.Types.ObjectId().toString().slice(-8);
+  const source = await ExternalDb.create({
+    companyId: company._id,
+    name: 'QB Test Source',
+    endpointUrl: 'https://example.invalid/qb',
+    dataDbName: `qb_alias_${suffix}`,
+    typeOfOrigin: 'quickbooks_desktop',
+  });
+  context.after(async () => { await ExternalDb.deleteOne({ _id: source._id }); });
+
+  const eventId = `param-alias-${suffix}`;
+  const entity = { type: 'virtual_parameter' as const, label: 'publicPrice' };
+  await recordCompanyLog({
+    eventId,
+    companyId: String(company._id),
+    category: 'parameters',
+    actionCode: 'virtual_parameter.created',
+    result: 'success',
+    actor: { type: 'system' },
+    entity,
+    context: {
+      dataSource: { type: 'data_source', id: String(source._id), label: 'QB Test Source' },
+      table: 'Items',
+    },
+    changes: [
+      { id: `${eventId}:0`, entity, field: 'name', after: 'publicPrice' },
+      { id: `${eventId}:1`, entity, field: 'expression', after: 'SalesPrice * (1 + clientMargin / 100)' },
+    ],
+  });
+
+  const redacted = await getLogPage({
+    companyId: String(company._id),
+    categories: ['parameters'],
+    canReadChanges: true,
+    canReadResourceNames: false,
+    lang: 'es',
+  });
+  const redactedItem = redacted.items.find(row => row.id === eventId);
+  assert.equal(redactedItem?.entity?.label, 'Parámetro');
+  assert.notEqual(redactedItem?.context?.table, 'Artículos');
+  assert.notEqual(redactedItem?.context?.table, 'Items');
+
+  const named = await getLogPage({
+    companyId: String(company._id),
+    categories: ['parameters'],
+    canReadChanges: true,
+    canReadResourceNames: true,
+    lang: 'es',
+  });
+  const namedItem = named.items.find(row => row.id === eventId);
+  assert.equal(namedItem?.entity?.label, 'Precio Público');
+  assert.equal(namedItem?.context?.table, 'Artículos');
+  const namedDetail = named.details?.[eventId];
+  assert.equal(namedDetail?.changes?.find(change => change.field === 'name')?.after, 'Precio Público');
+  assert.match(String(namedDetail?.changes?.find(change => change.field === 'expression')?.after), /Margen del Cliente/);
+});
+
+test('multi-row data_record.updated events project as bulk with resolved client labels while single-row edits stay non-bulk', async context => {
+  const localCompanyId = new Types.ObjectId();
+  const localCompany = await Company.create({
+    _id: localCompanyId,
+    name: 'MultiRow Audit Co',
+    dataDbName: defaultTenantDbName(String(localCompanyId)),
+  });
+  const localTenantConn = getTenantConnection(localCompany.dataDbName as string);
+  await localTenantConn.asPromise();
+  const source = await ExternalDb.create({
+    companyId: localCompany._id,
+    name: 'QB MultiRow Source',
+    endpointUrl: 'https://example.invalid/qb-multi',
+    dataDbName: localTenantConn.name,
+    typeOfOrigin: 'quickbooks_desktop',
+    tables: [{
+      name: 'Customer',
+      params: [
+        { name: 'ListID', type: 'string', isKey: true, visible: true },
+        { name: 'FullName', type: 'string', visible: true },
+      ],
+    }],
+  });
+  const sourceId = String(source._id);
+  const collectionName = DynamicModelRegistry.getInstance().getCollectionName('Customer', sourceId);
+  const customerModel = DynamicModelRegistry.getInstance().getDynamicModel(
+    localTenantConn,
+    collectionName,
+    source.tables[0].params
+  );
+  await customerModel.create([
+    { ListID: 'CUST-1', FullName: 'Cliente Uno S.A.' },
+    { ListID: 'CUST-2', FullName: 'Cliente Dos S.A.' },
+    { ListID: 'CUST-3', FullName: 'Cliente Tres S.A.' },
+  ]);
+  const suffix = localCompanyId.toString().slice(-8);
+  context.after(async () => {
+    await localTenantConn.db!.collection(collectionName).drop().catch(() => {});
+    await ExternalDb.deleteOne({ _id: source._id });
+    await Company.deleteOne({ _id: localCompany._id });
+  });
+
+  const multiEventId = `multirow-${suffix}`;
+  const singleEventId = `singlerow-${suffix}`;
+  const paramEntity = { type: 'virtual_parameter_value' as const, id: new Types.ObjectId().toString() };
+  await recordCompanyLog({
+    eventId: multiEventId,
+    companyId: String(localCompany._id),
+    category: 'data',
+    actionCode: 'data_record.updated',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: paramEntity,
+    context: {
+      dataSource: { type: 'data_source', id: String(source._id), label: 'QB MultiRow Source' },
+      table: 'Customer',
+    },
+    changes: ['CUST-1', 'CUST-2', 'CUST-3'].map(rowId => ({
+      id: rowId,
+      entity: paramEntity,
+      field: 'value',
+      label: 'Contacto',
+      after: 'test contacto',
+    })),
+  });
+  await recordCompanyLog({
+    eventId: singleEventId,
+    companyId: String(localCompany._id),
+    category: 'data',
+    actionCode: 'data_record.updated',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'data_record', id: 'CUST-1', label: 'Cliente Uno S.A.' },
+    context: {
+      dataSource: { type: 'data_source', id: String(source._id), label: 'QB MultiRow Source' },
+      table: 'Customer',
+    },
+    changes: [
+      {
+        id: 'clientType',
+        entity: { ...paramEntity, label: 'Cliente Uno S.A.' },
+        field: 'value',
+        label: 'Tipo de cliente',
+        after: 'Nacional',
+      },
+      {
+        id: 'personalIdType',
+        entity: { ...paramEntity, label: 'Cliente Uno S.A.' },
+        field: 'value',
+        label: 'Tipo de identificación del cliente',
+        after: 'A',
+      },
+    ],
+  });
+
+  const redactedPage = await getLogPage({
+    companyId: String(localCompany._id),
+    categories: ['data'],
+    canReadChanges: true,
+    canReadResourceNames: false,
+    lang: 'es',
+  });
+  const redactedMulti = redactedPage.details?.[multiEventId];
+  assert.equal(redactedMulti?.bulk, true);
+  assert.equal(redactedMulti?.changeRows?.length, 3);
+  const serializedRedacted = JSON.stringify(redactedMulti);
+  assert.equal(serializedRedacted.includes('Cliente Uno S.A.'), false);
+  assert.equal(serializedRedacted.includes('CUST-1'), false);
+
+  const namedPage = await getLogPage({
+    companyId: String(localCompany._id),
+    categories: ['data'],
+    canReadChanges: true,
+    canReadResourceNames: true,
+    lang: 'es',
+  });
+  const namedMulti = namedPage.details?.[multiEventId];
+  assert.equal(namedMulti?.bulk, true);
+  assert.deepEqual(
+    namedMulti?.changeRows?.map(row => row.entity?.label),
+    ['Cliente Uno S.A.', 'Cliente Dos S.A.', 'Cliente Tres S.A.']
+  );
+  assert.deepEqual(namedMulti?.changeColumns, ['Contacto']);
+  assert.equal(namedPage.details?.[singleEventId]?.bulk, false);
 });
 
 test('withCompanyLog keeps Data mutations and their event atomic', async context => {
@@ -2406,4 +2591,246 @@ test('email verification creates one user event after a known company account is
   } finally {
     setMailTransport(null);
   }
+});
+
+test('every allowed log entity type has an explicit Spanish label in server i18n', async () => {
+  const { getServerTexts } = await import('../i18n/index.js');
+  const labels = getServerTexts('es').LOG_ENTITY_TYPE_LABELS as Record<string, string>;
+  for (const entityType of [...getAllowedLogEntityTypes(), 'data_record', 'log']) {
+    assert.ok(labels[entityType]?.trim(), `Missing LOG_ENTITY_TYPE_LABELS entry for ${entityType}`);
+  }
+});
+
+test('custom company roles log create, diffed update, and delete while skipping no-op updates and 409 deletes', async () => {
+  const authService = await import('../services/authorizationService.js');
+  const { getCompanyAuthorizationPolicyModel } = await import('../models/authorizationModels.js');
+  const roleCompany = await Company.create({ name: 'Role Audit Company' });
+  const roleCompanyId = String(roleCompany._id);
+  const roleAdmin = await User.create({
+    name: 'Role Audit Admin',
+    email: 'role-audit-admin@example.test',
+    passwordHash: 'test-hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const roleAdminId = String(roleAdmin._id);
+  const roleMember = await User.create({
+    name: 'Role Audit Member',
+    email: 'role-audit-member@example.test',
+    passwordHash: 'test-hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const rolePolicyModel = getCompanyAuthorizationPolicyModel(
+    mongoose.connection.useDb(defaultTenantDbName(roleCompanyId), { useCache: true })
+  );
+  await rolePolicyModel.create({
+    _id: 'current',
+    companyId: roleCompanyId,
+    revision: 1,
+    updatedAt: new Date(),
+    updatedBy: roleAdminId,
+    grants: [
+      { roleKey: 'admin', resourceKey: 'company_membership', actionKey: 'update' },
+      { roleKey: 'admin', resourceKey: 'report', actionKey: 'read' },
+      { roleKey: 'admin', resourceKey: 'report', actionKey: 'run' },
+    ],
+    history: [],
+  });
+  await AuthorizationAssignment.create({
+    userId: roleAdmin._id,
+    companyId: roleCompany._id,
+    roleKey: 'admin',
+    actorId: roleAdmin._id,
+  });
+
+  const { models } = await getCompanyLogModels(roleCompanyId);
+  const created = await authService.createCompanyRole(roleAdminId, roleCompanyId, 'Analista Secreto', [
+    { resourceKey: 'report', actionKey: 'read' },
+  ]);
+  await waitForLogEventCount({ companyId: roleCompanyId, actionCode: 'company_role.created' }, 1, models.LogEvent);
+
+  // No-op update must not emit a second event.
+  await authService.updateCompanyRole(roleAdminId, roleCompanyId, created.key, 'Analista Secreto', [
+    { resourceKey: 'report', actionKey: 'read' },
+  ]);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(await models.LogEvent.countDocuments({ companyId: roleCompanyId, actionCode: 'company_role.updated' }), 0);
+
+  // Effective update logs diffed name and grant.
+  await authService.updateCompanyRole(roleAdminId, roleCompanyId, created.key, 'Analista Senior', [
+    { resourceKey: 'report', actionKey: 'read' },
+    { resourceKey: 'report', actionKey: 'run' },
+  ]);
+  await waitForLogEventCount({ companyId: roleCompanyId, actionCode: 'company_role.updated' }, 1, models.LogEvent);
+
+  // Assigned role delete fails with 409 and must not emit delete event.
+  const assignment = await AuthorizationAssignment.create({
+    userId: roleMember._id,
+    companyId: roleCompany._id,
+    roleKey: created.key,
+    actorId: roleAdmin._id,
+  });
+  await assert.rejects(
+    authService.deleteCompanyRole(roleAdminId, roleCompanyId, created.key),
+    (error: { status?: number }) => error.status === 409
+  );
+  assert.equal(await models.LogEvent.countDocuments({ companyId: roleCompanyId, actionCode: 'company_role.deleted' }), 0);
+
+  // Removing assignment allows delete and emits delete event.
+  await AuthorizationAssignment.deleteOne({ _id: assignment._id });
+  await authService.deleteCompanyRole(roleAdminId, roleCompanyId, created.key);
+  await waitForLogEventCount({ companyId: roleCompanyId, actionCode: 'company_role.deleted' }, 1, models.LogEvent);
+
+  // Redaction: without read_resource_names, encrypted role name is not leaked.
+  const redacted = await getLogPage({
+    companyId: roleCompanyId,
+    categories: ['roles'],
+    canReadResourceNames: false,
+    canReadChanges: true,
+    lang: 'es',
+  });
+  assert.equal(redacted.items.length, 3);
+  assert.equal(JSON.stringify(redacted).includes('Analista Secreto'), false);
+  assert.equal(JSON.stringify(redacted).includes('Analista Senior'), false);
+  assert.ok(redacted.items.every(item => item.entity?.label === 'Rol personalizado'));
+
+  // Authorized read exposes role names.
+  const named = await getLogPage({
+    companyId: roleCompanyId,
+    categories: ['roles'],
+    canReadResourceNames: true,
+    canReadChanges: true,
+    lang: 'es',
+  });
+  assert.ok(named.items.some(item => item.entity?.label === 'Analista Senior'));
+});
+
+test('getLogPage marks data_record.detail_viewed as unavailable when row is missing, legacy, or purged', async () => {
+  const viewCompany = await Company.create({ name: 'Viewed Row Availability Company' });
+  const viewCompanyId = String(viewCompany._id);
+  await Company.updateOne({ _id: viewCompany._id }, { $set: { dataDbName: defaultTenantDbName(viewCompanyId) } });
+  const viewActor = await User.create({
+    name: 'Viewed Row Actor',
+    email: 'viewed-row-availability@example.test',
+    passwordHash: 'test-hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const source = await ExternalDb.create({
+    companyId: viewCompany._id,
+    name: 'Viewed Row Source',
+    endpointUrl: 'https://example.test/availability',
+    tables: [{
+      name: 'AvailCustomers',
+      params: [
+        { name: 'Id', type: 'string', isKey: true, visible: true },
+        { name: 'Name', type: 'string', visible: true },
+      ],
+    }, {
+      name: 'AvailNumeric',
+      params: [
+        { name: 'Id', type: 'number', isKey: true, visible: true },
+        { name: 'Name', type: 'string', visible: true },
+      ],
+    }],
+  });
+  const sourceId = String(source._id);
+  const tenantConn = getTenantConnection(defaultTenantDbName(viewCompanyId));
+  await tenantConn.asPromise();
+  const strModel = DynamicModelRegistry.getInstance().getDynamicModel(
+    tenantConn,
+    DynamicModelRegistry.getInstance().getCollectionName('AvailCustomers', sourceId),
+    source.tables[0].params
+  );
+  const numModel = DynamicModelRegistry.getInstance().getDynamicModel(
+    tenantConn,
+    DynamicModelRegistry.getInstance().getCollectionName('AvailNumeric', sourceId),
+    source.tables[1].params
+  );
+  await strModel.create({ Id: 'alive-1', Name: 'Cliente Vivo' });
+  await numModel.create({ Id: 42, Name: 'Cliente Numérico' });
+
+  await recordCompanyLog({
+    eventId: 'view-alive-str',
+    companyId: viewCompanyId,
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    result: 'success',
+    actor: { type: 'user', id: String(viewActor._id) },
+    entity: { type: 'data_record', id: 'alive-1' },
+    rowTable: 'AvailCustomers',
+    context: { dataSource: { type: 'data_source', id: sourceId }, table: 'AvailCustomers' },
+  });
+  await recordCompanyLog({
+    eventId: 'view-alive-num',
+    companyId: viewCompanyId,
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    result: 'success',
+    actor: { type: 'user', id: String(viewActor._id) },
+    entity: { type: 'data_record', id: '42' },
+    rowTable: 'AvailNumeric',
+    context: { dataSource: { type: 'data_source', id: sourceId }, table: 'AvailNumeric' },
+  });
+  await recordCompanyLog({
+    eventId: 'view-deleted-row',
+    companyId: viewCompanyId,
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    result: 'success',
+    actor: { type: 'user', id: String(viewActor._id) },
+    entity: { type: 'data_record', id: 'deleted-999' },
+    rowTable: 'AvailCustomers',
+    context: { dataSource: { type: 'data_source', id: sourceId }, table: 'AvailCustomers' },
+  });
+  await recordCompanyLog({
+    eventId: 'view-purged-row',
+    companyId: viewCompanyId,
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    result: 'success',
+    actor: { type: 'user', id: String(viewActor._id) },
+    entity: { type: 'data_record', id: 'alive-1' },
+    rowTable: 'AvailCustomers',
+    context: { dataSource: { type: 'data_source', id: sourceId }, table: 'AvailCustomers' },
+  });
+  const { models } = await getCompanyLogModels(viewCompanyId);
+  await models.LogEvent.collection.updateOne(
+    { eventId: 'view-purged-row' },
+    { $set: { detailsPurgedAt: new Date() } }
+  );
+  await models.LogEvent.collection.insertOne({
+    recordType: 'company_event',
+    eventId: 'view-legacy-plain-id',
+    companyId: viewCompanyId,
+    occurredAt: new Date(),
+    category: 'advanced_activity',
+    actionCode: 'data_record.detail_viewed',
+    result: 'success',
+    actor: { type: 'user', id: String(viewActor._id) },
+    entity: { type: 'data_record', id: 'plain-unencrypted-id' },
+    context: { dataSource: { type: 'data_source', id: sourceId }, table: 'AvailCustomers' },
+    bulk: false,
+    changeCount: 0,
+    fields: [],
+    changes: [],
+  });
+
+  const page = await getLogPage({
+    companyId: viewCompanyId,
+    categories: ['advanced_activity'],
+    canReadAdvancedActivity: true,
+    canReadResourceNames: true,
+    lang: 'es',
+  });
+  const byId = new Map(page.items.map(item => [item.id, item.hasDetails]));
+  assert.equal(byId.get('view-alive-str'), true);
+  assert.equal(byId.get('view-alive-num'), true);
+  assert.equal(byId.get('view-deleted-row'), false);
+  assert.equal(byId.get('view-purged-row'), false);
+  assert.equal(byId.get('view-legacy-plain-id'), false);
 });

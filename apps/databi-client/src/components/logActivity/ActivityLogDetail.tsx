@@ -16,6 +16,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getLocaleTexts } from '@/i18n';
 import { getFieldAliasForSource, getParameterPresentation, getValueAliasesForSource } from '@/i18n/sourceAliases';
+import { localizeLogicalExpression } from '@/lib/utils';
 import type { TableColumn } from '@/types/tableViewer';
 import { ActivityChangeValue } from './ActivityChangeValue';
 import { ActivityDetailCard } from './ActivityDetailCard';
@@ -88,10 +89,19 @@ export function ActivityLogDetail({
   const valueAliases = context?.table ? getValueAliasesForSource(sourceKey, context.table) : undefined;
   const formatField = (field: string, label?: string) =>
     label && label !== field ? fieldLabels[label] ?? label : fieldLabels[field] ?? text.field;
-  const localize = (change: LogChange, value: unknown, entity = change.entity) =>
-    localizeActivityChangeValue(value, entity?.type, change.field, optionLabels, {
+  const localize = (change: LogChange, value: unknown, entity = change.entity) => {
+    if (typeof value === 'string' && context?.table && !entity?.isGenericLabel) {
+      if (change.field === 'expression' && entity?.type === 'virtual_parameter') {
+        return localizeLogicalExpression(value, sourceKey, context.table);
+      }
+      if (change.field === 'name' && entity?.type === 'virtual_parameter') {
+        return getParameterPresentation(sourceKey, context.table, value).name;
+      }
+    }
+    return localizeActivityChangeValue(value, entity?.type, change.field, optionLabels, {
       sourceValueAliases: entity?.isGenericLabel ? undefined : valueAliases?.[change.field], booleanLabels: boolLabels,
     });
+  };
   const formatPair = (change: LogChange, entity = change.entity) => ({
     hasBefore: Object.hasOwn(change, 'before') && change.before !== undefined,
     hasAfter: Object.hasOwn(change, 'after') && change.after !== undefined,
@@ -115,12 +125,7 @@ export function ActivityLogDetail({
     {
       key: 'resource', label: text.entity,
       render: (_value, row) => (
-        <ActivityResourceLabel
-          icon={ScrollText} label={String(row.resourceLabel ?? text.dataElement)} showResourceIcon={false}
-          table={!isLoad ? tableLabel : undefined} dataSource={!isLoad ? context?.dataSource?.label : undefined}
-          report={!isLoad ? context?.report?.label : undefined} tableIcon={Table2} dataSourceIcon={Database} reportIcon={FileText}
-          tableTooltip={text.table} dataSourceTooltip={text.dataSource} reportTooltip={text.report}
-        />
+        <span className="block min-w-0 truncate">{String(row.resourceLabel ?? text.dataElement)}</span>
       ),
     },
     ...(changes?.columns ?? firstChanges.columns ?? []).map(key => {
@@ -143,7 +148,7 @@ export function ActivityLogDetail({
     if (!pair.hasBefore && !pair.hasAfter && change.outcome !== 'rejected') return [];
     const grant = localizeAuthorizationGrantChange(item.actionCode, change, locale);
     if (grant) {
-      roles.add(grant.role);
+      if (item.actionCode === 'authorization.policy.updated') roles.add(grant.role);
       const group = grants.get(grant.resourceKey) ?? { resource: grant.resource, added: [], removed: [] };
       if (grant.before) group.removed.push({ id: change.id, role: grant.role, action: grant.before });
       if (grant.after) group.added.push({ id: change.id, role: grant.role, action: grant.after });
@@ -160,7 +165,11 @@ export function ActivityLogDetail({
       field: formatField(change.field, isParameter && change.entity?.type === 'virtual_parameter_value' ? undefined : change.label),
     }];
   });
-  const parameterCount = changeRows.filter(change => change.isParameter).length;
+  const distinctParameterCount = new Set(
+    changeRows
+      .filter(change => change.isParameter && change.parameterName)
+      .map(change => change.parameterName)
+  ).size;
   const resource = getActivityResource(item.category, item.entity, context, sourceKey, locale);
   const Icon = data ? getResourceIcon(item.category, item.entity?.type) : ScrollText;
   const date = data ? new Date(item.occurredAt) : undefined;
@@ -283,7 +292,7 @@ export function ActivityLogDetail({
                   ) : null}
                   {isBulk ? (
                     <div className="flex min-h-0 min-w-0 flex-1">
-                      <DataViewerProvider defaultFitted={false}>
+                      <DataViewerProvider defaultFitted>
                         <DataViewer
                           columns={bulkColumns} data={bulkRows} pageSize={PAGE_SIZE}
                           totalItems={data.changesPage?.total ?? bulkRows.length} loading={pagedChanges.status === 'loading'}
@@ -336,7 +345,7 @@ export function ActivityLogDetail({
                           </section>
                         ) : null) : changeRows.map(change => {
                           const label = change.entityType === 'virtual_parameter_value' ? change.parameterName ?? text.field :
-                            change.isParameter && change.parameterName && parameterCount > 1 ? `${change.parameterName} · ${change.field}` : change.field;
+                            change.isParameter && change.parameterName && distinctParameterCount > 1 ? `${change.parameterName} · ${change.field}` : change.field;
                           return (
                             <div key={change.id} className="min-w-0 space-y-2 py-3 first:pt-0">
                               <p className="flex min-w-0 items-center gap-2 truncate font-medium" title={label}>

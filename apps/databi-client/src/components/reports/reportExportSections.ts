@@ -35,7 +35,12 @@ export function buildExportSections(
     });
     if (row.homeCurrencySummary === true) {
       reportColumns.forEach((column) => {
-        if (column.exportFormat !== 'currency' || typeof row[column.key] !== 'string') return;
+        if (
+          (column.exportFormat !== 'currency' && column.exportFormat !== 'number') ||
+          typeof row[column.key] !== 'string'
+        ) {
+          return;
+        }
         const value = Number(row[column.key]);
         if (Number.isFinite(value)) formattedRow[column.key] = value;
       });

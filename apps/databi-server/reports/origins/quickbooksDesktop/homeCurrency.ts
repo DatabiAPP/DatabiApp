@@ -1,12 +1,25 @@
 import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
   billingDocuments,
   billingSourceFields,
+  currencyDefinitions,
   type CompanyAdvancedSettings,
+  type LogicalRuleExpression,
 } from '@ikxvxn/databi-sharedtypes';
 import { buildCompanyCurrencyExpressions, buildCurrencyNormalizationExpression } from '../../currency.js';
-import type { LogicalRuleCompileContext } from '../../../utils/logicalRuleCompiler.js';
+import {
+  compileCalculatedField,
+  type LogicalRuleCompileContext,
+} from '../../../utils/logicalRuleCompiler.js';
+import DynamicModelRegistry from '../../../utils/dynamicModelRegistry.js';
+import type {
+  TableBaseCurrencySpec,
+  TableBaseCurrencyStrategy,
+} from '../../../externalDbHelpers/originStrategyHandlers.js';
 
 export const paymentTableCandidates = ['ReceivePayment', 'Payment', 'CustomerPayment'];
+const recognizedCurrencyCodes = currencyDefinitions.map(currency => currency.code);
+const detailSalesTables = ['InvoiceLineItem', 'CreditMemoLineItem', 'SalesReceiptLineItem'] as const;
 
 function decimal(input: unknown) {
   return {
@@ -68,37 +81,47 @@ export function buildQuickBooksHomeCurrencyValuation(
     baseCurrency: 'CRC' | 'USD' | 'EUR';
     sourceHomeCurrency?: 'CRC' | 'USD' | 'EUR';
     currencyWasLinked?: unknown;
+  },
+  options?: {
+    rateExpression?: unknown;
+    allowNativeTotal?: boolean;
   }
 ) {
-  // ExchangeRate convierte moneda del documento a moneda base. CRC presupone una empresa base CRC.
-  // SDK Desktop: CreditMemoQuery / SalesReceiptQuery; valorar antes de agrupar, sin tasa promedio.
-  // Hallazgo de integracion: notas USD sincronizadas sin tasa ni equivalente CRC; ExchangeRate
-  // tampoco figuraba en los params de CreditMemo. Admitirlo aqui no actualiza conexiones existentes:
-  // verificar disponibilidad en el conector, configurar el campo y resincronizar los historicos.
-  // Si ninguna nota es convertible, no hay parcial recuperable; cero consolidado no implica cero notas.
+  // ExchangeRate en QB expresa unidades de moneda local del archivo por 1 unidad extranjera.
+  // Solo se autoriza convertir cuando sourceHomeCurrency === baseCurrency y la moneda no fue enlazada.
   const supported = [
     'Invoice',
     'CreditMemo',
     'SalesReceipt',
+    ...detailSalesTables,
     ...paymentTableCandidates,
   ].includes(tableName);
   const amount = decimal(amountExpression);
-  const rate = decimal('$ExchangeRate');
-  const nativeTotal = decimal('$TotalAmountInHomeCurrency');
+  const rawRateInput = options?.rateExpression ?? '$ExchangeRate';
+  const rate = decimal(rawRateInput);
+  const allowNativeTotal = options?.allowNativeTotal ?? true;
+  const nativeTotal = allowNativeTotal ? decimal('$TotalAmountInHomeCurrency') : null;
   // Un saldo local solo equivale a ese saldo; CreditRemainingInHomeCurrency no es la nota emitida.
   const nativeAmount = nativeAmountField ? decimal(`$${nativeAmountField}`) : null;
-  const foreignTotal = recoverQuickBooksAmountInput('TotalAmount');
+  const foreignTotal = allowNativeTotal ? recoverQuickBooksAmountInput('TotalAmount') : null;
   const baseCurrency = context?.baseCurrency ?? 'CRC';
-  const supportsLegacyConversion = context
+  const isVerifiableConversion = context
     ? {
         $and: [
           supported,
-          context.baseCurrency === 'CRC' && context.sourceHomeCurrency === 'CRC',
-          { $eq: [currencyExpression, 'USD'] },
+          Boolean(context.sourceHomeCurrency) && context.baseCurrency === context.sourceHomeCurrency,
+          { $in: [currencyExpression, recognizedCurrencyCodes] },
+          { $ne: [currencyExpression, baseCurrency] },
           { $not: [context.currencyWasLinked ?? false] },
         ],
       }
-    : { $and: [supported, { $eq: [currencyExpression, 'USD'] }] };
+    : {
+        $and: [
+          supported,
+          { $in: [currencyExpression, recognizedCurrencyCodes] },
+          { $ne: [currencyExpression, baseCurrency] },
+        ],
+      };
   return {
     value: {
       $let: {
@@ -108,24 +131,28 @@ export function buildQuickBooksHomeCurrencyValuation(
             branches: [
               { case: { $eq: [currencyExpression, baseCurrency] }, then: '$$amount' },
               {
-                case: supportsLegacyConversion,
+                case: isVerifiableConversion,
                 then: {
                   $switch: {
                     branches: [
                       ...(nativeAmountField
                         ? [{ case: { $ne: ['$$nativeAmount', null] }, then: '$$nativeAmount' }]
                         : []),
-                      {
-                        case: {
-                          $and: [
-                            !nativeAmountField,
-                            { $ne: ['$$foreignTotal', null] },
-                            { $eq: ['$$amount', '$$foreignTotal'] },
-                            { $ne: ['$$nativeTotal', null] },
-                          ],
-                        },
-                        then: '$$nativeTotal',
-                      },
+                      ...(allowNativeTotal
+                        ? [
+                            {
+                              case: {
+                                $and: [
+                                  !nativeAmountField,
+                                  { $ne: ['$$foreignTotal', null] },
+                                  { $eq: ['$$amount', '$$foreignTotal'] },
+                                  { $ne: ['$$nativeTotal', null] },
+                                ],
+                              },
+                              then: '$$nativeTotal',
+                            },
+                          ]
+                        : []),
                       // Cero conocido es convertible sin tasa; importe ausente sigue siendo null.
                       { case: { $eq: ['$$amount', 0] }, then: '$$amount' },
                       {
@@ -146,29 +173,26 @@ export function buildQuickBooksHomeCurrencyValuation(
     failureReason: {
       $switch: {
         branches: [
-          ...(context
-            ? [{
-                case: {
-                  $and: [
-                    { $ne: [currencyExpression, baseCurrency] },
-                    { $not: [supportsLegacyConversion] },
-                  ],
-                },
-                then: 2,
-              }]
-            : [{ case: { $not: [{ $in: [currencyExpression, ['CRC', 'USD']] }] }, then: 2 }]),
+          {
+            case: {
+              $and: [
+                { $ne: [currencyExpression, baseCurrency] },
+                { $not: [isVerifiableConversion] },
+              ],
+            },
+            then: 2,
+          },
           {
             case: { $eq: [amount, null] },
             then: { $cond: [{ $eq: [{ $ifNull: [amountExpression, null] }, null] }, 1, 3] },
           },
-          ...(!supported ? [{ case: { $eq: [currencyExpression, 'USD'] }, then: 2 }] : []),
           {
             case: {
               $or: [
                 { $and: [{ $ne: [rate, null] }, { $lte: [rate, 0] }] },
                 {
                   $and: [
-                    { $ne: [{ $ifNull: ['$ExchangeRate', null] }, null] },
+                    { $ne: [{ $ifNull: [rawRateInput, null] }, null] },
                     { $eq: [rate, null] },
                   ],
                 },
@@ -231,3 +255,273 @@ export function buildQuickBooksHomeCurrencyFields(
     ),
   ];
 }
+
+// Registro declarativo Etapa 1 (ventas). Etapas futuras agregan entradas aquí sin tocar tableDataService.
+const quickBooksDesktopTableCurrencySpecs: ReadonlyMap<string, TableBaseCurrencySpec> = new Map([
+  [
+    billingDocuments.invoice.tableName,
+    {
+      tableName: billingDocuments.invoice.tableName,
+      amountSource: {
+        kind: 'calculated',
+        ruleName: billingDocuments.invoice.amountField,
+        fallbackExpression: billingDocuments.invoice.expression,
+      },
+      useNativeTotalInHomeCurrency: false,
+    },
+  ],
+  [
+    'InvoiceLineItem',
+    {
+      tableName: 'InvoiceLineItem',
+      join: { summaryTable: 'Invoice', localField: 'InvoiceId', foreignField: 'Id' },
+      amountSource: { kind: 'field', fieldName: 'Amount' },
+      useNativeTotalInHomeCurrency: false,
+    },
+  ],
+  [
+    billingDocuments.creditMemo.tableName,
+    {
+      tableName: billingDocuments.creditMemo.tableName,
+      amountSource: {
+        kind: 'calculated',
+        ruleName: billingDocuments.creditMemo.amountField,
+        fallbackExpression: billingDocuments.creditMemo.expression,
+      },
+      useNativeTotalInHomeCurrency: false,
+    },
+  ],
+  [
+    'CreditMemoLineItem',
+    {
+      tableName: 'CreditMemoLineItem',
+      join: { summaryTable: 'CreditMemo', localField: 'CreditMemoId', foreignField: 'Id' },
+      amountSource: { kind: 'field', fieldName: 'Amount' },
+      useNativeTotalInHomeCurrency: false,
+    },
+  ],
+  [
+    billingDocuments.salesReceipt.tableName,
+    {
+      tableName: billingDocuments.salesReceipt.tableName,
+      amountSource: {
+        kind: 'calculated',
+        ruleName: billingDocuments.salesReceipt.amountField,
+        fallbackExpression: billingDocuments.salesReceipt.expression,
+      },
+      useNativeTotalInHomeCurrency: true,
+    },
+  ],
+  [
+    'SalesReceiptLineItem',
+    {
+      tableName: 'SalesReceiptLineItem',
+      join: { summaryTable: 'SalesReceipt', localField: 'SalesReceiptId', foreignField: 'Id' },
+      amountSource: { kind: 'field', fieldName: 'Amount' },
+      useNativeTotalInHomeCurrency: false,
+    },
+  ],
+]);
+
+export const quickBooksDesktopTableCurrencyStrategy: TableBaseCurrencyStrategy = {
+  fieldName: AMOUNT_IN_BASE_CURRENCY_FIELD,
+
+  getTableSpec(tableName) {
+    return quickBooksDesktopTableCurrencySpecs.get(tableName);
+  },
+
+  buildPipelineStages({ externalDb, tableName, calculatedRules, companyCurrency, lang }) {
+    const spec = quickBooksDesktopTableCurrencySpecs.get(tableName);
+    if (!spec) return undefined;
+
+    const normalizedSettings = {
+      multiCurrency: companyCurrency.settings.multiCurrency ?? true,
+      baseCurrency: companyCurrency.settings.baseCurrency ?? 'CRC',
+      currencies: companyCurrency.settings.currencies ?? ['CRC', 'USD'],
+      currencyLinks: companyCurrency.settings.currencyLinks ?? [],
+    };
+    const enforcesSingleCurrencyFilter =
+      companyCurrency.configured && normalizedSettings.multiCurrency === false;
+
+    const tempFields = [
+      '__databiBaseCurrencyParent',
+      '__databiParentCurrencyInput',
+      '__databiParentExchangeRate',
+      '__databiCurrency',
+      '__databiCurrencyAllowed',
+      '__databiCurrencyWasLinked',
+    ];
+
+    if (spec.join) {
+      const hasSummaryTable = (externalDb.tables ?? []).some(
+        table => table.name === spec.join!.summaryTable
+      );
+      if (!hasSummaryTable) {
+        return {
+          stages: [
+            ...(enforcesSingleCurrencyFilter ? [{ $match: { _id: { $exists: false } } }] : []),
+            { $set: { [AMOUNT_IN_BASE_CURRENCY_FIELD]: null } },
+          ],
+          requiresJoin: false,
+          enforcesSingleCurrencyFilter,
+        };
+      }
+
+      const summaryCollection = DynamicModelRegistry.getInstance().getCollectionName(
+        spec.join.summaryTable,
+        String(externalDb._id)
+      );
+      const currencyInput = '$__databiParentCurrencyInput';
+      const normalized = buildCurrencyNormalizationExpression(currencyInput, lang);
+      const expressions = buildCompanyCurrencyExpressions(currencyInput, normalizedSettings, lang);
+      const amountExpression =
+        spec.amountSource.kind === 'field'
+          ? recoverQuickBooksAmountInput(spec.amountSource.fieldName)
+          : decimal(spec.amountSource.fallbackExpression);
+      const valuation = buildQuickBooksHomeCurrencyValuation(
+        tableName,
+        amountExpression,
+        '$__databiCurrency',
+        undefined,
+        {
+          baseCurrency: normalizedSettings.baseCurrency,
+          sourceHomeCurrency: companyCurrency.sourceHomeCurrency,
+          currencyWasLinked: '$__databiCurrencyWasLinked',
+        },
+        {
+          rateExpression: '$__databiParentExchangeRate',
+          allowNativeTotal: false,
+        }
+      );
+      const parentExpr = { $arrayElemAt: ['$__databiBaseCurrencyParent', 0] };
+
+      return {
+        stages: [
+          {
+            $lookup: {
+              from: summaryCollection,
+              let: { parentId: `$${spec.join.localField}` },
+              pipeline: [
+                {
+                  $match: {
+                    $expr: {
+                      $and: [
+                        { $ne: ['$$parentId', null] },
+                        { $ne: ['$$parentId', ''] },
+                        { $eq: [`$${spec.join.foreignField}`, '$$parentId'] },
+                      ],
+                    },
+                  },
+                },
+                { $project: { _id: 0, CurrencyName: 1, CurrencyId: 1, ExchangeRate: 1 } },
+                { $limit: 1 },
+              ],
+              as: '__databiBaseCurrencyParent',
+            },
+          },
+          {
+            $addFields: {
+              __databiParentCurrencyInput: {
+                $let: {
+                  vars: { parent: parentExpr },
+                  in: { $ifNull: ['$$parent.CurrencyName', '$$parent.CurrencyId'] },
+                },
+              },
+              __databiParentExchangeRate: {
+                $let: { vars: { parent: parentExpr }, in: '$$parent.ExchangeRate' },
+              },
+            },
+          },
+          {
+            $addFields: {
+              __databiCurrency: expressions.currency,
+              __databiCurrencyAllowed: expressions.allowed,
+              __databiCurrencyWasLinked: { $ne: [normalized, expressions.currency] },
+            },
+          },
+          ...(enforcesSingleCurrencyFilter ? [{ $match: { __databiCurrencyAllowed: true } }] : []),
+          {
+            $set: {
+              [AMOUNT_IN_BASE_CURRENCY_FIELD]: {
+                $convert: {
+                  input: enforcesSingleCurrencyFilter
+                    ? valuation.value
+                    : { $cond: ['$__databiCurrencyAllowed', valuation.value, null] },
+                  to: 'double',
+                  onError: null,
+                  onNull: null,
+                },
+              },
+            },
+          },
+          { $unset: tempFields },
+        ],
+        requiresJoin: true,
+        enforcesSingleCurrencyFilter,
+      };
+    }
+
+    const effectiveRules = new Map<string, LogicalRuleExpression>(calculatedRules);
+    const amountSource = spec.amountSource;
+    const amountExpression =
+      amountSource.kind === 'calculated'
+        ? (() => {
+            if (!effectiveRules.has(amountSource.ruleName)) {
+              effectiveRules.set(amountSource.ruleName, amountSource.fallbackExpression);
+            }
+            return compileCalculatedField(amountSource.ruleName, effectiveRules, {
+              databaseId: String(externalDb._id),
+              tableName,
+              ...quickBooksAmountCompilation,
+            });
+          })()
+        : recoverQuickBooksAmountInput(amountSource.fieldName);
+    const currencyInput = {
+      $ifNull: [`$${billingSourceFields.currencyName}`, `$${billingSourceFields.currencyId}`],
+    };
+    const normalized = buildCurrencyNormalizationExpression(currencyInput, lang);
+    const expressions = buildCompanyCurrencyExpressions(currencyInput, normalizedSettings, lang);
+    const valuation = buildQuickBooksHomeCurrencyValuation(
+      tableName,
+      amountExpression,
+      '$__databiCurrency',
+      undefined,
+      {
+        baseCurrency: normalizedSettings.baseCurrency,
+        sourceHomeCurrency: companyCurrency.sourceHomeCurrency,
+        currencyWasLinked: '$__databiCurrencyWasLinked',
+      },
+      { allowNativeTotal: spec.useNativeTotalInHomeCurrency }
+    );
+
+    return {
+      stages: [
+        {
+          $addFields: {
+            __databiCurrency: expressions.currency,
+            __databiCurrencyAllowed: expressions.allowed,
+            __databiCurrencyWasLinked: { $ne: [normalized, expressions.currency] },
+          },
+        },
+        ...(enforcesSingleCurrencyFilter ? [{ $match: { __databiCurrencyAllowed: true } }] : []),
+        {
+          $set: {
+            [AMOUNT_IN_BASE_CURRENCY_FIELD]: {
+              $convert: {
+                input: enforcesSingleCurrencyFilter
+                  ? valuation.value
+                  : { $cond: ['$__databiCurrencyAllowed', valuation.value, null] },
+                to: 'double',
+                onError: null,
+                onNull: null,
+              },
+            },
+          },
+        },
+        { $unset: tempFields.slice(3) },
+      ],
+      requiresJoin: false,
+      enforcesSingleCurrencyFilter,
+    };
+  },
+};

@@ -46,6 +46,7 @@ const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
   report_snapshot: new Set(['filters', 'visibleColumns']),
   company_membership: new Set(['roleKey']),
   managed_user: new Set(['name', 'email']),
+  company_role: new Set(['name', 'grant']),
   authorization_policy: new Set(['grant']),
   retention_settings: new Set(['detailDays', 'eventMonths']),
 };
@@ -80,6 +81,7 @@ const ENTITY_TYPE_BY_ACTION_PREFIX = [
   ['company_advanced_settings.', 'company_advanced_settings'],
   ['managed_user.', 'managed_user'],
   ['company.', 'company_profile'],
+  ['company_role.', 'company_role'],
   ['authorization.policy.', 'authorization_policy'],
   ['logs.retention.', 'retention_settings'],
     ['logs.', 'log'],
@@ -90,6 +92,10 @@ const ENTITY_TYPE_BY_ACTION_PREFIX = [
 
 export function isAllowedLogField(field: string) {
   return Object.values(ALLOWED_FIELDS).some(fields => fields.has(field));
+}
+
+export function getAllowedLogEntityTypes(): string[] {
+  return Object.keys(ALLOWED_FIELDS);
 }
 
 export function getLogEntityType(category: LogCategory, actionCode: string) {

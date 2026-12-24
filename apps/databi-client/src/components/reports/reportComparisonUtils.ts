@@ -25,41 +25,47 @@ export const filterComparisonRows = (
   searchColumns: TableColumn[] = columns,
   includeHomeCurrencySummary = true
 ): ReportComparisonResponse | null => {
-  const comparisonForDisplay = comparison && {
-    ...comparison,
-    data: comparison.data.flatMap((row) => {
-      if (row.homeCurrencySummary !== true) return [row];
-      if (!includeHomeCurrencySummary) return [];
-      const metadata = row._homeCurrency as ReportHomeCurrencyValues | undefined;
-      const currency = getCurrencyLabel(metadata?.currency ?? row.currency);
-      const labels = getLocaleTexts().pages.clientReports;
-      const approximate = Object.keys(metadata?.reasons ?? {}).length > 0;
-      const metricValues = Object.fromEntries(
-        Object.entries(metadata?.values ?? {})
-          .filter(([key]) => /^(current|previous|change)_/.test(key))
-          .map(([key, value]) => {
-            const number = typeof value !== 'string' || value.trim() === '' ? NaN : Number(value);
-            return [key, Number.isFinite(number) ? number : null];
-          })
-      );
-      const currencyChanged = metadata?.currency && getCurrencyLabel(row.currency) !== currency;
-      const unverifiedValues = currencyChanged
-        ? Object.fromEntries(Object.keys(row)
-          .filter(key => /^(current|previous|change|changePercent)_/.test(key))
-          .map(key => [key, null]))
-        : {};
-      return [{
-        ...row,
-        ...unverifiedValues,
-        ...metricValues,
-        currency,
-        comparisonLabel: labels.consolidatedHomeCurrencyFor(currency, approximate),
-        _summaryDescription: approximate
-          ? labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)
-          : labels.consolidatedHomeCurrencyCalculation,
-      }];
-    }),
-  };
+  const hasSummaryToNormalize = Boolean(
+    comparison?.data.some((row) => row.homeCurrencySummary === true)
+  );
+  const comparisonForDisplay =
+    comparison && hasSummaryToNormalize
+      ? {
+          ...comparison,
+          data: comparison.data.flatMap((row) => {
+            if (row.homeCurrencySummary !== true) return [row];
+            if (!includeHomeCurrencySummary) return [];
+            const metadata = row._homeCurrency as ReportHomeCurrencyValues | undefined;
+            const currency = getCurrencyLabel(metadata?.currency ?? row.currency);
+            const labels = getLocaleTexts().pages.clientReports;
+            const approximate = Object.keys(metadata?.reasons ?? {}).length > 0;
+            const metricValues = Object.fromEntries(
+              Object.entries(metadata?.values ?? {})
+                .filter(([key]) => /^(current|previous|change)_/.test(key))
+                .map(([key, value]) => {
+                  const number = typeof value !== 'string' || value.trim() === '' ? NaN : Number(value);
+                  return [key, Number.isFinite(number) ? number : null];
+                })
+            );
+            const currencyChanged = metadata?.currency && getCurrencyLabel(row.currency) !== currency;
+            const unverifiedValues = currencyChanged
+              ? Object.fromEntries(Object.keys(row)
+                .filter(key => /^(current|previous|change|changePercent)_/.test(key))
+                .map(key => [key, null]))
+              : {};
+            return [{
+              ...row,
+              ...unverifiedValues,
+              ...metricValues,
+              currency,
+              comparisonLabel: labels.consolidatedHomeCurrencyFor(currency, approximate),
+              _summaryDescription: approximate
+                ? labels.consolidatedHomeCurrencyApproximateCalculation(labels.consolidatedHomeCurrencyCalculation)
+                : labels.consolidatedHomeCurrencyCalculation,
+            }];
+          }),
+        }
+      : comparison;
   const hasHomeCurrencyRows = includeHomeCurrencySummary && comparisonForDisplay?.data.some(
     (row) => row.comparisonType === 'row' && row._homeCurrency !== undefined
   );

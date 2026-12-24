@@ -131,7 +131,6 @@ export default function LogsPage() {
       resourceDataSource: resource.dataSource, resourceReport: resource.report,
       result: text.results[item.result], resultCode: item.result, resultLabel: text.results[item.result],
       hasDetails: item.hasDetails === true, hasTraces: item.hasTraces === true,
-      isViewedRow: item.category === 'advanced_activity' && item.actionCode === 'data_record.detail_viewed',
     };
   });
   const updateFilters = (next: Partial<typeof filters>) => {
@@ -220,8 +219,8 @@ export default function LogsPage() {
             errorText={permissionStatus === 'error' || list.status === 'error' ? text.loadError : accessDenied ? text.accessDenied : undefined}
             emptyText={text.empty} loadingText={text.loading} boolLabels={boolLabels} layoutKey="activity-logs" rowDetailTooltip={text.details}
             isRowDetailAvailable={row =>
-              ((canReadDetails || (row.categoryCode === 'advanced_activity' && canReadAdvancedActivity)) && row.hasDetails === true) ||
-              (row.isViewedRow === true && canReadAdvancedActivity) || (canReadTraces && row.hasTraces === true)
+              ((row.categoryCode === 'advanced_activity' ? canReadAdvancedActivity : canReadDetails) && row.hasDetails === true) ||
+              (canReadTraces && row.hasTraces === true)
             }
             onRowDetail={row => setSelection({ listKey, id: String(row.id) })}
             pagination={{

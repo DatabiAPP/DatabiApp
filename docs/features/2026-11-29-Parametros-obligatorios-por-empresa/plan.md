@@ -25,6 +25,7 @@
 15. [x] Mostrar la carga y los errores de autorización en el espacio de [Listados generales](<../../../apps/databi-client/src/app/(dashboard)/inicio/page.tsx>), sin montar datos antes de verificar permisos; añadir skeleton de carga al [Centro de ajustes](<../../../apps/databi-client/src/app/(dashboard)/centro-de-ajustes/page.tsx>).
 16. [x] Conservar el esquema de la tabla activa durante la limpieza de [caché](../../../apps/databi-client/src/store/tableViewerSlice.ts) y comprobar el vencimiento y el límite de capacidad con [pruebas](../../../apps/databi-client/tests/dataTable.test.cjs).
 17. [x] Separar la fecha de sincronización de la descarga de páginas, aislar la carga por consulta y refrescar solo filas en [useTableViewer](../../../apps/databi-client/src/hooks/useTableViewer.ts); retirar la invalidación duplicada de Excel en [Listados generales](<../../../apps/databi-client/src/app/(dashboard)/inicio/page.tsx>) y comprobarlo conforme a [validación](validacion.md).
+18. [ ] Mostrar `amountInBaseCurrency` como columna de solo lectura con etiqueta de `baseCurrency` y distinguir `null` de `0` en las 6 tablas de ventas de Etapa 1, en coordinación con [Consolidación monetaria](../2026-11-28-Consolidacion-monetaria/plan.md).
 
 ## Backend (BE) — Plan: Company-required parameters
 
@@ -37,3 +38,4 @@
 3. Use the [completeness utilities](../../../apps/databi-server/utils/requiredParameterUtils.ts) in the [table data service](../../../apps/databi-server/services/tableDataService.ts) to annotate rows, count warnings, and filter before pagination. Preserve the existing virtual-parameter resolution and edit workflows.
 4. [ ] Group the existing management section inside Advanced Settings while retaining its independent `company_required_parameters:manage` authorization, per-table state, and save path; do not gate it on `company_settings:update`. Keep user-facing text in the Client locale and Server text catalog (`getServerTexts()`).
 5. In a rollback, disable the controls and warnings without deleting rule sets or changing imported rows.
+6. [ ] Coordinate with [Consolidación monetaria](../2026-11-28-Consolidacion-monetaria/plan.md) to expose read-only `amountInBaseCurrency` on the 6 Stage 1 sales tables in `tableDataService`, deferring the `$lookup` until after pagination when unfiltered/unsorted and keeping it excluded from required parameters and editable `VirtualParam`s.

@@ -11,6 +11,7 @@
 #### Injerencia pendiente: configuración avanzada
 
 - [ ] Contrastar presentación de todos los tipos afectados, agrupación por cliente, filtros y moneda sin alterar los criterios existentes; ejecutar también la [matriz transversal](../2026-12-17-Configuracion-avanzada-empresa/validacion.md). No ejecutado.
+- [ ] **Cross-spec validation (Currency consolidation — Stage 1):** verify the Totals consolidated row and labels use the company's configured `baseCurrency` (not hardcoded CRC) and preserve unavailable/`unsupported` states without client FX math; see [Currency consolidation validation](../2026-11-28-Consolidacion-monetaria/validacion.md).
 
 #### Sales consolidated total regression, 2026-12-07
 
@@ -35,6 +36,7 @@
 #### Injerencia pendiente: configuración avanzada
 
 - [ ] Verificar agrupación por cliente, población y significado monetario de cada tipo, incluidos criterios vigentes que hoy exigen CRC. Resolver incompatibilidades sin eliminar criterios; ejecutar esta validación y la [matriz transversal](../2026-12-17-Configuracion-avanzada-empresa/validacion.md). No ejecutado.
+- [ ] **Cross-spec validation (Currency consolidation — Stage 1):** verify Billing and Sales convert to `baseCurrency` when `sourceHomeCurrency === baseCurrency` regardless of `consolidatedCustomer`, and return `null` (`unsupported`) on mismatch; see [Currency consolidation validation](../2026-11-28-Consolidacion-monetaria/validacion.md).
 
 #### Sales consolidated total regression, 2026-12-07
 

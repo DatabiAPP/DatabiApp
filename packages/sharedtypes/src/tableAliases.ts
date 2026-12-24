@@ -2,6 +2,11 @@ import { TypeOfOriginEnum } from "./externalDb";
 import { defaultTablesByExternalDb } from "./defaultTablesByExternalDb";
 import { CUSTOMER_CONTACT_EMAIL_PARAM } from "./emailFormat";
 import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
+  BASE_CURRENCY_AMOUNT_ALIAS_ES,
+  quickBooksDesktopBaseCurrencySalesTables,
+} from "./currencies";
+import {
   getTableAliasesForOrigin as getBaseTableAliasesForOrigin,
   getTableFieldAlias as getBaseTableFieldAlias,
 } from "@ikxvxn/databi-sharedtypes-base";
@@ -519,6 +524,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           ExchangeRate: "Tipo de Cambio",
           TotalAmountInHomeCurrency: "Monto Total en Moneda Local",
           Memo: "Nota",
+          [AMOUNT_IN_BASE_CURRENCY_FIELD]: BASE_CURRENCY_AMOUNT_ALIAS_ES,
         },
         paramAliases: {
           creditMemoBilling: "Facturación de Notas de Crédito",
@@ -554,6 +560,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           SalesTaxCodeName: "Código Impuesto Ventas",
           Other1: "Otro 1",
           Other2: "Otro 2",
+          [AMOUNT_IN_BASE_CURRENCY_FIELD]: BASE_CURRENCY_AMOUNT_ALIAS_ES,
         },
       },
       Invoice: {
@@ -617,6 +624,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           IsTaxIncluded: "Impuesto Incluido",
           CustomerSalesTaxCodeId: "Id Código Impuesto Cliente",
           CustomerSalesTaxCodeName: "Código Impuesto Cliente",
+          [AMOUNT_IN_BASE_CURRENCY_FIELD]: BASE_CURRENCY_AMOUNT_ALIAS_ES,
         },
         paramAliases: {
           invoiceBilling: "Facturación de Facturas",
@@ -650,6 +658,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           ServiceDate: "Fecha de Servicio",
           SalesTaxCodeId: "Id Código Impuesto Ventas",
           SalesTaxCodeName: "Código Impuesto Ventas",
+          [AMOUNT_IN_BASE_CURRENCY_FIELD]: BASE_CURRENCY_AMOUNT_ALIAS_ES,
         },
       },
       PriceLevel: {
@@ -833,6 +842,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           DepositToAccountId: "Id Cuenta de Depósito",
           DepositToAccountName: "Cuenta de Depósito",
           ExchangeRate: "Tipo de Cambio",
+          [AMOUNT_IN_BASE_CURRENCY_FIELD]: BASE_CURRENCY_AMOUNT_ALIAS_ES,
         },
         paramAliases: {
           salesReceiptBilling: "Facturación de Recibos de Venta",
@@ -866,6 +876,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           ServiceDate: "Fecha de Servicio",
           SalesTaxCodeId: "Id Código Impuesto Ventas",
           SalesTaxCodeName: "Código Impuesto Ventas",
+          [AMOUNT_IN_BASE_CURRENCY_FIELD]: BASE_CURRENCY_AMOUNT_ALIAS_ES,
         },
       },
       SalesOrder: {
@@ -1144,7 +1155,32 @@ const origin = TypeOfOriginEnum.quickbooks_desktop;
 const { ItemInventory: _legacyInventoryAlias, ...quickBooksAliases } =
   getBaseTableAliasesForOrigin(origin) ?? {};
 const localCustomerAliases = tableAliasesByExternalDb.es[origin].Customer;
-const localCreditMemoAliases = tableAliasesByExternalDb.es[origin].CreditMemo;
+const mergeLocalTableAliases = (tableName: string): ITableAliasEntry => {
+  const local = tableAliasesByExternalDb.es[origin][tableName];
+  const base = quickBooksAliases[tableName];
+  return {
+    ...local,
+    ...base,
+    fields: {
+      ...local?.fields,
+      ...base?.fields,
+    },
+    ...(local?.paramAliases || base?.paramAliases
+      ? {
+          paramAliases: {
+            ...local?.paramAliases,
+            ...base?.paramAliases,
+          },
+        }
+      : {}),
+  };
+};
+const mergedBaseCurrencySalesAliases = Object.fromEntries(
+  quickBooksDesktopBaseCurrencySalesTables.map((tableName) => [
+    tableName,
+    mergeLocalTableAliases(tableName),
+  ])
+);
 const quickBooksDesktopAliases: Record<string, ITableAliasEntry> = {
   ...quickBooksAliases,
   Customer: {
@@ -1157,26 +1193,7 @@ const quickBooksDesktopAliases: Record<string, ITableAliasEntry> = {
         localCustomerAliases.paramAliases![CUSTOMER_CONTACT_EMAIL_PARAM],
     },
   },
-  CreditMemo: {
-    ...localCreditMemoAliases,
-    ...quickBooksAliases.CreditMemo,
-    fields: {
-      ...localCreditMemoAliases.fields,
-      ...quickBooksAliases.CreditMemo?.fields,
-    },
-    paramAliases: {
-      ...localCreditMemoAliases.paramAliases,
-      ...quickBooksAliases.CreditMemo?.paramAliases,
-    },
-  },
-  CreditMemoLineItem: {
-    ...tableAliasesByExternalDb.es[origin].CreditMemoLineItem,
-    ...quickBooksAliases.CreditMemoLineItem,
-    fields: {
-      ...tableAliasesByExternalDb.es[origin].CreditMemoLineItem.fields,
-      ...quickBooksAliases.CreditMemoLineItem?.fields,
-    },
-  },
+  ...mergedBaseCurrencySalesAliases,
   Items: tableAliasesByExternalDb.es[origin].Items,
   ReceivePayment: tableAliasesByExternalDb.es[origin].ReceivePayment,
 };
@@ -1219,12 +1236,15 @@ export const getTableFieldAlias = (
   fieldName: string,
   lang?: string
 ): string | undefined => {
+  if (origin === TypeOfOriginEnum.quickbooks_desktop) {
+    const entry = getTableAliasEntry(origin, tableName, lang);
+    const direct = entry?.fields?.[fieldName] ?? entry?.paramAliases?.[fieldName];
+    if (direct) return direct;
+  }
   if (origin !== TypeOfOriginEnum.quickbooks_desktop || tableName !== "Items") {
     return getBaseTableFieldAlias(origin, tableName, fieldName, lang);
   }
   const entry = getTableAliasEntry(origin, tableName, lang);
-  const direct = entry?.fields?.[fieldName] ?? entry?.paramAliases?.[fieldName];
-  if (direct) return direct;
 
   const [parameterName, ...path] = fieldName.split(".");
   const parameter =

@@ -21,7 +21,13 @@ import type {
   IPaginatedResponse,
   ITableDataRequest,
 } from '@ikxvxn/databi-sharedtypes';
-import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, getTableAliasEntry } from '@ikxvxn/databi-sharedtypes';
+import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
+  MAX_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE,
+  formatBaseCurrencyAmountLabel,
+  getTableAliasEntry,
+} from '@ikxvxn/databi-sharedtypes';
 import { buildLogicalRuleSetStage } from '../utils/logicalRuleCompiler.js';
 import {
   getCalculatedLogicalRules,
@@ -40,7 +46,26 @@ import {
 import { getRequiredParameterNamesForTable } from './companyRequiredParameterService.js';
 import { buildCustomerHierarchy, readCustomerReferences } from '../utils/customerHierarchy.js';
 import { executeItemReferenceAggregate, getItemReferenceReadStages, getItemTypeReadFilter } from './itemTypeReadService.js';
+import { getOriginTableBaseCurrencyStrategy } from '../externalDbHelpers/originStrategyHandlers.js';
+import { getEffectiveCompanyAdvancedSettings } from './companyAdvancedSettingsService.js';
+import { getCompanyCurrencyForSource } from '../reports/currency.js';
 export { buildEnabledItemTypeFilter } from './itemTypeReadService.js';
+
+async function getBaseCurrencySchemaParam(
+  externalDb: { _id?: unknown; companyId?: unknown; typeOfOrigin?: unknown },
+  tableName: string
+): Promise<IParam | undefined> {
+  const strategy = getOriginTableBaseCurrencyStrategy(String(externalDb.typeOfOrigin));
+  if (!strategy?.getTableSpec(tableName)) return undefined;
+  const effective = await getEffectiveCompanyAdvancedSettings(String(externalDb.companyId));
+  const baseCurrency = effective.settings.baseCurrency ?? 'CRC';
+  return {
+    name: strategy.fieldName,
+    alias: formatBaseCurrencyAmountLabel(baseCurrency),
+    type: 'number',
+    isKey: false,
+  };
+}
 
 export interface TableDataQuery extends Omit<ITableDataRequest, 'importDate'> {
   importDate?: string;
@@ -323,6 +348,31 @@ export async function getTableData(
     databaseId: externalDbId,
     tableName,
   });
+  const baseCurrencyStrategy = getOriginTableBaseCurrencyStrategy(String(externalDb.typeOfOrigin));
+  const hasBaseCurrencySpec = Boolean(baseCurrencyStrategy?.getTableSpec(tableName));
+  const effectiveBaseCurrencySettings = hasBaseCurrencySpec
+    ? await getEffectiveCompanyAdvancedSettings(String(externalDb.companyId))
+    : undefined;
+  const baseCurrencySource =
+    hasBaseCurrencySpec && effectiveBaseCurrencySettings
+      ? getCompanyCurrencyForSource(effectiveBaseCurrencySettings.settings, externalDbId)
+      : undefined;
+  const baseCurrencyPlan =
+    baseCurrencyStrategy && effectiveBaseCurrencySettings && baseCurrencySource
+      ? baseCurrencyStrategy.buildPipelineStages({
+          externalDb,
+          tableName,
+          calculatedRules: calculatedFields,
+          companyCurrency: {
+            ...baseCurrencySource,
+            configured: effectiveBaseCurrencySettings.configured,
+          },
+          lang,
+        })
+      : undefined;
+  const baseCurrencyParam: IParam[] = baseCurrencyPlan
+    ? [{ name: AMOUNT_IN_BASE_CURRENCY_FIELD, type: 'number', isKey: false }]
+    : [];
   const customerReferences = isQuickBooks && table.name === 'Customer'
     ? await readCustomerReferences(DynModel)
     : undefined;
@@ -337,6 +387,7 @@ export async function getTableData(
   );
   const searchableParams = [
     ...visibleTableParams,
+    ...baseCurrencyParam,
     ...mergeVirtualParamSchema(virtualParams, defaultLogicalRules, undefined),
   ];
 
@@ -382,8 +433,24 @@ export async function getTableData(
   const requiresCalculatedFieldsBeforePagination = Boolean(
     search || sortBy || incompleteOnly || missingRequiredParameter || (filters && Object.keys(filters).length)
   );
+  const searchTrimmed = search?.trim() ?? '';
+  const isNumericBaseCurrencySearch = Boolean(
+    searchTrimmed !== '' &&
+      Number.isFinite(Number(searchTrimmed)) &&
+      (!searchColumns?.length || searchColumns.includes(AMOUNT_IN_BASE_CURRENCY_FIELD))
+  );
+  const requiresBaseCurrencyBeforePagination = Boolean(
+    baseCurrencyPlan &&
+      (baseCurrencyPlan.enforcesSingleCurrencyFilter ||
+        sortBy === AMOUNT_IN_BASE_CURRENCY_FIELD ||
+        Boolean(filters && Object.prototype.hasOwnProperty.call(filters, AMOUNT_IN_BASE_CURRENCY_FIELD)) ||
+        isNumericBaseCurrencySearch)
+  );
   if (calculatedFieldsStage && requiresCalculatedFieldsBeforePagination) {
     dataPipeline.push(calculatedFieldsStage);
+  }
+  if (baseCurrencyPlan && requiresBaseCurrencyBeforePagination) {
+    dataPipeline.push(...baseCurrencyPlan.stages);
   }
   dataPipeline.push({ $match: resultMatch });
   dataPipeline.push(...itemStages);
@@ -429,6 +496,10 @@ export async function getTableData(
   if (calculatedFieldsStage && !requiresCalculatedFieldsBeforePagination) {
     dataPipeline.push(calculatedFieldsStage);
   }
+  // Sin $lookup dentro de $facet cuando hay itemStages; en ese caso se hidrata solo la página resultante.
+  if (baseCurrencyPlan && !requiresBaseCurrencyBeforePagination && !itemStages.length) {
+    dataPipeline.push(...baseCurrencyPlan.stages);
+  }
 
   const countPipeline: PipelineStage.FacetPipelineStage[] = [];
   if (Object.keys(itemFilter).length) countPipeline.push({ $match: itemFilter });
@@ -436,13 +507,21 @@ export async function getTableData(
   if (calculatedFieldsStage && requiresCalculatedFieldsBeforePagination) {
     countPipeline.push(calculatedFieldsStage);
   }
+  if (baseCurrencyPlan && requiresBaseCurrencyBeforePagination) {
+    countPipeline.push(...baseCurrencyPlan.stages);
+  }
   countPipeline.push({ $match: resultMatch }, ...itemStages, { $count: 'total' });
 
   const incompleteCondition = isQuickBooks
     ? buildAnyMissingRequiredParameterCondition(requiredParameterNames)
     : undefined;
   const incompleteCountPipeline: PipelineStage.FacetPipelineStage[] = incompleteCondition
-    ? [{ $match: { $and: [itemFilter, incompleteCondition] } }, ...itemStages, { $count: 'total' }]
+    ? [
+        { $match: { $and: [itemFilter, incompleteCondition] } },
+        ...(baseCurrencyPlan?.enforcesSingleCurrencyFilter ? baseCurrencyPlan.stages : []),
+        ...itemStages,
+        { $count: 'total' },
+      ]
     : [];
 
   // El cálculo ocurre en MongoDB antes de filtrar, ordenar y paginar.
@@ -456,6 +535,8 @@ export async function getTableData(
       (['ItemId', 'ItemName', '__databiReferencedItems'].some(name => calculatedFields.has(name)) ||
         JSON.stringify(calculatedFieldsStage).includes('$__databiReferencedItems'));
     const shareLookup = incompleteCountPipeline.length > 0 && !calculatedReference &&
+      !(requiresBaseCurrencyBeforePagination && baseCurrencyPlan?.requiresJoin) &&
+      !baseCurrencyPlan?.enforcesSingleCurrencyFilter &&
       !JSON.stringify(resultMatch).includes('__databiReferencedItems');
     // El conteo global de incompletos obliga a consultar referencias de toda la colección.
     const shared = shareLookup ? [itemStages[0]] :
@@ -477,6 +558,23 @@ export async function getTableData(
     data = result?.data ?? [];
     countRows = result?.count ?? [];
     incompleteCountRows = result?.incomplete ?? [];
+    if (baseCurrencyPlan && !requiresBaseCurrencyBeforePagination && data.length > 0 && tenantConn.db) {
+      // Hydrate only the current page using the same MongoDB Decimal128 stages without re-reading the source collection.
+      const hydrated = await tenantConn.db
+        .aggregate<{ _id: unknown; [AMOUNT_IN_BASE_CURRENCY_FIELD]?: number | null }>([
+          { $documents: data },
+          ...baseCurrencyPlan.stages,
+          { $project: { _id: 1, [AMOUNT_IN_BASE_CURRENCY_FIELD]: 1 } },
+        ])
+        .toArray();
+      const hydratedById = new Map(
+        hydrated.map(row => [String(row._id), row[AMOUNT_IN_BASE_CURRENCY_FIELD] ?? null])
+      );
+      data = data.map(row => ({
+        ...row,
+        [AMOUNT_IN_BASE_CURRENCY_FIELD]: hydratedById.get(String(row._id)) ?? null,
+      }));
+    }
   } else {
     [data, countRows, incompleteCountRows] = await Promise.all([
       executeItemReferenceAggregate<Record<string, unknown>>(DynModel, dataPipeline, lang),
@@ -628,10 +726,15 @@ export async function getTableSchema(
     ),
     aliasEntry?.paramAliases
   );
+  const baseCurrencyParam = await getBaseCurrencySchemaParam(externalDb, tableName);
 
   return {
     ...table,
-    params: [...allParams, ...virtualParamsAsIParam],
+    params: [
+      ...allParams,
+      ...(baseCurrencyParam ? [baseCurrencyParam] : []),
+      ...virtualParamsAsIParam,
+    ],
   };
 }
 
@@ -695,6 +798,14 @@ export async function getTableFullSchema(
     ),
     aliasEntry?.paramAliases
   );
+  const baseCurrencyParam = await getBaseCurrencySchemaParam(externalDb, tableName);
 
-  return { visible: [...visible, ...virtualParamsAsIParam], hidden };
+  return {
+    visible: [
+      ...visible,
+      ...(baseCurrencyParam ? [baseCurrencyParam] : []),
+      ...virtualParamsAsIParam,
+    ],
+    hidden,
+  };
 }

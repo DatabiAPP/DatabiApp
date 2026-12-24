@@ -1,6 +1,56 @@
-import type { IExternalDb, ITable, IQueryResult, TypeOfOrigin, ITableImportDefinition } from '@ikxvxn/databi-sharedtypes';
+import type mongoose from 'mongoose';
+import type {
+  CompanyAdvancedSettings,
+  CurrencyCode,
+  IExternalDb,
+  ITable,
+  IQueryResult,
+  LogicalRuleExpression,
+  TypeOfOrigin,
+  ITableImportDefinition,
+} from '@ikxvxn/databi-sharedtypes';
 import type { ReportProvider } from '../reports/reportTypes.js';
 import quickBooksDesktopHandler from './quickBooksDesktopHandler.js';
+
+export interface TableBaseCurrencyJoinSpec {
+  summaryTable: string;
+  localField: string;
+  foreignField: string;
+}
+
+export interface TableBaseCurrencySpec {
+  tableName: string;
+  join?: TableBaseCurrencyJoinSpec;
+  amountSource:
+    | { kind: 'calculated'; ruleName: string; fallbackExpression: string }
+    | { kind: 'field'; fieldName: string };
+  useNativeTotalInHomeCurrency: boolean;
+}
+
+export interface TableBaseCurrencyPipelineResult {
+  stages: mongoose.PipelineStage.FacetPipelineStage[];
+  requiresJoin: boolean;
+  enforcesSingleCurrencyFilter: boolean;
+}
+
+export interface TableBaseCurrencyStrategy {
+  readonly fieldName: string;
+  getTableSpec(tableName: string): TableBaseCurrencySpec | undefined;
+  buildPipelineStages(options: {
+    externalDb: Pick<IExternalDb, '_id' | 'tables' | 'typeOfOrigin'>;
+    tableName: string;
+    calculatedRules: ReadonlyMap<string, LogicalRuleExpression>;
+    companyCurrency: {
+      settings: Pick<
+        CompanyAdvancedSettings,
+        'multiCurrency' | 'currencies' | 'baseCurrency' | 'currencyLinks'
+      >;
+      sourceHomeCurrency: CurrencyCode;
+      configured: boolean;
+    };
+    lang?: string;
+  }): TableBaseCurrencyPipelineResult | undefined;
+}
 
 // Todos los handlers deben exponer esta interfaz. La implementación puede
 // devolver una sola página (QueryResult) cuando se le pasa pageToken, o bien
@@ -14,6 +64,7 @@ export interface OriginHandler {
   ): Promise<IQueryResult>;
   pingDbByUrl(url: string, token?: string): Promise<boolean>;
   reports?: ReportProvider;
+  tableCurrency?: TableBaseCurrencyStrategy;
   imports?: readonly TableImport[];
 }
 
@@ -49,4 +100,10 @@ export function getOriginReportProvider(typeOfOrigin: string) {
 
 export function getReportProviderFromHandler(handler: Pick<OriginHandler, 'reports'> | undefined) {
   return handler?.reports;
+}
+
+export function getOriginTableBaseCurrencyStrategy(
+  typeOfOrigin: string
+): TableBaseCurrencyStrategy | undefined {
+  return originHandlers[typeOfOrigin as TypeOfOrigin]?.tableCurrency;
 }

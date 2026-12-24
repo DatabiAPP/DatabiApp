@@ -19,7 +19,15 @@ export type {
   CompanyAdvancedSettingsResponse,
   CompanyAdvancedSettingsUpdateInput,
 } from "./companyContracts";
-export { currencyDefinitions, getCurrencySymbol, normalizeCurrencyCode } from "./currencies";
+export {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
+  BASE_CURRENCY_AMOUNT_ALIAS_ES,
+  currencyDefinitions,
+  formatBaseCurrencyAmountLabel,
+  getCurrencySymbol,
+  normalizeCurrencyCode,
+  quickBooksDesktopBaseCurrencySalesTables,
+} from "./currencies";
 export type { CurrencyCode } from "./currencies";
 export * from "./authorization";
 export * from "./authorizationTexts";

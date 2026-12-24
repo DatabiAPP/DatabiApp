@@ -14,7 +14,12 @@ import {
 } from '@/store/tableViewerSlice';
 import type { IImportDateFilter, TableColumn, UseTableViewerResult } from '@/types/tableViewer';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
-import { DEFAULT_PAGE_SIZE, getTableValueAlias, TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
+import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
+  DEFAULT_PAGE_SIZE,
+  getTableValueAlias,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 import { getFieldAliasForSource, getValueAliasesForSource } from '@/i18n/sourceAliases';
 import {
@@ -227,7 +232,10 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       const aliases = valueAliases?.[param.name];
       return {
         key: param.name,
-        label: getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
+        label:
+          param.name === AMOUNT_IN_BASE_CURRENCY_FIELD && param.alias
+            ? param.alias
+            : getFieldAliasForSource(sourceKey, tableName, param.name, param.alias || param.name),
         logicalExpression: hasLogicalOperation(logicalExpressions.get(param.name))
           ? localizeLogicalExpression(logicalExpressions.get(param.name)!, sourceKey, tableName)
           : undefined,

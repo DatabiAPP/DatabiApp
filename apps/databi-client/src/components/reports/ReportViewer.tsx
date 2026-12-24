@@ -5,6 +5,8 @@ import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import type { ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
 import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
+  formatBaseCurrencyAmountLabel,
   isNumericParameterType,
   getReportActiveGroups,
   type ReportSortState,
@@ -153,12 +155,14 @@ import {
   sanitizeReportTemplateFilters,
 } from '@/components/reports/reportCatalogUtils';
 import {
+  attachReportHomeCurrencyColumnValues,
   buildComparisonColumns,
   buildMultiComparisonResponse,
   buildPivotReport,
   buildReportColumns,
   buildReportGroupingOptions,
   getDefaultHiddenReportColumnKeys,
+  getReportHomeCurrencyColumnConfig,
   type ReportPivotDimension,
   type ReportPivotState,
 } from '@/components/reports/reportColumnUtils';
@@ -185,6 +189,7 @@ import type { getLocaleTexts } from '@/i18n';
 
 const ITEMS_PER_PAGE = 50;
 const EMPTY_REPORT_TOTALS: ReportTotalKind[] = [];
+const DEFAULT_VISIBLE_TOTALS: ReportTotalKind[] = ['CRC', 'USD', 'consolidated'];
 const SALES_CUSTOMER_MODES = ['customerCurrency', 'consolidated'] as const;
 const DEFAULT_SALES_CUSTOMER_MODE = SALES_CUSTOMER_MODES[0];
 type SalesCustomerMode = (typeof SALES_CUSTOMER_MODES)[number];
@@ -364,7 +369,7 @@ function ReportViewerContent({
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
   const [customerTreeModalOpen, setCustomerTreeModalOpen] = useState(false);
-  const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>([]);
+  const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>(DEFAULT_VISIBLE_TOTALS);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
   const [salesCustomerMode, setSalesCustomerMode] = useState<SalesCustomerMode>(
@@ -699,8 +704,18 @@ function ReportViewerContent({
     () => createReportAmountFormatter(columnPreference.numberFormat, columnPreference.amountScale),
     [columnPreference.numberFormat, columnPreference.amountScale]
   );
-  const normalFilterParameters = useMemo(
-    () => [
+  const homeCurrencyColumn = useMemo(
+    () =>
+      getReportHomeCurrencyColumnConfig(
+        selectedReport?.key,
+        allRows,
+        summary,
+        isSalesReport ? salesCustomerMode : undefined
+      ),
+    [selectedReport?.key, allRows, summary, isSalesReport, salesCustomerMode]
+  );
+  const normalFilterParameters = useMemo(() => {
+    const parameters = [
       ...groupingOptions,
       ...(selectedReport?.columns ?? [])
         .filter((column) => !groupingOptions.some((parameter) => parameter.key === column.key))
@@ -710,9 +725,28 @@ function ReportViewerContent({
           type: column.type ?? 'string',
           tableName: 'report',
         })),
-    ],
-    [groupingOptions, selectedReport]
-  );
+    ];
+    if (
+      homeCurrencyColumn &&
+      !parameters.some((parameter) => parameter.key === AMOUNT_IN_BASE_CURRENCY_FIELD)
+    ) {
+      const baseCurrencyParameter = {
+        key: AMOUNT_IN_BASE_CURRENCY_FIELD,
+        name: formatBaseCurrencyAmountLabel(homeCurrencyColumn.currency),
+        type: 'number',
+        tableName: 'report',
+      };
+      const metricIndex = parameters.findIndex(
+        (parameter) => parameter.key === homeCurrencyColumn.metricKey
+      );
+      if (metricIndex >= 0) {
+        parameters.splice(metricIndex + 1, 0, baseCurrencyParameter);
+      } else {
+        parameters.push(baseCurrencyParameter);
+      }
+    }
+    return parameters;
+  }, [groupingOptions, homeCurrencyColumn, selectedReport]);
   const normalFilters = useMemo(
     () =>
       filterStates.filter((filter) =>
@@ -763,20 +797,25 @@ function ReportViewerContent({
       selectedReport,
     ]
   );
+  const enrichedRows = useMemo(
+    () => attachReportHomeCurrencyColumnValues(allRows, homeCurrencyColumn?.metricKey),
+    [allRows, homeCurrencyColumn?.metricKey]
+  );
   const baseReportColumns = useMemo(
     () =>
       buildReportColumns(
         selectedReport,
         groupBy,
         currencyFormatter,
-        allRows.some((row) => Object.prototype.hasOwnProperty.call(row, 'currency'))
+        allRows.some((row) => Object.prototype.hasOwnProperty.call(row, 'currency')),
+        homeCurrencyColumn
       ),
-    [allRows, currencyFormatter, groupBy, selectedReport]
+    [allRows, currencyFormatter, groupBy, homeCurrencyColumn, selectedReport]
   );
   const filteredSourceRows = useMemo(
     () =>
       rankReportRows(
-        applyLocalFilters(allRows, {
+        applyLocalFilters(enrichedRows, {
           filters: normalFilters,
           search: debouncedSearch,
           columns: normalFilterParameters.map((parameter) => ({
@@ -787,7 +826,7 @@ function ReportViewerContent({
         }),
         activeRanking
       ),
-    [allRows, activeRanking, debouncedSearch, normalFilters, normalFilterParameters]
+    [enrichedRows, activeRanking, debouncedSearch, normalFilters, normalFilterParameters]
   );
   const pivotResult = useMemo(() => {
     if (!activePivotBy || !selectedReport) return null;
@@ -1159,19 +1198,35 @@ function ReportViewerContent({
       : calculateLocalSummary(
           summary,
           filteredSourceRows.filter((row) => row.rowType !== 'subtotal'),
-          selectedReport?.columns ?? []
+          [
+            ...(selectedReport?.columns ?? []),
+            ...(homeCurrencyColumn
+              ? [
+                  {
+                    key: AMOUNT_IN_BASE_CURRENCY_FIELD,
+                    label: formatBaseCurrencyAmountLabel(homeCurrencyColumn.currency),
+                    type: 'number',
+                  },
+                ]
+              : []),
+          ]
         );
     return selectedReport?.key === 'customer-list' && result
       ? { ...result, homeCurrency: undefined }
       : result;
-  }, [filteredSourceRows, pivotResult, selectedReport, summary, reportColumns, labels.groupTotal, supportsTotals]);
+  }, [filteredSourceRows, homeCurrencyColumn, pivotResult, selectedReport, summary, reportColumns, labels.groupTotal, supportsTotals]);
   const { visibleReportColumns, visibleComparisonColumns } = useMemo(() => {
     const hiddenKeys = new Set(hiddenColumnKeys);
     const scale = columnPreference.amountScale;
     const withScaleIndicator = (columns: typeof reportColumns) => columns
       .filter((column) => !hiddenKeys.has(column.key))
       .map((column) => {
-        if (scale === 'units' || column.exportFormat !== 'currency') return column;
+        if (
+          scale === 'units' ||
+          (column.exportFormat !== 'currency' && column.key !== AMOUNT_IN_BASE_CURRENCY_FIELD)
+        ) {
+          return column;
+        }
         return {
           ...column,
           headerAdornment: `[${labels.amountScaleSymbols[scale]}]`,

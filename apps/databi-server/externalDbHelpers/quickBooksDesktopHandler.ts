@@ -1,9 +1,15 @@
 import axios from 'axios';
-import { quickBooksDesktopNonSelectableFields } from '@ikxvxn/databi-sharedtypes';
+import {
+  defaultTablesByExternalDb,
+  quickBooksDesktopBaseCurrencySalesTables,
+  quickBooksDesktopNonSelectableFields,
+  TypeOfOriginEnum,
+} from '@ikxvxn/databi-sharedtypes';
 import type { IExternalDb, ITable, IParam, IQueryResult } from '@ikxvxn/databi-sharedtypes';
 import { generateSQL, isQueryResult } from '../utils/dbUtils.js';
 import { decrypt } from '../utils/encryptationUtils.js';
 import { quickBooksDesktopReportProvider } from '../reports/origins/quickbooksDesktop/reportProvider.js';
+import { quickBooksDesktopTableCurrencyStrategy } from '../reports/origins/quickbooksDesktop/homeCurrency.js';
 import { itemImports } from './quickBooksDesktopItemImports.js';
 import { getServerTexts } from '../i18n/index.js';
 
@@ -58,6 +64,45 @@ const QB_PAGE_SIZE = readPositiveIntegerEnv('QB_PAGE_SIZE', 5000);
 // as a SQL keyword in CreditMemoLineItem. SELECT * works for both; the dynamic
 // model keeps only the configured fields.
 const TABLES_REQUIRING_WILDCARD_QUERY = new Set(['CreditMemoLineItem', 'ItemOtherCharge']);
+const SALES_SUMMARY_CURRENCY_TABLES = new Set<string>(
+  quickBooksDesktopBaseCurrencySalesTables.filter(name => !name.endsWith('LineItem'))
+);
+const REQUIRED_SELECTABLE_CURRENCY_FIELDS = [
+  'CurrencyId',
+  'CurrencyName',
+  'ExchangeRate',
+  'TotalAmountInHomeCurrency',
+] as const;
+
+export function reconcileQuickBooksCurrencyParams(table: ITable): {
+  params: IParam[];
+  added: IParam[];
+} {
+  const existingParams = Array.isArray(table.params) ? table.params : [];
+  if (!SALES_SUMMARY_CURRENCY_TABLES.has(table.name)) {
+    return { params: existingParams, added: [] };
+  }
+
+  const defaultSchema = defaultTablesByExternalDb[TypeOfOriginEnum.quickbooks_desktop].find(
+    candidate => candidate.table === table.name
+  );
+  if (!defaultSchema) return { params: existingParams, added: [] };
+
+  const nonSelectable = new Set(quickBooksDesktopNonSelectableFields[table.name] || []);
+  const existingNames = new Set(existingParams.map(param => param.name));
+  const added: IParam[] = [];
+
+  for (const fieldName of REQUIRED_SELECTABLE_CURRENCY_FIELDS) {
+    if (nonSelectable.has(fieldName) || existingNames.has(fieldName)) continue;
+    const def = defaultSchema.fields.find(field => field.name === fieldName);
+    if (!def) continue;
+    added.push({ name: def.name, type: def.type, isKey: false });
+  }
+
+  return added.length > 0
+    ? { params: [...existingParams, ...added], added }
+    : { params: existingParams, added: [] };
+}
 
 async function executeQuery(
   db: IExternalDb,
@@ -132,11 +177,12 @@ async function syncTable(
   const table = arg2 as ITable;
 
   const nonSelectableFields = new Set(quickBooksDesktopNonSelectableFields[table.name] || []);
-  const paramsToFetch = (table.params || [])
+  const { params: reconciledParams } = reconcileQuickBooksCurrencyParams(table);
+  const paramsToFetch = reconciledParams
     .map((p: IParam) => p.name)
     .filter((name) => !nonSelectableFields.has(name));
 
-  const removedFields = (table.params || [])
+  const removedFields = reconciledParams
     .map((p: IParam) => p.name)
     .filter((name) => nonSelectableFields.has(name));
   if (removedFields.length > 0) {
@@ -177,4 +223,10 @@ async function pingDbByUrl(url: string, token?: string): Promise<boolean> {
   }
 }
 
-export default { syncTable, pingDbByUrl, reports: quickBooksDesktopReportProvider, imports: itemImports };
+export default {
+  syncTable,
+  pingDbByUrl,
+  reports: quickBooksDesktopReportProvider,
+  tableCurrency: quickBooksDesktopTableCurrencyStrategy,
+  imports: itemImports,
+};

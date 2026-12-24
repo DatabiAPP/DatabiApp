@@ -96,5 +96,9 @@ export type HomeCurrencyAmountValuator = (
     baseCurrency: 'CRC' | 'USD' | 'EUR';
     sourceHomeCurrency?: 'CRC' | 'USD' | 'EUR';
     currencyWasLinked?: unknown;
+  },
+  options?: {
+    rateExpression?: unknown;
+    allowNativeTotal?: boolean;
   }
 ) => HomeCurrencyAmountValuation;

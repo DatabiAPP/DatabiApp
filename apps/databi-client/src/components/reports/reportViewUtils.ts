@@ -83,10 +83,16 @@ function compareValues(
     return direction === 'desc' ? -result : result;
   }
 
-  const leftNumber = Number(leftValue);
-  const rightNumber = Number(rightValue);
+  const leftEmpty = leftValue == null || leftValue === '';
+  const rightEmpty = rightValue == null || rightValue === '';
+  const leftNumber = leftEmpty ? NaN : Number(leftValue);
+  const rightNumber = rightEmpty ? NaN : Number(rightValue);
+  const leftFinite = Number.isFinite(leftNumber);
+  const rightFinite = Number.isFinite(rightNumber);
+  if (leftFinite && rightEmpty) return -1;
+  if (leftEmpty && rightFinite) return 1;
   const result =
-    Number.isFinite(leftNumber) && Number.isFinite(rightNumber)
+    leftFinite && rightFinite
       ? leftNumber - rightNumber
       : normalizeValue(leftValue).localeCompare(normalizeValue(rightValue), 'es');
 
@@ -326,11 +332,16 @@ function applyLocalGrouping(
             : group.rows;
           const totals = columns.reduce<Record<string, unknown>>((result, column) => {
             if (column.type !== 'number') return result;
+            let hasNumericValue = false;
             const total = rowsForCurrency.reduce((sum, row) => {
-              const value = Number(row[column.key]);
-              return Number.isFinite(value) ? sum + value : sum;
+              const rawValue = row[column.key];
+              if (rawValue == null || rawValue === '') return sum;
+              const value = Number(rawValue);
+              if (!Number.isFinite(value)) return sum;
+              hasNumericValue = true;
+              return sum + value;
             }, 0);
-            if (total !== 0) result[column.key] = total;
+            if (hasNumericValue && total !== 0) result[column.key] = total;
             return result;
           }, {});
           if (currencyColumn) totals[currencyColumn.key] = getCurrencyLabel(currency);
@@ -405,14 +416,18 @@ export function calculateLocalSummary(
       sourceRows.forEach((row) => {
         const currency = String(getRowValue(row, 'currency') ?? '');
         const currencyValues = (valuesByCurrency[currency] ??= {});
-        const value = Number(getRowValue(row, column.key));
+        const rawValue = getRowValue(row, column.key);
+        if (rawValue == null || rawValue === '') return;
+        const value = Number(rawValue);
         if (Number.isFinite(value)) {
           currencyValues[column.key] = (currencyValues[column.key] ?? 0) + value;
         }
       });
     } else {
       values[column.key] = sourceRows.reduce((total, row) => {
-        const value = Number(getRowValue(row, column.key));
+        const rawValue = getRowValue(row, column.key);
+        if (rawValue == null || rawValue === '') return total;
+        const value = Number(rawValue);
         return Number.isFinite(value) ? total + value : total;
       }, 0);
     }
@@ -496,8 +511,13 @@ export function buildSummaryRows(
         );
       } else if (column.key === 'currency') {
         row[column.key] = getCurrencyLabel(homeCurrency.currency);
-      } else if (column.exportFormat !== 'percent' && Object.hasOwn(homeCurrency.values, column.key)) {
-        row[column.key] = homeCurrency.values[column.key] ?? labels.unavailableAmount;
+      } else if (column.exportFormat !== 'percent') {
+        const homeMetricKey = column.homeCurrencyMetricKey ?? column.key;
+        if (Object.hasOwn(homeCurrency.values, homeMetricKey)) {
+          row[column.key] = homeCurrency.values[homeMetricKey] ?? labels.unavailableAmount;
+        } else {
+          row[column.key] = '-';
+        }
       } else {
         row[column.key] = '-';
       }

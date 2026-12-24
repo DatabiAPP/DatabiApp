@@ -28,6 +28,7 @@ import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { selectSession, setSelectedCompany, setSession } from '@/store/authSlice';
+import { invalidateCache } from '@/store/tableViewerSlice';
 import { getEntityId, saveCurrentCompanyId } from '@/lib/utils';
 
 function CompanyManagementLoading() {
@@ -373,6 +374,11 @@ export default function GestionDeEmpresasPage() {
                       key={`advanced-${companyId}`}
                       companyId={companyId}
                       canUpdate={canUpdate}
+                      onSaved={(result) => {
+                        for (const source of result.sources) {
+                          dispatch(invalidateCache({ dbId: source.id }));
+                        }
+                      }}
                     />
                   ) : null}
                   {canManageRequiredParameters ? (

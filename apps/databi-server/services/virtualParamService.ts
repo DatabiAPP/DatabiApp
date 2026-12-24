@@ -14,6 +14,7 @@ import type {
   RenameVirtualParameterCategoryResult,
 } from '@ikxvxn/databi-sharedtypes';
 import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
   COSTA_RICA_COUNTRY_CODE,
   CUSTOMER_COUNTRY_PARAM,
   CUSTOMER_CONTACT_EMAIL_PARAM,
@@ -578,7 +579,11 @@ export const createVirtualParam = async (
   auditContext?: VirtualParamAuditContext
 ): Promise<VirtualParam> => {
   const t = getServerTexts(lang);
-  assertOrThrow(payload.name !== IMPORTED_AT_FIELD, 400, t.VIRTUALPARAM_RESERVED_IMPORT_DATE);
+  assertOrThrow(
+    payload.name !== IMPORTED_AT_FIELD && payload.name !== AMOUNT_IN_BASE_CURRENCY_FIELD,
+    400,
+    t.VIRTUALPARAM_RESERVED_IMPORT_DATE
+  );
 
   validateLogicalRule(
     payload.populationMethod as VirtualParam['populationMethod'],
@@ -660,7 +665,9 @@ export const getVirtualParamById = async (id: string, lang?: string) => {
   const t = getServerTexts(lang);
   const virtualParam = await VirtualParamModel.findById(id).exec();
   assertOrThrow(
-    virtualParam && virtualParam.name !== IMPORTED_AT_FIELD,
+    virtualParam &&
+      virtualParam.name !== IMPORTED_AT_FIELD &&
+      virtualParam.name !== AMOUNT_IN_BASE_CURRENCY_FIELD,
     404,
     t.VIRTUALPARAM_NOT_FOUND
   );
@@ -687,7 +694,9 @@ export const getVirtualParamsByTable = async (
     String(
       (resolvedTypeOfOrigin as { typeOfOrigin?: unknown } | null | undefined)?.typeOfOrigin ?? ''
     );
-  const virtualParams = storedVirtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
+  const virtualParams = storedVirtualParams.filter(
+    param => param.name !== IMPORTED_AT_FIELD && param.name !== AMOUNT_IN_BASE_CURRENCY_FIELD
+  );
   if (tableName.trim().toLowerCase() === CUSTOMER_TABLE_NAME_NORMALIZED) {
     const t = getServerTexts(lang);
     for (const [name, failureMessage] of [
@@ -752,7 +761,9 @@ async function ensureCustomerTextParam(
  */
 export const getVirtualParamsByDb = async (externalDbId: string) => {
   const virtualParams = await VirtualParamModel.find({ externalDbId }).exec();
-  return virtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
+  return virtualParams.filter(
+    param => param.name !== IMPORTED_AT_FIELD && param.name !== AMOUNT_IN_BASE_CURRENCY_FIELD
+  );
 };
 
 /**
@@ -760,7 +771,9 @@ export const getVirtualParamsByDb = async (externalDbId: string) => {
  */
 export const getVirtualParamsByDbs = async (externalDbIds: string[]) => {
   const virtualParams = await VirtualParamModel.find({ externalDbId: { $in: externalDbIds } }).exec();
-  return virtualParams.filter(param => param.name !== IMPORTED_AT_FIELD);
+  return virtualParams.filter(
+    param => param.name !== IMPORTED_AT_FIELD && param.name !== AMOUNT_IN_BASE_CURRENCY_FIELD
+  );
 };
 
 /**
@@ -1243,7 +1256,8 @@ export const startExcelUpload = async (
   const virtualParam = await VirtualParamModel.findById(virtualParamId).exec();
   assertOrThrow(virtualParam, 404, t.VIRTUALPARAM_NOT_FOUND);
   assertOrThrow(
-    virtualParam!.name !== IMPORTED_AT_FIELD,
+    virtualParam!.name !== IMPORTED_AT_FIELD &&
+      virtualParam!.name !== AMOUNT_IN_BASE_CURRENCY_FIELD,
     400,
     t.VIRTUALPARAM_RESERVED_IMPORT_DATE
   );

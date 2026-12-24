@@ -64,6 +64,7 @@
 #### Injerencia pendiente: configuración avanzada
 
 - [ ] Contrastar todos los reportes afectados, moneda base, exclusiones, cálculos QB frente a propios y joins por tipo de artículo; conservar criterios existentes mientras se resuelven sus conflictos. Ejecutar además la [validación cruzada](../2026-12-17-Configuracion-avanzada-empresa/validacion.md); no ejecutado.
+- [ ] **Injerencia Etapa 1 (Consolidación monetaria):** validar que reportes y `tableDataService` comparten la misma regla de valoración (`sourceHomeCurrency === baseCurrency`, `consolidatedCustomer` activo e inactivo, `SalesReceipt` y `unsupported` en discrepancia); ver [validación de Consolidación monetaria](../2026-11-28-Consolidacion-monetaria/validacion.md).
 
 #### Redistribución documental
 

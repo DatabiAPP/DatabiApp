@@ -7,7 +7,11 @@ import {
   buildQuickBooksHomeCurrencyFields,
   buildQuickBooksHomeCurrencyValuation,
 } from '../reports/origins/quickbooksDesktop/homeCurrency.js';
-import { buildHomeCurrencyProjection, buildHomeCurrencyRowProjection } from '../reports/homeCurrency.js';
+import {
+  buildHomeCurrencyProjection,
+  buildHomeCurrencyRowProjection,
+  canonicalizeReportDecimal,
+} from '../reports/homeCurrency.js';
 
 test('source currency declarations match ObjectId casing consistently with validation', () => {
   const settings = {
@@ -66,7 +70,7 @@ test('currency links reinterpret amounts before applying company currency restri
   assert.deepEqual(result, [{ amount: 100, allowed: true }]);
 });
 
-test('a configured USD base preserves USD and never labels unverified conversions as USD', async context => {
+test('verifiable conversions work for CRC, USD and EUR bases while mismatches remain unsupported', async context => {
   const mongo = await MongoMemoryServer.create();
   context.after(() => mongo.stop());
   const connection = await mongoose.createConnection(mongo.getUri()).asPromise();
@@ -74,32 +78,47 @@ test('a configured USD base preserves USD and never labels unverified conversion
   const collection = connection.collection('valuation');
   await collection.insertMany([
     { code: 'USD', amount: 10, ExchangeRate: 500 },
-    { code: 'CRC', amount: 5000, ExchangeRate: 500 },
+    { code: 'CRC', amount: 5000, ExchangeRate: 0.002 },
+    { code: 'USD_EUR', codeValue: 'USD', amount: 100, ExchangeRate: 0.92 },
   ]);
-  const valuation = buildQuickBooksHomeCurrencyValuation(
+  const usdValuation = buildQuickBooksHomeCurrencyValuation(
     'Invoice',
     '$amount',
     '$code',
     undefined,
     { baseCurrency: 'USD', sourceHomeCurrency: 'USD' }
   );
-  const rows = await collection.aggregate([
-    { $project: { _id: 0, code: 1, value: valuation.value, failure: valuation.failureReason } },
+  const usdRows = await collection.aggregate([
+    { $match: { code: { $in: ['USD', 'CRC'] } } },
+    { $project: { _id: 0, code: 1, value: usdValuation.value, failure: usdValuation.failureReason } },
     { $sort: { code: -1 } },
   ]).toArray();
-  assert.equal(String(rows[0].value), '10');
-  assert.equal(rows[1].value, null);
-  assert.equal(rows[1].failure, 2);
+  assert.equal(canonicalizeReportDecimal(String(usdRows[0].value)), '10');
+  assert.equal(canonicalizeReportDecimal(String(usdRows[1].value)), '10');
 
-  for (const context of [
-    { baseCurrency: 'CRC' as const, sourceHomeCurrency: 'USD' as const },
-    { baseCurrency: 'CRC' as const, sourceHomeCurrency: 'CRC' as const, currencyWasLinked: true },
-  ]) {
+  const eurValuation = buildQuickBooksHomeCurrencyValuation(
+    'Invoice',
+    '$amount',
+    '$codeValue',
+    undefined,
+    { baseCurrency: 'EUR', sourceHomeCurrency: 'EUR' }
+  );
+  const [eurRow] = await collection.aggregate([
+    { $match: { code: 'USD_EUR' } },
+    { $project: { _id: 0, value: eurValuation.value } },
+  ]).toArray();
+  assert.equal(canonicalizeReportDecimal(String(eurRow.value)), '92');
+
+  for (const [matchCode, valuationContext] of [
+    ['CRC', { baseCurrency: 'USD' as const, sourceHomeCurrency: 'CRC' as const }],
+    ['USD', { baseCurrency: 'CRC' as const, sourceHomeCurrency: 'USD' as const }],
+    ['USD', { baseCurrency: 'CRC' as const, sourceHomeCurrency: 'CRC' as const, currencyWasLinked: true }],
+  ] as const) {
     const unsafe = buildQuickBooksHomeCurrencyValuation(
-      'Invoice', '$amount', '$code', undefined, context
+      'Invoice', '$amount', '$code', undefined, valuationContext
     );
     const [row] = await collection.aggregate([
-      { $match: { code: 'USD' } },
+      { $match: { code: matchCode } },
       { $project: { _id: 0, value: unsafe.value, failure: unsafe.failureReason } },
     ]).toArray();
     assert.equal(row.value, null);

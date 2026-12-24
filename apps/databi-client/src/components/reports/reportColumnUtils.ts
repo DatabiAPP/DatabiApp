@@ -18,10 +18,13 @@ import type {
 import { getCurrencySymbol } from '@/components/reports/reportCurrencyUtils';
 import type { TableColumn } from '@/types/tableViewer';
 import {
+  AMOUNT_IN_BASE_CURRENCY_FIELD,
+  formatBaseCurrencyAmountLabel,
   isNumericParameterType,
   reportColumnKeys,
   sumReportHomeCurrencyRows,
 } from '@ikxvxn/databi-sharedtypes';
+import { formatReportAmount, type ReportAmountFormatter } from './reportNumberFormat';
 import { getLocaleTexts } from '@/i18n';
 import { getTableInfo } from '@/config/visibleSchema';
 
@@ -332,12 +335,68 @@ function formatAgingInvoiceNumbers(value: unknown): string {
   return numbers.length ? numbers.join(', ') : '—';
 }
 
+export interface ReportHomeCurrencyColumnConfig {
+  currency: string;
+  metricKey: string;
+}
+
+export const HOME_CURRENCY_PRIMARY_METRIC_BY_REPORT: Readonly<Record<string, string>> = {
+  invoices: 'total',
+  sales: 'netSales',
+  'total-billing': 'total',
+  'accounts-receivable-aging': 'totalBalance',
+};
+
+/** Resuelve la moneda base y métrica principal calculadas por el servidor para reportes multimoneda. */
+export function getReportHomeCurrencyColumnConfig(
+  reportKey: string | undefined,
+  rows: readonly Record<string, unknown>[],
+  summary?: ReportSummary | null,
+  salesCustomerMode?: string
+): ReportHomeCurrencyColumnConfig | undefined {
+  if (!reportKey || (reportKey === 'sales' && salesCustomerMode === 'consolidated')) {
+    return undefined;
+  }
+  const metricKey = HOME_CURRENCY_PRIMARY_METRIC_BY_REPORT[reportKey];
+  if (!metricKey) return undefined;
+
+  const summaryCurrency = summary?.homeCurrency?.currency;
+  const rowCurrency = rows.find(row => {
+    const hc = row._homeCurrency as ReportHomeCurrencyValues | undefined;
+    return typeof hc?.currency === 'string' && hc.currency.trim().length > 0;
+  })?._homeCurrency as ReportHomeCurrencyValues | undefined;
+  const currency =
+    (typeof summaryCurrency === 'string' && summaryCurrency.trim()) ||
+    rowCurrency?.currency?.trim();
+  if (!currency) return undefined;
+
+  return { currency, metricKey };
+}
+
+/** Proyecta en cada fila el importe en moneda base ya calculado por el servidor (sin convertir en cliente). */
+export function attachReportHomeCurrencyColumnValues(
+  rows: Record<string, unknown>[],
+  metricKey: string | undefined
+): Record<string, unknown>[] {
+  if (!metricKey) return rows;
+  return rows.map(row => {
+    const hc = row._homeCurrency as ReportHomeCurrencyValues | undefined;
+    const rawValue = !hc || hc.reasons?.[metricKey] ? null : hc.values?.[metricKey];
+    const numeric = rawValue == null ? NaN : Number(rawValue);
+    return {
+      ...row,
+      [AMOUNT_IN_BASE_CURRENCY_FIELD]: Number.isFinite(numeric) ? numeric : null,
+    };
+  });
+}
+
 /** Mantiene medidas y dependencias visibles aunque compartan clave con un parametro de agrupacion. */
 export function buildReportColumns(
   selectedReport: ClientReportDefinition | undefined,
   groupBy: ReportSortState[],
   currencyFormatter: ReportAmountFormatter,
-  currencyAware = false
+  currencyAware = false,
+  homeCurrencyColumn?: ReportHomeCurrencyColumnConfig
 ): TableColumn[] {
   const groupingOptions = selectedReport?.parameters ?? [];
   const parameterColumnKeys = new Set(groupingOptions.map((option) => option.key));
@@ -349,7 +408,7 @@ export function buildReportColumns(
     selectedReport?.key === 'customer-list' || selectedReport?.key === 'item-list';
   const currencyColumn = selectedReport?.columns?.find((column) => column.key === 'currency');
 
-  return [
+  const columns: TableColumn[] = [
     ...(currencyAware
       ? [
           {
@@ -400,6 +459,38 @@ export function buildReportColumns(
         };
       }),
   ];
+
+  if (homeCurrencyColumn) {
+    const baseCurrencyCol: TableColumn = {
+      key: AMOUNT_IN_BASE_CURRENCY_FIELD,
+      label: formatBaseCurrencyAmountLabel(homeCurrencyColumn.currency),
+      description: getLocaleTexts().pages.clientReports.consolidatedHomeCurrencyCalculation,
+      type: 'number',
+      exportFormat: 'number' as const,
+      homeCurrencyMetricKey: homeCurrencyColumn.metricKey,
+      render: (value: unknown) => {
+        if (value == null) return getLocaleTexts().pages.clientReports.unavailableAmount;
+        const numericValue = Number(value);
+        if (!Number.isFinite(numericValue)) {
+          return getLocaleTexts().pages.clientReports.unavailableAmount;
+        }
+        return formatReportAmount(
+          numericValue,
+          currencyFormatter,
+          getCurrencySymbol(homeCurrencyColumn.currency),
+          true
+        );
+      },
+    };
+    const metricIndex = columns.findIndex((column) => column.key === homeCurrencyColumn.metricKey);
+    if (metricIndex >= 0) {
+      columns.splice(metricIndex + 1, 0, baseCurrencyCol);
+    } else {
+      columns.push(baseCurrencyCol);
+    }
+  }
+
+  return columns;
 }
 
 /** Genera las medidas actuales y de anos seleccionados con etiquetas recibidas del locale. */
@@ -549,4 +640,3 @@ export function buildMultiComparisonResponse(
 
   return { periods: first.periods, data: [...rows.values()] };
 }
-import { formatReportAmount, type ReportAmountFormatter } from './reportNumberFormat';

@@ -33,9 +33,11 @@ type State = { companyId: string; data?: CompanyAdvancedSettingsResponse; error?
 export default function CompanyAdvancedSettingsTab({
   companyId,
   canUpdate,
+  onSaved,
 }: {
   companyId: string;
   canUpdate: boolean;
+  onSaved?: (result: CompanyAdvancedSettingsResponse) => void;
 }) {
   const text = getLocaleTexts().pages.companyManagement.advancedSettings;
   const [state, setState] = useState<State | null>(null);
@@ -130,6 +132,7 @@ export default function CompanyAdvancedSettingsTab({
       setState({ companyId, data: result });
       setSettings(result.settings);
       setConfirmed(false);
+      onSaved?.(result);
       toast.success(text.saved);
     } catch (requestError: unknown) {
       if (!signal.aborted) {

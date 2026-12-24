@@ -12,6 +12,7 @@ import {
 } from '@ikxvxn/databi-sharedtypes';
 import { getOriginHandler } from './originStrategyHandlers.js';
 import type { OriginHandler } from './originStrategyHandlers.js';
+import { reconcileQuickBooksCurrencyParams } from './quickBooksDesktopHandler.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
@@ -317,6 +318,21 @@ export async function syncSingleDB(db: IExternalDb, context: SyncExecutionContex
         table.name,
         String(db._id)
       );
+
+      if (String(db.typeOfOrigin) === 'quickbooks_desktop') {
+        const { params: reconciledParams, added } = reconcileQuickBooksCurrencyParams(table);
+        if (added.length > 0) {
+          table.params = reconciledParams;
+          await ExternalDb.updateOne(
+            { _id: dbId, 'tables.name': table.name },
+            { $push: { 'tables.$.params': { $each: added } } }
+          );
+          DynamicModelRegistry.getInstance().removeModel(tenantConn, collectionName);
+          console.log(
+            `[QuickBooks Desktop] Campos de moneda agregados a ${table.name}: ${added.map(p => p.name).join(', ')}`
+          );
+        }
+      }
 
       // getDynamicModel recibe la conexión del tenant — los datos se escriben
       // en tenant_<companyId>, nunca en la BD central. (Strategy no se toca)

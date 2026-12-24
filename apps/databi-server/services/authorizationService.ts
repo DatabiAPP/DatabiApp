@@ -372,6 +372,22 @@ export async function createCompanyRole(
     validateCompanyRolePermissions(permissions, grants, lang);
     await AuthorizationRole.create([{ companyId, ...role }], { session });
   });
+  await recordCommittedCompanyLog({
+    companyId,
+    category: 'roles',
+    actionCode: 'company_role.created',
+    result: 'success',
+    actor: { type: 'user', id: actorId },
+    entity: { type: 'company_role', id: role.key, label: name },
+    changes: [
+      { id: 'name', field: 'name', after: name },
+      ...permissions.map((permission, index) => ({
+        id: `added:${index}`,
+        field: 'grant',
+        after: `${role.key}:${permissionKey(permission)}`,
+      })),
+    ],
+  });
   return role;
 }
 
@@ -384,8 +400,14 @@ export async function updateCompanyRole(
   lang?: string
 ) {
   const t = getServerTexts(lang);
+  let previousRole: { name: string; permissions?: PermissionPair[] } | null = null;
   await writeCustomCompanyRole(actorId, companyId, lang, async (session, grants) => {
     validateCompanyRolePermissions(permissions, grants, lang);
+    previousRole = await AuthorizationRole.findOne({ key, companyId, active: true })
+      .session(session)
+      .lean<{ name: string; permissions?: PermissionPair[] } | null>()
+      .exec();
+    assertOrThrow(previousRole, 404, t.AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND);
     const updated = await AuthorizationRole.updateOne(
       { key, companyId, active: true },
       { $set: { name, permissions } },
@@ -393,6 +415,31 @@ export async function updateCompanyRole(
     ).exec();
     assertOrThrow(updated.matchedCount, 404, t.AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND);
   });
+  if (previousRole) {
+    const previous = previousRole as { name: string; permissions?: PermissionPair[] };
+    const beforeSet = new Set((previous.permissions ?? []).map(p => `${key}:${permissionKey(p)}`));
+    const afterSet = new Set(permissions.map(p => `${key}:${permissionKey(p)}`));
+    const changes = [
+      ...(previous.name !== name ? [{ id: 'name', field: 'name', before: previous.name, after: name }] : []),
+      ...[...beforeSet].filter(value => !afterSet.has(value)).map((value, index) => ({
+        id: `removed:${index}`, field: 'grant', before: value,
+      })),
+      ...[...afterSet].filter(value => !beforeSet.has(value)).map((value, index) => ({
+        id: `added:${index}`, field: 'grant', after: value,
+      })),
+    ];
+    if (changes.length > 0) {
+      await recordCommittedCompanyLog({
+        companyId,
+        category: 'roles',
+        actionCode: 'company_role.updated',
+        result: 'success',
+        actor: { type: 'user', id: actorId },
+        entity: { type: 'company_role', id: key, label: name },
+        changes,
+      });
+    }
+  }
 }
 
 export async function deleteCompanyRole(
@@ -402,12 +449,36 @@ export async function deleteCompanyRole(
   lang?: string
 ) {
   const t = getServerTexts(lang);
+  let deletedRole: { name: string; permissions?: PermissionPair[] } | null = null;
   await writeCustomCompanyRole(actorId, companyId, lang, async session => {
-    const deleted = await AuthorizationRole.deleteOne({ key, companyId, active: true }).session(session).exec();
-    assertOrThrow(deleted.deletedCount, 404, t.AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND);
+    const deleted = await AuthorizationRole.findOneAndDelete({ key, companyId, active: true })
+      .session(session)
+      .lean<{ name: string; permissions?: PermissionPair[] } | null>()
+      .exec();
+    assertOrThrow(deleted, 404, t.AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND);
     const assignment = await AuthorizationAssignment.exists({ companyId, roleKey: key }).session(session).exec();
     assertOrThrow(!assignment, 409, t.AUTHORIZATION_CUSTOM_ROLE_IN_USE);
+    deletedRole = deleted;
   });
+  if (deletedRole) {
+    const deleted = deletedRole as { name: string; permissions?: PermissionPair[] };
+    await recordCommittedCompanyLog({
+      companyId,
+      category: 'roles',
+      actionCode: 'company_role.deleted',
+      result: 'success',
+      actor: { type: 'user', id: actorId },
+      entity: { type: 'company_role', id: key, label: deleted.name },
+      changes: [
+        { id: 'name', field: 'name', before: deleted.name },
+        ...(deleted.permissions ?? []).map((permission, index) => ({
+          id: `removed:${index}`,
+          field: 'grant',
+          before: `${key}:${permissionKey(permission)}`,
+        })),
+      ],
+    });
+  }
 }
 
 export async function getEffectivePermissions(

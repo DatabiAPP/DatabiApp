@@ -28,3 +28,7 @@
 | Customer Sublevels | [Plan](../2026-12-22-customer-sublevels/plan.md) | [Requirements](../2026-12-22-customer-sublevels/requerimientos.md) | [Validation](../2026-12-22-customer-sublevels/validacion.md) |
 | Report file management and parameter label cleanup | [Plan](../2026-12-22-Report-file-and-parameter-cleanup/plan.md) | [Requirements](../2026-12-22-Report-file-and-parameter-cleanup/requerimientos.md) | [Validation](../2026-12-22-Report-file-and-parameter-cleanup/validacion.md) |
 | Data Viewer parameter population | [Plan](../2026-12-22-data-viewer-parameter-population/plan.md) | [Requirements](../2026-12-22-data-viewer-parameter-population/requerimientos.md) | [Validation](../2026-12-22-data-viewer-parameter-population/validacion.md) |
+
+## Reglas transversales obligatorias
+
+- **Cobertura del logger de actividad:** toda nueva sección o feature que realice mutaciones de negocio o lecturas sensibles debe cumplir la lista de verificación de [Registros de actividad — Regla obligatoria para nuevas secciones y features](../2026-11-28-Loggers/requerimientos.md#regla-obligatoria-para-nuevas-secciones-y-features) (SharedTypes, Servidor, Cliente y pruebas de contrato/redacción).

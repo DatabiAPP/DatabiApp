@@ -32,7 +32,7 @@ This feature translates server-published type capabilities into visible controls
 - Sales does not expose table-parameter filters or grouping dimensions for now; it keeps its fixed customer/currency rows and existing period and currency controls.
 - The displayed report name is **Ventas por cliente**.
 - Before running Sales, the user chooses **Cliente consolidado** or **Cliente (Moneda)**. The choice is saved with templates.
-- **Más acciones → Totales → Consolidado (CRC)** is independent from the Sales customer criterion. It displays the calculated CRC summary from the Server's `_homeCurrency` metadata even in Cliente (Moneda), without changing detail amounts or grouping; missing conversions retain the existing approximate/unavailable presentation.
+- **Más acciones → Totales → Consolidado (moneda base, CRC por defecto)** is independent from the Sales customer criterion. It displays the calculated `baseCurrency` summary from the Server's `_homeCurrency` metadata even in Cliente (Moneda), without changing detail amounts or grouping; missing or unsupported conversions retain the existing approximate/unavailable presentation.
 - The composite **Monto Venta** column shows the existing header info icon. Its tooltip shows a compact localized subtotal expression for invoices and sales receipts minus credit memos, without exposing raw field paths.
 - Top N lets the user choose best or worst, then either a row count or a Pareto percentage. The percentage must be greater than 0 and at most 100.
 - Payment rate is displayed with a percent sign. An empty rate is shown as empty, not as `0 %`.
@@ -95,7 +95,7 @@ Customer section only. Columns: Customer, Billed amount, Paid amount, and Paymen
 
 - The report is published only when the selected source has Invoice and one configured payment table: ReceivePayment, Payment, or CustomerPayment. SalesReceipt and CreditMemo contribute when they are configured in the source; an absent optional table is not fabricated.
 - Rows use the **Consolidated customer** criterion. Customers without a consolidated value are reported as themselves. Every document that resolves to the same consolidated value contributes to one row.
-- All amounts are in CRC using the [home-currency consolidation](../2026-11-28-Consolidacion-monetaria/requerimientos.md). A missing conversion is reported, not treated as zero.
+- All amounts are in the company's configured `baseCurrency` (defaulting to CRC) using [base-currency consolidation](../2026-11-28-Consolidacion-monetaria/requerimientos.md). In multi-currency databases, conversion applies whether `consolidatedCustomer` is enabled or not (`consolidatedCustomer` controls customer grouping, not whether foreign-currency conversion runs). Conversion is authorized only when `sourceHomeCurrency === baseCurrency` and `!currencyWasLinked`; a missing or unsupported conversion is reported, not treated as zero.
 - **Billed amount** equals total invoices plus total electronic tickets (sales receipts) minus total credit memos dated in the period.
 - **Paid amount** is the total of customer payments dated in the period. Payments are not matched to invoices issued in the same period.
 - Customers with payments but no billing in the period remain in the result with billed amount zero and an empty rate. Customers with billing but no payments have paid amount zero.
@@ -110,9 +110,9 @@ Customer section only. Columns: Currency, Customer, and Sales amount.
 - Calculate each document's pre-tax amount from its final total, then add invoices and sales receipts and subtract credit memos. Discounts already reflected in the final amount count once; do not deduct them again.
 - QuickBooks documents transaction totals as including allowances and taxes, and its discount guidance confirms that discounts reduce the amount due ([transaction totals](https://static.developer.intuit.com/sdkdocs/qbv3doc/ippdotnetdevkitv3/html/e8c2a0c6-db71-bae2-037b-7c22765cf169.htm), [discount items](https://quickbooks.intuit.com/learn-support/en-us/help-article/accounting-bookkeeping/using-discount-item-invoice/L3qcpBFDR_US_en_US)). The report recovers a missing amount component when the available transaction fields allow it; the connector mapping still needs validation with representative imported documents.
 - The user selects the customer criterion before running the report:
-  - **Consolidated customer:** one row per consolidated customer, converted to CRC.
+  - **Consolidated customer:** one row per consolidated customer, converted to the company's configured `baseCurrency` (defaulting to CRC).
   - **Customer (Currency):** one row per customer and original currency, without conversion.
-- Both customer criteria retain document-based CRC valuation in `_homeCurrency`. In Customer (Currency), this metadata feeds the independent **Totals → Consolidated (CRC)** row without changing native row amounts or customer grouping. Recoverable partial amounts retain their missing-conversion reasons; no average exchange rate is invented.
+- Both customer criteria retain document-based `baseCurrency` valuation in `_homeCurrency` regardless of whether `consolidatedCustomer` is enabled. In Customer (Currency), this metadata feeds the independent **Totals → Consolidated (`baseCurrency`)** row without changing native row amounts or customer grouping. Recoverable partial amounts retain their missing-conversion or `unsupported` reasons; no average or implicit exchange rate is invented.
 - For now, the report has no additional parameter-based filters or grouping. The period and existing currency/search controls remain available; customer and currency remain the report's fixed row dimensions.
 - Visible columns are limited to the standard report columns; parameters are not added as columns.
 - The Monto Venta tooltip uses the compact technical label **Subtotal** for each document type. This describes the net pre-tax amount; it does not imply that execution relies on the imported `Subtotal` field.
@@ -146,3 +146,4 @@ Transaction reports include all concepts and parameters for Customers or Items. 
 
 - Which reports are Transaction reports, and what controls do they allow?
 - Which reports belong to Purchases?
+- When `consolidatedCustomer` is disabled, should **Ventas por cliente** (`Sales`) also offer a base-currency-converted individual-customer mode alongside **Customer (Currency)**?

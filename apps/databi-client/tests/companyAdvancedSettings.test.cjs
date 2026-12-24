@@ -295,3 +295,19 @@ test('link origin can be an unselected currency and invalid destinations are dis
   await waitFor(() => assert.ok(saved));
   assert.deepEqual(saved.currencyLinks, [{ from: 'USD', to: 'CRC' }]);
 });
+
+test('invokes onSaved with the server response after saving advanced settings', async t => {
+  const initial = { ...settings, consolidatedCustomer: true };
+  const serverResult = { settings: initial, revision: 4, sources: [{ id: 's1', name: 'Sucursal' }] };
+  t.mock.method(service, 'getCompanyAdvancedSettings', async () => ({ settings: initial, revision: 3, sources: serverResult.sources }));
+  t.mock.method(service, 'saveCompanyAdvancedSettings', async () => serverResult);
+  let received;
+  const view = render(React.createElement(Component, {
+    companyId: 'a',
+    canUpdate: true,
+    onSaved: result => { received = result; },
+  }));
+  await view.findByRole('combobox', { name: text.baseCurrency });
+  fireEvent.click(view.getByRole('button', { name: text.save }));
+  await waitFor(() => assert.deepEqual(received, serverResult));
+});

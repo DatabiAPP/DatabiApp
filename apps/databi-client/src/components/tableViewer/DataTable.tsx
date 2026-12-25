@@ -46,6 +46,7 @@ const MAX_NUMERIC_COLUMN_WIDTH = 200;
 const EMPTY_ROWS: Record<string, unknown>[] = [];
 const EMPTY_COLUMN_KEYS: string[] = [];
 const EMPTY_SORT_STATES: TableSortState[] = [];
+const EMPTY_SELECTED_ROW_KEYS = new Set<string>();
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const DEFAULT_SORT_LABELS = {
   ascending: getLocaleTexts().common.ariaLabels.sortAscending,
@@ -608,7 +609,7 @@ function DataTable({
   onSortChange,
   onSortColumnChange,
   rowKeyField,
-  selectedRowKeys = new Set<string>(),
+  selectedRowKeys = EMPTY_SELECTED_ROW_KEYS,
   onRowSelectionChange,
   onSelectAllRows,
   editableParameter,

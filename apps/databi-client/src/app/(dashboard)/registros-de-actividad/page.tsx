@@ -22,8 +22,18 @@ import DataViewer from '@/components/tableViewer/DataViewer';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
 import { ActionButton } from '@/components/ui/action-button';
 import { Card } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
@@ -153,10 +163,18 @@ export default function LogsPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel>{locale.common.viewerMenu}</DropdownMenuLabel>
-                <DropdownMenuItem onSelect={() => setColumnVisibilityOpen(true)}>
-                  <Columns3 className="size-4 stroke-[1.5]" />{locale.common.columnVisibility.title}
-                </DropdownMenuItem>
-                <ColumnSizingMenu labels={locale.common} showLabel={false} showActionColumnControl />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="gap-2">
+                    <Columns3 className="size-4 stroke-[1.5]" />
+                    {locale.pages.clientReports.viewerColumnsRows}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuItem onSelect={() => setColumnVisibilityOpen(true)}>
+                      <Columns3 className="size-4 stroke-[1.5]" />{locale.common.columnVisibility.title}
+                    </DropdownMenuItem>
+                    <ColumnSizingMenu labels={locale.common} showLabel={false} showActionColumnControl />
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -168,8 +186,8 @@ export default function LogsPage() {
               <fieldset className="min-w-0 space-y-3">
                 <legend className="sr-only">{text.selectFilters}</legend>
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                  <div className="min-w-0 space-y-1">
-                    <label htmlFor="activity-search" className="text-sm font-medium">{text.searchLabel}</label>
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label htmlFor="activity-search">{text.searchLabel}</Label>
                     <SearchInput
                       id="activity-search" name="search" type="search" maxLength={200} placeholder={text.searchPlaceholder}
                       ariaLabel={text.searchLabel} clearAriaLabel={locale.common.ariaLabels.clearSearch} value={search}
@@ -184,22 +202,34 @@ export default function LogsPage() {
                   </Tooltip>
                 </div>
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-                  <div className="min-w-0 space-y-1">
-                    <label htmlFor="activity-from-date" className="text-sm font-medium">{text.fromDate}</label>
-                    <Input
-                      id="activity-from-date" name="from" type="date" value={filters.fromDate} max={filters.toDate || undefined}
-                      aria-invalid={invalidDateRange} onChange={event => updateFilters({ fromDate: event.target.value })} disabled={filtersDisabled}
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label htmlFor="activity-from-date">{text.fromDate}</Label>
+                    <DatePicker
+                      id="activity-from-date"
+                      value={filters.fromDate}
+                      max={filters.toDate || undefined}
+                      ariaInvalid={invalidDateRange}
+                      disabled={filtersDisabled}
+                      clearable
+                      clearAriaLabel={locale.common.ariaLabels.clearSearch}
+                      onChange={fromDate => updateFilters({ fromDate })}
                     />
                   </div>
-                  <div className="min-w-0 space-y-1">
-                    <label htmlFor="activity-to-date" className="text-sm font-medium">{text.toDate}</label>
-                    <Input
-                      id="activity-to-date" name="to" type="date" value={filters.toDate} min={filters.fromDate || undefined}
-                      aria-invalid={invalidDateRange} onChange={event => updateFilters({ toDate: event.target.value })} disabled={filtersDisabled}
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label htmlFor="activity-to-date">{text.toDate}</Label>
+                    <DatePicker
+                      id="activity-to-date"
+                      value={filters.toDate}
+                      min={filters.fromDate || undefined}
+                      ariaInvalid={invalidDateRange}
+                      disabled={filtersDisabled}
+                      clearable
+                      clearAriaLabel={locale.common.ariaLabels.clearSearch}
+                      onChange={toDate => updateFilters({ toDate })}
                     />
                   </div>
-                  <div className="min-w-0 space-y-1 sm:col-span-2 2xl:col-span-1">
-                    <label htmlFor="activity-category" className="text-sm font-medium">{text.category}</label>
+                  <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 2xl:col-span-1">
+                    <Label htmlFor="activity-category">{text.category}</Label>
                     <Select name="category" value={category} disabled={filtersDisabled} onValueChange={value => updateFilters({ category: value as LogCategory | 'all' })}>
                       <SelectTrigger id="activity-category" className="w-full" aria-label={text.category}><SelectValue placeholder={text.allCategories} /></SelectTrigger>
                       <SelectContent>

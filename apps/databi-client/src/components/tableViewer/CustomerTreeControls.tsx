@@ -3,7 +3,14 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, ListTree } from 'lucide-react';
 import { getLocaleTexts } from '@/i18n';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import ModalFooter from '@/components/appModals/ModalFooter';
 import type { TableColumn } from '@/types/tableViewer';
@@ -20,6 +27,50 @@ export function CustomerTreeAction({ onSelect, blocked, loading }: {
       <ListTree className="size-4 stroke-[1.5]" />
       {labels.view}
     </DropdownMenuItem>
+  );
+}
+
+export function CustomerTreeSubmenu({
+  depth,
+  maxDepth,
+  blocked,
+  loading,
+  onSelect,
+}: {
+  depth: number | null;
+  maxDepth: number;
+  blocked?: boolean;
+  loading?: boolean;
+  onSelect: (depth: number | null) => void;
+}) {
+  const labels = getLocaleTexts().common.customerTree;
+  const value = depth === null ? 'table' : String(Math.min(depth, maxDepth));
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger
+        className="gap-2 text-[13px]"
+        disabled={blocked || loading}
+        title={blocked ? labels.blocked : undefined}
+      >
+        <ListTree className="size-4 stroke-[1.5]" />
+        {labels.view}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="w-52 text-[13px]">
+        <DropdownMenuRadioGroup
+          value={value}
+          onValueChange={(nextValue) => onSelect(nextValue === 'table' ? null : Number(nextValue))}
+        >
+          <DropdownMenuRadioItem indicatorPosition="right" value="table">
+            {labels.table}
+          </DropdownMenuRadioItem>
+          {Array.from({ length: maxDepth + 1 }, (_, level) => (
+            <DropdownMenuRadioItem indicatorPosition="right" key={level} value={String(level)}>
+              {labels.level(level)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 
@@ -40,7 +91,7 @@ export function CustomerTreeModal({ open, onOpenChange, depth, onApply, maxDepth
   const selectedDepth = draft === null ? null : Math.min(draft, maxDepth);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="general-modal-container max-w-md">
+      <DialogContent className="general-modal-container flex min-h-[40vh] max-h-[90vh] w-[95vw] flex-col sm:w-full sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ListTree className="size-5" aria-hidden="true" />

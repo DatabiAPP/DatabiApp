@@ -7,7 +7,9 @@ import { ActionButton } from '@/components/ui/action-button';
 interface Props {
   primaryText: string;
   secondaryText?: string;
-  onPrimary: () => void;
+  onPrimary?: () => void;
+  primaryType?: 'button' | 'submit';
+  primaryForm?: string;
   onSecondary?: () => void;
   secondaryDisabled?: boolean;
   primaryIcon?: React.ReactNode;
@@ -15,6 +17,8 @@ interface Props {
   primaryLoading?: boolean;
   primaryColor?: 'primary' | 'danger';
   secondaryColor?: 'primary' | 'danger';
+  /** Contenido informativo opcional alineado a la izquierda del pie (ej: contador de selección). */
+  leadingContent?: React.ReactNode;
   /** Botón adicional opcional, renderizado antes de Cancelar/Guardar (ej: "Actualizar tablas") */
   extraButton?: {
     text: string;
@@ -28,6 +32,8 @@ const ModalFooter = ({
   primaryText,
   secondaryText,
   onPrimary,
+  primaryType = 'button',
+  primaryForm,
   onSecondary,
   secondaryDisabled = false,
   primaryIcon,
@@ -35,10 +41,16 @@ const ModalFooter = ({
   primaryLoading = false,
   primaryColor = 'primary',
   secondaryColor = 'danger',
+  leadingContent,
   extraButton,
 }: Props) => {
   return (
-    <DialogFooter className="gap-2 pt-4">
+    <DialogFooter className="flex-row shrink-0 flex-wrap items-center justify-end gap-2 pt-4">
+      {leadingContent && (
+        <div className="mr-auto flex min-w-0 items-center">
+          {leadingContent}
+        </div>
+      )}
       {extraButton && (
         <ActionButton
           variant="outline"
@@ -64,12 +76,15 @@ const ModalFooter = ({
         </ActionButton>
       )}
       <ActionButton
+        type={primaryType}
+        form={primaryForm}
         variant="primary"
         color={primaryColor}
         icon={primaryIcon}
         onClick={onPrimary}
         disabled={primaryDisabled}
         loading={primaryLoading}
+        aria-busy={primaryLoading}
       >
         {primaryText}
       </ActionButton>

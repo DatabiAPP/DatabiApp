@@ -323,16 +323,19 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleClose()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden w-[95vw] sm:w-full general-modal-container">
-        <div className="w-full overflow-x-hidden">
-          <DialogHeader>
-            <DialogTitle id="param-modal-title" className="sr-only">
-              {modal.title}
-            </DialogTitle>
-            <SeccionTitleGroup title={modal.title} description={modal.description} Icon={Sliders} />
-          </DialogHeader>
+      <DialogContent
+        aria-describedby={undefined}
+        className="general-modal-container flex min-h-[60vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl"
+      >
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="sr-only">
+            {modal.title}
+          </DialogTitle>
+          <SeccionTitleGroup title={modal.title} description={modal.description} Icon={Sliders} />
+        </DialogHeader>
 
-          <div className="flex flex-col gap-4 mt-2">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1 py-1">
+          <div className="mt-2 flex flex-col gap-4">
             {/* Step 1: Fuente de datos y tabla */}
             <StepDataAndTable
               isActive={true}
@@ -396,7 +399,8 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
               </div>
             )}
           </div>
-
+        </div>
+        <div className="shrink-0">
           <ModalFooter
             secondaryText={common.cancel}
             primaryText={isCreated ? modal.ui.uploadExcelButton : modal.buttons.create}

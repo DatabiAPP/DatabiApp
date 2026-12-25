@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 type SeccionTitleGroupProps = {
   title: string;
   description?: ReactNode;
+  descriptionAction?: ReactNode;
   Icon?: LucideIcon;
   iconTooltip?: string;
   ordinal?: number;
@@ -24,6 +25,7 @@ type TitleGroupProps = SeccionTitleGroupProps & {
 function TitleGroup({
   title,
   description,
+  descriptionAction,
   Icon,
   iconTooltip,
   ordinal,
@@ -39,9 +41,9 @@ function TitleGroup({
 
   return (
     <div
-      className={`mt-2 ${balancedSpacing ? 'mb-0 gap-4' : 'mb-2 gap-2'} flex flex-col text-left`}
+      className={`${balancedSpacing ? 'mt-0 mb-0 gap-1.5' : 'mt-2 mb-2 gap-2'} flex flex-col text-left`}
     >
-      <div className={`flex shrink-0 items-start justify-between gap-4 ${balancedSpacing ? 'h-auto' : 'h-9'}`}>
+      <div className={`flex shrink-0 justify-between gap-4 ${balancedSpacing ? 'h-auto items-center' : 'h-9 items-start'}`}>
         <div className="flex min-w-0 items-center gap-2">
           {Icon && (iconTooltip ? (
             <Tooltip>
@@ -58,7 +60,16 @@ function TitleGroup({
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </div>
-      {description && <p className={descriptionClassName}>{description}</p>}
+      {(description || descriptionAction) && (
+        descriptionAction ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            {description ? <div className={descriptionClassName}>{description}</div> : <span />}
+            <div className="shrink-0">{descriptionAction}</div>
+          </div>
+        ) : (
+          <p className={descriptionClassName}>{description}</p>
+        )
+      )}
     </div>
   );
 }

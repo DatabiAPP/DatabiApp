@@ -23,6 +23,7 @@ Implement the user's requested scope from the canonical feature specification in
    Read the root `AGENTS.md` too if one exists.
 5. Open only the source sections needed to make the change, verify behavior and impacted callers, and select the right tests. Reuse context already read; do not reread unchanged files unless a concrete question requires it. If the graph is missing, unusable, or does not reflect the current code, use targeted source searches for the gaps. Verify relevant graph findings against the current source before editing; a missing edge is not proof that there are no other callers. Do not install or rebuild the graph while implementing a spec; use the [start-workday skill](../start-workday/SKILL.md) for a local refresh.
 6. If updating specification files or their validation evidence, also follow the [spec-generator skill](../spec-generator/SKILL.md).
+7. For ANY change touching `apps/databi-client` UI or shared UI/audit contracts — whether a full-page redesign, a modal, an **incremental new section/tab/control inside an existing or legacy page**, loading/skeleton polish, or `i18n/es.ts` — read and enforce the [databi-app-guide skill](../databi-app-guide/SKILL.md) first (4-level Reuse -> Extend -> `shadcn` -> Promote protocol, never copy legacy debt from host pages, and use closed `as const` SharedTypes contracts + `satisfies` for Logger localization).
 
 ## Scope and implementation
 
@@ -38,6 +39,7 @@ Implement the user's requested scope from the canonical feature specification in
 ### Automated checks
 
 - Inspect the relevant `package.json` scripts and contribution guide. Run the smallest existing test, lint, typecheck, and build commands that cover the change; expand to broader suites only when targeted checks warrant it.
+- For client UI or `i18n/es.ts` changes, run `npm --prefix apps/databi-client run audit:ui` (zero errors required on touched files) before finishing.
 - For SharedTypes changes, test the contract and affected FE/BE consumers. Do not publish a package as part of local verification.
 - Update the feature's `validacion.md` with commands and results actually observed. Mark plan items complete only when their acceptance evidence exists. Keep unrun checks and environmental limitations explicitly pending.
 - Preserve the existing language of the canonical feature set. Do not mix languages or translate a legacy set without approval; follow the spec-generator's language rule and ask when it conflicts with the feature's current language.
@@ -49,7 +51,7 @@ For any change that affects FE behavior, layout, navigation, responsive behavior
 1. Use a local development/test environment with isolated test data; never use production credentials or modify production data. Check `playwright-cli --help` for the installed CLI commands. Do not install additional packages unless the user approves or the repository instructions require them.
 2. If the UI should remain visually unchanged, capture a baseline before editing. Afterward, use the same local route, state, data, and viewport to compare the relevant screen. Do not claim "no visual change" without a baseline comparison.
 3. Exercise the affected user flow with `playwright-cli`: open the local app, take a snapshot, interact with the returned element references, inspect the resulting state, and check relevant console errors. Capture a screenshot for meaningful visual changes.
-4. Check the affected viewport sizes and states, including loading, empty, error, disabled, and responsive states where relevant. Reuse local fixtures or test accounts; do not guess selectors or rely on production data.
+4. Check the affected viewport sizes (`1280x800` desktop and `390x844` mobile) and states, including loading (`SkeletonTransition`), empty, error, disabled, and responsive states (1-row `ModalFooter`, full vertical modal fill, overflow-only tooltips, and mobile `⋮` row menus where `> 2` actions exist). Reuse local fixtures or test accounts; do not guess selectors or rely on production data.
 5. Close the browser session when finished. Keep temporary screenshots and state outside tracked source, preferably under the ignored `.playwright-cli/` directory. Do not commit generated snapshots.
 
 If the app cannot be started, test data or authentication is unavailable, or Playwright is missing, report that UI validation as blocked or not run. Do not substitute a successful build for a browser check, and do not claim a UI regression is ruled out without checking the affected flow.

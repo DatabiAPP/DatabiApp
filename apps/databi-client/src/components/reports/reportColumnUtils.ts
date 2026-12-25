@@ -490,6 +490,12 @@ export function buildReportColumns(
     }
   }
 
+  const hierarchyIndex = columns.findIndex((column) => column.key === 'customerHierarchy');
+  if (hierarchyIndex > 0) {
+    const [hierarchyColumn] = columns.splice(hierarchyIndex, 1);
+    columns.unshift(hierarchyColumn);
+  }
+
   return columns;
 }
 

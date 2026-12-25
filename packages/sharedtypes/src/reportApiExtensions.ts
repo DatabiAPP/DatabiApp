@@ -169,7 +169,7 @@ const esReportTexts: ReportTextCatalog = {
     "item-list": {
       name: "Listado de artículos",
       columns: {
-        code: "Código Articulo",
+        code: "Código Artículo",
         salesDescription: "Descripción de Venta",
         availableQuantity: "Cantidad en Inventario",
         price: "Precio de Venta",

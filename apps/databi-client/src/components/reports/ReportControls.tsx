@@ -3,41 +3,100 @@
 import { useState, type ReactNode } from 'react';
 import { NotepadText, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Skeleton, SkeletonTransition } from '@/components/ui/skeleton';
+
+interface ReportControlsToggleProps {
+  controlsId: string;
+  hidden: boolean;
+  showText: string;
+  hideText: string;
+  onToggle: () => void;
+  className?: string;
+}
+
+export function ReportControlsToggle({
+  controlsId,
+  hidden,
+  showText,
+  hideText,
+  onToggle,
+  className,
+}: ReportControlsToggleProps) {
+  return (
+    <Button
+      type="button"
+      className={className}
+      variant="ghost"
+      size="sm"
+      aria-controls={controlsId}
+      aria-expanded={!hidden}
+      onClick={onToggle}
+    >
+      {hidden
+        ? <PanelTopOpen className="size-4" aria-hidden="true" />
+        : <PanelTopClose className="size-4" aria-hidden="true" />}
+      {hidden ? showText : hideText}
+    </Button>
+  );
+}
 
 interface ReportControlsProps {
   id: string;
   title?: string;
+  titleLoading?: boolean;
+  leadingContent?: ReactNode;
   showText: string;
   hideText: string;
+  hidden?: boolean;
+  hideHeader?: boolean;
   children: ReactNode;
 }
 
-export function ReportControls({ id, title, showText, hideText, children }: ReportControlsProps) {
-  const [hidden, setHidden] = useState(false);
+export function ReportControls({
+  id,
+  title,
+  titleLoading = false,
+  leadingContent,
+  showText,
+  hideText,
+  hidden: controlledHidden,
+  hideHeader = false,
+  children,
+}: ReportControlsProps) {
+  const [internalHidden, setInternalHidden] = useState(false);
+  const hidden = controlledHidden ?? internalHidden;
 
   return (
     <>
-      <div className="report-screen-only flex min-w-0 shrink-0 items-center justify-between gap-3">
-        {title && (
-          <p className="flex min-w-0 items-center gap-2 text-sm font-medium" title={title}>
-            <NotepadText className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{title}</span>
-          </p>
-        )}
-        <Button
-          className="ml-auto"
-          variant="ghost"
-          size="sm"
-          aria-controls={id}
-          aria-expanded={!hidden}
-          onClick={() => setHidden((current) => !current)}
-        >
-          {hidden
-            ? <PanelTopOpen className="size-4" aria-hidden="true" />
-            : <PanelTopClose className="size-4" aria-hidden="true" />}
-          {hidden ? showText : hideText}
-        </Button>
-      </div>
+      {!hideHeader && (
+        <div className="report-screen-only flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-3">
+          {(title || titleLoading) && (
+            <div className="flex min-w-0 items-center gap-2 text-sm font-medium" title={title}>
+              <NotepadText className="size-4 shrink-0" aria-hidden="true" />
+              <SkeletonTransition
+                loading={titleLoading}
+                skeleton={<Skeleton className="h-5 w-36" />}
+                className="min-w-0"
+              >
+                <span className="block truncate">{title}</span>
+              </SkeletonTransition>
+            </div>
+          )}
+          {leadingContent && (
+            <div className="flex min-w-0 flex-wrap items-center gap-4">
+              {leadingContent}
+            </div>
+          )}
+          <ReportControlsToggle
+            controlsId={id}
+            hidden={hidden}
+            showText={showText}
+            hideText={hideText}
+            onToggle={() => setInternalHidden((current) => !current)}
+            className="ml-auto"
+          />
+        </div>
+      )}
       <div
         id={id}
         className="expandable-list-content report-viewer-controls shrink-0"

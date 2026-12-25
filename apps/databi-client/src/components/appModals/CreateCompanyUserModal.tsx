@@ -90,7 +90,7 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="general-modal-container flex max-h-[90vh] w-[95vw] max-w-md flex-col overflow-y-auto sm:w-full">
+      <DialogContent className="general-modal-container flex min-h-[50vh] max-h-[90vh] w-[95vw] flex-col overflow-y-auto sm:w-full sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{text.createCompanyUserDescription}</DialogDescription>
@@ -105,7 +105,7 @@ export default function CreateCompanyUserModal({ companyId, title, onClose, onCr
                 ) : companyName ? (
                   <span>{companyName}</span>
                 ) : (
-                  <LoadingState label={text.loadingAccountCompany} className="text-sm" />
+                  <LoadingState label={text.loadingAccountCompany} className="justify-start text-sm" />
                 )}
               </dd>
             </div>

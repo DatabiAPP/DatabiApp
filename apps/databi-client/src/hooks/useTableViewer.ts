@@ -1,4 +1,4 @@
-import { startTransition, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { createSelector } from '@reduxjs/toolkit';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
@@ -7,7 +7,6 @@ import {
   loadTableSchema,
   setCurrentTable,
   clearCurrentTable,
-  invalidateTableData,
   invalidateSearchCache,
   selectTableViewerError,
   type IPaginationInfo,
@@ -69,7 +68,12 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const [searchQuery, setSearchQuery] = useState('');
   const searchQueryRef = useRef(searchQuery);
   const lastPaginationRef = useRef<IPaginationInfo | null>(null);
+  const lastTableDataRef = useRef<{
+    scope: string;
+    data: Record<string, unknown>[];
+  } | null>(null);
   const lastLimitRef = useRef(limit);
+  const tableScope = externalDbId && tableName ? `${externalDbId}:${tableName}` : '';
 
   // Resetear a página 1 cuando cambia el límite (resize de ventana)
   useEffect(() => {
@@ -139,31 +143,18 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     state.dataSources?.items.find((source) => source.id === externalDbId)
       ?.tables?.find((table) => table.name === tableName)?.lastSync
   );
-  const [presentedCacheKey, setPresentedCacheKey] = useState<string | null>(null);
   const hasTableData = tableData !== null;
   const hasSelection = Boolean(externalDbId && tableName && limit > 0);
-  const presentationPending = presentedCacheKey !== cacheKey;
+  const previousTableData =
+    lastTableDataRef.current && lastTableDataRef.current.scope === tableScope
+      ? lastTableDataRef.current.data
+      : null;
 
-  const effectiveLoading = loading || (hasSelection && !error && (!hasTableData || presentationPending));
+  if (tableData && tableScope) {
+    lastTableDataRef.current = { scope: tableScope, data: tableData.data };
+  }
 
-  useEffect(() => {
-    setPresentedCacheKey(null);
-  }, [cacheKey]);
-
-  useEffect(() => {
-    if (!hasSelection || !hasTableData || loading || error) return;
-
-    let renderTimer: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => {
-      renderTimer = setTimeout(() => {
-        startTransition(() => setPresentedCacheKey(cacheKey));
-      }, 0);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(renderTimer);
-    };
-  }, [cacheKey, hasSelection, hasTableData, loading, error]);
+  const effectiveLoading = loading || (hasSelection && !error && !hasTableData);
 
   const lastFetched = tableData?.lastFetched ?? null;
   const lastSync = tableLastSync ?? null;
@@ -217,6 +208,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     setSearchQuery('');
     searchQueryRef.current = '';
     lastPaginationRef.current = null;
+    lastTableDataRef.current = null;
   }, [externalDbId, tableName, initialPage]);
 
   // Columnas derivadas del schema
@@ -281,7 +273,11 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       hasPrevPage: false,
     };
 
-  const data = incremental ? incrementalData : presentationPending ? EMPTY_DATA : tableData?.data ?? EMPTY_DATA;
+  const data = incremental
+    ? incrementalData
+    : hasTableData
+      ? tableData.data
+      : previousTableData ?? EMPTY_DATA;
 
   // Acciones
   const goToPage = useCallback((newPage: number) => {
@@ -303,7 +299,6 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const refresh = useCallback(() => {
     if (!externalDbId || !tableName) return;
 
-    dispatch(invalidateTableData({ dbId: externalDbId, tableName }));
     dispatch(
       loadTableData({
         externalDbId,

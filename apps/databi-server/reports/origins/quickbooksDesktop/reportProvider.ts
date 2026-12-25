@@ -52,9 +52,9 @@ function withCustomerHierarchy(definition: ReportDefinition, lang?: string): Rep
   if (!hierarchyReports.has(definition.key) || !definition.columns) return definition;
   return {
     ...definition,
-    columns: [...definition.columns, {
+    columns: [{
       key: 'customerHierarchy', label: getServerTexts(lang).CUSTOMER_HIERARCHY_COLUMN, type: 'string',
-    }],
+    }, ...definition.columns],
   };
 }
 

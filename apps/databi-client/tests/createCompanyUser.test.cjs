@@ -122,7 +122,18 @@ test('viewer waits for session restore and checks only the saved active company 
   const { default: dataSources } = require('../src/store/dataSourceSlice');
   const { default: tableViewer } = require('../src/store/tableViewerSlice');
   const { saveCurrentCompanyId, clearStoredCurrentCompanyId } = require('../src/lib/utils');
-  const store = configureStore({ reducer: { auth: authReducer, dataSources, tableViewer } });
+  const store = configureStore({
+    reducer: { auth: authReducer, dataSources, tableViewer },
+    preloadedState: {
+      dataSources: {
+        items: [],
+        loading: false,
+        activeRequestId: null,
+        loadedCompanyId: 'company-allowed',
+        error: null,
+      },
+    },
+  });
   t.mock.method(storeHooks, 'useAppSelector', useSelector);
   t.mock.method(storeHooks, 'useAppDispatch', useDispatch);
   saveCurrentCompanyId('company-allowed');
@@ -250,19 +261,28 @@ test('required parameters show only eligible tables, with independent bulk selec
   const items = within(screen.getByRole('region', { name: 'Artículos' }));
   assert.equal(screen.getAllByRole('region').length, 2);
   assert.equal(screen.queryByRole('combobox'), null);
+  fireEvent.click(customer.getByRole('button', { name: /Cliente/i }));
   assert.equal(customer.getAllByRole('checkbox').length, 21);
-  assert.equal(items.getAllByRole('checkbox').length, 9);
-
   fireEvent.click(customer.getByRole('button', { name: labels.selectAll }));
   assert.equal(checkedCount(customer), 21);
+
+  fireEvent.click(items.getByRole('button', { name: /Artículos/i }));
+  assert.equal(customer.queryAllByRole('checkbox').length, 0);
+  assert.equal(items.getAllByRole('checkbox').length, 9);
   assert.equal(checkedCount(items), 1);
   fireEvent.click(items.getByRole('button', { name: labels.deselectAll }));
-  fireEvent.click(items.getByRole('button', { name: labels.save }));
-  await waitFor(() => assert.equal(items.getByRole('button', { name: labels.save }).disabled, true));
+  const saveButton = screen.getByRole('button', { name: companyText.advancedSettings.save });
+  fireEvent.click(saveButton);
+  await waitFor(() => assert.equal(saveButton.disabled, true));
 
-  assert.deepEqual(save.mock.calls.map(call => call.arguments), [['company-a', 'Items', []]]);
+  assert.equal(save.mock.calls.length, 2);
+  assert.deepEqual(save.mock.calls[0].arguments[0], 'company-a');
+  assert.deepEqual(save.mock.calls[0].arguments[1], 'Customer');
+  assert.equal(save.mock.calls[0].arguments[2].length, 21);
+  assert.deepEqual(save.mock.calls[1].arguments, ['company-a', 'Items', []]);
+  fireEvent.click(customer.getByRole('button', { name: /Cliente/i }));
   assert.equal(checkedCount(customer), 21);
-  assert.equal(customer.getByRole('button', { name: labels.save }).disabled, false);
+  assert.equal(saveButton.disabled, true);
 });
 
 test('platform owner configures required parameters only for the active dashboard company', async t => {
@@ -302,8 +322,9 @@ test('platform owner configures required parameters only for the active dashboar
   const items = within(await screen.findByRole('region', { name: 'Artículos' }));
   const switcherText = locale.pages.companySwitcher;
   assert.ok(await screen.findByText('Empresa A', { selector: 'span' }));
+  fireEvent.click(items.getByRole('button', { name: /Artículos/i }));
   fireEvent.click(items.getByRole('button', { name: labels.selectAll }));
-  fireEvent.click(items.getByRole('button', { name: labels.save }));
+  fireEvent.click(screen.getByRole('button', { name: companyText.advancedSettings.save }));
   assert.equal(save.mock.calls[0].arguments[0], 'company-a');
 
   fireEvent.click(screen.getByRole('button', { name: switcherText.chooseCompany }));
@@ -314,8 +335,9 @@ test('platform owner configures required parameters only for the active dashboar
   const nextItems = within(await screen.findByRole('region', { name: 'Artículos' }));
   await act(async () => finishSave());
   assert.ok(await screen.findByText('Empresa B', { selector: 'span' }));
+  fireEvent.click(nextItems.getByRole('button', { name: /Artículos/i }));
   assert.equal(nextItems.getAllByRole('checkbox', { checked: true }).length, 1);
-  assert.equal(nextItems.getByRole('button', { name: labels.save }).disabled, true);
+  assert.equal(screen.getByRole('button', { name: companyText.advancedSettings.save }).disabled, true);
   assert.equal(success.mock.callCount(), 0);
   assert.deepEqual(load.mock.calls.map(call => call.arguments[0]), ['company-a', 'company-b']);
 });
@@ -391,9 +413,8 @@ test('general listings select the first loaded source and table and retain valid
   });
   const element = React.createElement(TooltipProvider, null, React.createElement(DataViewerPage));
   const view = render(element);
-  await waitFor(() => assert.equal(view.getAllByRole('combobox').length, 2));
-  assert.ok(view.getAllByRole('combobox').every(control => control.disabled));
-  assert.equal(requests.at(-1).externalDbId, '');
+  await waitFor(() => assert.equal(requests.at(-1).externalDbId, ''));
+  assert.equal(view.queryAllByRole('combobox').length, 0);
   const sources = [
     { id: 'source-a', name: 'Fuente A', typeOfOrigin: -1, tables: [
       { name: 'First', alias: 'Primera' }, { name: 'Second', alias: 'Segunda' },
@@ -417,7 +438,7 @@ test('general listings select the first loaded source and table and retain valid
   state.dataSources.activeRequestId = 'refresh';
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
   assert.equal(requests.at(-1).tableName, 'Second');
-  assert.ok(view.getAllByRole('combobox').every(control => control.disabled));
+  assert.equal(view.getAllByRole('combobox').length, 2);
   state.dataSources.activeRequestId = null;
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
   assert.equal(requests.at(-1).tableName, 'Second');
@@ -494,16 +515,8 @@ test('Viewer starts unfiltered and keeps its incomplete notice until a fresh cou
   await screen.findByRole('button', { name: 'QuickBooks' });
   const notice = labels.incompleteRowsNotice(3, 'Cliente');
   assert.ok(await screen.findByText(notice));
-  const incompleteCheckbox = screen.getByRole('checkbox', { name: labels.incompleteOnly });
-  const parameterSelect = screen.getByLabelText(labels.missingRequiredParameter);
-  assert.equal(incompleteCheckbox.checked, false);
   assert.equal(requests.at(-1).incompleteOnly, false);
-  assert.equal(parameterSelect.value, '');
-  assert.ok(parameterSelect.compareDocumentPosition(incompleteCheckbox) & Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.ok(screen.getByRole('button', { name: labels.requiredParameterFilterHelpLabel }));
 
-  fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: '2026-01-02' } });
-  assert.equal(requests.at(-1).importDate.date, '2026-01-02');
   fireEvent.click(screen.getByRole('button', { name: labels.reviewIncompleteRows }));
   assert.equal(requests.at(-1).incompleteOnly, true);
   assert.equal(requests.at(-1).importDate, undefined);
@@ -517,6 +530,54 @@ test('Viewer starts unfiltered and keeps its incomplete notice until a fresh cou
   result.requiredParameterStatus = { requiredParameterNames: ['contact'], incompleteRowCount: 0 };
   rerender(React.createElement(DataViewerPage));
   assert.equal(screen.queryByText(notice), null);
+});
+
+test('viewer waits for column visibility configuration before showing columns on cached data', async t => {
+  const { TypeOfOriginEnum } = require('@ikxvxn/databi-sharedtypes');
+  const viewerHook = require('../src/hooks/useTableViewer');
+  const tableSelector = require('../src/components/tableViewer/TableSelector');
+  const labels = locale.pages.dataViewer;
+
+  state.auth.selectedCompanyId = 'company-a';
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [{ resource: 'data_viewer', action: 'read' }],
+  }));
+  state.dataSources = {
+    items: [{
+      id: 'source-1',
+      name: 'QuickBooks',
+      typeOfOrigin: TypeOfOriginEnum.quickbooks_desktop,
+      tables: [{ name: 'Customer', initiallySynced: true }],
+    }],
+    loadedCompanyId: 'company-a',
+    activeRequestId: null,
+    error: null,
+  };
+  t.mock.method(tableSelector.default, 'type', () => React.createElement('div', null, 'Selector'));
+  t.mock.method(require('../src/api/virtualParamService'), 'getVirtualParamsByTable', async () => []);
+
+  let resolvePref;
+  t.mock.method(viewPreferences, 'getViewPreference', () => new Promise(resolve => { resolvePref = resolve; }));
+  t.mock.method(viewerHook, 'useTableViewer', () => ({
+    columns: [
+      { key: 'Name', label: 'Nombre', type: 'string' },
+      { key: 'SecretCol', label: 'Columna Oculta', type: 'string' },
+    ],
+    data: [{ Name: 'Caja', SecretCol: 'Oculto' }],
+    page: 1, totalPages: 1, totalItems: 1, searchQuery: '', loading: false,
+    search: () => {}, goToPage: () => {}, refresh: () => {},
+  }));
+
+  render(React.createElement(DataViewerPage));
+  await screen.findByText(labels.loadingText);
+  assert.equal(screen.queryByRole('columnheader', { name: 'Columna Oculta' }), null);
+
+  await act(async () => {
+    resolvePref({ hiddenColumnKeys: ['SecretCol'], hasColumnVisibilityPreference: true });
+  });
+  await screen.findByRole('columnheader', { name: 'Nombre' });
+  assert.equal(screen.queryByRole('columnheader', { name: 'Columna Oculta' }), null);
 });
 
 test('row details list pending parameters and direct editors to edit the record, not upload a template', () => {
@@ -1086,7 +1147,7 @@ test('company creation uses one name for the company and its profile', async t =
   await chooseOption(companyText.province, 'San José');
   await chooseOption(companyText.canton, 'Central');
   await chooseOption(companyText.district, 'Carmen');
-  fireEvent.click(screen.getByRole('button', { name: companyText.createCompany }));
+  fireEvent.click(screen.getByRole('button', { name: companyText.createAction }));
 
   await waitFor(() => assert.deepEqual(create.mock.calls[0].arguments[0], {
     name: 'Acme Comercial',
@@ -1114,7 +1175,7 @@ test('company creation reports an invalid phone next to its field', async t => {
 
   const phone = screen.getByLabelText(companyText.phone);
   fireEvent.change(phone, { target: { value: '2222333' } });
-  fireEvent.click(screen.getByRole('button', { name: companyText.createCompany }));
+  fireEvent.click(screen.getByRole('button', { name: companyText.createAction }));
 
   assert.ok(await screen.findByText(companyText.phoneInvalid));
   assert.equal(phone.getAttribute('aria-invalid'), 'true');
@@ -1796,17 +1857,30 @@ test('saved report download and deletion are disabled without their permissions'
     },
   };
   render(React.createElement(ReportFilesList, {
-    snapshots: [{
-      id: 'snapshot-1',
-      companyId: 'company-a',
-      reportKey: 'customer-list',
-      externalDbId: 'source-1',
-      reportName: 'Clientes',
-      format: 'xlsx',
-      fileName: 'clientes.xlsx',
-      status: 'completed',
-      createdAt: '2026-11-24T00:00:00.000Z',
-    }],
+    snapshots: [
+      {
+        id: 'snapshot-1',
+        companyId: 'company-a',
+        reportKey: 'customer-list',
+        externalDbId: 'source-1',
+        reportName: 'Clientes',
+        format: 'xlsx',
+        fileName: 'clientes.xlsx',
+        status: 'completed',
+        createdAt: '2026-11-24T00:00:00.000Z',
+      },
+      {
+        id: 'snapshot-2',
+        companyId: 'company-a',
+        reportKey: 'customer-list',
+        externalDbId: 'source-1',
+        reportName: 'Clientes 2',
+        format: 'pdf',
+        fileName: 'clientes-2.pdf',
+        status: 'completed',
+        createdAt: '2026-11-24T00:01:00.000Z',
+      },
+    ],
     loading: false,
     labels: reportFilesLabels,
     canDownload: false,
@@ -1821,6 +1895,7 @@ test('saved report download and deletion are disabled without their permissions'
     screen.getByRole('button', { name: `${reportText.reportFilePreview}: Clientes` }).disabled,
     true
   );
+  fireEvent.click(screen.getByRole('button', { name: reportText.reportFileSelectAll }));
   assert.equal(screen.getByRole('button', { name: reportText.reportFileBulkDownload }).disabled, true);
   assert.equal(screen.getByRole('button', { name: reportText.reportFileBulkDelete }).disabled, true);
   assert.equal(screen.getByRole('button', { name: reportText.reportFileBulkEmail }).disabled, true);
@@ -1895,34 +1970,27 @@ test('report export, template creation and saved report creation are disabled wi
   await waitFor(() => {
     assert.equal(screen.getByRole('combobox', { name: reportText.selectSource }).disabled, false);
   });
-  const sourceTrigger = screen.getByRole('combobox', { name: reportText.selectSource });
+  const sourceTrigger = await screen.findByRole('combobox', { name: reportText.selectSource });
   await waitFor(() => assert.equal(sourceTrigger.textContent, 'Fuente de prueba'));
   await waitFor(() => assert.equal(reportServices.fetchReports.mock.calls.length, 1));
 
-  const reportTrigger = screen.getByRole('combobox', { name: reportText.selectReport });
+  const reportTrigger = await screen.findByRole('combobox', { name: reportText.selectReport });
   await waitFor(() => assert.equal(reportTrigger.disabled, false));
   await waitFor(() => assert.equal(reportTrigger.textContent, 'Clientes'));
   await waitFor(() => assert.equal(runReportMock.mock.calls.length, 1));
 
   for (const label of [reportText.startDate, reportText.endDate]) {
     const button = screen.getByRole('button', { name: new RegExp(`^${label} `) });
-    const picker = button.parentElement.querySelector('input[type="date"]');
-    const [year, month, day] = picker.value.split('-');
-    assert.equal(button.textContent, `${day}/${month}/${year}`);
-    assert.equal(picker.getAttribute('aria-hidden'), 'true');
+    assert.match(button.textContent, /^\d{2}\/\d{2}\/\d{4}$/);
   }
   const startButton = screen.getByRole('button', { name: new RegExp(`^${reportText.startDate} `) });
-  const startPicker = startButton.parentElement.querySelector('input[type="date"]');
-  const year = Number(startPicker.value.slice(0, 4)) - 1;
-  startPicker.showPicker = t.mock.fn();
+  const [, monthStr, yearStr] = startButton.textContent.split('/');
   fireEvent.click(startButton);
-  assert.equal(startPicker.showPicker.mock.callCount(), 1);
-  await act(async () => {
-    fireEvent.change(startPicker, { target: { value: `${year}-02-13` } });
-  });
-  assert.equal(startButton.textContent, `13/02/${year}`);
+  const day13 = await screen.findByRole('button', { name: '13' });
+  fireEvent.click(day13);
+  assert.equal(startButton.textContent, `13/${monthStr}/${yearStr}`);
   await waitFor(() => {
-    assert.equal(runReportMock.mock.calls.at(-1).arguments[1].filters.startDate, `13-02-${year}`);
+    assert.equal(runReportMock.mock.calls.at(-1).arguments[1].filters.startDate, `13-${monthStr}-${yearStr}`);
   });
 
   fireEvent.click(screen.getByRole('button', { name: reportText.actionsMenu }));
@@ -1931,7 +1999,7 @@ test('report export, template creation and saved report creation are disabled wi
     'true'
   );
   assert.equal(
-    screen.getByRole('menuitem', { name: reportText.printReport }).getAttribute('aria-disabled'),
+    screen.getByRole('menuitem', { name: reportText.export }).getAttribute('aria-disabled'),
     'true'
   );
   assert.equal(

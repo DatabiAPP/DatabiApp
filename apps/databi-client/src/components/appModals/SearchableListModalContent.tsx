@@ -12,8 +12,11 @@ interface SearchableListModalContentProps {
   icon: LucideIcon;
   description?: ReactNode;
   search?: ComponentProps<typeof SearchInput>;
+  hideSearchLabel?: boolean;
   filters?: ReactNode;
+  belowSearch?: ReactNode;
   footer?: ReactNode;
+  adaptiveHeight?: boolean;
   children: ReactNode;
 }
 
@@ -22,37 +25,39 @@ export default function SearchableListModalContent({
   icon: Icon,
   description,
   search,
+  hideSearchLabel = false,
   filters,
+  belowSearch,
   footer,
+  adaptiveHeight = false,
   children,
 }: SearchableListModalContentProps) {
   return (
-    <DialogContent {...(description ? {} : { 'aria-describedby': undefined })} className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] max-w-4xl flex-col overflow-hidden sm:w-full">
+    <DialogContent
+      {...(description ? {} : { 'aria-describedby': undefined })}
+      className={`general-modal-container flex ${adaptiveHeight ? 'h-auto max-h-[90vh]' : 'h-[90vh] max-h-[90vh]'} w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl`}
+    >
       <DialogHeader className="shrink-0 [&>div>div]:h-auto [&_h2]:break-words">
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <SeccionTitleGroup
-          title={title}
-          Icon={Icon}
-          description={description ? (
-            <DialogDescription asChild className="text-base">
-              <span>{description}</span>
-            </DialogDescription>
-          ) : undefined}
-        />
+        {description ? (
+          <DialogDescription className="sr-only">{description}</DialogDescription>
+        ) : null}
+        <SeccionTitleGroup title={title} Icon={Icon} description={description} />
       </DialogHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         {(search || filters) && (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className={hideSearchLabel ? 'flex items-center gap-2' : 'flex flex-col gap-3 sm:flex-row sm:items-end'}>
             {search && (
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Label htmlFor={search.id}>{search.ariaLabel}</Label>
+                {!hideSearchLabel && <Label htmlFor={search.id}>{search.ariaLabel}</Label>}
                 <SearchInput {...search} />
               </div>
             )}
             {filters}
           </div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
+        {belowSearch}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pr-1">{children}</div>
       </div>
       {footer && <div className="shrink-0">{footer}</div>}
     </DialogContent>

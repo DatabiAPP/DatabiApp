@@ -181,7 +181,7 @@ export async function getParamSuggestions(
  * Dado un término de búsqueda y los parámetros de la tabla,
  * genera condiciones para cada tipo de campo soportado.
  */
-function buildSearchFilter(
+export function buildSearchFilter(
   search: string,
   params: IParam[],
   searchColumns?: string[]

@@ -65,7 +65,7 @@ export function ParameterList({
 
   return (
     <>
-      <div className="flex min-h-0 flex-col gap-2">
+      <div className="databi-reveal flex min-h-0 flex-col gap-2">
         {groups.map((group) => (
           <ParameterGroupCard
             key={group.key}

@@ -1,18 +1,49 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Download, Eye, Mail, Trash2 } from 'lucide-react';
-import { ActionButton } from '@/components/ui/action-button';
-import { LoadingState } from '@/components/ui/loading-state';
-import { DataPagination } from '@/components/dataPagination';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  Archive,
+  Clock,
+  Database,
+  Download,
+  EllipsisVertical,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  ListChecks,
+  Mail,
+  NotepadText,
+  SearchX,
+  Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { SearchInput } from '@/components/searchInput';
+import { Spinner } from '@/components/ui/spinner';
+import { SelectionActionButtons } from '@/components/selectionActionButtons';
+import { SelectionBulkBar } from '@/components/selectionBulkBar';
+import { ExpandableListItem, TruncatedTooltipText } from '@/components/expandableListItem';
+import { ActivityResourceLabel } from '@/components/logActivity/ActivityResourceLabel';
+import { StatItem } from '@/components/statItem';
+import { TableState } from '@/components/tableState';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
+import ModalFooter from '@/components/appModals/ModalFooter';
 import type { ReportSnapshot } from '@/api/reportServices';
 import ReportFilePreviewDialog, {
   type ReportFilePreviewLabels,
 } from '@/components/reports/ReportFilePreviewDialog';
-import { toSentenceCase } from '@/lib/utils';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { getLocaleTexts } from '@/i18n';
 
-export const REPORT_FILES_PAGE_SIZE = 10;
+type SnapshotSummaryData = Pick<ReportSnapshot, 'reportKey' | 'filters' | 'externalDbId'>;
 
 export interface ReportFilesListLabels {
   loading: string;
@@ -41,7 +72,8 @@ export interface ReportFilesListLabels {
   bulkDeleteDescription: (count: number) => string;
   selectedCount: (count: number) => string;
   emailRecipient: (email: string) => string;
-  pagination: {
+  close: string;
+  pagination?: {
     ariaLabel: string;
     previousText: string;
     nextText: string;
@@ -54,12 +86,21 @@ interface ReportFilesListProps {
   snapshots: ReportSnapshot[];
   loading: boolean;
   labels: ReportFilesListLabels;
+  searchPlaceholder?: string;
+  searchAriaLabel?: string;
+  clearSearchLabel?: string;
+  getReportName?: (reportKey: string) => string;
+  getDataSourceName?: (externalDbId: string) => string | undefined;
+  renderSummary?: (snapshot: SnapshotSummaryData) => ReactNode;
+  dataSourceTooltip?: string;
+  reportTooltip?: string;
   canDownload: boolean;
   canDelete: boolean;
   onDownload: (snapshot: ReportSnapshot) => Promise<void>;
   onBulkDownload: (snapshots: ReportSnapshot[]) => Promise<void>;
   onBulkDelete: (snapshots: ReportSnapshot[]) => Promise<void>;
   onBulkEmail: (snapshots: ReportSnapshot[]) => Promise<void>;
+  onClose?: () => void;
   email?: string;
   selectionScope?: string | null;
 }
@@ -70,65 +111,92 @@ export default function ReportFilesList({
   snapshots,
   loading,
   labels,
+  searchPlaceholder,
+  searchAriaLabel,
+  clearSearchLabel,
+  getReportName,
+  getDataSourceName,
+  renderSummary,
+  dataSourceTooltip,
+  reportTooltip,
   canDownload,
   canDelete,
   onDownload,
   onBulkDownload,
   onBulkDelete,
   onBulkEmail,
+  onClose,
   email,
   selectionScope,
 }: ReportFilesListProps) {
-  const [page, setPage] = useState(1);
+  const locale = getLocaleTexts();
+  const resolvedSearchPlaceholder =
+    searchPlaceholder ?? locale.pages.clientReports.templateSearchPlaceholder;
+  const resolvedSearchAriaLabel = searchAriaLabel ?? locale.common.search;
+  const resolvedClearSearchLabel = clearSearchLabel ?? locale.common.ariaLabels.clearSearch;
+  const resolvedDataSourceTooltip =
+    dataSourceTooltip ?? locale.pages.activityRecords.dataSource;
+  const resolvedReportTooltip = reportTooltip ?? locale.pages.activityRecords.report;
+  const resolvedSelectAll = labels.selectAll ?? locale.pages.clientReports.reportFileSelectAll;
+  const resolvedSelect = labels.select ?? locale.pages.clientReports.reportFileSelect;
+  const resolvedClose = labels.close ?? locale.common.close;
+
+  const isMobile = useIsMobile(640);
+  const [searchQuery, setSearchQuery] = useState('');
   const [previewing, setPreviewing] = useState<ReportSnapshot | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ReportSnapshot[] | null>(null);
 
   useEffect(() => {
     setSelectedIds(new Set());
+    setExpandedId(null);
+    setSearchQuery('');
   }, [selectionScope]);
 
-  const totalPages = Math.max(1, Math.ceil(snapshots.length / REPORT_FILES_PAGE_SIZE));
+  const filteredSnapshots = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    if (!query) return snapshots;
+    return snapshots.filter((snapshot) =>
+      snapshot.reportName.toLocaleLowerCase().includes(query)
+    );
+  }, [searchQuery, snapshots]);
 
-  // Al eliminar el último archivo de una página (o al cambiar la lista) no se queda en una página vacía.
-  useEffect(() => {
-    setPage((current) => Math.min(current, totalPages));
-  }, [totalPages]);
+  const selected = useMemo(
+    () => filteredSnapshots.filter((snapshot) => selectedIds.has(snapshot.id)),
+    [filteredSnapshots, selectedIds]
+  );
+  const selectionMode = selected.length > 0;
+  const bulkEnabled = selected.length > 1;
+  const allSelected =
+    filteredSnapshots.length > 0 &&
+    filteredSnapshots.every((snapshot) => selectedIds.has(snapshot.id));
 
-  // Un archivo nuevo aparece arriba: se vuelve a la primera página para verlo.
-  const newestId = snapshots[0]?.id;
-  useEffect(() => {
-    setPage(1);
-  }, [newestId]);
-
-  if (loading && snapshots.length === 0) {
-    return <LoadingState label={labels.loading} className="p-4" />;
-  }
-  if (snapshots.length === 0) {
-    return <p className="p-4 text-sm text-muted-foreground">{labels.empty}</p>;
-  }
-
-  const start = (page - 1) * REPORT_FILES_PAGE_SIZE;
-  const visible = snapshots.slice(start, start + REPORT_FILES_PAGE_SIZE);
-  const selected = snapshots.filter((snapshot) => selectedIds.has(snapshot.id));
-  const allVisibleSelected = visible.length > 0 && visible.every((snapshot) => selectedIds.has(snapshot.id));
-  const toggleSelected = (id: string) => {
+  const toggleSelected = useCallback((id: string) => {
     setSelectedIds((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
-  const toggleVisible = () => {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (allVisibleSelected) visible.forEach((snapshot) => next.delete(snapshot.id));
-      else visible.forEach((snapshot) => next.add(snapshot.id));
-      return next;
+  }, []);
+
+  const selectAll = useCallback(() => {
+    setSelectedIds(new Set(filteredSnapshots.map((snapshot) => snapshot.id)));
+  }, [filteredSnapshots]);
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
+  const handleExpandedChange = useCallback((id: string, expanded: boolean) => {
+    setExpandedId((current) => {
+      if (expanded) return id;
+      return current === id ? null : current;
     });
-  };
+  }, []);
+
   const runAction = async (key: string, action: () => Promise<void>) => {
     if (busyAction) return;
     setBusyAction(key);
@@ -139,12 +207,14 @@ export default function ReportFilesList({
     }
   };
   const runBulk = async (key: string, action: (items: ReportSnapshot[]) => Promise<void>) => {
-    if (selected.length === 0) return;
+    if (!bulkEnabled) return;
     await runAction(key, () => action(selected));
     setSelectedIds(new Set());
   };
   const handleSingleDownload = (snapshot: ReportSnapshot) =>
     runAction(`download:${snapshot.id}`, () => onDownload(snapshot));
+  const handleSingleEmail = (snapshot: ReportSnapshot) =>
+    runAction(`email:${snapshot.id}`, () => onBulkEmail([snapshot]));
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
     const snapshotsToDelete = deleteTarget;
@@ -152,128 +222,330 @@ export default function ReportFilesList({
     setSelectedIds(new Set());
   };
 
-  return (
-    <>
-      <div
-        className="flex flex-wrap items-center gap-2 border-b border-border p-3"
-        aria-label={labels.bulkActions}
-      >
-        <span className="mr-2 text-sm font-medium">
-          {labels.selectedCount?.(selected.length) ?? selected.length}
-        </span>
-        {email && <span className="text-sm text-muted-foreground">{labels.emailRecipient(email)}</span>}
-        <ActionButton
-          icon={<Download />}
-          aria-label={labels.bulkDownload}
-          title={labels.bulkDownload}
-          loading={busyAction === 'bulk-download'}
-          disabled={selected.length === 0 || busyAction !== null || !canDownload}
-          onClick={() => void runBulk('bulk-download', onBulkDownload)}
-        />
-        <ActionButton
-          icon={<Mail />}
-          aria-label={labels.bulkEmail}
-          title={email ? labels.emailRecipient(email) : labels.bulkEmail}
-          loading={busyAction === 'bulk-email'}
-          disabled={selected.length === 0 || busyAction !== null || !email || !canDownload}
-          onClick={() => void runBulk('bulk-email', onBulkEmail)}
-        />
-        <ActionButton
-          color="danger"
-          icon={<Trash2 />}
-          aria-label={labels.bulkDelete}
-          title={labels.bulkDelete}
-          loading={busyAction === 'bulk-delete'}
-          disabled={selected.length === 0 || busyAction !== null || !canDelete}
-          onClick={() => setDeleteTarget(selected)}
+  const searchBar = (
+    <div className="flex shrink-0 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <SearchInput
+          value={searchQuery}
+          onChange={(value) => {
+            setSearchQuery(value);
+            setSelectedIds(new Set());
+          }}
+          placeholder={resolvedSearchPlaceholder}
+          ariaLabel={resolvedSearchAriaLabel}
+          clearAriaLabel={resolvedClearSearchLabel}
         />
       </div>
-      <div className="max-h-[28rem] overflow-auto">
-      <table className="w-full text-sm">
-        <thead className="sticky top-0 z-10 bg-card">
-          <tr className="border-b border-border text-left">
-            <th className="w-12 px-4 py-2">
-              <input
-                type="checkbox"
-                checked={allVisibleSelected}
-                aria-label={labels.selectAll}
-                onChange={toggleVisible}
-              />
-            </th>
-            <th className="px-4 py-2">{toSentenceCase(labels.name)}</th>
-            <th className="px-4 py-2">{toSentenceCase(labels.format)}</th>
-            <th className="px-4 py-2">{toSentenceCase(labels.date)}</th>
-            <th className="px-4 py-2">{toSentenceCase(labels.status)}</th>
-            <th className="px-4 py-2">{toSentenceCase(labels.actions)}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {visible.map((snapshot) => (
-            <tr key={snapshot.id} className="border-b border-border last:border-0">
-              <td className="px-4 py-2">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(snapshot.id)}
-                  aria-label={`${labels.select}: ${snapshot.reportName}`}
-                  onChange={() => toggleSelected(snapshot.id)}
-                />
-              </td>
-              <td className="px-4 py-2">{snapshot.reportName}</td>
-              <td className="px-4 py-2">
-                {snapshot.format === 'xlsx' ? labels.formatExcel : labels.formatPdf}
-              </td>
-              <td className="px-4 py-2">
-                {dateFormat.format(new Date(snapshot.generatedAt ?? snapshot.createdAt))}
-              </td>
-              <td className="px-4 py-2">
-                <span>
-                  {snapshot.status === 'pending'
-                    ? labels.pending
-                    : snapshot.status === 'completed'
-                      ? labels.completed
-                      : labels.failed}
-                </span>
-                {snapshot.status === 'failed' && (
-                  <p
-                    className="mt-1 max-w-xs break-words text-xs text-destructive"
-                    title={snapshot.errorMessage ?? labels.failed}
-                  >
-                    {labels.failureDetails}:{' '}
-                    {(snapshot.errorMessage ?? labels.failed).slice(0, 240)}
-                  </p>
-                )}
-              </td>
-              <td className="px-4 py-2">
-                <div className="flex items-center gap-1">
-                  <ActionButton
-                    variant="outline"
-                    icon={<Eye />}
-                    aria-label={`${labels.preview}: ${snapshot.reportName}`}
-                    title={labels.preview}
-                    disabled={snapshot.status !== 'completed' || !canDownload}
-                    onClick={() => setPreviewing(snapshot)}
-                  />
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
+      <SelectionActionButtons
+        selectAllLabel={resolvedSelectAll}
+        clearLabel={locale.common.clearSelection}
+        selectAllDisabled={filteredSnapshots.length === 0 || allSelected}
+        clearDisabled={selected.length === 0}
+        onSelectAll={selectAll}
+        onClear={clearSelection}
+      />
+    </div>
+  );
 
-      {totalPages > 1 && (
-        <div className="border-t border-border">
-          <DataPagination
-            currentPage={page}
-            totalPages={totalPages}
-            onPageChange={setPage}
-            ariaLabel={labels.pagination.ariaLabel}
-            previousText={labels.pagination.previousText}
-            nextText={labels.pagination.nextText}
-            goToPageText={labels.pagination.goToPageText}
+  const bulkBar = (
+    <SelectionBulkBar
+      open={bulkEnabled}
+      selectedLabel={labels.selectedCount?.(selected.length) ?? String(selected.length)}
+      ariaLabel={labels.bulkActions}
+      isMobile={isMobile}
+      actions={[
+        {
+          key: 'download',
+          label: labels.download,
+          ariaLabel: labels.bulkDownload,
+          icon: <Download />,
+          loading: busyAction === 'bulk-download',
+          disabled: busyAction !== null || !canDownload,
+          onClick: () => void runBulk('bulk-download', onBulkDownload),
+        },
+        {
+          key: 'email',
+          label: labels.bulkEmail,
+          ariaLabel: labels.bulkEmail,
+          tooltip: email ? labels.emailRecipient(email) : labels.bulkEmail,
+          icon: <Mail />,
+          loading: busyAction === 'bulk-email',
+          disabled: busyAction !== null || !email || !canDownload,
+          onClick: () => void runBulk('bulk-email', onBulkEmail),
+        },
+        {
+          key: 'delete',
+          label: labels.remove,
+          ariaLabel: labels.bulkDelete,
+          icon: <Trash2 />,
+          color: 'danger',
+          loading: busyAction === 'bulk-delete',
+          disabled: busyAction !== null || !canDelete,
+          onClick: () => setDeleteTarget(selected),
+        },
+      ]}
+    />
+  );
+
+  const footer = (
+    <ModalFooter
+      leadingContent={
+        <StatItem
+          icon={ListChecks}
+          iconTooltip={labels.selectedCount?.(selected.length) ?? String(selected.length)}
+        >
+          {filteredSnapshots.length > 0
+            ? `${selected.length} / ${filteredSnapshots.length}`
+            : selected.length}
+        </StatItem>
+      }
+      primaryText={resolvedClose}
+      onPrimary={onClose ?? (() => {})}
+    />
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {searchBar}
+      {bulkBar}
+
+      {loading && snapshots.length === 0 ? (
+        <div role="status" aria-busy="true" className="flex min-h-0 flex-1">
+          <TableState
+            icon={<Spinner className="size-8 text-muted-foreground" />}
+            text={labels.loading}
+            className="min-h-0 flex-1"
           />
         </div>
+      ) : filteredSnapshots.length === 0 ? (
+        <TableState
+          icon={snapshots.length === 0 ? <Archive /> : <SearchX />}
+          text={labels.empty}
+          className="min-h-0 flex-1"
+        />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+          <div className="flex flex-col gap-2 pb-1">
+            {filteredSnapshots.map((snapshot) => {
+              const isSelected = selectedIds.has(snapshot.id);
+              const isExpanded = expandedId === snapshot.id;
+              const FormatIcon = snapshot.format === 'xlsx' ? FileSpreadsheet : FileText;
+              const statusLabel =
+                snapshot.status === 'pending'
+                  ? labels.pending
+                  : snapshot.status === 'completed'
+                    ? labels.completed
+                    : labels.failed;
+              const iconStatus = snapshot.status === 'failed' ? 'error' : 'active';
+              const reportName = getReportName?.(snapshot.reportKey);
+              const dataSourceName = getDataSourceName?.(snapshot.externalDbId);
+              const formattedDate = dateFormat.format(
+                new Date(snapshot.generatedAt ?? snapshot.createdAt)
+              );
+
+              return (
+                <ExpandableListItem
+                  key={snapshot.id}
+                  id={`report-file-${snapshot.id}`}
+                  selectable
+                  selected={isSelected}
+                  selectionMode={selectionMode}
+                  selectAriaLabel={`${resolvedSelect}: ${snapshot.reportName}`}
+                  onSelectedChange={() => toggleSelected(snapshot.id)}
+                  singleLineDescription
+                  title={
+                    <span className="flex min-w-0 items-center gap-2">
+                      <TruncatedTooltipText text={snapshot.reportName} />
+                      <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[11px] font-normal">
+                        {snapshot.format === 'xlsx' ? labels.formatExcel : labels.formatPdf}
+                      </Badge>
+                      {snapshot.status !== 'completed' && (
+                        <Badge
+                          variant={snapshot.status === 'failed' ? 'destructive' : 'outline'}
+                          className="h-5 shrink-0 px-1.5 text-[11px] font-normal"
+                        >
+                          {statusLabel}
+                        </Badge>
+                      )}
+                    </span>
+                  }
+                  icon={<FormatIcon className="size-4" aria-hidden="true" />}
+                  iconStatus={iconStatus}
+                  expanded={isExpanded}
+                  onExpandedChange={(next) => handleExpandedChange(snapshot.id, next)}
+                  description={
+                    <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-x-4 overflow-hidden text-xs text-muted-foreground">
+                      {(dataSourceName || reportName) && (
+                        <ActivityResourceLabel
+                          contextOnly
+                          showContextValues
+                          singleLine
+                          icon={FormatIcon}
+                          dataSourceIcon={Database}
+                          tableIcon={NotepadText}
+                          reportIcon={NotepadText}
+                          dataSource={dataSourceName}
+                          report={reportName}
+                          dataSourceTooltip={resolvedDataSourceTooltip}
+                          tableTooltip={resolvedReportTooltip}
+                          reportTooltip={resolvedReportTooltip}
+                        />
+                      )}
+                      <span className="inline-flex min-w-0 shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
+                        <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+                        <TruncatedTooltipText text={formattedDate} />
+                      </span>
+                    </span>
+                  }
+                  actions={
+                    isMobile ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`${labels.actions}: ${snapshot.reportName}`}
+                          >
+                            <EllipsisVertical className="size-4" aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            disabled={snapshot.status !== 'completed' || !canDownload}
+                            onSelect={() => setPreviewing(snapshot)}
+                          >
+                            <Eye className="size-4 text-primary" aria-hidden="true" />
+                            {labels.preview}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={
+                              snapshot.status !== 'completed' || !canDownload || busyAction !== null
+                            }
+                            onSelect={() => void handleSingleDownload(snapshot)}
+                          >
+                            <Download className="size-4 text-primary" aria-hidden="true" />
+                            {labels.download}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={
+                              snapshot.status !== 'completed' ||
+                              !email ||
+                              !canDownload ||
+                              busyAction !== null
+                            }
+                            onSelect={() => void handleSingleEmail(snapshot)}
+                          >
+                            <Mail className="size-4 text-primary" aria-hidden="true" />
+                            {labels.bulkEmail}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            disabled={!canDelete || busyAction !== null}
+                            onSelect={() => setDeleteTarget([snapshot])}
+                            className="text-destructive focus:text-destructive"
+                          >
+                            <Trash2 className="size-4 text-destructive" aria-hidden="true" />
+                            {labels.remove}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : (
+                      <>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-primary hover:bg-primary/10 hover:text-primary"
+                              aria-label={`${labels.preview}: ${snapshot.reportName}`}
+                              disabled={snapshot.status !== 'completed' || !canDownload}
+                              onClick={() => setPreviewing(snapshot)}
+                            >
+                              <Eye className="size-4" aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">{labels.preview}</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-primary hover:bg-primary/10 hover:text-primary"
+                              aria-label={`${labels.download}: ${snapshot.reportName}`}
+                              disabled={
+                                snapshot.status !== 'completed' || !canDownload || busyAction !== null
+                              }
+                              onClick={() => void handleSingleDownload(snapshot)}
+                            >
+                              <Download className="size-4" aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">{labels.download}</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-primary hover:bg-primary/10 hover:text-primary"
+                              aria-label={`${labels.bulkEmail}: ${snapshot.reportName}`}
+                              disabled={
+                                snapshot.status !== 'completed' ||
+                                !email ||
+                                !canDownload ||
+                                busyAction !== null
+                              }
+                              onClick={() => void handleSingleEmail(snapshot)}
+                            >
+                              <Mail className="size-4" aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {email ? labels.emailRecipient(email) : labels.bulkEmail}
+                          </TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              aria-label={`${labels.remove}: ${snapshot.reportName}`}
+                              disabled={!canDelete || busyAction !== null}
+                              onClick={() => setDeleteTarget([snapshot])}
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">{labels.remove}</TooltipContent>
+                        </Tooltip>
+                      </>
+                    )
+                  }
+                >
+                  <div className="flex flex-col gap-3">
+                    {snapshot.status === 'failed' && snapshot.errorMessage && (
+                      <p className="text-xs text-destructive">
+                        {labels.failureDetails}: {snapshot.errorMessage}
+                      </p>
+                    )}
+                    {isExpanded && renderSummary ? renderSummary(snapshot) : null}
+                  </div>
+                </ExpandableListItem>
+              );
+            })}
+          </div>
+        </div>
       )}
+
+      {footer}
+
       <ReportFilePreviewDialog
         snapshot={previewing}
         labels={labels.previewDialog}
@@ -292,6 +564,6 @@ export default function ReportFilesList({
         confirmText={labels.remove}
         onConfirm={handleDeleteConfirm}
       />
-    </>
+    </div>
   );
 }

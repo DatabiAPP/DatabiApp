@@ -11,7 +11,7 @@ function LoadingState({ label, className }: Props) {
     <div
       role="status"
       aria-busy="true"
-      className={cn('flex items-center gap-2 text-sm text-muted-foreground', className)}
+      className={cn('flex items-center justify-center gap-2 text-sm text-muted-foreground', className)}
     >
       <Spinner aria-hidden="true" />
       <span>{label}</span>

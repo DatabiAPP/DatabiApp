@@ -6,13 +6,15 @@ import { ApiError } from '@/api/apiClient';
 import { getSourceHomeCurrency, saveSourceHomeCurrency } from '@/api/externalDbService';
 import { getLocaleTexts } from '@/i18n';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export default function SourceHomeCurrencyField({ sourceId, canUpdate }: { sourceId?: string; canUpdate: boolean }) {
   const fieldId = useId();
-  const text = getLocaleTexts().pages.dataSources.modal.ui;
+  const locale = getLocaleTexts();
+  const text = locale.pages.dataSources.modal.ui;
   const [data, setData] = useState<SourceHomeCurrencyResponse | null>(null);
   const [currency, setCurrency] = useState<CurrencyCode | ''>('');
   const [confirmed, setConfirmed] = useState(false);
@@ -75,7 +77,7 @@ export default function SourceHomeCurrencyField({ sourceId, canUpdate }: { sourc
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={`${fieldId}-currency`}>{text.sourceCurrencyLabel}</Label>
-      {!data && !error ? <LoadingState label={text.sourceCurrencyLabel} /> : data && (
+      {!data && !error ? <LoadingState label={locale.pages.companyManagement.loading} /> : data && (
         <>
           {data.detected && <p className="text-sm text-muted-foreground">{text.sourceCurrencyDetected}</p>}
           <Select value={currency} onValueChange={value => {
@@ -97,7 +99,12 @@ export default function SourceHomeCurrencyField({ sourceId, canUpdate }: { sourc
             <div className="flex flex-col gap-2">
               <p className="text-sm text-muted-foreground">{text.sourceCurrencyMismatch}</p>
               <div className="flex items-center gap-2">
-                <input type="checkbox" className="size-4 accent-primary" id={`${fieldId}-confirm`} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={saving || stale} />
+                <Checkbox
+                  id={`${fieldId}-confirm`}
+                  checked={confirmed}
+                  onChange={(event) => setConfirmed(event.target.checked)}
+                  disabled={saving || stale}
+                />
                 <Label htmlFor={`${fieldId}-confirm`}>{text.sourceCurrencyConfirm}</Label>
               </div>
             </div>

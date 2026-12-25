@@ -36,8 +36,57 @@ function isCountryParam(name: string): boolean {
 }
 
 function isClientTypeParam(name: string): boolean {
-  const normalizedName = name.trim().toLowerCase();
-  return normalizedName === 'clienttype' || normalizedName === 'customertype';
+  return name.trim().toLowerCase() === 'clienttype';
+}
+
+function CountryCategorySelect({
+  value,
+  onChange,
+  disabled,
+  placeholder,
+}: {
+  value: unknown;
+  onChange: (value: unknown) => void;
+  disabled?: boolean;
+  placeholder: string;
+}) {
+  const ui = getLocaleTexts().pages.dataViewer.editParams;
+  const { countries, error: countriesError, loading: countriesLoading } = useCountries();
+  const countryLabels = new Map(countries.map((country) => [country.code, country.name]));
+  const countryCatalogUnavailable =
+    countriesLoading || Boolean(countriesError) || countries.length === 0;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-2">
+        <Select
+          value={(value as string | undefined) ?? ''}
+          onValueChange={(v) => onChange(v === '' ? undefined : v)}
+          disabled={disabled || countryCatalogUnavailable}
+        >
+          <SelectTrigger className="flex-1">
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent>
+            {countries.map((country) => (
+              <SelectItem key={country.code} value={country.code}>
+                {countryLabels.get(country.code) ?? country.code}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {countriesLoading && (
+        <p className="text-xs text-muted-foreground">{ui.countriesLoading}</p>
+      )}
+      {countriesError && (
+        <p className="text-xs text-destructive">{ui.countriesLoadError}</p>
+      )}
+      {!countriesLoading && !countriesError && countries.length === 0 && (
+        <p className="text-xs text-destructive">{ui.countriesEmpty}</p>
+      )}
+    </div>
+  );
 }
 
 /** Control de edición para params de tipo text/numeric_continuous/numeric_discrete/category. */
@@ -52,7 +101,6 @@ export function ParamValueEditor({
 }: Props) {
   const locale = getLocaleTexts();
   const ui = locale.pages.dataViewer.editParams;
-  const { countries, error: countriesError, loading: countriesLoading } = useCountries();
   const [suggestionsFocused, setSuggestionsFocused] = useState(false);
   const suggestionsListId = useId();
   const isConsolidatedCustomer =
@@ -132,14 +180,21 @@ export function ParamValueEditor({
       break;
 
     case 'category': {
-      const isCountry = isCountryParam(vp.name);
+      if (isCountryParam(vp.name)) {
+        control = (
+          <CountryCategorySelect
+            value={value}
+            onChange={onChange}
+            disabled={disabled}
+            placeholder={ui.categoryPlaceholder}
+          />
+        );
+        break;
+      }
       const isClientType = isClientTypeParam(vp.name);
-      const countryLabels = new Map(countries.map((country) => [country.code, country.name]));
-      const options = isClientType ? [...CUSTOMER_TYPE_CATEGORIES] : (vp.categories ?? []);
-      const displayedOptions =
-        isCountry && countries.length > 0 ? countries.map((country) => country.code) : options;
-      const countryCatalogUnavailable =
-        isCountry && (countriesLoading || Boolean(countriesError) || countries.length === 0);
+      const options = isClientType
+        ? (vp.categories?.length ? vp.categories : [...CUSTOMER_TYPE_CATEGORIES])
+        : (vp.categories ?? []);
 
       control = (
         <div className="flex flex-col gap-2">
@@ -147,29 +202,20 @@ export function ParamValueEditor({
             <Select
               value={(value as string | undefined) ?? ''}
               onValueChange={(v) => onChange(v === '' ? undefined : v)}
-              disabled={disabled || countryCatalogUnavailable}
+              disabled={disabled}
             >
               <SelectTrigger className="flex-1">
                 <SelectValue placeholder={ui.categoryPlaceholder} />
               </SelectTrigger>
               <SelectContent>
-                {displayedOptions.map((cat) => (
+                {options.map((cat) => (
                   <SelectItem key={cat} value={cat}>
-                    {isCountry ? (countryLabels.get(cat) ?? cat) : cat}
+                    {cat}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-          {isCountry && countriesLoading && (
-            <p className="text-xs text-muted-foreground">{ui.countriesLoading}</p>
-          )}
-          {isCountry && countriesError && (
-            <p className="text-xs text-destructive">{ui.countriesLoadError}</p>
-          )}
-          {isCountry && !countriesLoading && !countriesError && countries.length === 0 && (
-            <p className="text-xs text-destructive">{ui.countriesEmpty}</p>
-          )}
         </div>
       );
       break;

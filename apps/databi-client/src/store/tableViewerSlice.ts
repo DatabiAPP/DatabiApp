@@ -125,8 +125,15 @@ export const loadTableData = createAsyncThunk<
     }
   },
   {
-    condition: (params, { getState }) =>
-      params.force || !getState().tableViewer.pendingData[getTableCacheKey(params)],
+    condition: (params, { getState }) => {
+      if (params.force) return true;
+      const { pendingData, tableCache } = getState().tableViewer;
+      const cacheKey = getTableCacheKey(params);
+      if (pendingData[cacheKey]) return false;
+      const cached = tableCache[cacheKey];
+      if (cached && Date.now() - cached.lastFetched < CACHE_TTL_MS) return false;
+      return true;
+    },
   }
 );
 
@@ -165,9 +172,15 @@ export const loadTableSchema = createAsyncThunk<
     }
   },
   {
-    condition: (params, { getState }) =>
-      params.force ||
-      !getState().tableViewer.pendingSchemas[getSchemaKey(params.externalDbId, params.tableName)],
+    condition: (params, { getState }) => {
+      if (params.force) return true;
+      const { pendingSchemas, schemaCache, schemaFetchedAt } = getState().tableViewer;
+      const schemaKey = getSchemaKey(params.externalDbId, params.tableName);
+      if (pendingSchemas[schemaKey]) return false;
+      const cached = schemaCache[schemaKey];
+      if (cached && Date.now() - (schemaFetchedAt[schemaKey] ?? 0) < CACHE_TTL_MS) return false;
+      return true;
+    },
   }
 );
 

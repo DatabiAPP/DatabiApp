@@ -43,7 +43,7 @@ Example in one currency: P has 100 in own sales, C has 30 and grandchild G has 2
 
 - Enforce existing Data Viewer and report authorization on the server. Resolve references within the authorized company and source; identical IDs in other sources or companies do not establish relationships. Do not disclose ancestor details that the current viewer is not authorized to see.
 - Preserve `consolidatedCustomer` and existing grouping choices; hierarchy does not replace or redefine that parameter. Preserve existing treatment for unrelated reports, real zeros, empty results, and currency conversion.
-- No new permissions, endpoints, persistence model, or migration are required. The optional `customerHierarchy` display value uses the existing dynamic row and report column shapes; grouped rows that cannot identify an individual customer need not supply it.
+- No new permissions, endpoints, persistence model, or migration are required. The optional `customerHierarchy` display value uses the existing dynamic row and report column shapes and is always placed as the first column wherever used (`useTableViewer` and `reportProvider`/`buildReportColumns`); grouped rows that cannot identify an individual customer need not supply it.
 - The Data Viewer opts into family pagination via `customerTree=true`; the existing pagination structure counts families in that mode, with unresolved detail counted individually. A verified row may carry `customerFamilyPath`, containing source-scoped keys and display names from root to customer. Reports may flag consolidated rows with `customerFamilyGrouped`; neither field is a filter, search value, or grouping dimension.
 
 ## Acceptance criteria and owners

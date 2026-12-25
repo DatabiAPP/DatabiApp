@@ -35,16 +35,22 @@ const advancedSettings = z.object({
     currency,
   })).optional(),
   confirmMismatches: z.boolean().optional(),
-}).strict().refine(value =>
-  value.currencies.includes(value.baseCurrency) &&
-  new Set(value.currencies).size === value.currencies.length &&
-  new Set(value.enabledItemTypes).size === value.enabledItemTypes.length &&
-  new Set(value.currencyLinks.map(link => link.from)).size === value.currencyLinks.length &&
-  value.currencyLinks.every(link => link.from !== link.to && value.currencies.includes(link.to)) &&
-  new Set(value.sourceHomeCurrencies?.map(source => source.sourceId.toLowerCase())).size ===
-    (value.sourceHomeCurrencies?.length ?? 0),
-  { message: getServerTexts().ERR_COMPANY_ADVANCED_SETTINGS_INVALID }
-);
+}).strict().refine(value => {
+  const allowedLinkTargets = value.multiCurrency ? value.currencies : [value.baseCurrency];
+  return (
+    value.currencies.includes(value.baseCurrency) &&
+    new Set(value.currencies).size === value.currencies.length &&
+    new Set(value.enabledItemTypes).size === value.enabledItemTypes.length &&
+    new Set(value.currencyLinks.map(link => link.from)).size === value.currencyLinks.length &&
+    value.currencyLinks.every(link =>
+      link.from !== value.baseCurrency &&
+      link.from !== link.to &&
+      allowedLinkTargets.includes(link.to)
+    ) &&
+    new Set(value.sourceHomeCurrencies?.map(source => source.sourceId.toLowerCase())).size ===
+      (value.sourceHomeCurrencies?.length ?? 0)
+  );
+}, { message: getServerTexts().ERR_COMPANY_ADVANCED_SETTINGS_INVALID });
 
 export const companySchemas = {
   byId: { params: z.object({ id: objectIdSchema }) },

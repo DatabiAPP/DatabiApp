@@ -41,7 +41,7 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
 
     // Base classes
     const baseClasses =
-      'inline-flex items-center justify-center font-medium transition-[color,background-color,border-color,opacity,transform,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
+      'inline-flex items-center justify-center font-medium transition-[color,background-color,border-color,opacity,transform,box-shadow] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
 
     // Shape classes
     const shapeClasses = resolvedShape === 'circle' ? 'rounded-full' : 'rounded-md';
@@ -51,7 +51,7 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
       resolvedShape === 'circle'
         ? 'h-14 w-14 p-0'
         : hasText && hasIcon
-          ? 'h-9 px-4 gap-2'
+          ? 'h-9 pl-3 pr-4 gap-2'
           : hasText
             ? 'h-9 px-4'
             : 'h-9 w-9 p-0';
@@ -96,14 +96,14 @@ const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
         {...props}
       >
         {loading ? (
-          <span className="flex-shrink-0 flex items-center" aria-hidden="true">
+          <span className="flex shrink-0 items-center justify-center" aria-hidden="true">
             <Spinner className={resolvedShape === 'circle' ? 'h-6 w-6' : 'icon-sm'} />
           </span>
         ) : icon && React.isValidElement(icon) ? (
-          <span className="flex-shrink-0 flex items-center" aria-hidden="true">
+          <span className="flex shrink-0 items-center justify-center" aria-hidden="true">
             {React.cloneElement(icon as React.ReactElement<React.SVGAttributes<SVGElement>>, {
               className: cn(
-                resolvedShape === 'circle' ? 'h-6 w-6' : 'icon-sm',
+                resolvedShape === 'circle' ? 'h-6 w-6 shrink-0' : 'icon-sm shrink-0',
                 (icon.props as React.SVGAttributes<SVGElement>).className
               ),
             })}

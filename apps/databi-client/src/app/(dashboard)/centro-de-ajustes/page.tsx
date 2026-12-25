@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Button } from '@/components/ui/button';
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/emptyState';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   configurationCenterSchema,
@@ -105,9 +106,11 @@ export default function CentroDeAjustesPage() {
     <div className="flex flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup title={pageConfig.title} description={pageConfig.description} Icon={Cog} />
       {loadError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {locale.pages.authorizationAdmin.loadError}
-        </p>
+        <Card role="alert" className="databi-reveal flex-1">
+          <CardContent className="flex flex-1 items-center justify-center py-10">
+            <EmptyState icon={<Cog />} text={locale.pages.authorizationAdmin.loadError} />
+          </CardContent>
+        </Card>
       ) : null}
       {loading && !loadError ? (
         <span role="status" className="sr-only">{locale.common.ariaLabels.loading}</span>
@@ -127,7 +130,7 @@ export default function CentroDeAjustesPage() {
                 <Skeleton className="h-4 w-3/4" />
               </CardHeader>
               <CardFooter className="pt-0 mt-auto">
-                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-9 w-full" />
               </CardFooter>
             </Card>
           ))
@@ -137,7 +140,7 @@ export default function CentroDeAjustesPage() {
           const Icon = item.icon;
 
           return (
-            <Card key={item.key} className="w-full flex flex-col">
+            <Card key={item.key} className="databi-reveal w-full flex flex-col">
               <CardHeader className="items-center flex-1">
                 <CardTitle className="text-lg flex items-center gap-4 font-semibold tracking-tight">
                   <div

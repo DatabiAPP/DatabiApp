@@ -39,6 +39,11 @@ La acción se busca por sus metadatos y permanece visible en el listado; no hay 
 
 La personalización reutiliza los controles de columnas y el contexto del visor. Las siete columnas están visibles inicialmente y no se permite ocultarlas todas. Más acciones presenta directamente las opciones de columnas visibles y ajuste de espacio bajo el título Visor.
 
+#### Patrón de carga de referencia y homogeneización visual
+
+- **Estándar de carga de referencia (modelo para Listados generales y Reportes):** al navegar a **Registros de actividad**, la pantalla renderiza de inmediato su encabezado `SeccionTitleGroup`, el botón `Más acciones`, la tarjeta `Card`, `Ocultar controles` y los filtros deshabilitados, mostrando un único estado continuo de carga dentro de `DataViewer` (`<Spinner className="size-8" />` centrado + `"Cargando registros de actividad…"`, sin ningún parpadeo de estado vacío intermedio) y revelando las filas cargadas con `.databi-reveal`.
+- **Pendientes de pulido con shadcn y modales:** sustituir los `<input type="date">` nativos de `Fecha inicial` y `Fecha final` por el componente compartido `DatePicker` de shadcn (`Popover` + `Calendar`, `h-9`, homogéneo con Reportes y Listados generales), y ajustar [ActivityLogDetail](../../../apps/databi-client/src/components/logActivity/ActivityLogDetail.tsx) para usar altura adaptativa `max-h-[90vh] h-auto` en detalles individuales cortos (reservando `h-[90vh]` únicamente cuando el detalle renderiza una tabla `bulk` en `DataViewer`).
+
 #### Organización y aislamiento del estado
 
 La [página de actividad](<../../../apps/databi-client/src/app/(dashboard)/registros-de-actividad/page.tsx>) coordina listado, permisos y filtros. [ActivityLogDetail](../../../apps/databi-client/src/components/logActivity/ActivityLogDetail.tsx) mantiene el estado del evento abierto, su fila reconstruida, sus páginas masivas y la restauración; [activityRecordPresentation](../../../apps/databi-client/src/components/logActivity/activityRecordPresentation.ts) concentra las transformaciones puras de búsqueda, etiquetas y valores.

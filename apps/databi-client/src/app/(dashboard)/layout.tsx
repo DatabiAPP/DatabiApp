@@ -11,7 +11,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="flex flex-1 overflow-hidden">
           <AppDataSync />
           <AppNavbar />
-          <SidebarInset className="overflow-auto px-2">{children}</SidebarInset>
+          <SidebarInset className="overflow-auto px-2 [scrollbar-gutter:stable]">{children}</SidebarInset>
         </div>
       </SidebarProvider>
     </div>

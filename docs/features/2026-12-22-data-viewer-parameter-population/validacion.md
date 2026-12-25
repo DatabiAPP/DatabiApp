@@ -6,7 +6,7 @@
 
 ## Status
 
-**Implemented in the application layers; authenticated browser validation remains pending.** No production connection or production data has been used.
+**BE/SharedTypes implemented; FE modal refactor (`Columna específica` modal + `Todas las columnas` submenu + approved inline/checkbox controls) and authenticated browser validation remain pending.** No production connection or production data has been used.
 
 ## Executed evidence
 
@@ -24,21 +24,24 @@
 
 | Requirement | FE evidence | BE evidence | SharedTypes evidence | Status |
 | --- | --- | --- | --- | --- |
-| One active parameter as editable Data Viewer column | Implemented selector and dynamic editable column | Implemented parameter/table ownership checks | Implemented cell update request/result contracts | Code complete; browser evidence pending |
-| Inline type-aware edits and immediate save | Implemented blur/Enter editor, loading state, and type controls | Implemented validation, update, null handling, and no-row-creation update | Implemented single-cell request/result and failure code contracts | Code complete; stale-revision conflict behavior and focused runtime tests pending |
-| Search and continuous incremental scrolling | Implemented accumulated page loading on scroll while retaining filters | Existing bounded page API is reused | Existing page contract is reused; no new public cursor contract needed | Code complete; browser evidence pending |
-| Multi-row selection and bulk Apply value | Implemented page selection, persistent selected keys, value editor, Databi confirmation, and busy state | Implemented full prevalidation, tenant-scoped transaction, affected counts, and per-record audit changes | Implemented batch request/result and typed errors | Code complete; runtime batch test and partial-outcome exercise pending |
+| `Más acciones` → `Poblar tabla` with submenu `Todas las columnas` (Excel) and `Columna específica` (modal); clean main grid | Pending migration out of main `DataViewer` into modal + `DropdownMenuSub` | Existing Excel and parameter update routes remain compatible | Existing contracts remain exported | Pending FE refactor and browser evidence |
+| Dedicated `Columna específica` modal conforming to [Modales y diálogos](../2026-12-01-Modales-y-dialogos/requerimientos.md) (`sm:max-w-4xl h-[90vh]`, isolated `DataViewerProvider`, `Escape`) | Pending modal component implementation | N/A | N/A | Pending FE implementation and cross-spec validation |
+| One active parameter as editable column inside modal (`<Select h-9>`) | Pending move into modal | Implemented parameter/table ownership checks | Implemented cell update request/result contracts | Pending FE refactor; browser evidence pending |
+| Inline type-aware edits using approved DATABI/shadcn controls (zero raw HTML `<select>`/`<input type="date">`) | Bulk bar updated; `EditableParameterCell` migration to approved controls pending | Implemented validation, update, null handling, and no-row-creation update | Implemented single-cell request/result and failure code contracts | Pending FE editor alignment; stale-revision conflict and runtime tests pending |
+| Search (`SearchInput`) and standard pagination (`DataPagination`) inside modal with keep-previous-data | Main viewer pagination restored; modal paginated view pending | Existing bounded page API is reused | Existing page contract is reused | Pending FE modal implementation and browser evidence |
+| Multi-row selection with DATABI `<Checkbox>` and bulk `Aplicar valor` (`ConfirmModal`) | Bulk confirmation implemented; migration to modal + DATABI `<Checkbox>` pending | Implemented full prevalidation, tenant-scoped transaction, affected counts, and per-record audit changes | Implemented batch request/result and typed errors | Pending FE refactor; runtime batch test pending |
 | Authorization, tenant isolation, and audit | Uses existing permission gate and surfaces API errors | Requires `virtual_parameter:update`, resolves persisted connection/parameter, and logs data changes | Error and outcome fields exclude credentials and tenant internals | Code complete; integration test pending |
-| Excel and existing read-only behavior remain compatible | Existing Excel controls remain in place | New routes are separate from existing modal update route | Existing contracts remain exported | Typechecks/lint passed; browser regression pending |
+| Main viewer cache refresh without full-table skeleton flash | Pending silent cache sync after modal edits | Existing routes invalidate server cache | Existing contracts remain exported | Pending FE verification |
 
 ## Cross-layer validation and remaining gaps
 
 - [x] Run the three package documentation tests and record their actual output.
 - [x] Add SharedTypes request/result contracts for single-cell and batch updates, typed validation errors, conflicts, and per-record outcomes.
-- [ ] Add Client tests for parameter selection, inline commit triggers, type editors, cell loading/errors, search, incremental scrolling, selection persistence, bulk confirmation, and progress.
+- [ ] Add Client tests for `Más acciones` → `Poblar tabla` (`Todas las columnas` submenu + `Columna específica` modal), clean main grid without permanent bulk bar/checkboxes, approved type-aware inline/bulk editors, DATABI `<Checkbox>` selection, modal pagination/search, bulk confirmation, and silent main-cache sync.
 - [ ] Add Server tests for permission enforcement, persisted selected-connection resolution, type/nullability validation, stale revisions, no-row-creation behavior, batch atomicity/compensation, and audit safety.
-- [ ] Run authenticated Playwright checks at desktop and narrow mobile widths using isolated local data; verify empty, loading, invalid, conflict, partial/failure, and keyboard-accessible states.
-- [ ] Confirm the existing Excel population and read-only Data Viewer flows remain unchanged in an authenticated browser.
+- [ ] Run authenticated browser checks at desktop (`1280×800`) and mobile (`390×844`) widths using isolated local data; verify modal dimensions (`sm:max-w-4xl h-[90vh]`), `Escape` close, zero Radix warnings, empty/loading/invalid/conflict/partial-failure states, and keyboard accessibility.
+- [ ] Confirm in authenticated browser that saving a combination of bulk value + per-row overrides from **`Poblar columna específica`** creates **one single grouped entry** in `Registros de actividad`, auto-checks a row when choosing a specific value, clears the draft override when unchecking, pins the editable column to the right at `37px` row height, and shows only `customerType`'s own categories (zero category-mismatch errors).
+- [ ] Cross-validate against [Modales y diálogos](../2026-12-01-Modales-y-dialogos/validacion.md) and [Visor y parámetros por empresa](../2026-11-29-Parametros-obligatorios-por-empresa/validacion.md) to confirm Excel submenu, read-only Data Viewer cleanliness, and zero full-table skeleton flashes remain intact.
 
 ## Known implementation gaps
 

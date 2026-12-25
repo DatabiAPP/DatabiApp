@@ -25,13 +25,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Archive,
-  CalendarDays,
   Coins,
   Columns3,
   DecimalsArrowLeft,
   DecimalsArrowRight,
   FileDown,
-  FileInput,
   FilePlus2,
   FileSpreadsheet,
   FileText,
@@ -40,6 +38,8 @@ import {
   ListPlus,
   ListCollapse,
   Rows3,
+  Mail,
+  NotepadText,
   Printer,
   Parentheses,
   Sigma,
@@ -78,9 +78,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { DatePicker } from '@/components/ui/date-picker';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import ReportDialogContent from '@/components/reports/ReportDialogContent';
+import { ConfigurationSummaryGrid } from '@/components/appModals/ConfigurationSummaryGrid';
 import ReportTemplateDialog from '@/components/reports/ReportTemplateDialog';
-import DetailField from '@/components/appModals/DetailField';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
 import ReportComparisonTable from '@/components/reports/ReportComparisonTable';
@@ -182,10 +184,10 @@ import { filterComparisonRows } from '@/components/reports/reportComparisonUtils
 import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySelector';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
-import { CustomerTreeAction, CustomerTreeModal, useCustomerTreeDisplay } from '@/components/tableViewer/CustomerTreeControls';
+import { CustomerTreeSubmenu, useCustomerTreeDisplay } from '@/components/tableViewer/CustomerTreeControls';
 import { buildCustomerTree, getCustomerTreeMaxDepth } from '@/components/tableViewer/customerTree';
 import { ReportControls } from '@/components/reports/ReportControls';
-import type { getLocaleTexts } from '@/i18n';
+import { getLocaleTexts } from '@/i18n';
 
 const ITEMS_PER_PAGE = 50;
 const EMPTY_REPORT_TOTALS: ReportTotalKind[] = [];
@@ -238,56 +240,6 @@ function toBackendDate(isoDate: string): string {
   return toDisplayDate(isoDate).replaceAll('/', '-');
 }
 
-function ReportDateField({
-  id, label, value, placeholder, disabled, onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  const pickerRef = useRef<HTMLInputElement>(null);
-
-  return (
-    <div className="relative min-w-0 space-y-1">
-      <Label id={`${id}-label`} htmlFor={id} className="font-light">{label}</Label>
-      <Button
-        id={id}
-        type="button"
-        variant="outline"
-        className="w-full justify-start gap-2 px-3 font-light"
-        aria-labelledby={`${id}-label ${id}-value`}
-        disabled={disabled}
-        onClick={() => {
-          const picker = pickerRef.current;
-          if (!picker) return;
-          if (typeof picker.showPicker === 'function') {
-            picker.showPicker();
-          } else {
-            picker.focus();
-            picker.click();
-          }
-        }}
-      >
-        <CalendarDays className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span id={`${id}-value`} className="truncate">{toDisplayDate(value) || placeholder}</span>
-      </Button>
-      <input
-        ref={pickerRef}
-        type="date"
-        value={value}
-        onChange={event => onChange(event.target.value)}
-        disabled={disabled}
-        aria-hidden="true"
-        tabIndex={-1}
-        className="sr-only bottom-0 left-0"
-      />
-    </div>
-  );
-}
-
 /** Presenta ambos extremos de una comparacion con el formateador comun. */
 function formatComparisonDateRange(startDate: string, endDate: string): string {
   return `${toDisplayDate(startDate)} - ${toDisplayDate(endDate)}`;
@@ -322,13 +274,22 @@ function ReportViewerContent({
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const currentUser = useAppSelector(selectCurrentUser);
-  const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
+  const dataSourcesState = useAppSelector((state) => state.dataSources);
   const {
     companyId,
     userId,
     status: permissionsStatus,
     hasPermission,
   } = useCompanyPermissions();
+  const dataSourcesLoading =
+    dataSourcesState.loading ||
+    (Boolean(companyId) &&
+      dataSourcesState.loadedCompanyId !== companyId &&
+      Boolean(dataSourcesState.activeRequestId)) ||
+    (Boolean(companyId) &&
+      !dataSourcesState.error &&
+      dataSources.length === 0 &&
+      dataSourcesState.loadedCompanyId !== companyId);
   const permissionsReady = permissionsStatus === 'ready';
   const canReadReports = hasPermission('report', 'read');
   const canRunReports = hasPermission('report', 'run');
@@ -368,7 +329,6 @@ function ReportViewerContent({
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
-  const [customerTreeModalOpen, setCustomerTreeModalOpen] = useState(false);
   const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>(DEFAULT_VISIBLE_TOTALS);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -412,8 +372,6 @@ function ReportViewerContent({
   );
   const [loadedTemplateId, setLoadedTemplateId] = useState<string | null>(null);
   const [duplicateSaveAsNew, setDuplicateSaveAsNew] = useState(false);
-  const [pendingTemplate, setPendingTemplate] = useState<ReportTemplate | null>(null);
-  const [isTemplateLoadOpen, setIsTemplateLoadOpen] = useState(false);
   const pendingTemplateLoadRef = useRef<string | null>(null);
   const [templateToDelete, setTemplateToDelete] = useState<ReportTemplate | null>(null);
   const [duplicateTemplateWarning, setDuplicateTemplateWarning] = useState<ReportTemplate | null>(
@@ -619,6 +577,15 @@ function ReportViewerContent({
     refreshKey: datePresetRefreshKey,
   });
   const error = catalogError ?? (settledQueryKey === reportQueryKey ? requestError : null);
+  const autoSelecting =
+    !catalogError &&
+    (!permissionsReady ||
+      dataSourcesLoading ||
+      reportsLoading ||
+      (!selectedSourceId && dataSources.length > 0) ||
+      (Boolean(selectedSourceId) &&
+        !selectedReportKey &&
+        (catalogSourceId !== selectedSourceId || reports.length > 0)));
   const loading = Boolean(
     selectedSourceId &&
     selectedReportKey &&
@@ -627,13 +594,72 @@ function ReportViewerContent({
     (fetching ||
       reportsLoading ||
       catalogSourceId !== selectedSourceId ||
-      settledQueryKey !== reportQueryKey)
+      settledQueryKey !== reportQueryKey ||
+      columnPreference.loading ||
+      columnPreference.hiddenColumnKeys === null ||
+      columnPreference.hasColumnVisibilityPreference === null)
   );
   const getTemplateReport = useCallback(
     (template: Pick<ReportTemplate, 'reportKey' | 'externalDbId'>) =>
       templateCatalogs[template.externalDbId]?.find((report) => report.key === template.reportKey),
     [templateCatalogs]
   );
+  const activityLabels = getLocaleTexts().pages.activityRecords;
+  const sectionTemplates = useMemo(
+    () =>
+      !allowedReportKeys?.length
+        ? templates
+        : templates.filter((template) => allowedReportKeys.includes(template.reportKey)),
+    [allowedReportKeys, templates]
+  );
+
+  const sectionSnapshots = useMemo(
+    () =>
+      !allowedReportKeys?.length
+        ? snapshots
+        : snapshots.filter((snapshot) => allowedReportKeys.includes(snapshot.reportKey)),
+    [allowedReportKeys, snapshots]
+  );
+
+  const reportSectionSubtitle = (
+    <span className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <NotepadText className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate">{labels.title}</span>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top">{activityLabels.report}</TooltipContent>
+      </Tooltip>
+    </span>
+  );
+
+  const reportFilesSubtitle = (
+    <span className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <NotepadText className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate">{labels.title}</span>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top">{activityLabels.report}</TooltipContent>
+      </Tooltip>
+      {currentUser?.email ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Mail className="size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate">{currentUser.email}</span>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top">{labels.reportFileEmailTooltip}</TooltipContent>
+        </Tooltip>
+      ) : null}
+    </span>
+  );
+
   const reportActionsDisabled =
     loading || reportsLoading || dataSourcesLoading || !selectedReport || !selectedSourceId;
   const canSaveCurrentTemplate =
@@ -1002,13 +1028,10 @@ function ReportViewerContent({
     if (
       !canReadTemplates ||
       !canReadReports ||
-      (!isTemplatesListOpen && !isTemplateLoadOpen)
+      !isTemplatesListOpen
     ) return;
     const sourceIds = [
-      ...new Set([
-        ...(isTemplatesListOpen ? templates.map((template) => template.externalDbId) : []),
-        ...(isTemplateLoadOpen && pendingTemplate ? [pendingTemplate.externalDbId] : []),
-      ]),
+      ...new Set(templates.map((template) => template.externalDbId)),
     ].filter((sourceId) => !templateCatalogs[sourceId]);
     if (!sourceIds.length) return;
     const controller = new AbortController();
@@ -1040,8 +1063,6 @@ function ReportViewerContent({
     return () => controller.abort();
   }, [
     isTemplatesListOpen,
-    isTemplateLoadOpen,
-    pendingTemplate,
     templates,
     templateCatalogs,
     dataSources,
@@ -1725,7 +1746,6 @@ function ReportViewerContent({
     setTemplateName(template.name);
     setLoadedTemplateId(template.id);
     pendingTemplateLoadRef.current = template.id;
-    setIsTemplateLoadOpen(false);
     setIsTemplatesListOpen(false);
   };
 
@@ -1748,6 +1768,37 @@ function ReportViewerContent({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : labels.templateDeleteError);
       return false;
+    }
+  };
+
+  const handleBulkDeleteTemplates = async (items: ReportTemplate[]) => {
+    if (!items.length) return;
+    if (!permissionsReady || !canDeleteTemplates) {
+      toast.error(labels.permissionDenied);
+      return;
+    }
+    let deletedCount = 0;
+    let firstError: string | null = null;
+    for (const item of items) {
+      try {
+        await deleteReportTemplate(item.id);
+        removeTemplate(item.id);
+        deletedCount += 1;
+        if (loadedTemplateId === item.id) {
+          setLoadedTemplateId(null);
+          setTemplateName('');
+        }
+      } catch (error) {
+        if (!firstError) {
+          firstError = error instanceof Error ? error.message : labels.templateDeleteError;
+        }
+      }
+    }
+    if (deletedCount > 0) {
+      toast.success(labels.templateDeleted);
+    }
+    if (firstError) {
+      toast.error(firstError);
     }
   };
 
@@ -1855,13 +1906,9 @@ function ReportViewerContent({
       ];
 
       return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {fields
-            .filter((field) => field.value.trim())
-            .map((field) => (
-              <DetailField key={field.label} label={field.label} value={field.value} />
-            ))}
-        </div>
+        <ConfigurationSummaryGrid
+          fields={fields.filter((field) => field.value.trim())}
+        />
       );
     },
     [getTemplateFieldLabel, getTemplateReportName, getTemplateReport, labels]
@@ -2338,22 +2385,28 @@ function ReportViewerContent({
                     <FileDown className="size-4 stroke-[1.5]" />
                     {labels.downloadPdf}
                   </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
+                    onSelect={() => void handlePrint()}
+                  >
+                    <Printer className="size-4 stroke-[1.5]" />
+                    {labels.printReport}
+                  </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
-              <DropdownMenuItem
-                disabled={reportActionsDisabled || !permissionsReady || !canExportReports}
-                onSelect={() => void handlePrint()}
-              >
-                <Printer className="size-4 stroke-[1.5]" />
-                {labels.printReport}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{commonLabels.viewerMenu}</DropdownMenuLabel>
               {supportsCustomerTree && (
-                <CustomerTreeAction
+                <CustomerTreeSubmenu
+                  depth={customerTreeActive ? customerDepth : null}
+                  maxDepth={customerTreeMaxDepth}
                   blocked={customerTreeBlocked}
                   loading={loading}
-                  onSelect={() => setCustomerTreeModalOpen(true)}
+                  onSelect={(depth) => {
+                    if ((depth !== null) !== customerTreeActive) setCurrentPage(1);
+                    setCustomerDepth(depth ?? 0);
+                    setCustomerTreeSelection(depth !== null ? customerTreeScope : '');
+                  }}
                 />
               )}
               <DropdownMenuSub>
@@ -2534,81 +2587,72 @@ function ReportViewerContent({
         </p>
       ) : null}
 
-      <CustomerTreeModal
-        open={customerTreeModalOpen && supportsCustomerTree && !customerTreeBlocked}
-        onOpenChange={setCustomerTreeModalOpen}
-        depth={customerTreeActive ? customerDepth : null}
-        maxDepth={customerTreeMaxDepth}
-        onApply={depth => {
-          if ((depth !== null) !== customerTreeActive) setCurrentPage(1);
-          setCustomerDepth(depth ?? 0);
-          setCustomerTreeSelection(depth !== null ? customerTreeScope : '');
-        }}
-      />
       <Dialog open={isReportFilesOpen} onOpenChange={setIsReportFilesOpen}>
         <ReportDialogContent
           title={labels.reportFiles}
-          description={labels.viewGeneratedReports}
+          description={reportFilesSubtitle}
           icon={Archive}
+          className="h-[90vh]"
         >
-          <div className="overflow-x-auto">
-            <ReportFilesList
-              snapshots={snapshots}
-              loading={snapshotsLoading}
-              onDownload={handleDownloadSnapshot}
-              onBulkDownload={handleBulkDownloadSnapshots}
-              onBulkDelete={handleBulkDeleteSnapshots}
-              onBulkEmail={handleBulkEmailSnapshots}
-              email={currentUser?.email}
-              selectionScope={companyId}
-              canDownload={canDownloadSnapshots}
-              canDelete={canDeleteSnapshots}
-              labels={{
-                loading: labels.loading,
-                empty: labels.noReportFiles,
-                name: labels.savedReport,
-                format: labels.reportFileFormat,
-                date: labels.reportFileDate,
-                status: labels.reportFileStatus,
-                actions: labels.reportFileActions,
-                formatExcel: labels.reportFileFormatExcel,
-                formatPdf: labels.reportFileFormatPdf,
-                pending: labels.reportFilePending,
-                completed: labels.reportFileCompleted,
-                failed: labels.reportFileFailed,
-                failureDetails: labels.reportFileFailureDetails,
+          <ReportFilesList
+            snapshots={sectionSnapshots}
+            loading={snapshotsLoading}
+            searchPlaceholder={labels.templateSearchPlaceholder}
+            searchAriaLabel={commonLabels.search}
+            clearSearchLabel={commonLabels.ariaLabels.clearSearch}
+            getReportName={getTemplateReportName}
+            getDataSourceName={(sourceId) => dataSources.find((source) => source.id === sourceId)?.name}
+            renderSummary={renderConfigurationSummary}
+            dataSourceTooltip={activityLabels.dataSource}
+            reportTooltip={activityLabels.report}
+            onDownload={handleDownloadSnapshot}
+            onBulkDownload={handleBulkDownloadSnapshots}
+            onBulkDelete={handleBulkDeleteSnapshots}
+            onBulkEmail={handleBulkEmailSnapshots}
+            onClose={() => setIsReportFilesOpen(false)}
+            email={currentUser?.email}
+            selectionScope={companyId}
+            canDownload={canDownloadSnapshots}
+            canDelete={canDeleteSnapshots}
+            labels={{
+              loading: labels.loading,
+              empty: labels.noReportFiles,
+              name: labels.savedReport,
+              format: labels.reportFileFormat,
+              date: labels.reportFileDate,
+              status: labels.reportFileStatus,
+              actions: labels.reportFileActions,
+              formatExcel: labels.reportFileFormatExcel,
+              formatPdf: labels.reportFileFormatPdf,
+              pending: labels.reportFilePending,
+              completed: labels.reportFileCompleted,
+              failed: labels.reportFileFailed,
+              failureDetails: labels.reportFileFailureDetails,
+              download: labels.reportFileDownload,
+              preview: labels.reportFilePreview,
+              remove: getLocaleTexts().common.delete,
+              select: labels.reportFileSelect,
+              selectAll: labels.reportFileSelectAll,
+              bulkActions: labels.reportFileBulkActions,
+              bulkDownload: labels.reportFileBulkDownload,
+              bulkDelete: labels.reportFileBulkDelete,
+              bulkEmail: labels.reportFileBulkEmail,
+              deleteTitle: labels.reportFileDeleteTitle,
+              bulkDeleteDescription: labels.reportFileBulkDeleteDescription,
+              selectedCount: labels.reportFileSelectedCount,
+              emailRecipient: labels.reportFileEmailRecipient,
+              close: labels.close,
+              previewDialog: {
+                title: labels.reportFilePreviewTitle,
+                loading: labels.reportFilePreviewLoading,
+                error: labels.reportFilePreviewError,
+                empty: labels.reportFilePreviewEmpty,
+                truncated: labels.reportFilePreviewTruncated,
                 download: labels.reportFileDownload,
-                preview: labels.reportFilePreview,
-                remove: labels.reportFileDelete,
-                select: labels.reportFileSelect,
-                selectAll: labels.reportFileSelectAll,
-                bulkActions: labels.reportFileBulkActions,
-                bulkDownload: labels.reportFileBulkDownload,
-                bulkDelete: labels.reportFileBulkDelete,
-                bulkEmail: labels.reportFileBulkEmail,
-                deleteTitle: labels.reportFileDeleteTitle,
-                bulkDeleteDescription: labels.reportFileBulkDeleteDescription,
-                selectedCount: labels.reportFileSelectedCount,
-                emailRecipient: labels.reportFileEmailRecipient,
-                pagination: {
-                  ariaLabel: labels.reportFilesPagination,
-                  previousText: commonLabels.previous,
-                  nextText: commonLabels.next,
-                  goToPageText: commonLabels.ariaLabels.goToPage,
-                },
-                previewDialog: {
-                  title: labels.reportFilePreviewTitle,
-                  loading: labels.reportFilePreviewLoading,
-                  error: labels.reportFilePreviewError,
-                  empty: labels.reportFilePreviewEmpty,
-                  truncated: labels.reportFilePreviewTruncated,
-                  download: labels.reportFileDownload,
-                  close: labels.reportFilePreviewClose,
-                },
-              }}
-            />
-          </div>
-          <ModalFooter primaryText={labels.close} onPrimary={() => setIsReportFilesOpen(false)} />
+                close: labels.reportFilePreviewClose,
+              },
+            }}
+          />
         </ReportDialogContent>
       </Dialog>
 
@@ -2618,9 +2662,10 @@ function ReportViewerContent({
           if (!open && !snapshotBusy) setPendingSnapshotFormat(null);
         }}
         title={labels.generateFileTitle}
-        description={labels.generateFileDescription}
+        description={reportSectionSubtitle}
         icon={FileDown}
         configurationTitle={labels.savedConfiguration}
+        childrenTitle={labels.fileDetailsTitle}
         configuration={renderConfigurationSummary({
           externalDbId: selectedSourceId,
           reportKey: selectedReportKey,
@@ -2642,10 +2687,10 @@ function ReportViewerContent({
         }}
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor={`${idPrefix}-snapshot-name`}>{labels.reportFileName}</Label>
+          <div className="min-w-0">
             <Input
               id={`${idPrefix}-snapshot-name`}
+              aria-label={labels.reportFileName}
               value={snapshotName}
               onChange={(event) => setSnapshotName(event.target.value)}
               placeholder={labels.reportFileName}
@@ -2653,13 +2698,13 @@ function ReportViewerContent({
               autoFocus
             />
           </div>
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium leading-none">{labels.reportFileFormat}</p>
-            <p className="text-sm">
+          <div className="flex h-9 items-center gap-2 text-sm text-muted-foreground">
+            <span>{labels.reportFileFormat}:</span>
+            <span className="text-foreground">
               {pendingSnapshotFormat === 'xlsx'
                 ? labels.reportFileFormatExcel
                 : labels.reportFileFormatPdf}
-            </p>
+            </span>
           </div>
         </div>
       </ReportTemplateDialog>
@@ -2667,20 +2712,29 @@ function ReportViewerContent({
       <ReportTemplatesList
         open={isTemplatesListOpen}
         onOpenChange={setIsTemplatesListOpen}
-        templates={templates}
+        templates={sectionTemplates}
         loading={templatesLoading}
         error={templatesError}
         onRetry={() => void refreshTemplates()}
         idPrefix={idPrefix}
         clearSearchLabel={commonLabels.ariaLabels.clearSearch}
-        labels={labels}
+        description={reportSectionSubtitle}
+        labels={{
+          ...labels,
+          templates: labels.templates,
+          close: labels.close,
+          dataSourceTooltip: activityLabels.dataSource,
+          reportTooltip: activityLabels.report,
+        }}
         getReportName={getTemplateReportName}
+        getDataSourceName={(sourceId) => dataSources.find((source) => source.id === sourceId)?.name}
+        canLoadTemplate={(template) => Boolean(getTemplateReport(template))}
         renderSummary={renderConfigurationSummary}
         onLoad={(template) => {
-          setPendingTemplate(template);
-          setIsTemplateLoadOpen(true);
+          applyTemplate(template);
         }}
         onDelete={setTemplateToDelete}
+        onBulkDelete={handleBulkDeleteTemplates}
         canDelete={canDeleteTemplates}
       />
 
@@ -2691,9 +2745,10 @@ function ReportViewerContent({
           if (!open) setSaveAsNewTemplate(false);
         }}
         title={labels.saveTemplateTitle}
-        description={labels.saveTemplateDescription}
+        description={reportSectionSubtitle}
         icon={FilePlus2}
         configurationTitle={labels.savedConfiguration}
+        childrenTitle={labels.templateName}
         configuration={renderConfigurationSummary({
           externalDbId: selectedSourceId,
           reportKey: selectedReportKey,
@@ -2725,9 +2780,9 @@ function ReportViewerContent({
               : undefined,
         }}
       >
-        <Label htmlFor={`${idPrefix}-template-name`}>{labels.templateName}</Label>
         <Input
           id={`${idPrefix}-template-name`}
+          aria-label={labels.templateName}
           value={templateName}
           onChange={(event) => setTemplateName(event.target.value)}
           placeholder={labels.templateNamePlaceholder}
@@ -2767,25 +2822,6 @@ function ReportViewerContent({
         </ReportDialogContent>
       </Dialog>
 
-      <ReportTemplateDialog
-        open={isTemplateLoadOpen}
-        onOpenChange={setIsTemplateLoadOpen}
-        title={labels.loadTemplate}
-        description={pendingTemplate?.name ?? ''}
-        icon={FileInput}
-        configurationTitle={labels.savedConfiguration}
-        configuration={pendingTemplate ? renderConfigurationSummary(pendingTemplate) : null}
-        footer={{
-          secondaryText: commonLabels.cancel,
-          onSecondary: () => setIsTemplateLoadOpen(false),
-          primaryText: labels.confirmLoadTemplate,
-          onPrimary: () => {
-            if (pendingTemplate) applyTemplate(pendingTemplate);
-          },
-          primaryDisabled: !pendingTemplate || !getTemplateReport(pendingTemplate),
-        }}
-      />
-
       <ConfirmModal
         open={templateToDelete !== null && permissionsReady && canDeleteTemplates}
         onOpenChange={(open) => {
@@ -2808,6 +2844,14 @@ function ReportViewerContent({
         <ReportControls
           id={`${idPrefix}-controls`}
           title={selectedReport?.name}
+          titleLoading={
+            !selectedReport &&
+            (!permissionsReady ||
+              (canReadReports &&
+                (dataSourcesLoading ||
+                  reportsLoading ||
+                  (Boolean(selectedSourceId) && catalogSourceId !== selectedSourceId && !catalogError))))
+          }
           showText={labels.showControls}
           hideText={labels.hideControls}
         >
@@ -2826,6 +2870,12 @@ function ReportViewerContent({
               }}
               onSourceChange={handleSourceChange}
               onReportChange={handleReportChange}
+              loadingSources={!permissionsReady || (canReadReports && dataSourcesLoading)}
+              loadingReports={
+                canReadReports &&
+                (reportsLoading ||
+                  (Boolean(selectedSourceId) && catalogSourceId !== selectedSourceId && !catalogError))
+              }
               disabled={
                 dataSourcesLoading ||
                 reportsLoading ||
@@ -2880,7 +2930,7 @@ function ReportViewerContent({
                     }`}
                   >
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                      <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
+                      <div className="col-span-2 min-w-0 flex flex-col gap-1.5 md:col-span-1">
                         <Label htmlFor={`${idPrefix}-date-preset`}>{labels.datePreset}</Label>
                         <Select
                           value={datePreset || '__none__'}
@@ -2900,27 +2950,33 @@ function ReportViewerContent({
                           </SelectContent>
                         </Select>
                       </div>
-                      <ReportDateField
-                        id={`${idPrefix}-start-date`}
-                        label={labels.startDate}
-                        value={startDate}
-                        placeholder={labels.dateInputPlaceholder}
-                        onChange={value => handleDateInputChange('start', value)}
-                        disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
-                      />
-                      <ReportDateField
-                        id={`${idPrefix}-end-date`}
-                        label={labels.endDate}
-                        value={endDate}
-                        placeholder={labels.dateInputPlaceholder}
-                        onChange={value => handleDateInputChange('end', value)}
-                        disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
-                      />
+                      <div className="min-w-0 flex flex-col gap-1.5">
+                        <Label htmlFor={`${idPrefix}-start-date`}>{labels.startDate}</Label>
+                        <DatePicker
+                          id={`${idPrefix}-start-date`}
+                          ariaLabel={`${labels.startDate} ${toDisplayDate(startDate) || labels.dateInputPlaceholder}`}
+                          value={startDate}
+                          placeholder={labels.dateInputPlaceholder}
+                          onChange={(value) => handleDateInputChange('start', value)}
+                          disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
+                        />
+                      </div>
+                      <div className="min-w-0 flex flex-col gap-1.5">
+                        <Label htmlFor={`${idPrefix}-end-date`}>{labels.endDate}</Label>
+                        <DatePicker
+                          id={`${idPrefix}-end-date`}
+                          ariaLabel={`${labels.endDate} ${toDisplayDate(endDate) || labels.dateInputPlaceholder}`}
+                          value={endDate}
+                          placeholder={labels.dateInputPlaceholder}
+                          onChange={(value) => handleDateInputChange('end', value)}
+                          disabled={!selectedSourceId || !selectedReportKey || loading || Boolean(datePreset)}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
                 {isSalesReport && (
-                  <div className="min-w-0 space-y-1 min-[1281px]:col-start-4 min-[1281px]:row-start-1">
+                  <div className="min-w-0 flex flex-col gap-1.5 min-[1281px]:col-start-4 min-[1281px]:row-start-1">
                     <Label htmlFor={`${idPrefix}-sales-customer-mode`}>
                       {labels.salesCustomerMode}
                     </Label>
@@ -3059,36 +3115,20 @@ function ReportViewerContent({
                   </Button>
                 </div>
               </div>
-              <div className="flex gap-1 rounded-lg border bg-muted/30 p-1" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeComparisonTab === 'table'}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                    activeComparisonTab === 'table'
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                  onClick={() => setComparisonTab('table')}
-                >
-                  {labels.comparisonByRows}
-                </button>
+              <ToggleGroup
+                value={activeComparisonTab}
+                onValueChange={(value) => {
+                  if (value === 'table' || value === 'totals') {
+                    setComparisonTab(value);
+                  }
+                }}
+                aria-label={labels.comparison}
+              >
+                <ToggleGroupItem value="table">{labels.comparisonByRows}</ToggleGroupItem>
                 {supportsTotals && (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeComparisonTab === 'totals'}
-                    className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                      activeComparisonTab === 'totals'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                    onClick={() => setComparisonTab('totals')}
-                  >
-                    {labels.comparisonTotals}
-                  </button>
+                  <ToggleGroupItem value="totals">{labels.comparisonTotals}</ToggleGroupItem>
                 )}
-              </div>
+              </ToggleGroup>
               {supportsTotals && activeComparisonTab === 'totals' && (
                 <div className="min-w-0">
                   <ReportComparisonTotals
@@ -3168,7 +3208,7 @@ function ReportViewerContent({
                   rows={customerTreeDisplay?.rows ?? visibleRows}
                   summary={displayedSummary}
                   visibleTotals={activeVisibleTotals}
-                  loading={loading}
+                  loading={loading || autoSelecting}
                   emptyText={labels.noResults}
                   initialStateText={labels.initialState}
                   loadingText={labels.loading}

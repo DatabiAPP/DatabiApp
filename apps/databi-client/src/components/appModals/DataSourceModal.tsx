@@ -916,27 +916,30 @@ function DataSourceModal({
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleClose()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto overflow-x-hidden w-[95vw] sm:w-full general-modal-container">
-        <div className="w-full overflow-x-hidden">
-          <DialogHeader>
-            <DialogTitle id="ds-modal-title" className="sr-only">
-              {modalTitle}
-            </DialogTitle>
-            <SeccionTitleGroup title={modalTitle} description={modalDescription} Icon={Database} />
-            {isReadOnly && (
-              <p className="text-sm text-[var(--color-warning)] mt-2 p-2 rounded-md bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/30">
-                {modal.readOnlyNotice}
-              </p>
-            )}
-            <span aria-live="polite" className="sr-only">
-              {
-                modal.statusLabels?.[
-                  DataSourceStatusEnum[connectionStatus] as keyof typeof DataSourceStatusEnum
-                ]
-              }
-            </span>
-          </DialogHeader>
+      <DialogContent
+        aria-describedby={undefined}
+        className="general-modal-container flex min-h-[60vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl"
+      >
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="sr-only">
+            {modalTitle}
+          </DialogTitle>
+          <SeccionTitleGroup title={modalTitle} description={modalDescription} Icon={Database} />
+          {isReadOnly && (
+            <p className="mt-2 rounded-md border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 p-2 text-sm text-[var(--color-warning)]">
+              {modal.readOnlyNotice}
+            </p>
+          )}
+          <span aria-live="polite" className="sr-only">
+            {
+              modal.statusLabels?.[
+                DataSourceStatusEnum[connectionStatus] as keyof typeof DataSourceStatusEnum
+              ]
+            }
+          </span>
+        </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1 py-1">
           <div className="flex flex-col gap-4">
             <StepConnection
               isActive={stepActive[0]}
@@ -1033,11 +1036,13 @@ function DataSourceModal({
           </div>
 
           {syncRunError && !trackedDetailsRunId && (
-            <p className="mt-2 text-sm text-[var(--color-error)]" role="status">
+            <p className="mt-2 shrink-0 text-sm text-[var(--color-error)]" role="status">
               {modal.saveMessages?.syncPollingError ??
                 'No se pudo consultar el progreso. Reintentando...'}
             </p>
           )}
+        </div>
+        <div className="shrink-0">
           <ModalFooter
             secondaryText={common.cancel}
             primaryText={primaryButtonText}

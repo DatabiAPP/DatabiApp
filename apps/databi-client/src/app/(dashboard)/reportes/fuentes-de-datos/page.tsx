@@ -111,7 +111,7 @@ export default function DataSourcesPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 relative">
+    <div className="relative flex min-h-0 flex-1 flex-col gap-4 p-4 pb-20 md:pb-4">
       <SeccionTitleGroup
         title={pageDataSources.title}
         description={pageDataSources.description}
@@ -148,18 +148,21 @@ export default function DataSourcesPage() {
           />
 
           <div
-            className={`overflow-hidden transition-all duration-500 lg:hidden ${
-              showFilters ? 'max-h-[120px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
-            }`}
+            className="expandable-list-content lg:hidden"
+            data-state={showFilters ? 'open' : 'closed'}
+            aria-hidden={!showFilters}
+            inert={!showFilters}
           >
-            <DataSourceMobileFilters
-              filters={filters}
-              filterOptions={filterOptions}
-              setFilters={setFilters}
-              setCurrentPage={setCurrentPage}
-              isDisabled={isDisabled}
-              pageDataSources={pageDataSources}
-            />
+            <div className="min-h-0 overflow-hidden">
+              <DataSourceMobileFilters
+                filters={filters}
+                filterOptions={filterOptions}
+                setFilters={setFilters}
+                setCurrentPage={setCurrentPage}
+                isDisabled={isDisabled}
+                pageDataSources={pageDataSources}
+              />
+            </div>
           </div>
         </div>
 

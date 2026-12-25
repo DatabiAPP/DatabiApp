@@ -76,7 +76,9 @@ export function DataSourceCard({
       className={`${ENTITY_CARD_CLASS_NAME} shrink-0`}
       role="article"
       aria-label={
-        loading ? ariaLabels?.dataSource : `${ariaLabels?.dataSource}: ${source?.typeOfOrigin}`
+        loading
+          ? ariaLabels?.dataSource
+          : `${ariaLabels?.dataSource}: ${source?.name ?? source?.typeOfOriginFormatted ?? source?.typeOfOrigin}`
       }
       onClick={loading ? undefined : onClick}
     >

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, FileText, Info, Pencil, Sliders } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { EmptyState } from '@/components/emptyState';
 import { ActionButton } from '@/components/ui/action-button';
@@ -331,7 +332,15 @@ export function RowDetailModal({
 
   function formatFieldValue(key: string): string {
     const value = row?.[key];
-    return getTableValueAlias(aliasEntry?.valueAliases?.[key], value) ?? formatValue(value);
+    const aliased = getTableValueAlias(aliasEntry?.valueAliases?.[key], value);
+    if (aliased !== undefined) return aliased;
+    if (
+      typeof value === 'string' &&
+      /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value.trim())
+    ) {
+      return formatDateDDMMYYYYInTimeZone(value, displayTimeZone, formatValue(value));
+    }
+    return formatValue(value);
   }
 
   function formatParamValue(name: string, value: unknown): string {
@@ -814,7 +823,10 @@ export function RowDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl h-[90vh] overflow-hidden w-[95vw] sm:w-full general-modal-container flex flex-col">
+      <DialogContent
+        aria-describedby={undefined}
+        className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl"
+      >
         <div
           ref={detailContentRef}
           className="w-full overflow-x-hidden flex flex-col flex-1 min-h-0"
@@ -841,42 +853,21 @@ export function RowDetailModal({
             />
           </DialogHeader>
 
-          <div className="flex flex-col gap-4 min-h-0 flex-1">
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => setActiveTab(value as Tab)}
+            className="flex min-h-0 flex-1 flex-col gap-4"
+          >
             {/* Tabs */}
             {canEditRows && !inlineEditEnabled && (
-              <div role="tablist" className="flex gap-4 border-b">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'general'}
-                  onClick={() => setActiveTab('general')}
-                  className={`pb-2 text-sm font-medium transition-colors ${
-                    activeTab === 'general'
-                      ? 'border-b-2 border-primary text-primary'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {pageTexts.generalInfo}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'params'}
-                  onClick={() => setActiveTab('params')}
-                  className={`pb-2 text-sm font-medium transition-colors ${
-                    activeTab === 'params'
-                      ? 'border-b-2 border-primary text-primary'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {pageTexts.parameters}
-                </button>
-              </div>
+              <TabsList aria-label={pageTexts.detailModalTitle} className="w-fit shrink-0">
+                <TabsTrigger value="general">{pageTexts.generalInfo}</TabsTrigger>
+                <TabsTrigger value="params">{pageTexts.parameters}</TabsTrigger>
+              </TabsList>
             )}
 
             {/* Tab: Información General */}
-            {activeTab === 'general' && (
-              <div className="min-h-0 overflow-y-auto">
+            <TabsContent value="general" className="mt-0 min-h-0 flex-1 overflow-y-auto">
                 {isQuickBooksSource && (
                   <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <DetailField
@@ -947,12 +938,11 @@ export function RowDetailModal({
                     )}
                   </div>
                 )}
-              </div>
-            )}
+            </TabsContent>
 
             {/* Tab: Parámetros (editable) */}
-            {canEditRows && !inlineEditEnabled && activeTab === 'params' && (
-              <div className="flex flex-col flex-1 min-h-0">
+            {canEditRows && !inlineEditEnabled && (
+              <TabsContent value="params" className="mt-0 flex min-h-0 flex-1 flex-col">
                 {orderedEditableVirtualParams.length === 0 ? (
                   <div className="flex flex-col flex-1 items-center justify-center">
                     <EmptyState text={pageTexts.noConfiguredParams} icon={<Sliders />} />
@@ -1034,9 +1024,9 @@ export function RowDetailModal({
                     )}
                   </>
                 )}
-              </div>
+              </TabsContent>
             )}
-          </div>
+          </Tabs>
         </div>
         {inlineEditEnabled && isEditing && (
           <ModalFooter

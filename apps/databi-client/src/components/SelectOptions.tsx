@@ -6,7 +6,7 @@ import {
   SelectValue,
   SelectItem,
 } from '@/components/ui/select';
-import { Spinner } from '@/components/ui/spinner';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ALL_FILTER_VALUE } from '@/components/filters/filterConstants';
 
 type Props = {
@@ -39,6 +39,17 @@ export function SelectOptions({
       </SelectItem>
     ));
 
+  if (loading) {
+    return (
+      <Skeleton
+        role="status"
+        aria-busy="true"
+        aria-label={placeholder}
+        className={className ? `h-9 ${className}` : 'h-9 w-full'}
+      />
+    );
+  }
+
   return (
     <Select
       value={value !== undefined && value !== null ? String(value) : allLabel ? ALL_FILTER_VALUE : ''}
@@ -47,16 +58,14 @@ export function SelectOptions({
         const n = Number(v);
         onChange(Number.isNaN(n) ? undefined : n);
       }}
-      disabled={disabled || loading || options.size === 0}
+      disabled={disabled || options.size === 0}
     >
       <SelectTrigger
         id={id}
         className={className || 'w-full'}
         aria-label={id ? undefined : placeholder}
-        aria-busy={loading}
       >
         <SelectValue placeholder={placeholder} />
-        {loading ? <Spinner aria-hidden="true" /> : null}
       </SelectTrigger>
       <SelectContent>
         {allLabel && <SelectItem value={ALL_FILTER_VALUE}>{allLabel}</SelectItem>}

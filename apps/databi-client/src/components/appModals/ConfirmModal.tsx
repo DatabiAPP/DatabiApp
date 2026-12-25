@@ -65,7 +65,7 @@ export default function ConfirmModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="general-modal-container flex max-h-[90vh] w-[95vw] max-w-md flex-col sm:w-full">
+      <DialogContent className="general-modal-container flex min-h-[14rem] max-h-[90vh] w-[95vw] flex-col sm:w-full sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CircleAlert

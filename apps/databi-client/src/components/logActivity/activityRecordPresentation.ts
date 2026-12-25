@@ -2,6 +2,7 @@ import { Building2, Database, FileText, NotepadText, ScrollText, ShieldCheck, Sl
 import type { LucideIcon } from 'lucide-react';
 import type { AuthorizationAction, AuthorizationResource, LogCategory, LogChange, LogEntityReference, LogListItem, LogResourceContext } from '@ikxvxn/databi-sharedtypes';
 import {
+  CONSOLIDATED_CUSTOMER_PARAM,
   LOG_ACTION_CODES,
   LOG_CATEGORIES,
   AutomaticSyncModeEnum,
@@ -11,8 +12,10 @@ import {
   VirtualParameterTypeEnum,
   VirtualPopulationMethodEnum,
   VirtualSyncMethodEnum,
+  getTableAliasesForOrigin,
 } from '@ikxvxn/databi-sharedtypes';
-import type { getLocaleTexts } from '@/i18n';
+import { resolveOriginKey } from '@/config/visibleSchema';
+import { currentLang, type getLocaleTexts } from '@/i18n';
 import { getParameterPresentation } from '@/i18n/sourceAliases';
 
 type ActivityLocale = ReturnType<typeof getLocaleTexts>;
@@ -154,14 +157,99 @@ export function getActivityResource(
 }
 
 export function displayActivityValue(value: unknown, unknownLabel: string) {
-  if (value === null) return '-';
+  if (value === null || value === undefined || value === '') return '-';
   if (Array.isArray(value)) {
     if (value.length === 0) return '-';
     if (value.every(item => item === null || typeof item !== 'object')) {
-      return value.map(item => (item === null ? '-' : String(item))).join(', ');
+      return value.map(item => (item === null || item === '' ? '-' : String(item))).join(', ');
     }
   }
   return typeof value === 'string' ? value : JSON.stringify(value) ?? unknownLabel;
+}
+
+export interface ViewedFieldItem {
+  label: string;
+  value: string;
+  items?: string[];
+  sortDirection?: 'asc' | 'desc';
+}
+
+export function buildActivityFieldLabels(
+  locale: ActivityLocale,
+  sourceKey?: string | number,
+  tableName?: string
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+
+  // 1. Lowest priority: all table/parameter aliases from the source origin (covers report views without context.table)
+  const origin = resolveOriginKey(sourceKey);
+  if (origin !== undefined) {
+    const tables = getTableAliasesForOrigin(origin, currentLang);
+    if (tables) {
+      for (const entry of Object.values(tables)) {
+        if (entry.fields) Object.assign(merged, entry.fields);
+        if (entry.paramAliases) Object.assign(merged, entry.paramAliases);
+      }
+      if (tableName) {
+        const target = Object.entries(tables).find(
+          ([key]) => normalizeLookupKey(key) === normalizeLookupKey(tableName)
+        )?.[1];
+        if (target?.fields) Object.assign(merged, target.fields);
+        if (target?.paramAliases) Object.assign(merged, target.paramAliases);
+      }
+    }
+  }
+
+  // 2. Report aliases (columns, parameters, filters) across all reports
+  const reportAliases = locale.pages.clientReports.reportAliases;
+  if (reportAliases && typeof reportAliases === 'object') {
+    for (const def of Object.values(reportAliases)) {
+      if (def.columns) Object.assign(merged, def.columns);
+      if (def.parameters) Object.assign(merged, def.parameters);
+    }
+  }
+
+  // 3. Highest priority: explicit activityRecords.fieldLabels (with clientReports.salesCustomerMode canonical)
+  Object.assign(merged, locale.pages.activityRecords.fieldLabels);
+  merged[CONSOLIDATED_CUSTOMER_PARAM] =
+    locale.pages.dataViewer.editParams.consolidatedCustomerLabel;
+  merged.salesCustomerMode = locale.pages.clientReports.salesCustomerMode;
+  return merged;
+}
+
+export function resolveActivityFieldLabel(labels: Record<string, string>, key: string): string {
+  if (Object.hasOwn(labels, key) && labels[key]) return labels[key];
+  const normalized = normalizeLookupKey(key);
+  return (
+    Object.entries(labels).find(([candidate]) => normalizeLookupKey(candidate) === normalized)?.[1] ??
+    key
+  );
+}
+
+const resolveLabel = resolveActivityFieldLabel;
+
+function formatObjectArrayItem(
+  item: Record<string, unknown>,
+  index: number,
+  localize: (value: unknown, field: string) => unknown
+): string | null {
+  if ('key' in item && 'direction' in item) {
+    const keyLabel = displayActivityValue(localize(item.key, 'key'), '-');
+    const dirArrow = item.direction === 'desc' ? '↓' : '↑';
+    return `${index + 1}. ${keyLabel} (${dirArrow})`;
+  }
+  if ('from' in item && 'to' in item) {
+    return `${String(item.from)} → ${String(item.to)}`;
+  }
+  if ('field' in item && 'operator' in item) {
+    const f = displayActivityValue(localize(item.field, 'key'), '-');
+    const op = displayActivityValue(localize(item.operator, 'operator'), '-');
+    const val = item.value !== undefined && item.value !== null && item.value !== ''
+      ? ` ${displayActivityValue(item.value, '-')}`
+      : '';
+    return `${f} ${op}${val}`;
+  }
+  return null;
 }
 
 export function getViewedFields(
@@ -169,21 +257,59 @@ export function getViewedFields(
   label: string,
   labels: Record<string, string>,
   localize: (value: unknown, field: string) => unknown,
-  field = ''
-): Array<{ label: string; value: string }> {
+  field = '',
+  omitEmpty = false
+): ViewedFieldItem[] {
   if (Array.isArray(value)) {
-    if (value.every(item => item === null || typeof item !== 'object')) {
-      return [{ label, value: value.map(item => displayActivityValue(localize(item, field), '-')).join(', ') || '-' }];
+    if (value.length === 0) {
+      return omitEmpty ? [] : [{ label, value: '-' }];
     }
-    return value.flatMap((item, index) => getViewedFields(item, `${label} · ${index + 1}`, labels, localize, field));
+    if (value.every(item => item === null || typeof item !== 'object')) {
+      const items = value
+        .map(item => displayActivityValue(localize(item, field), '-'))
+        .filter(item => item !== '-');
+      if (items.length === 0) return omitEmpty ? [] : [{ label, value: '-' }];
+      return [{ label, value: items.join(', '), items }];
+    }
+    const formattedObjects = value.map((item, index) =>
+      item && typeof item === 'object'
+        ? formatObjectArrayItem(item as Record<string, unknown>, index, localize)
+        : null
+    );
+    if (formattedObjects.every((entry): entry is string => entry !== null)) {
+      return [{ label, value: formattedObjects.join(', '), items: formattedObjects }];
+    }
+    return value.flatMap((item, index) =>
+      getViewedFields(item, `${label} · ${index + 1}`, labels, localize, field, omitEmpty)
+    );
   }
   if (value && typeof value === 'object') {
-    const entries = Object.entries(value);
-    return entries.length ? entries.flatMap(([key, item]) =>
-      getViewedFields(item, label ? `${label} · ${labels[key] ?? key}` : labels[key] ?? key, labels, localize, key)
-    ) : [{ label, value: '-' }];
+    const record = value as Record<string, unknown>;
+    if (omitEmpty && field === 'ranking' && record.mode === 'none') {
+      return [];
+    }
+    const entries = Object.entries(record);
+    if (!entries.length) return omitEmpty ? [] : [{ label, value: '-' }];
+    return entries.flatMap(([key, item]) => {
+      const keyLabel = resolveLabel(labels, key);
+      return getViewedFields(
+        item,
+        label ? `${label} · ${keyLabel}` : keyLabel,
+        labels,
+        localize,
+        key,
+        omitEmpty
+      );
+    });
   }
-  return [{ label, value: displayActivityValue(localize(value, field), '-') }];
+  const rendered = displayActivityValue(localize(value, field), '-');
+  if (omitEmpty && rendered === '-') return [];
+  const sortDirection =
+    (field === 'sortDirection' || field === 'direction') &&
+    (value === 'asc' || value === 'desc')
+      ? value
+      : undefined;
+  return [{ label, value: rendered, ...(sortDirection ? { sortDirection } : {}) }];
 }
 
 export type ActivityChangeOptionLabels = Readonly<
@@ -235,11 +361,15 @@ function getEnumOptionLabels(
 }
 
 export function createActivityChangeOptionLabels(
-  locale: ReturnType<typeof getLocaleTexts>
+  locale: ReturnType<typeof getLocaleTexts>,
+  extraFieldLabels?: Readonly<Record<string, string>>
 ): ActivityChangeOptionLabels {
   const parameterModal = locale.pages.parameters.modal;
   const dataSourceModal = locale.pages.dataSources.modal;
   const syncRunMessages = dataSourceModal.saveMessages;
+  const fieldAliasLabels = extraFieldLabels
+    ? { ...extraFieldLabels, ...locale.pages.activityRecords.fieldLabels }
+    : locale.pages.activityRecords.fieldLabels;
 
   return {
     virtual_parameter: {
@@ -277,6 +407,20 @@ export function createActivityChangeOptionLabels(
       operator: locale.pages.clientReports.filterOperators,
       pivotAggregation: locale.pages.clientReports.pivotAggregations,
       pivotRowMode: locale.pages.clientReports.pivotRowModes,
+      mode: {
+        none: locale.pages.clientReports.rankingNone,
+        top: locale.pages.clientReports.rankingTop,
+        bottom: locale.pages.clientReports.rankingBottom,
+      },
+      rowVisibility: {
+        all: locale.pages.clientReports.rowVisibilityDetailed,
+        subtotals: locale.pages.clientReports.rowVisibilitySummary,
+      },
+      key: fieldAliasLabels,
+      sortBy: fieldAliasLabels,
+      pivotBy: fieldAliasLabels,
+      hiddenColumnKeys: fieldAliasLabels,
+      visibleColumns: fieldAliasLabels,
     },
   };
 }

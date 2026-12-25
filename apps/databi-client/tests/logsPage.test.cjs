@@ -1178,3 +1178,73 @@ test('viewed row marked unavailable by the server does not allow opening the det
   assert.ok(await view.findByText('Registro de Cliente'));
   assert.equal(view.queryByRole('button', { name: pageText.details }), null);
 });
+
+test('all auditable report filter keys have Spanish labels and comparison renders as chips without technical keys', async context => {
+  const { AUDITABLE_REPORT_FILTER_KEYS } = require('@ikxvxn/databi-sharedtypes');
+  const missingKeys = AUDITABLE_REPORT_FILTER_KEYS.filter(
+    (key) => typeof pageText.fieldLabels[key] !== 'string' || !pageText.fieldLabels[key].trim()
+  );
+  assert.deepEqual(missingKeys, []);
+
+  mockDataSourceStore(context, [{ id: 'source-a', typeOfOrigin: 0 }]);
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+    companyId: 'company-a',
+    status: 'ready',
+    permissions: [{ resource: 'log', action: 'read_advanced_activity' }],
+  }));
+  const item = {
+    ...logItem('report-comparison', true),
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    actor: { type: 'user', name: 'Audit Actor' },
+    entity: { type: 'report', label: 'Facturas' },
+    context: { dataSource: { type: 'data_source', id: 'source-a', label: 'Fuente A' } },
+  };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1,
+    pageSize: 25,
+    total: 1,
+    categories: ['advanced_activity'],
+    items: [item],
+    details: {
+      'report-comparison': {
+        item,
+        detailStatus: 'available',
+        changes: [
+          {
+            id: 'report-comparison:0',
+            field: 'filters',
+            after: {
+              startDate: '09-04-2026',
+              endDate: '09-10-2026',
+              currency: 'ALL',
+              comparison: { enabled: true, years: [2024, 2025] },
+              hiddenColumnKeys: ['current_subtotal', 'changePercent_iva_2023'],
+              ranking: { mode: 'top', key: 'previous_subtotal_2023', count: 5 },
+            },
+          },
+          {
+            id: 'report-comparison:1',
+            field: 'visibleColumns',
+            after: ['comparisonLabel', 'currency', 'current_subtotal', 'changePercent_iva_2023', 'change_total_2023'],
+          },
+        ],
+        bulk: false,
+        capabilities: { readChanges: true, readTraces: false, restore: false },
+      },
+    },
+  }));
+
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  const dialog = await view.findByRole('dialog');
+  assert.ok(await within(dialog).findByText(locale.pages.clientReports.savedComparison));
+  assert.ok(within(dialog).getByText('2024'));
+  assert.ok(within(dialog).getByText('2025'));
+  assert.ok(within(dialog).getByText(`Subtotal · ${locale.pages.clientReports.currentPeriod}`));
+  assert.ok(within(dialog).getByText(`IVA · ${locale.pages.clientReports.changePercent} 2023`));
+  assert.ok(within(dialog).getByText(`Total · ${locale.pages.clientReports.change} 2023`));
+  assert.equal(within(dialog).queryByText(locale.pages.clientReports.savedHiddenColumns), null);
+  assert.equal(within(dialog).queryByText(/comparison\s*·/i), null);
+  assert.equal(within(dialog).queryByText(/previous_subtotal_2023|current_subtotal|changePercent_iva_2023|change_total_2023|comparisonLabel/), null);
+});

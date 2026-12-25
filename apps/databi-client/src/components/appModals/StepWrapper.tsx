@@ -20,12 +20,12 @@ const StepWrapper = ({ active = true, mt = false, children }: StepWrapperProps) 
     <Card
       className={`flex flex-col gap-4 p-4 ${
         mt ? 'mt-4' : ''
-      } relative transition-opacity duration-[375ms] ease ${
+      } relative transition-opacity duration-180 ease-out motion-reduce:transition-none ${
         !active ? 'opacity-50 pointer-events-none' : ''
       }`}
       aria-disabled={!active}
       aria-hidden={!active}
-      tabIndex={active ? 0 : -1}
+      inert={!active}
     >
       {children}
     </Card>

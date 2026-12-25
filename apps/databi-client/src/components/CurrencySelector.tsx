@@ -36,7 +36,7 @@ export default function CurrencySelector({
   const selectId = useId();
 
   return (
-    <div className={`min-w-0 space-y-1 ${className}`}>
+    <div className={`min-w-0 flex flex-col gap-1.5 ${className}`}>
       <Label htmlFor={selectId}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger id={selectId}>

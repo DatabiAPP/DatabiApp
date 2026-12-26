@@ -47,3 +47,4 @@ Esta sección separa la procedencia del contrato del detalle operativo. Fuentes 
 - [Mapa global de features](../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md): fuente única de especificaciones del monorepo para FE y BE.
 - [Guía de contribución](./CONTRIBUTING.md): convenciones de trabajo.
 - [spec-generator skill](../../.github/skills/spec-generator/SKILL.md): procedure for creating and validating global feature specifications.
+- [databi-app-guide skill](../../.github/skills/databi-app-guide/SKILL.md): UI design system, 4-level reuse protocol, loading/motion invariants, and static audit for new pages, new sections, modals, and redesigns.

@@ -28,6 +28,27 @@ export function getBreadcrumbLabel(
     return locale.pages.logRetention.title;
   }
 
+  const segmentLabels: Record<string, string> = {
+    inicio: locale.common.navigation.home,
+    'centro-de-ajustes': locale.pages.configurationCenter.title,
+    'gestion-de-empresas': locale.pages.companyManagement.title,
+    'fuentes-de-datos': locale.pages.dataSources.title,
+    parametros: locale.pages.parameters.title,
+    'gestion-de-usuarios': locale.pages.authorizationAdmin.usersTitle,
+    'roles-de-usuario': locale.pages.authorizationAdmin.rolesTitle,
+    'matriz-de-permisos': locale.pages.authorizationAdmin.matrixTitle,
+    reportes: locale.pages.reports.title,
+    clientes: 'Clientes',
+    articulos: locale.pages.reports.availableReports.articles.title,
+    'registros-de-actividad': locale.pages.activityRecords.title,
+    'retencion-de-registros-de-actividad': locale.pages.logRetention.title,
+    cuenta: locale.pages.account.title,
+  };
+
+  if (segmentLabels[segment]) {
+    return segmentLabels[segment];
+  }
+
   const label = segment.replace(/-/g, ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
@@ -45,12 +66,12 @@ export function DynamicBreadcrumb() {
       <BreadcrumbList>
         {isHome ? (
           <BreadcrumbItem>
-            <BreadcrumbPage>Inicio</BreadcrumbPage>
+            <BreadcrumbPage>{locale.common.navigation.home}</BreadcrumbPage>
           </BreadcrumbItem>
         ) : (
           <>
             <BreadcrumbItem>
-              <BreadcrumbLink href="/inicio">Inicio</BreadcrumbLink>
+              <BreadcrumbLink href="/inicio">{locale.common.navigation.home}</BreadcrumbLink>
             </BreadcrumbItem>
             {pathSegments.map((segment, index) => {
               const href = `/${pathSegments.slice(0, index + 1).join('/')}`;

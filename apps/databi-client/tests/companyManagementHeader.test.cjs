@@ -3,8 +3,8 @@ const { test, afterEach } = require('node:test');
 const { JSDOM } = require('jsdom');
 require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node', jsx: 'react-jsx' } });
 require('tsconfig-paths').register({ baseUrl: require('node:path').resolve(__dirname, '..'), paths: require('../tsconfig.json').compilerOptions.paths });
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost' });
-for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'MutationObserver', 'Event', 'MouseEvent', 'HTMLInputElement', 'DocumentFragment', 'NodeFilter', 'CustomEvent', 'ShadowRoot']) globalThis[name] = dom.window[name];
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost', pretendToBeVisual: true });
+for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'MutationObserver', 'Event', 'MouseEvent', 'HTMLInputElement', 'DocumentFragment', 'NodeFilter', 'CustomEvent', 'ShadowRoot', 'requestAnimationFrame', 'cancelAnimationFrame']) globalThis[name] = dom.window[name];
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
@@ -62,7 +62,7 @@ test('required parameters are reached from advanced settings, not a separate tab
   fireEvent.keyDown(profile, { key: 'ArrowRight' });
   assert.equal(advanced.getAttribute('aria-selected'), 'true');
   assert.equal(document.activeElement, advanced);
-  assert.ok(await view.findByText(text.requiredParameters.description));
+  assert.ok(await view.findByText(text.requiredParameters.title));
 });
 
 test('parameter managers without company read permission retain access', async t => {
@@ -75,6 +75,6 @@ test('parameter managers without company read permission retain access', async t
   t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['company_required_parameters:manage'] }));
   t.mock.method(companyService, 'getCompanyRequiredParameters', async () => []);
   const view = render(React.createElement(Page));
-  assert.ok(await view.findByText(text.requiredParameters.description));
-  assert.equal(view.queryByRole('button', { name: text.advancedSettings.save }) === null, true);
+  assert.ok(await view.findByText(text.requiredParameters.title));
+  assert.equal(view.queryByText(text.advancedSettings.generalSection), null);
 });

@@ -23,6 +23,44 @@ export const LOG_CATEGORY_PERMISSION = {
   activity_records: 'read_activity_records',
 } as const satisfies Record<LogCategory, string>;
 
+/** Canonical report filter/configuration keys that may appear in activity logs. */
+export const AUDITABLE_REPORT_FILTER_KEYS = [
+  'startDate',
+  'endDate',
+  'datePreset',
+  'customPeriodActive',
+  'currency',
+  'search',
+  'groupBy',
+  'filterBy',
+  'pivotBy',
+  'pivotAggregation',
+  'pivotRowMode',
+  'comparison',
+  'comparisonYears',
+  'activeComparisonYear',
+  'showAllComparisonYears',
+  'enabled',
+  'years',
+  'offsetYears',
+  'ranking',
+  'mode',
+  'key',
+  'direction',
+  'count',
+  'hiddenColumnKeys',
+  'visibleColumns',
+  'rowVisibility',
+  'sortBy',
+  'sortDirection',
+  'salesCustomerMode',
+  'customerTreeDepth',
+  'numberFormat',
+  'amountScale',
+] as const;
+
+export type AuditableReportFilterKey = (typeof AUDITABLE_REPORT_FILTER_KEYS)[number];
+
 /** Canonical action keys emitted by current activity producers. */
 export const LOG_ACTION_CODES = [
   'auth.login.failed',

@@ -2,20 +2,20 @@
 
 import { useState, type FormEvent } from 'react';
 import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
-import { LoaderCircle } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 import { ApiError } from '@/api/apiClient';
 import { addCompany } from '@/api/companyService';
-import { Button } from '@/components/ui/button';
+import ModalFooter from '@/components/appModals/ModalFooter';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { getLocaleTexts } from '@/i18n';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
+import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import CompanyBusinessProfileFields, {
   EMPTY_COMPANY_BUSINESS_PROFILE,
   toCompanyBusinessProfileInput,
@@ -47,14 +47,26 @@ export default function CreateCompanyDialog({ open, onOpenChange, onCreated }: P
     }
   };
 
+  const handleFieldBlur = (field: keyof CompanyBusinessProfileValues) => {
+    if (!business[field].trim() && !validationAttempted) return;
+    const errors = validateCompanyBusinessProfile(business, text);
+    setFieldErrors(prev => ({ ...prev, [field]: errors[field] }));
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     if (saving) return;
     setValidationAttempted(true);
+    const form = event.currentTarget;
     const errors = validateCompanyBusinessProfile(business, text);
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0) {
+      requestAnimationFrame(() => {
+        form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      });
+      return;
+    }
 
     const businessProfile = toCompanyBusinessProfileInput(business);
     if (!businessProfile) {
@@ -85,39 +97,46 @@ export default function CreateCompanyDialog({ open, onOpenChange, onCreated }: P
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="general-modal-container max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>{text.createCompanyTitle}</DialogTitle>
-          <DialogDescription>{text.createCompanyDescription}</DialogDescription>
+      <DialogContent className="general-modal-container flex min-h-[60vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl">
+        <DialogHeader className="shrink-0 [&>div>div]:h-auto [&_h2]:break-words">
+          <DialogTitle className="sr-only">{text.createCompanyTitle}</DialogTitle>
+          <DialogDescription className="sr-only">{text.createCompanyDescription}</DialogDescription>
+          <SeccionTitleGroup
+            title={text.createCompanyTitle}
+            Icon={Building2}
+            description={text.createCompanyDescription}
+          />
         </DialogHeader>
-        <form noValidate className="grid gap-5" onSubmit={event => void submit(event)}>
-          <section className="grid gap-3">
-            <h3 className="text-sm font-semibold">{text.businessProfile}</h3>
-            <CompanyBusinessProfileFields
-              value={business}
-              onChange={handleBusinessChange}
-              errors={fieldErrors}
-              disabled={saving}
-            />
-          </section>
-          {error ? (
-            <DismissibleNotice
-              variant="error"
-              closeLabel={text.closeNotice}
-              onDismiss={() => setError(null)}
-            >
-              {error}
-            </DismissibleNotice>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
-              {locale.common.cancel}
-            </Button>
-            <Button type="submit" disabled={saving} aria-busy={saving}>
-              {saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-              {saving ? text.creatingCompany : text.createCompany}
-            </Button>
-          </DialogFooter>
+        <form noValidate className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden" onSubmit={event => void submit(event)}>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-contain px-1 pb-1">
+            <section className="grid flex-1 content-start gap-4 rounded-lg border p-4">
+              <CompanyBusinessProfileFields
+                value={business}
+                onChange={handleBusinessChange}
+                onFieldBlur={handleFieldBlur}
+                errors={fieldErrors}
+                disabled={saving}
+              />
+            </section>
+            {error ? (
+              <DismissibleNotice
+                variant="error"
+                closeLabel={locale.common.close}
+                onDismiss={() => setError(null)}
+              >
+                {error}
+              </DismissibleNotice>
+            ) : null}
+          </div>
+          <ModalFooter
+            primaryType="submit"
+            primaryText={saving ? text.creatingCompany : text.createAction}
+            secondaryText={locale.common.cancel}
+            onSecondary={() => onOpenChange(false)}
+            secondaryDisabled={saving}
+            primaryDisabled={saving}
+            primaryLoading={saving}
+          />
         </form>
       </DialogContent>
     </Dialog>

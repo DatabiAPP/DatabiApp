@@ -47,7 +47,10 @@ export function DataSourceList({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div
+      key={isLoading ? 'loading' : 'ready'}
+      className={`${isLoading ? '' : 'databi-reveal '}flex min-h-0 flex-1 flex-col gap-2`}
+    >
       {isLoading ? (
         <>
           {Array.from({ length: SKELETON_COUNT }).map((_, i) => (

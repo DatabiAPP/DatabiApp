@@ -1,4 +1,5 @@
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { reportCategoryKeys, reportsSchema } from '@/config/reportsSchema';
@@ -34,7 +35,10 @@ export default function ReportesPage() {
                   >
                     <Icon className="h-6 w-6 text-[var(--databi-primary)]" />
                   </div>
-                  <span>{config.title}</span>
+                  <span className="flex-1">{config.title}</span>
+                  {item.disabled ? (
+                    <Badge variant="secondary">{pageConfig.comingSoon}</Badge>
+                  ) : null}
                 </CardTitle>
                 <CardDescription className="mt-3 mb-6 text-sm text-muted-foreground">
                   {config.description}

@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { ListChecks, ListX, SearchX } from 'lucide-react';
+import { SearchX } from 'lucide-react';
 import { SearchInput } from '@/components/searchInput';
+import { SelectionActionButtons } from '@/components/selectionActionButtons';
 import { TableState } from '@/components/tableState';
-import { ActionButton } from '@/components/ui/action-button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export type SelectionOption = { value: string; label: string };
 
@@ -21,6 +21,8 @@ export interface ColumnSelectionChecklistProps {
   disabled?: boolean;
   minimumSelectionCount?: number;
   maxColumns: 3 | 5;
+  maxHeightClassName?: string;
+  fillHeight?: boolean;
   loading?: boolean;
   searchLabel: string;
   searchPlaceholder: string;
@@ -39,9 +41,11 @@ const getChecklistColumns = (maxColumns: 3 | 5) =>
 function SelectionChecklistSkeleton({
   label,
   maxColumns,
+  fillHeight = false,
 }: {
   label: string;
   maxColumns: 3 | 5;
+  fillHeight?: boolean;
 }) {
   const columnClasses = getChecklistColumns(maxColumns);
   return (
@@ -49,7 +53,7 @@ function SelectionChecklistSkeleton({
       role="status"
       aria-label={label}
       aria-busy="true"
-      className={`grid max-h-52 ${columnClasses} gap-1 overflow-hidden`}
+      className={`grid ${fillHeight ? 'min-h-0 flex-1 content-start' : 'max-h-52'} ${columnClasses} gap-1 overflow-hidden`}
     >
       {Array.from({ length: 8 }, (_, index) => (
         <div key={index} className="flex items-center gap-2 rounded px-2 py-1.5">
@@ -72,6 +76,8 @@ export function ColumnSelectionChecklist({
   disabled = false,
   minimumSelectionCount = 0,
   maxColumns,
+  maxHeightClassName = 'max-h-52 overflow-y-auto',
+  fillHeight = false,
   loading = false,
   searchLabel,
   searchPlaceholder,
@@ -88,8 +94,8 @@ export function ColumnSelectionChecklist({
   const columnClasses = getChecklistColumns(maxColumns);
 
   return (
-    <div className="space-y-2">
-      <div className="flex min-w-0 items-center gap-2">
+    <div className={fillHeight ? 'flex min-h-0 flex-1 flex-col gap-2' : 'space-y-2'}>
+      <div className="flex min-w-0 shrink-0 items-center gap-2">
         <SearchInput
           value={searchQuery}
           onChange={setSearchQuery}
@@ -99,48 +105,28 @@ export function ColumnSelectionChecklist({
           disabled={disabled || loading}
           className="min-w-0 flex-1"
         />
-        <div className="flex shrink-0 gap-1">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <ActionButton
-                type="button"
-                variant="outline"
-                color="primary"
-                icon={<ListChecks />}
-                aria-label={selectAllLabel}
-                disabled={disabled || loading || allSelected}
-                onClick={() => onSelectionChange(options.map(option => option.value))}
-              />
-            </TooltipTrigger>
-            <TooltipContent>{selectAllLabel}</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <ActionButton
-                type="button"
-                variant="outline"
-                color="danger"
-                icon={<ListX />}
-                aria-label={clearLabel}
-                disabled={disabled || loading || selectedValues.length === 0}
-                onClick={() => onSelectionChange([])}
-              />
-            </TooltipTrigger>
-            <TooltipContent>{clearLabel}</TooltipContent>
-          </Tooltip>
-        </div>
+        <SelectionActionButtons
+          selectAllLabel={selectAllLabel}
+          clearLabel={clearLabel}
+          selectAllDisabled={disabled || loading || allSelected}
+          clearDisabled={disabled || loading || selectedValues.length === 0}
+          onSelectAll={() => onSelectionChange(options.map(option => option.value))}
+          onClear={() => onSelectionChange([])}
+        />
       </div>
       {loading ? (
-        <SelectionChecklistSkeleton label={loadingLabel} maxColumns={maxColumns} />
+        <SelectionChecklistSkeleton label={loadingLabel} maxColumns={maxColumns} fillHeight={fillHeight} />
       ) : filteredOptions.length === 0 ? (
-        <div role="status">
-          <TableState icon={<SearchX />} text={noSearchResultsLabel} className="min-h-32" />
+        <div role="status" className={fillHeight ? 'flex min-h-0 flex-1 items-center justify-center' : undefined}>
+          <TableState icon={<SearchX />} text={noSearchResultsLabel} className={fillHeight ? 'min-h-0 py-8' : 'min-h-32'} />
         </div>
       ) : (
         <div
           role="group"
           aria-label={ariaLabel}
-          className={`grid max-h-52 ${columnClasses} gap-1 overflow-y-auto`}
+          className={`grid ${
+            fillHeight ? 'min-h-0 flex-1 content-start overflow-y-auto overscroll-contain pr-1' : maxHeightClassName
+          } ${columnClasses} gap-1`}
         >
           {filteredOptions.map(option => {
             const checked = selectedValueSet.has(option.value);
@@ -150,12 +136,11 @@ export function ColumnSelectionChecklist({
             return (
               <label
                 key={option.value}
-                className={`flex min-w-0 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${
-                  checked ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
+                className={`flex min-h-9 min-w-0 cursor-pointer items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-sm font-normal transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
+                  checked ? 'border-primary/30 bg-primary/5' : 'border-border hover:bg-muted/40'
                 }`}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={checked}
                   disabled={optionDisabled}
                   onChange={event =>
@@ -165,7 +150,6 @@ export function ColumnSelectionChecklist({
                         : selectedValues.filter(value => value !== option.value)
                     )
                   }
-                  className="size-4 shrink-0 rounded border-input accent-primary"
                 />
                 <span className="min-w-0 truncate" title={option.label}>
                   {option.label}

@@ -13,8 +13,8 @@ import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { LoadingState } from '@/components/ui/loading-state';
 import { Spinner } from '@/components/ui/spinner';
+import { TableState } from '@/components/tableState';
 import { getLocaleTexts } from '@/i18n';
 
 const permissionKey = ({ resourceKey, actionKey }: CompanyRolePermission) =>
@@ -70,7 +70,7 @@ export default function CreateCompanyRoleDialog({ companyId, role, trigger, onCl
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
       <DialogContent
-        className="general-modal-container max-h-[90vh] overflow-y-auto sm:max-w-lg"
+        className="general-modal-container flex min-h-[50vh] max-h-[90vh] w-[95vw] flex-col overflow-y-auto sm:w-full sm:max-w-4xl"
         onCloseAutoFocus={event => {
           event.preventDefault();
           trigger.focus();
@@ -91,7 +91,13 @@ export default function CreateCompanyRoleDialog({ companyId, role, trigger, onCl
             {loadError ? (
               <p role="alert" className="text-destructive">{text.delegablePermissionsLoadError}</p>
             ) : permissions === null ? (
-              <LoadingState label={text.loadingDelegablePermissions} />
+              <div role="status" aria-busy="true" className="flex min-h-0 flex-1">
+                <TableState
+                  icon={<Spinner className="size-8 text-muted-foreground" />}
+                  text={text.loadingDelegablePermissions}
+                  className="h-auto flex-1 py-6"
+                />
+              </div>
             ) : permissions.length === 0 ? (
               <p className="text-muted-foreground">{text.noDelegablePermissions}</p>
             ) : permissions.map(permission => {

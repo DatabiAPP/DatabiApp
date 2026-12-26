@@ -140,11 +140,28 @@ export async function updateDataViewerParameterBatch(
   tableName: string,
   parameterId: string,
   recordIds: string[],
-  value: unknown
+  value: unknown,
+  options?: {
+    recordValues?: Record<string, unknown>;
+    applyToAll?: boolean;
+    excludedIds?: string[];
+    search?: string;
+  }
 ): Promise<DataViewerParameterBatchUpdateResult> {
+  const payload: Record<string, unknown> = { value };
+  if (options?.applyToAll) {
+    payload.applyToAll = true;
+    if (options.excludedIds?.length) payload.excludedIds = options.excludedIds;
+    if (options.search?.trim()) payload.search = options.search.trim();
+  } else {
+    payload.recordIds = recordIds;
+  }
+  if (options?.recordValues && Object.keys(options.recordValues).length > 0) {
+    payload.recordValues = options.recordValues;
+  }
   return apiFetch(TABLE_PARAMETER_BATCH_PATH(externalDbId, tableName, parameterId), {
     method: 'POST',
-    body: JSON.stringify({ recordIds, value }),
+    body: JSON.stringify(payload),
   });
 }
 

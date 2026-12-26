@@ -35,6 +35,21 @@ test('rejects duplicate and self-referencing currency links', () => {
   })?.success, false);
 });
 
+test('rejects links originating from base currency or targeting non-base in monocurrency', () => {
+  assert.equal(validate({
+    ...settings,
+    baseCurrency: 'CRC',
+    currencyLinks: [{ from: 'CRC', to: 'USD' }],
+  })?.success, false);
+  assert.equal(validate({
+    ...settings,
+    multiCurrency: false,
+    baseCurrency: 'CRC',
+    currencies: ['CRC', 'USD'],
+    currencyLinks: [{ from: 'EUR', to: 'USD' }],
+  })?.success, false);
+});
+
 test('accepts legacy settings without an explicit consolidation preference', () => {
   const { consolidatedCustomer: _omitted, ...legacy } = settings;
   const result = validate(legacy);

@@ -20,7 +20,8 @@
 - [x] `npx tsc --noEmit --pretty false` pasó. ESLint de los archivos modificados no encontró errores; mantiene una advertencia preexistente por `getGroupColumnKey` sin usar en la prueba del modal. El detector mecánico de interfaz no encontró incidencias.
 - [x] `node --test tests\featureDocs.test.cjs` pasó 2/2; los paquetes de Reportes y Visor contienen exactamente los tres documentos y sus enlaces locales resuelven.
 - [ ] La ejecución ampliada que incluía `source revalidation keeps the report` se interrumpió tras superar 120 segundos; no se acredita esa prueba ni la suite completa.
-- [ ] Navegador autenticado y percepción visual de fluidez: no ejecutados. El navegador local en `http://localhost:3000` redirigió a `/login`; no se introdujeron credenciales ni se comprobó el flujo con fuentes reales.
+- [ ] **Revalidación silenciosa de fuentes (polling 30 s y `visibilitychange`):** verificar en pruebas unitarias y navegador autenticado que una revalidación en segundo plano de `fetchDataSources` para la empresa ya cargada (`loadedCompanyId === companyId`) no vuelve a mostrar skeletons en `ReportSelector` ni deshabilita controles mientras se consulta un reporte.
+- [ ] Navegador autenticado (`1280×800`) en `/reportes`, `/reportes/clientes` y `/reportes/articulos`: confirmar carga continua sin flashes de `"No hay fuentes con la tabla requerida"` ni `"Seleccione una base de datos y reporte para continuar"`, alineación exacta (`delta = 0px`) de `Moneda` con `Periodo de tiempo` y fechas, `DatePicker` compartido `h-9`, `<ToggleGroup>` en comparación, breadcrumb `"Artículos"`, `"Código artículo"` con tilde, tipos de artículo traducidos, `aria-label` correcto en paginación de artículos, ausencia de la errata `"según de un campo"` y badge claro en tarjetas deshabilitadas de `/reportes`.
 
 #### Redistribución documental
 

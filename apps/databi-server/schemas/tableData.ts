@@ -99,11 +99,24 @@ export const tableDataSchemas = {
       tableName: tableNameSchema,
       parameterId: objectIdSchema,
     }),
-    body: z.object({
-      recordIds: z.array(rowKeySchema).min(1).max(500),
-      value: safeJsonSchema({ maxDepth: 4, maxNodes: 200 }),
-      expectedRevisions: z.record(rowKeySchema, z.number().int().min(0).max(1_000_000_000)).optional(),
-    }),
+    body: z
+      .object({
+        recordIds: z.array(rowKeySchema).max(500).optional(),
+        applyToAll: z.boolean().optional(),
+        excludedIds: z.array(rowKeySchema).max(500).optional(),
+        search: z.string().max(200).optional(),
+        value: safeJsonSchema({ maxDepth: 4, maxNodes: 200 }),
+        recordValues: z
+          .record(rowKeySchema, safeJsonSchema({ maxDepth: 4, maxNodes: 200 }))
+          .optional(),
+        expectedRevisions: z
+          .record(rowKeySchema, z.number().int().min(0).max(1_000_000_000))
+          .optional(),
+      })
+      .refine(
+        (data) => data.applyToAll === true || (data.recordIds !== undefined && data.recordIds.length > 0),
+        { message: 'recordIds or applyToAll is required' }
+      ),
   },
   recordRead: {
     params: z.object({

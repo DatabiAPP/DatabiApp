@@ -12,8 +12,12 @@ export interface DataViewerParameterCellUpdateRequest {
 }
 
 export interface DataViewerParameterBatchUpdateRequest {
-  recordIds: string[];
+  recordIds?: string[];
+  applyToAll?: boolean;
+  excludedIds?: string[];
+  search?: string;
   value: unknown;
+  recordValues?: Record<string, unknown>;
   expectedRevisions?: Record<string, number>;
 }
 

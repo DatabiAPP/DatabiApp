@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Dialog } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/action-button';
 import { getLocaleTexts } from '@/i18n';
 import { getParameterPresentation } from '@/i18n/sourceAliases';
 import { useDeleteParameter } from '@/hooks/useDeleteParameter';
@@ -232,14 +232,13 @@ export function ParameterConfigurationModal({
                         actions={
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
+                                <ActionButton
+                                  variant="outline"
+                                  color="danger"
+                                  icon={<Trash2 className="size-4" />}
                                   onClick={() => setDeleteId(parameter.id)}
                                   aria-label={`${locale.pages.parameters.ariaLabels.delete}: ${parameter.name}`}
-                                >
-                                  <Trash2 className="size-4 text-destructive" />
-                                </Button>
+                                />
                               </TooltipTrigger>
                               <TooltipContent side="top">
                                 {locale.pages.parameters.ariaLabels.delete}

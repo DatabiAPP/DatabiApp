@@ -14,6 +14,11 @@
 - Mientras el detalle está activo, el [hook](../../../apps/databi-client/src/hooks/useSyncRunPolling.ts) consulta el progreso; deja de hacerlo al alcanzar un estado terminal o desmontarse. El [monitor global](../../../apps/databi-client/src/components/appData/AppDataSync.tsx) sigue las ejecuciones en la aplicación abierta y muestra un aviso terminal con acceso al detalle. No envía avisos fuera de la aplicación.
 - Se puede reintentar una tabla fallida o recorrer las fallidas [una por una](../../../apps/databi-client/src/utils/retryFailedTablesSequentially.ts). Si una respuesta HTTP es ambigua, el cliente contrasta el estado persistido antes de continuar. La autorización y el bloqueo de escritura pertenecen al feature de Servidor.
 
+#### Consistencia visual y calidad del modal de Fuentes de datos
+
+- [DataSourceModal](../../../apps/databi-client/src/components/appModals/DataSourceModal.tsx) debe cumplir íntegramente el [protocolo de Modales y diálogos](../2026-12-01-Modales-y-dialogos/requerimientos.md): eliminar el `ConsoleError` de Radix (`DialogTitle` / `DialogDescription` accesible y válido), reemplazar el scroll completo del diálogo (`overflow-y-auto` en `DialogContent`, que hoy empuja `Actualizar tablas`, `Cancelar` y `Guardar`/`Actualizar` fuera de pantalla en `1280×800`) por el shell canónico de encabezado fijo (`shrink-0`), cuerpo desplazable único (`min-h-0 flex-1 overflow-y-auto`) y pie fijo (`ModalFooter`), y retirar la repetición consecutiva de la etiqueta `"Moneda local de la fuente"` en modo edición.
+- En [DataSourceCard](../../../apps/databi-client/src/components/dataSourceCard.tsx), armonizar las acciones de fila (`Editar` / `Eliminar`) con el patrón consistente de `ActionButton` / botones de acción de la app y mantener en móvil (`390×844`) espacio inferior suficiente (`pb-20 md:pb-4`) para que el FAB `Agregar` nunca tape la paginación.
+
 ## Backend (BE) — Requerimientos: Observabilidad de sincronización
 
 ### Alcance, decisiones y contexto

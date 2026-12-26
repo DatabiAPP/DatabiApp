@@ -196,7 +196,7 @@ test('report viewer automatically selects the first source and report and ignore
     runReport: run,
   }));
   const view = render(element);
-  assert.equal(view.getByRole('combobox', { name: texts.selectSource }).disabled, true);
+  assert.equal(view.queryByRole('combobox', { name: texts.selectSource }), null);
   assert.equal(fetchCatalog.mock.callCount(), 0);
   sources = [
     { id: 'source-a', name: 'Fuente A', typeOfOrigin: 0, tables: [] },
@@ -207,7 +207,7 @@ test('report viewer automatically selects the first source and report and ignore
   await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 1));
   assert.equal(fetchCatalog.mock.calls[0].arguments[0], 'source-a');
   assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente A');
-  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
+  assert.equal(view.queryByRole('combobox', { name: texts.selectReport }), null);
   const report = key => ({
     key, name: key, endpoint: '/run', filters: [], parameters: [],
     columns: [{ key: 'name', label: 'Nombre' }],
@@ -522,6 +522,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   act(() => window.dispatchEvent(new Event('afterprint')));
   assert.equal(view.container.querySelector('.report-print-table'), null);
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.export }), { key: 'ArrowRight' });
   fireEvent.click(view.getByRole('menuitem', { name: texts.printReport }));
   await waitFor(() => assert.equal(printReport.mock.calls.length, 1));
   assert.equal(buildExportSections.mock.calls.length, 1);

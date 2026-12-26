@@ -13,6 +13,7 @@
 3. Mostrar una entrada por ejecución y abrir el detalle desde el [historial de actividad](../../../apps/databi-client/src/components/appModals/dataSourceModalComponents/StepLog.tsx).
 4. Reintentar tablas fallidas [en secuencia](../../../apps/databi-client/src/utils/retryFailedTablesSequentially.ts) y contrastar respuestas ambiguas con el estado persistido.
 5. Avisar del resultado terminal fuera del modal con el [monitor de la aplicación](../../../apps/databi-client/src/components/appData/AppDataSync.tsx).
+6. [ ] **[Crítica — Modal `DataSourceModal` (Radix + pie fijo)]** Corregir el `ConsoleError` de Radix (`DialogTitle`/`DialogDescription`) en [DataSourceModal](../../../apps/databi-client/src/components/appModals/DataSourceModal.tsx), migrar el contenedor del modal al shell canónico de encabezado fijo + cuerpo desplazable único + `ModalFooter` siempre visible (evitando empujar `Actualizar tablas`, `Cancelar` y `Guardar`/`Actualizar` fuera del viewport), eliminar la etiqueta duplicada `"Moneda local de la fuente"` en modo edición, armonizar los botones `Editar`/`Eliminar` de [DataSourceCard](../../../apps/databi-client/src/components/dataSourceCard.tsx) y asegurar `pb-20 md:pb-4` móvil en [fuentes-de-datos/page.tsx](<../../../apps/databi-client/src/app/(dashboard)/centro-de-ajustes/fuentes-de-datos/page.tsx>).
 
 ## Backend (BE) — Plan: Observabilidad de sincronización
 

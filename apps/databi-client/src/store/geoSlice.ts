@@ -122,12 +122,14 @@ const geoSlice = createSlice({
   initialState,
   reducers: {
     setSelectedProvincia(state, action) {
+      if (state.selectedProvincia === action.payload) return;
       state.selectedProvincia = action.payload;
       state.selectedCanton = null;
       state.cantones = state.cantonsByProvincia[action.payload] || [];
       state.distritos = [];
     },
     setSelectedCanton(state, action) {
+      if (state.selectedCanton === action.payload) return;
       state.selectedCanton = action.payload;
       state.distritos = state.distritosByCanton[action.payload] || [];
     },

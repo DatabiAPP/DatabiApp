@@ -14,6 +14,18 @@ import { Spinner } from '@/components/ui/spinner';
 import { TableState } from '@/components/tableState';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DatePicker } from '@/components/ui/date-picker';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
+import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
+import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import {
   AlertCircle,
   ArrowDown10,
@@ -30,6 +42,7 @@ import {
 } from 'lucide-react';
 import type { TableColumn } from '@/types/tableViewer';
 import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
+import { normalizeTypedParameterValue } from '@/utils/parameterValue';
 import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 import { toSentenceCase } from '@/lib/utils';
@@ -46,7 +59,7 @@ const MAX_NUMERIC_COLUMN_WIDTH = 200;
 const EMPTY_ROWS: Record<string, unknown>[] = [];
 const EMPTY_COLUMN_KEYS: string[] = [];
 const EMPTY_SORT_STATES: TableSortState[] = [];
-const EMPTY_SELECTED_ROW_KEYS = new Set<string>();
+const EMPTY_SELECTED_KEYS = new Set<string>();
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const DEFAULT_SORT_LABELS = {
   ascending: getLocaleTexts().common.ariaLabels.sortAscending,
@@ -112,106 +125,133 @@ interface DataTableProps {
     categories?: string[];
     discreteCount?: number;
   };
-  onEditableValueCommit?: (rowKey: string, value: unknown) => Promise<void>;
+  editableRowValues?: Record<string, unknown>;
+  onEditableValueCommit?: (rowKey: string, value: unknown) => Promise<void> | void;
   editingRowKey?: string | null;
 }
 
 function EditableParameterCell({
   value,
   parameter,
+  boolLabels,
   saving,
   onCommit,
 }: {
   value: unknown;
   parameter: NonNullable<DataTableProps['editableParameter']>;
+  boolLabels: { true: string; false: string };
   saving: boolean;
-  onCommit: (value: unknown) => Promise<void>;
+  onCommit: (value: unknown) => Promise<void> | void;
 }) {
-  const [draft, setDraft] = useState(
-    value === null || value === undefined ? '' : String(value)
-  );
+  const [draft, setDraft] = useState<unknown>(value);
   useEffect(() => {
-    setDraft(value === null || value === undefined ? '' : String(value));
+    setDraft(value);
   }, [value]);
 
-  const commit = () => {
-    let nextValue: unknown = draft;
-    const type = parameter.parameterType.toLowerCase();
-    if (draft === '') nextValue = null;
-    else if (type.includes('numeric')) nextValue = Number(draft);
-    else if (type === 'boolean' || type === 'bool') nextValue = draft === 'true';
-    void onCommit(nextValue);
+  const type = parameter.parameterType.toLowerCase();
+  const commit = (raw: unknown = draft) => {
+    void onCommit(normalizeTypedParameterValue(raw, parameter.parameterType));
   };
 
-  if (parameter.parameterType === 'category' && parameter.categories?.length) {
+  if (type === 'boolean' || type === 'bool') {
+    const selectValue = draft === true ? 'true' : draft === false ? 'false' : '__empty__';
     return (
-      <select
-        className="h-8 w-full min-w-28 rounded border border-input bg-background px-2 text-sm"
-        value={draft}
-        disabled={saving}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          void onCommit(event.target.value);
-        }}
-        onClick={(event) => event.stopPropagation()}
-        aria-label={parameter.name}
-      >
-        <option value="">-</option>
-        {parameter.categories.map((category) => <option key={category} value={category}>{category}</option>)}
-      </select>
+      <div className="min-w-28" onClick={(event) => event.stopPropagation()}>
+        <Select
+          value={selectValue}
+          disabled={saving}
+          onValueChange={(val) => {
+            const nextVal = val === '__empty__' ? null : val === 'true';
+            setDraft(nextVal);
+            commit(nextVal);
+          }}
+        >
+          <SelectTrigger className="!h-7 w-full min-w-24 !py-0 text-xs" aria-label={parameter.name}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__empty__">-</SelectItem>
+            <SelectItem value="true">{boolLabels.true}</SelectItem>
+            <SelectItem value="false">{boolLabels.false}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
     );
   }
 
-  if (parameter.parameterType === 'boolean' || parameter.parameterType === 'bool') {
+  if (type === 'date') {
     return (
-      <select
-        className="h-8 w-full min-w-24 rounded border border-input bg-background px-2 text-sm"
-        value={draft}
-        disabled={saving}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          void onCommit(event.target.value);
-        }}
-        onClick={(event) => event.stopPropagation()}
-        aria-label={parameter.name}
-      >
-        <option value="">-</option>
-        <option value="true">{boolLabelsForEditor.true}</option>
-        <option value="false">{boolLabelsForEditor.false}</option>
-      </select>
+      <div className="min-w-36 [&_button]:!h-7 [&_button]:!py-0 [&_button]:text-xs [&_input]:!h-7 [&_input]:!py-0 [&_input]:text-xs" onClick={(event) => event.stopPropagation()}>
+        <DatePicker
+          value={typeof draft === 'string' ? draft : ''}
+          onChange={(iso) => {
+            const nextVal = iso || null;
+            setDraft(nextVal);
+            commit(nextVal);
+          }}
+          clearable
+          disabled={saving}
+          className="!h-7 w-full min-w-32 !py-0 text-xs"
+        />
+      </div>
     );
   }
+
+  if (type === 'geolocation') {
+    return (
+      <div
+        className="min-w-44 [&>div]:!flex-row [&>div]:!gap-1 [&_button[role=combobox]]:!h-7 [&_button[role=combobox]]:!py-0 [&_button[role=combobox]]:text-xs [&_button[role=combobox]]:!px-2"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <GeoParamEditor
+          value={draft}
+          onChange={(districtId) => {
+            setDraft(districtId);
+            commit(districtId);
+          }}
+          disabled={saving}
+        />
+      </div>
+    );
+  }
+
+  const isDiscreteOrCategory = type === 'category' || type === 'numeric_discrete';
 
   return (
-    <input
-      type={
-        parameter.parameterType.toLowerCase().includes('numeric')
-          ? 'number'
-          : parameter.parameterType.toLowerCase().includes('date')
-            ? 'date'
-            : 'text'
-      }
-      className="h-8 w-full min-w-24 rounded border border-input bg-background px-2 text-sm"
-      value={draft}
-      disabled={saving}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+    <div
+      className="min-w-32 [&_input]:!h-7 [&_input]:!py-0 [&_input]:text-xs [&_textarea]:!h-7 [&_textarea]:!min-h-7 [&_textarea]:!py-1 [&_textarea]:text-xs [&_button[role=combobox]]:!h-7 [&_button[role=combobox]]:!py-0 [&_button[role=combobox]]:text-xs"
+      onClick={(event) => event.stopPropagation()}
+      onBlur={() => {
+        if (!isDiscreteOrCategory) commit(draft);
+      }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && !isDiscreteOrCategory) {
           event.preventDefault();
-          commit();
+          commit(draft);
         }
         if (event.key === 'Escape') {
-          setDraft(value === null || value === undefined ? '' : String(value));
+          setDraft(value);
         }
       }}
-      onClick={(event) => event.stopPropagation()}
-      aria-label={parameter.name}
-    />
+    >
+      <ParamValueEditor
+        vp={{
+          id: parameter.id,
+          name: parameter.name,
+          parameterType: parameter.parameterType,
+          categories: parameter.categories,
+          discreteCount: parameter.discreteCount,
+        } as VirtualParam}
+        value={draft}
+        onChange={(nextVal) => {
+          setDraft(nextVal);
+          if (isDiscreteOrCategory) commit(nextVal);
+        }}
+        disabled={saving}
+      />
+    </div>
   );
 }
-
-const boolLabelsForEditor = { true: 'Sí', false: 'No' };
 
 /**
  * Formatea el valor de una celda para mostrar.
@@ -388,51 +428,110 @@ function getColumnGrowthPriority(column: TableColumn): number {
   return 3;
 }
 
-function distributeAvailableColumnWidth(
-  columns: TableColumn[],
-  initialWidths: Record<string, number>,
-  availableWidth: number
-): Record<string, number> {
-  const widths = { ...initialWidths };
-  let remaining = Math.max(0, availableWidth - columns.reduce(
-    (total, column) => total + (widths[column.key] ?? getBaseColumnWidth(column)),
-    0
-  ));
-  while (remaining > 0) {
-    const growableColumns = columns.filter((column) =>
-      (widths[column.key] ?? getBaseColumnWidth(column)) < getMaxFittedColumnWidth(column)
-    );
+function allocateProportionalSpace(
+  widths: Record<string, number>,
+  targetColumns: TableColumn[],
+  remaining: number,
+  getMaxWidth?: (column: TableColumn) => number
+): number {
+  let pool = remaining;
+  while (pool > 0) {
+    const growableColumns = targetColumns.filter((column) => {
+      const current = widths[column.key] ?? getBaseColumnWidth(column);
+      const max = getMaxWidth ? getMaxWidth(column) : Number.POSITIVE_INFINITY;
+      return current < max;
+    });
     if (growableColumns.length === 0) break;
 
     const priorities = growableColumns.map(getColumnGrowthPriority);
     const totalPriority = priorities.reduce((total, priority) => total + priority, 0);
-    const roundSpace = remaining;
+    const roundSpace = pool;
     let allocated = 0;
 
     growableColumns.forEach((column, index) => {
       const currentWidth = widths[column.key] ?? getBaseColumnWidth(column);
-      const capacity = getMaxFittedColumnWidth(column) - currentWidth;
-      const share = Math.min(capacity, Math.floor(roundSpace * priorities[index] / totalPriority));
+      const max = getMaxWidth ? getMaxWidth(column) : Number.POSITIVE_INFINITY;
+      const capacity = max - currentWidth;
+      const share = Math.min(capacity, Math.floor((roundSpace * priorities[index]) / totalPriority));
       if (share > 0) {
         widths[column.key] = currentWidth + share;
         allocated += share;
       }
     });
-    remaining -= allocated;
+    pool -= allocated;
 
-    if (remaining > 0) {
+    if (pool > 0) {
       const nextColumn = growableColumns.reduce<TableColumn | undefined>((best, column) => {
-        if ((widths[column.key] ?? getBaseColumnWidth(column)) >= getMaxFittedColumnWidth(column)) return best;
+        const current = widths[column.key] ?? getBaseColumnWidth(column);
+        const max = getMaxWidth ? getMaxWidth(column) : Number.POSITIVE_INFINITY;
+        if (current >= max) return best;
         return !best || getColumnGrowthPriority(column) > getColumnGrowthPriority(best) ? column : best;
       }, undefined);
       if (!nextColumn) break;
       const currentWidth = widths[nextColumn.key] ?? getBaseColumnWidth(nextColumn);
-      const increment = Math.min(1, remaining, getMaxFittedColumnWidth(nextColumn) - currentWidth);
+      const max = getMaxWidth ? getMaxWidth(nextColumn) : Number.POSITIVE_INFINITY;
+      const increment = Math.min(1, pool, max - currentWidth);
       widths[nextColumn.key] = currentWidth + increment;
-      remaining -= increment;
+      pool -= increment;
     }
   }
 
+  return pool;
+}
+
+function distributeAvailableColumnWidth(
+  columns: TableColumn[],
+  initialWidths: Record<string, number>,
+  availableWidth: number,
+  editableColumnKey?: string
+): Record<string, number> {
+  const widths = { ...initialWidths };
+  if (editableColumnKey) {
+    const editableColumn = columns.find((column) => column.key === editableColumnKey);
+    if (editableColumn) {
+      widths[editableColumnKey] = Math.max(
+        200,
+        widths[editableColumnKey] ?? getBaseColumnWidth(editableColumn)
+      );
+    }
+  }
+  let remaining = Math.max(
+    0,
+    availableWidth -
+      columns.reduce(
+        (total, column) => total + (widths[column.key] ?? getBaseColumnWidth(column)),
+        0
+      )
+  );
+  if (remaining <= 0 || columns.length === 0) return widths;
+
+  // Pass 1: grow columns within soft semantic caps.
+  remaining = allocateProportionalSpace(widths, columns, remaining, getMaxFittedColumnWidth);
+  if (remaining <= 0) return widths;
+
+  // Pass 2: distribute remaining surplus across data columns (preferring flexible text/name
+  // columns and excluding any pinned editable column) so compact trailing/action columns stay bounded.
+  const nonEditable = editableColumnKey
+    ? columns.filter((column) => column.key !== editableColumnKey)
+    : columns;
+  const candidatePool = nonEditable.length > 0 ? nonEditable : columns;
+  const flexiblePool = candidatePool.filter((column) => {
+    const widthKind = getColumnWidthKind(column);
+    const type = getColumnType(column);
+    return (
+      !isNumericColumn(column) &&
+      widthKind !== 'date' &&
+      widthKind !== 'time' &&
+      widthKind !== 'dateTime' &&
+      !['boolean', 'bool'].includes(type)
+    );
+  });
+
+  allocateProportionalSpace(
+    widths,
+    flexiblePool.length > 0 ? flexiblePool : candidatePool,
+    remaining
+  );
   return widths;
 }
 
@@ -609,10 +708,11 @@ function DataTable({
   onSortChange,
   onSortColumnChange,
   rowKeyField,
-  selectedRowKeys = EMPTY_SELECTED_ROW_KEYS,
+  selectedRowKeys = EMPTY_SELECTED_KEYS,
   onRowSelectionChange,
   onSelectAllRows,
   editableParameter,
+  editableRowValues,
   onEditableValueCommit,
   editingRowKey = null,
 }: DataTableProps) {
@@ -654,6 +754,8 @@ function DataTable({
     return mergeColumnLayouts(cachedLayout, measuredLayout);
   }, [cachedLayout, measuredLayout]);
   const initialColumnWidths = fitColumnWidths ? layout?.fittedWidths : layout?.baseWidths;
+  const editableColumnKey =
+    editableParameter && onEditableValueCommit ? editableParameter.name : undefined;
   const columnWidths = useMemo(
     () => {
       if (!initialColumnWidths) return undefined;
@@ -663,21 +765,15 @@ function DataTable({
           (hasRowActions ? ACTION_COLUMN_WIDTH : 0) -
           (selectionEnabled ? SELECTION_COLUMN_WIDTH : 0)
       );
-      return distributeAvailableColumnWidth(columns, initialColumnWidths, availableColumnWidth);
+      return distributeAvailableColumnWidth(
+        columns,
+        initialColumnWidths,
+        availableColumnWidth,
+        editableColumnKey
+      );
     },
-    [availableTableWidth, columns, hasRowActions, initialColumnWidths, selectionEnabled]
+    [availableTableWidth, columns, editableColumnKey, hasRowActions, initialColumnWidths, selectionEnabled]
   );
-  const actionColumnWidth = useMemo(() => {
-    if (!hasRowActions) return ACTION_COLUMN_WIDTH;
-    const contentWidth = columns.reduce(
-      (total, column) => total + (columnWidths?.[column.key] ?? getBaseColumnWidth(column)),
-      0
-    );
-    return Math.max(
-      ACTION_COLUMN_WIDTH,
-      availableTableWidth - contentWidth - (selectionEnabled ? SELECTION_COLUMN_WIDTH : 0)
-    );
-  }, [availableTableWidth, columnWidths, columns, hasRowActions, selectionEnabled]);
   const skeletonRows = layout
     ? layout.paginated ? pageSize : Math.min(layout.rowCount, visibleRowCapacity)
     : 0;
@@ -834,9 +930,21 @@ function DataTable({
     const firstNumericIndex = columns.findIndex((column) => numericColumnKeys.has(column.key));
     const summarySpan = firstNumericIndex >= 0 ? firstNumericIndex : Math.max(columns.length, 1);
     const fallbackSummaryColumn = columns.find((column) => column.key !== 'currency');
+    const showSkeletonRows = loading && sortedData.length === 0 && stickyRows.length === 0;
+    const isRevalidating = loading && !showSkeletonRows;
     return (
-      <TableBody>
-        {loading ? (
+      <TableBody
+        key={showSkeletonRows ? 'loading' : 'ready'}
+        className={
+          showSkeletonRows
+            ? undefined
+            : isRevalidating
+              ? 'opacity-60 pointer-events-none transition-opacity duration-150'
+              : 'databi-reveal'
+        }
+        aria-busy={loading || undefined}
+      >
+        {showSkeletonRows ? (
           Array.from({ length: skeletonRows }).map((_, rowIdx) => (
             <TableRow key={`skeleton-${rowIdx}`} className="h-[37px]">
               {selectionEnabled && <TableCell className="w-10 min-w-10" />}
@@ -871,6 +979,12 @@ function DataTable({
                     getCellValue(row, column.key) !== '-'
                 ) ?? fallbackSummaryColumn
                 : undefined;
+              const rowSelectionKey =
+                selectionEnabled && !isSummaryRow && rowKeyField
+                  ? String(row[rowKeyField])
+                  : null;
+              const isRowSelected = Boolean(rowSelectionKey && selectedRowKeys.has(rowSelectionKey));
+              const toggleRowOnClick = Boolean(rowSelectionKey && !canShowRowDetail(row));
               return (
                 <TableRow
                   key={row.rowType === 'summary' ? `summary-row-${rowIdx}` : `data-row-${rowIdx}`}
@@ -883,7 +997,8 @@ function DataTable({
                     isIncompleteRequiredRow
                       ? 'bg-amber-50/40 dark:bg-amber-950/20'
                       : '',
-                    canShowRowDetail(row)
+                    isRowSelected ? 'bg-primary/5' : '',
+                    canShowRowDetail(row) || toggleRowOnClick
                       ? 'cursor-pointer hover:bg-primary/10 transition-colors'
                       : 'transition-colors',
                   ]
@@ -892,7 +1007,13 @@ function DataTable({
                   style={
                     summaryIndex >= 0 ? { top: `${40 + summaryIndex * 37}px` } : undefined
                   }
-                  onClick={canShowRowDetail(row) ? () => onRowDetail?.(row) : undefined}
+                  onClick={
+                    canShowRowDetail(row)
+                      ? () => onRowDetail?.(row)
+                      : toggleRowOnClick && rowSelectionKey
+                        ? () => onRowSelectionChange?.(rowSelectionKey, !isRowSelected)
+                        : undefined
+                  }
                 >
                   {selectionEnabled && (
                     <TableCell
@@ -900,13 +1021,12 @@ function DataTable({
                       onClick={(event) => event.stopPropagation()}
                     >
                       {!isSummaryRow && rowKeyField ? (
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={selectedRowKeys.has(String(row[rowKeyField]))}
                           onChange={(event) =>
                             onRowSelectionChange?.(String(row[rowKeyField]), event.target.checked)
                           }
-                          aria-label={`Seleccionar ${String(row[rowKeyField])}`}
+                          aria-label={getLocaleTexts().pages.dataViewer.population.selectRow(String(row[rowKeyField]))}
                         />
                       ) : null}
                     </TableCell>
@@ -960,22 +1080,43 @@ function DataTable({
                         </TableCell>
                       );
                     }
+                    const isEditableColumn = Boolean(
+                      editableParameter &&
+                      onEditableValueCommit &&
+                      col.key === editableParameter.name
+                    );
+                    const isPinnedRightEditable = isEditableColumn && !hasRowActions;
+                    const rowKeyValue = rowKeyField ? String(row[rowKeyField]) : '';
+                    const overrideValue =
+                      editableRowValues && rowKeyValue && rowKeyValue in editableRowValues
+                        ? editableRowValues[rowKeyValue]
+                        : undefined;
+                    const cellEditableValue =
+                      overrideValue !== undefined ? overrideValue : getCellValue(row, col.key);
                     return (
                       <TableCell
                         key={col.key}
-                        className={`${contentSized ? 'max-w-0 overflow-hidden text-ellipsis' : ''} ${numericColumnKeys.has(col.key) ? 'text-right tabular-nums' : ''} ${getStickyColumnClass(col.key)} ${columnIndex === 0 && isIncompleteRequiredRow ? 'inset-shadow-[4px_0_0_var(--color-amber-500)]' : ''}`}
+                        className={[
+                          contentSized && !isEditableColumn ? 'max-w-0 overflow-hidden text-ellipsis' : '',
+                          numericColumnKeys.has(col.key) && !isEditableColumn ? 'text-right tabular-nums' : '',
+                          getStickyColumnClass(col.key),
+                          isEditableColumn ? 'h-[37px] min-w-[200px] px-1.5 py-0.5 align-middle' : '',
+                          isPinnedRightEditable ? 'sticky right-0 z-20 bg-card shadow-[inset_1px_0_0_var(--border)]' : '',
+                          columnIndex === 0 && isIncompleteRequiredRow ? 'inset-shadow-[4px_0_0_var(--color-amber-500)]' : '',
+                        ].filter(Boolean).join(' ')}
                       >
-                        {editableParameter &&
+                        {isEditableColumn &&
+                        editableParameter &&
                         onEditableValueCommit &&
-                        col.key === editableParameter.name &&
                         rowKeyField &&
                         row.rowType !== 'summary' ? (
                           <EditableParameterCell
-                            value={getCellValue(row, col.key)}
+                            value={cellEditableValue}
                             parameter={editableParameter}
-                            saving={editingRowKey === String(row[rowKeyField])}
+                            boolLabels={boolLabels}
+                            saving={editingRowKey === rowKeyValue}
                             onCommit={(value) =>
-                              onEditableValueCommit(String(row[rowKeyField]), value)
+                              onEditableValueCommit(rowKeyValue, value)
                             }
                           />
                         ) : (
@@ -1022,7 +1163,7 @@ function DataTable({
   }, [loading, skeletonRows, columns, onRowDetail, hasRowActions, canShowRowDetail, summaryRows, sortedData,
     boolTrueLabel, boolFalseLabel, getStickyColumnClass, contentSized, handleRowDetailClick, stickyActionColumn,
     rowDetailTooltip, selectionEnabled, rowKeyField, selectedRowKeys, onRowSelectionChange,
-    editableParameter, onEditableValueCommit, editingRowKey]);
+    editableParameter, editableRowValues, onEditableValueCommit, editingRowKey]);
 
   return (
     <div ref={setContainerRefs} className="relative h-full min-h-0 min-w-0">
@@ -1045,17 +1186,26 @@ function DataTable({
               {selectionEnabled && (
                 <col style={{ width: SELECTION_COLUMN_WIDTH, minWidth: SELECTION_COLUMN_WIDTH }} />
               )}
-              {columns.map((column) => (
-                <col
-                  key={column.key}
-                  style={{
-                    width: columnWidths?.[column.key]
-                      ? `${columnWidths[column.key]}px`
-                      : `${getBaseColumnWidth(column)}px`,
-                  }}
-                />
-              ))}
-              {hasRowActions && <col style={{ width: actionColumnWidth, minWidth: ACTION_COLUMN_WIDTH }} />}
+              {columns.map((column) => {
+                const isEditableCol = Boolean(
+                  editableParameter && onEditableValueCommit && column.key === editableParameter.name
+                );
+                const colWidth = columnWidths?.[column.key]
+                  ? columnWidths[column.key]
+                  : getBaseColumnWidth(column);
+                return (
+                  <col
+                    key={column.key}
+                    style={{
+                      width: isEditableCol ? `${Math.max(200, colWidth)}px` : `${colWidth}px`,
+                      ...(isEditableCol ? { minWidth: 200 } : {}),
+                    }}
+                  />
+                );
+              })}
+              {hasRowActions && (
+                <col style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH }} />
+              )}
             </colgroup>
           )}
           <TableHeader
@@ -1066,14 +1216,13 @@ function DataTable({
             <TableRow>
               {selectionEnabled && (
                 <TableHead className="w-10 min-w-10 text-center">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={allPageRowsSelected}
                     ref={(element) => {
                       if (element) element.indeterminate = selectedPageCount > 0 && !allPageRowsSelected;
                     }}
                     onChange={(event) => onSelectAllRows?.(event.target.checked)}
-                    aria-label="Seleccionar filas visibles"
+                    aria-label={getLocaleTexts().pages.dataViewer.population.selectAllVisible}
                   />
                 </TableHead>
               )}
@@ -1161,6 +1310,12 @@ function DataTable({
                   headerContent
                 );
 
+                const isPinnedRightEditableHead = Boolean(
+                  editableParameter &&
+                  onEditableValueCommit &&
+                  col.key === editableParameter.name &&
+                  !hasRowActions
+                );
                 return (
                   <TableHead
                     key={col.key}
@@ -1171,9 +1326,11 @@ function DataTable({
                           ? 'descending'
                           : undefined
                     }
-                    className={`${contentSized ? 'max-w-0 overflow-hidden' : ''} ${getStickyColumnClass(col.key)} ${
-                      sortDirection ? 'bg-primary/10 text-primary' : ''
-                    }`}
+                    className={`${contentSized && !isPinnedRightEditableHead ? 'max-w-0 overflow-hidden' : ''} ${getStickyColumnClass(col.key)} ${
+                      isPinnedRightEditableHead
+                        ? 'sticky right-0 top-0 z-30 min-w-[200px] bg-card shadow-[inset_1px_0_0_var(--border)]'
+                        : ''
+                    } ${sortDirection ? 'bg-primary/10 text-primary' : ''}`}
                   >
                     <span className="inline-flex max-w-full items-center gap-1.5">
                       {header}

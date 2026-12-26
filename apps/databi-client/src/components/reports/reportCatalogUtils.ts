@@ -48,18 +48,13 @@ export const sanitizeReportTemplateFilters = (
   );
 };
 
-export const getReportSummaryFieldLabel = (
+export function formatDynamicReportColumnKey(
   key: string,
-  localizedReport: ClientReportDefinition | undefined,
-  aliases?: ReportAliasDefinition,
-  origin?: TypeOfOriginEnum
-): string => {
-  const labels = getLocaleTexts().pages.clientReports;
-  const getBaseLabel = (field: string) =>
-    field === 'currency'
-      ? labels.currency
-      : (localizedReport?.columns?.find((column) => column.key === field)?.label ??
-        getReportFieldLabel(localizedReport, aliases, field, origin));
+  getBaseLabel: (field: string) => string,
+  labels: ReturnType<typeof getLocaleTexts>['pages']['clientReports'],
+  candidateMetrics: readonly string[] = []
+): string {
+  if (key === 'currency') return labels.currency;
   if (key === 'comparisonLabel') return labels.comparison;
   const comparison = /^(current|previous|changePercent|change)_(.+?)(?:_(\d{4}))?$/.exec(key);
   if (comparison) {
@@ -73,12 +68,9 @@ export const getReportSummaryFieldLabel = (
     return `${getBaseLabel(field)} · ${period}`;
   }
   if (key.startsWith('pivot_')) {
-    const metrics = [
-      ...new Set([
-        ...(localizedReport?.columns?.map((column) => column.key) ?? []),
-        ...Object.keys(aliases?.columns ?? {}),
-      ]),
-    ].sort((first, second) => second.length - first.length);
+    const metrics = [...new Set(candidateMetrics)].sort(
+      (first, second) => second.length - first.length
+    );
     const metric = metrics.find((field) => key.endsWith(`_${field}`));
     if (metric) {
       const encodedValue = key.slice('pivot_'.length, -(metric.length + 1));
@@ -90,6 +82,25 @@ export const getReportSummaryFieldLabel = (
     }
   }
   return getBaseLabel(key);
+}
+
+export const getReportSummaryFieldLabel = (
+  key: string,
+  localizedReport: ClientReportDefinition | undefined,
+  aliases?: ReportAliasDefinition,
+  origin?: TypeOfOriginEnum
+): string => {
+  const labels = getLocaleTexts().pages.clientReports;
+  const getBaseLabel = (field: string) =>
+    field === 'currency'
+      ? labels.currency
+      : (localizedReport?.columns?.find((column) => column.key === field)?.label ??
+        getReportFieldLabel(localizedReport, aliases, field, origin));
+  const candidateMetrics = [
+    ...(localizedReport?.columns?.map((column) => column.key) ?? []),
+    ...Object.keys(aliases?.columns ?? {}),
+  ];
+  return formatDynamicReportColumnKey(key, getBaseLabel, labels, candidateMetrics);
 };
 
 export const restoreReportTemplateConfiguration = (
@@ -144,14 +155,46 @@ export const restoreReportTemplateConfiguration = (
   };
 };
 
+export const HANDLED_REPORT_SUMMARY_FILTER_KEYS = new Set<string>([
+  'startDate',
+  'endDate',
+  'datePreset',
+  'customPeriodActive',
+  'currency',
+  'search',
+  'groupBy',
+  'pivotBy',
+  'pivotAggregation',
+  'pivotRowMode',
+  'comparison',
+  'activeComparisonYear',
+  'showAllComparisonYears',
+  'filterBy',
+  'ranking',
+  'hiddenColumnKeys',
+  'rowVisibility',
+  'sortBy',
+  'sortDirection',
+]);
+
+export interface ReportConfigurationSummaryField {
+  label: string;
+  value: string;
+  items?: string[];
+  sortDirection?: 'asc' | 'desc';
+}
+
 export const buildReportConfigurationSummary = (
   filters: Record<string, unknown>,
   visibleColumns: string[],
   labels: ReturnType<typeof getLocaleTexts>['pages']['clientReports'],
   getFieldLabel: (key: string) => string,
-  report?: ClientReportDefinition
-) => {
-  filters = sanitizeReportTemplateFilters(filters, report);
+  report?: ClientReportDefinition,
+  options?: { omitDefaultRowVisibility?: boolean; omitHiddenColumns?: boolean }
+): ReportConfigurationSummaryField[] => {
+  if (report) {
+    filters = sanitizeReportTemplateFilters(filters, report);
+  }
   const configuration = restoreReportTemplateConfiguration(filters, { startDate: '', endDate: '' });
   const groupedColumnLabels = new Map(
     configuration.groupBy.map((group, index) => [
@@ -177,7 +220,32 @@ export const buildReportConfigurationSummary = (
         ? booleanLabels.boolFalse
         : value;
   };
-  return [
+  const groupItems = configuration.groupBy.map(
+    (group, index) =>
+      `${index + 1}. ${getFieldLabel(group.key)} (${directionLabel(group.direction)})`
+  );
+  const comparisonItems = configuration.comparisonYears.map(String);
+  const filterItems = configuration.filterBy.map(
+    (condition) =>
+      `${condition.key ? `${getFieldLabel(condition.key)}: ` : ''}${labels.filterOperators[condition.operator]}${isEmptyFilterOperator(condition.operator) ? '' : ` ${formatFilterValue(condition.key, condition.value)}${condition.operator === 'between' ? ` - ${condition.secondValue}` : ''}`}`
+  );
+  const visibleColumnItems = visibleColumns.map(getColumnLabel);
+  const hiddenColumnItems = configuration.hiddenColumnKeys.map(getColumnLabel);
+  const hasSortBy = typeof filters.sortBy === 'string' && Boolean(filters.sortBy);
+  const rawSortDirection =
+    filters.sortDirection === 'asc' || filters.sortDirection === 'desc'
+      ? filters.sortDirection
+      : undefined;
+  const sortDirectionText =
+    rawSortDirection === 'desc'
+      ? getLocaleTexts().common.ariaLabels.sortDescending
+      : rawSortDirection === 'asc'
+        ? getLocaleTexts().common.ariaLabels.sortAscending
+        : '';
+  const hasExplicitRowVisibility =
+    !options?.omitDefaultRowVisibility || typeof filters.rowVisibility === 'string';
+
+  const entries: ReportConfigurationSummaryField[] = [
     {
       label: labels.savedDateRange,
       value: [filters.startDate, filters.endDate].filter(Boolean).join(' - '),
@@ -193,12 +261,8 @@ export const buildReportConfigurationSummary = (
     { label: labels.savedSearch, value: String(filters.search ?? '') },
     {
       label: labels.savedGrouping,
-      value: configuration.groupBy
-        .map(
-          (group, index) =>
-            `${index + 1}. ${getFieldLabel(group.key)} (${directionLabel(group.direction)})`
-        )
-        .join('; '),
+      value: groupItems.join('; '),
+      ...(groupItems.length ? { items: groupItems } : {}),
     },
     {
       label: labels.savedPivot,
@@ -210,23 +274,25 @@ export const buildReportConfigurationSummary = (
           ].join(' / ')
         : '',
     },
-    { label: labels.savedComparison, value: configuration.comparisonYears.join(', ') },
+    {
+      label: labels.savedComparison,
+      value: comparisonItems.join(', '),
+      ...(comparisonItems.length ? { items: comparisonItems } : {}),
+    },
     {
       label: labels.comparisonYear,
       value: configuration.comparisonYears.length
         ? configuration.showAllComparisonYears
           ? labels.comparisonAllYears
-          : String(configuration.activeComparisonYear)
+          : typeof filters.activeComparisonYear === 'number'
+            ? String(configuration.activeComparisonYear)
+            : ''
         : '',
     },
     {
       label: labels.savedAdvancedFilters,
-      value: configuration.filterBy
-        .map(
-          (condition) =>
-            `${getFieldLabel(condition.key)}: ${labels.filterOperators[condition.operator]}${isEmptyFilterOperator(condition.operator) ? '' : ` ${formatFilterValue(condition.key, condition.value)}${condition.operator === 'between' ? ` - ${condition.secondValue}` : ''}`}`
-        )
-        .join('; '),
+      value: filterItems.join('; '),
+      ...(filterItems.length ? { items: filterItems } : {}),
     },
     {
       label: labels.savedRanking,
@@ -235,15 +301,21 @@ export const buildReportConfigurationSummary = (
           ? ''
           : `${configuration.ranking.mode === 'top' ? labels.rankingTop : labels.rankingBottom}: ${getFieldLabel(configuration.ranking.key)} (${configuration.ranking.count} ${labels.rankingCount.toLocaleLowerCase()})`,
     },
-    { label: labels.columnVisibility, value: visibleColumns.map(getColumnLabel).join(', ') },
+    {
+      label: labels.columnVisibility,
+      value: visibleColumnItems.join(', '),
+      ...(visibleColumnItems.length ? { items: visibleColumnItems } : {}),
+    },
     {
       label: labels.savedHiddenColumns,
-      value: configuration.hiddenColumnKeys.map(getColumnLabel).join(', '),
+      value: options?.omitHiddenColumns ? '' : hiddenColumnItems.join(', '),
+      ...(!options?.omitHiddenColumns && hiddenColumnItems.length ? { items: hiddenColumnItems } : {}),
     },
     {
       label: labels.savedView,
-      value:
-        configuration.rowVisibility === 'subtotals'
+      value: !hasExplicitRowVisibility
+        ? ''
+        : configuration.rowVisibility === 'subtotals'
           ? labels.rowVisibilitySummary
           : configuration.rowVisibility === 'totals'
             ? labels.comparisonTotals
@@ -251,12 +323,13 @@ export const buildReportConfigurationSummary = (
     },
     {
       label: labels.savedSorting,
-      value:
-        typeof filters.sortBy === 'string' && filters.sortBy
-          ? `${getColumnLabel(filters.sortBy)} (${directionLabel(String(filters.sortDirection))})`
-          : '',
+      value: hasSortBy
+        ? `${getColumnLabel(String(filters.sortBy))} (${directionLabel(String(filters.sortDirection))})`
+        : sortDirectionText,
+      ...(!hasSortBy && rawSortDirection ? { sortDirection: rawSortDirection } : {}),
     },
-  ].filter((field) => field.value.trim());
+  ];
+  return entries.filter((field) => field.value.trim());
 };
 
 export function getReportFieldLabel(

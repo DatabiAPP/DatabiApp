@@ -1,13 +1,15 @@
 'use client';
 
 import { useId } from 'react';
-import { LoaderCircle } from 'lucide-react';
 import {
   hasCostaRicanIdNumberFormat,
   type CompanyBusinessProfileInput,
 } from '@ikxvxn/databi-sharedtypes';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import NumericInput from '@/components/login/NumericInput';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
@@ -134,6 +136,7 @@ export function toCompanyBusinessProfileInput(
 interface Props {
   value: CompanyBusinessProfileValues;
   onChange: (value: CompanyBusinessProfileValues) => void;
+  onFieldBlur?: (field: keyof CompanyBusinessProfileValues) => void;
   errors?: CompanyBusinessProfileFieldErrors;
   disabled?: boolean;
 }
@@ -144,13 +147,14 @@ function describedBy(...ids: Array<string | undefined>) {
 
 function FieldError({ id, message }: { id: string; message?: string | null }) {
   return message ? (
-    <span id={id} className="block text-sm text-destructive">{message}</span>
+    <span id={id} role="alert" className="block text-sm text-destructive">{message}</span>
   ) : null;
 }
 
 export default function CompanyBusinessProfileFields({
   value,
   onChange,
+  onFieldBlur,
   errors = {},
   disabled = false,
 }: Props) {
@@ -162,215 +166,235 @@ export default function CompanyBusinessProfileFields({
   const geoError = useAppSelector(selectGeoError);
   const geoErrorPointer = useAppSelector(selectGeoErrorPointer);
   const loadingProvincias = useAppSelector(selectLoadingProvincias);
-  const { loadingCantones, loadingDistritos } = useGeoData({
+  const { geoReady } = useGeoData({
     province: value.provinceId,
     canton: value.cantonId,
   });
   const provinceLoadError = geoErrorPointer === 1 ? geoError : null;
   const cantonLoadError = geoErrorPointer === 2 ? geoError : null;
   const districtLoadError = geoErrorPointer === 3 ? geoError : null;
+  const geoSkeletonActive = !geoReady || loadingProvincias;
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <label className="grid gap-2 text-sm font-medium">
-        {text.businessName}
-        <Input
-          id={`${idPrefix}-name`}
-          value={value.name}
-          onChange={event => onChange({ ...value, name: event.target.value })}
-          aria-invalid={Boolean(errors.name)}
-          aria-describedby={errors.name ? `${idPrefix}-name-error` : undefined}
-          disabled={disabled}
-        />
-        <FieldError id={`${idPrefix}-name-error`} message={errors.name} />
-      </label>
-      <label className="grid gap-2 text-sm font-medium">
-        {text.companyType}
-        <Select
-          value={value.companyType}
-          onValueChange={companyType => {
-            if (companyType === 'fisica' || companyType === 'juridica') {
-              onChange({ ...value, companyType });
-            }
-          }}
-          disabled={disabled}
-        >
-          <SelectTrigger
-            id={`${idPrefix}-company-type`}
-            aria-invalid={Boolean(errors.companyType)}
-            aria-describedby={errors.companyType ? `${idPrefix}-company-type-error` : undefined}
+    <div className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-name`}>{text.businessName}</Label>
+          <Input
+            id={`${idPrefix}-name`}
+            name="businessName"
+            autoComplete="organization"
+            placeholder={text.businessNamePlaceholder}
+            value={value.name}
+            onChange={event => onChange({ ...value, name: event.target.value })}
+            onBlur={() => onFieldBlur?.('name')}
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? `${idPrefix}-name-error` : undefined}
+            disabled={disabled}
+          />
+          <FieldError id={`${idPrefix}-name-error`} message={errors.name} />
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-company-type`}>{text.companyType}</Label>
+          <Select
+            value={value.companyType}
+            onValueChange={companyType => {
+              if (companyType === 'fisica' || companyType === 'juridica') {
+                onChange({ ...value, companyType });
+              }
+            }}
+            disabled={disabled}
           >
-            <SelectValue placeholder={text.selectCompanyType} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fisica">{text.physicalPerson}</SelectItem>
-            <SelectItem value="juridica">{text.legalPerson}</SelectItem>
-          </SelectContent>
-        </Select>
-        <FieldError id={`${idPrefix}-company-type-error`} message={errors.companyType} />
-      </label>
-      <label className="grid gap-2 text-sm font-medium">
-        {text.phone}
-        <Input
-          id={`${idPrefix}-phone`}
-          type="tel"
-          inputMode="numeric"
-          value={value.phone}
-          onChange={event => onChange({
-            ...value,
-            phone: event.target.value.replace(/\D/g, ''),
-          })}
-          aria-invalid={Boolean(errors.phone)}
-          aria-describedby={errors.phone ? `${idPrefix}-phone-error` : undefined}
-          disabled={disabled}
-        />
-        <FieldError id={`${idPrefix}-phone-error`} message={errors.phone} />
-      </label>
-      <label className="grid gap-2 text-sm font-medium">
-        {text.idNumber}
-        <Input
-          id={`${idPrefix}-id-number`}
-          type="tel"
-          inputMode="numeric"
-          value={value.idNumber}
-          onChange={event => onChange({
-            ...value,
-            idNumber: event.target.value.replace(/\D/g, ''),
-          })}
-          aria-invalid={Boolean(errors.idNumber)}
-          aria-describedby={errors.idNumber ? `${idPrefix}-id-number-error` : undefined}
-          disabled={disabled}
-        />
-        <FieldError id={`${idPrefix}-id-number-error`} message={errors.idNumber} />
-      </label>
-      <label className="grid gap-2 text-sm font-medium">
-        {text.province}
-        <Select
-          value={value.provinceId}
-          onValueChange={provinceId => onChange({
-            ...value,
-            provinceId,
-            cantonId: '',
-            districtId: '',
-          })}
-          disabled={disabled || loadingProvincias}
-        >
-          <SelectTrigger
-            id={`${idPrefix}-province`}
-            aria-invalid={Boolean(errors.provinceId)}
-            aria-describedby={describedBy(
-              errors.provinceId ? `${idPrefix}-province-error` : undefined,
-              provinceLoadError ? `${idPrefix}-province-load-error` : undefined
-            )}
-            aria-busy={loadingProvincias}
-          >
-            <SelectValue placeholder={text.selectProvince} />
-            {loadingProvincias ? (
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-            ) : null}
-          </SelectTrigger>
-          <SelectContent>
-            {provinces.map(province => (
-              <SelectItem key={province.idProvincia} value={String(province.idProvincia)}>
-                {province.nombre}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {loadingProvincias ? (
-          <span role="status" className="sr-only">{text.loadingProvinces}</span>
-        ) : null}
-        <FieldError id={`${idPrefix}-province-error`} message={errors.provinceId} />
-        {provinceLoadError ? (
-          <span id={`${idPrefix}-province-load-error`} role="alert" className="block text-sm text-destructive">
-            {provinceLoadError}
-          </span>
-        ) : null}
-      </label>
-      <label className="grid gap-2 text-sm font-medium">
-        {text.canton}
-        <Select
-          value={value.cantonId}
-          onValueChange={cantonId => onChange({ ...value, cantonId, districtId: '' })}
-          disabled={disabled || !value.provinceId || loadingCantones}
-        >
-          <SelectTrigger
-            id={`${idPrefix}-canton`}
-            aria-invalid={Boolean(errors.cantonId)}
-            aria-describedby={describedBy(
-              errors.cantonId ? `${idPrefix}-canton-error` : undefined,
-              cantonLoadError ? `${idPrefix}-canton-load-error` : undefined
-            )}
-            aria-busy={loadingCantones}
-          >
-            <SelectValue placeholder={text.selectCanton} />
-            {loadingCantones ? (
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-            ) : null}
-          </SelectTrigger>
-          <SelectContent>
-            {cantons.map(canton => (
-              <SelectItem key={canton.idCanton} value={String(canton.idCanton)}>
-                {canton.nombre}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {loadingCantones ? (
-          <span role="status" className="sr-only">{text.loadingCanton}</span>
-        ) : null}
-        <FieldError id={`${idPrefix}-canton-error`} message={errors.cantonId} />
-        {cantonLoadError ? (
-          <span id={`${idPrefix}-canton-load-error`} role="alert" className="block text-sm text-destructive">
-            {cantonLoadError}
-          </span>
-        ) : null}
-      </label>
-      <label className="grid gap-2 text-sm font-medium">
-        {text.district}
-        <Select
-          value={value.districtId}
-          onValueChange={districtId => onChange({ ...value, districtId })}
-          disabled={disabled || !value.cantonId || loadingDistritos}
-        >
-          <SelectTrigger
-            id={`${idPrefix}-district`}
-            aria-invalid={Boolean(errors.districtId)}
-            aria-describedby={describedBy(
-              errors.districtId ? `${idPrefix}-district-error` : undefined,
-              districtLoadError ? `${idPrefix}-district-load-error` : undefined
-            )}
-            aria-busy={loadingDistritos}
-          >
-            <SelectValue placeholder={text.selectDistrict} />
-            {loadingDistritos ? (
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-            ) : null}
-          </SelectTrigger>
-          <SelectContent>
-            {districts.map(district => (
-              <SelectItem key={district.idDistrito} value={String(district.idDistrito)}>
-                {district.nombre}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {loadingDistritos ? (
-          <span role="status" className="sr-only">{text.loadingDistrict}</span>
-        ) : null}
-        <FieldError id={`${idPrefix}-district-error`} message={errors.districtId} />
-        {districtLoadError ? (
-          <span id={`${idPrefix}-district-load-error`} role="alert" className="block text-sm text-destructive">
-            {districtLoadError}
-          </span>
-        ) : null}
-      </label>
-      <label className="grid gap-2 text-sm font-medium md:col-span-2">
-        {text.economicActivity}
+            <SelectTrigger
+              id={`${idPrefix}-company-type`}
+              onBlur={() => onFieldBlur?.('companyType')}
+              aria-invalid={Boolean(errors.companyType)}
+              aria-describedby={errors.companyType ? `${idPrefix}-company-type-error` : undefined}
+            >
+              <SelectValue placeholder={text.selectCompanyType} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="fisica">{text.physicalPerson}</SelectItem>
+              <SelectItem value="juridica">{text.legalPerson}</SelectItem>
+            </SelectContent>
+          </Select>
+          <FieldError id={`${idPrefix}-company-type-error`} message={errors.companyType} />
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-phone`}>{text.phone}</Label>
+          <NumericInput
+            id={`${idPrefix}-phone`}
+            name="phone"
+            autoComplete="tel"
+            placeholder={text.phonePlaceholder}
+            value={value.phone}
+            onValueChange={(_, next) => onChange({ ...value, phone: next })}
+            onBlur={() => onFieldBlur?.('phone')}
+            aria-invalid={Boolean(errors.phone)}
+            aria-describedby={errors.phone ? `${idPrefix}-phone-error` : undefined}
+            disabled={disabled}
+          />
+          <FieldError id={`${idPrefix}-phone-error`} message={errors.phone} />
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-id-number`}>{text.idNumber}</Label>
+          <NumericInput
+            id={`${idPrefix}-id-number`}
+            name="idNumber"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={text.idNumberPlaceholder}
+            value={value.idNumber}
+            onValueChange={(_, next) => onChange({ ...value, idNumber: next })}
+            onBlur={() => onFieldBlur?.('idNumber')}
+            aria-invalid={Boolean(errors.idNumber)}
+            aria-describedby={errors.idNumber ? `${idPrefix}-id-number-error` : undefined}
+            disabled={disabled}
+          />
+          <FieldError id={`${idPrefix}-id-number-error`} message={errors.idNumber} />
+        </div>
+      </div>
+
+      <div className="grid min-w-0 gap-4 md:grid-cols-3">
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-province`}>{text.province}</Label>
+          {geoSkeletonActive ? (
+            <>
+              <Skeleton className="h-9 w-full" aria-hidden="true" />
+              <span role="status" className="sr-only">{text.loadingProvinces}</span>
+            </>
+          ) : (
+            <Select
+              value={value.provinceId}
+              onValueChange={provinceId => onChange({
+                ...value,
+                provinceId,
+                cantonId: '',
+                districtId: '',
+              })}
+              disabled={disabled}
+            >
+              <SelectTrigger
+                id={`${idPrefix}-province`}
+                className="databi-reveal"
+                onBlur={() => onFieldBlur?.('provinceId')}
+                aria-invalid={Boolean(errors.provinceId)}
+                aria-describedby={describedBy(
+                  errors.provinceId ? `${idPrefix}-province-error` : undefined,
+                  provinceLoadError ? `${idPrefix}-province-load-error` : undefined
+                )}
+              >
+                <SelectValue placeholder={text.selectProvince} />
+              </SelectTrigger>
+              <SelectContent>
+                {provinces.map(province => (
+                  <SelectItem key={province.idProvincia} value={String(province.idProvincia)}>
+                    {province.nombre}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <FieldError id={`${idPrefix}-province-error`} message={errors.provinceId} />
+          {provinceLoadError ? (
+            <span id={`${idPrefix}-province-load-error`} role="alert" className="block text-sm text-destructive">
+              {provinceLoadError}
+            </span>
+          ) : null}
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-canton`}>{text.canton}</Label>
+          {geoSkeletonActive ? (
+            <>
+              <Skeleton className="h-9 w-full" aria-hidden="true" />
+              <span role="status" className="sr-only">{text.loadingCanton}</span>
+            </>
+          ) : (
+            <Select
+              value={value.cantonId}
+              onValueChange={cantonId => onChange({ ...value, cantonId, districtId: '' })}
+              disabled={disabled || !value.provinceId}
+            >
+              <SelectTrigger
+                id={`${idPrefix}-canton`}
+                className="databi-reveal"
+                onBlur={() => onFieldBlur?.('cantonId')}
+                aria-invalid={Boolean(errors.cantonId)}
+                aria-describedby={describedBy(
+                  errors.cantonId ? `${idPrefix}-canton-error` : undefined,
+                  cantonLoadError ? `${idPrefix}-canton-load-error` : undefined
+                )}
+              >
+                <SelectValue placeholder={text.selectCanton} />
+              </SelectTrigger>
+              <SelectContent>
+                {cantons.map(canton => (
+                  <SelectItem key={canton.idCanton} value={String(canton.idCanton)}>
+                    {canton.nombre}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <FieldError id={`${idPrefix}-canton-error`} message={errors.cantonId} />
+          {cantonLoadError ? (
+            <span id={`${idPrefix}-canton-load-error`} role="alert" className="block text-sm text-destructive">
+              {cantonLoadError}
+            </span>
+          ) : null}
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-district`}>{text.district}</Label>
+          {geoSkeletonActive ? (
+            <>
+              <Skeleton className="h-9 w-full" aria-hidden="true" />
+              <span role="status" className="sr-only">{text.loadingDistrict}</span>
+            </>
+          ) : (
+            <Select
+              value={value.districtId}
+              onValueChange={districtId => onChange({ ...value, districtId })}
+              disabled={disabled || !value.cantonId}
+            >
+              <SelectTrigger
+                id={`${idPrefix}-district`}
+                className="databi-reveal"
+                onBlur={() => onFieldBlur?.('districtId')}
+                aria-invalid={Boolean(errors.districtId)}
+                aria-describedby={describedBy(
+                  errors.districtId ? `${idPrefix}-district-error` : undefined,
+                  districtLoadError ? `${idPrefix}-district-load-error` : undefined
+                )}
+              >
+                <SelectValue placeholder={text.selectDistrict} />
+              </SelectTrigger>
+              <SelectContent>
+                {districts.map(district => (
+                  <SelectItem key={district.idDistrito} value={String(district.idDistrito)}>
+                    {district.nombre}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <FieldError id={`${idPrefix}-district-error`} message={errors.districtId} />
+          {districtLoadError ? (
+            <span id={`${idPrefix}-district-load-error`} role="alert" className="block text-sm text-destructive">
+              {districtLoadError}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid min-w-0 gap-1.5">
+        <Label htmlFor={`${idPrefix}-economic-activity`}>{text.economicActivity}</Label>
         <Textarea
           id={`${idPrefix}-economic-activity`}
+          name="economicActivity"
+          placeholder={text.economicActivityPlaceholder}
           value={value.economicActivity}
           onChange={event => onChange({ ...value, economicActivity: event.target.value })}
+          onBlur={() => onFieldBlur?.('economicActivity')}
           aria-invalid={Boolean(errors.economicActivity)}
           aria-describedby={errors.economicActivity ? `${idPrefix}-economic-activity-error` : undefined}
           disabled={disabled}
@@ -379,7 +403,7 @@ export default function CompanyBusinessProfileFields({
           id={`${idPrefix}-economic-activity-error`}
           message={errors.economicActivity}
         />
-      </label>
+      </div>
     </div>
   );
 }

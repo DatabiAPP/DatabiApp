@@ -4,8 +4,14 @@ import { useCallback, useRef, useState } from 'react';
 import { CircleMinus, CirclePlus, Database, Eye, FileText, Info, Pencil, ScrollText, SlidersHorizontal, Table2 } from 'lucide-react';
 import type { LogChange, LogChangePage, LogDetailResponse, LogListItem, LogRestoreMode, LogRestorePreview, LogRestoreResult } from '@ikxvxn/databi-sharedtypes';
 import { confirmLogRestore, getLogChanges, getViewedRow, previewLogRestore } from '@/api/logService';
+import { ConfigurationSummaryGrid } from '@/components/appModals/ConfigurationSummaryGrid';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import DetailField from '@/components/appModals/DetailField';
+import {
+  HANDLED_REPORT_SUMMARY_FILTER_KEYS,
+  buildReportConfigurationSummary,
+  formatDynamicReportColumnKey,
+} from '@/components/reports/reportCatalogUtils';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
@@ -22,8 +28,9 @@ import { ActivityChangeValue } from './ActivityChangeValue';
 import { ActivityDetailCard } from './ActivityDetailCard';
 import { ActivityResourceLabel } from './ActivityResourceLabel';
 import {
-  createActivityChangeOptionLabels, displayActivityValue, formatActivityActor, getActivityResource,
-  getResourceIcon, getViewedFields, localizeActivityChangeValue, localizeAuthorizationGrantChange,
+  buildActivityFieldLabels, createActivityChangeOptionLabels, displayActivityValue, formatActivityActor,
+  getActivityResource, getResourceIcon, getViewedFields, localizeActivityChangeValue,
+  localizeAuthorizationGrantChange, resolveActivityFieldLabel,
 } from './activityRecordPresentation';
 import { useScopedQuery } from '@/hooks/useScopedQuery';
 
@@ -84,8 +91,8 @@ export function ActivityLogDetail({
   };
   const changes = page === 1 ? firstChanges : pagedChanges.data;
   const boolLabels = { true: locale.pages.dataViewer.boolTrue, false: locale.pages.dataViewer.boolFalse };
-  const optionLabels = createActivityChangeOptionLabels(locale);
-  const fieldLabels: Record<string, string> = text.fieldLabels;
+  const fieldLabels: Record<string, string> = buildActivityFieldLabels(locale, sourceKey, context?.table);
+  const optionLabels = createActivityChangeOptionLabels(locale, fieldLabels);
   const valueAliases = context?.table ? getValueAliasesForSource(sourceKey, context.table) : undefined;
   const formatField = (field: string, label?: string) =>
     label && label !== field ? fieldLabels[label] ?? label : fieldLabels[field] ?? text.field;
@@ -102,13 +109,27 @@ export function ActivityLogDetail({
       sourceValueAliases: entity?.isGenericLabel ? undefined : valueAliases?.[change.field], booleanLabels: boolLabels,
     });
   };
-  const formatPair = (change: LogChange, entity = change.entity) => ({
-    hasBefore: Object.hasOwn(change, 'before') && change.before !== undefined,
-    hasAfter: Object.hasOwn(change, 'after') && change.after !== undefined,
-    before: displayActivityValue(localize(change, change.before, entity), text.unknown),
-    after: displayActivityValue(localize(change, change.after, entity), text.unknown),
-    outcome: change.outcome,
-  });
+  const toTagItems = (value: unknown): string[] | undefined => {
+    if (!Array.isArray(value) || value.length === 0) return undefined;
+    if (!value.every(entry => entry === null || typeof entry !== 'object')) return undefined;
+    const items = value
+      .map(entry => displayActivityValue(entry, text.unknown))
+      .filter(entry => entry !== '-');
+    return items.length > 0 ? items : undefined;
+  };
+  const formatPair = (change: LogChange, entity = change.entity) => {
+    const localizedBefore = localize(change, change.before, entity);
+    const localizedAfter = localize(change, change.after, entity);
+    return {
+      hasBefore: Object.hasOwn(change, 'before') && change.before !== undefined,
+      hasAfter: Object.hasOwn(change, 'after') && change.after !== undefined,
+      before: displayActivityValue(localizedBefore, text.unknown),
+      after: displayActivityValue(localizedAfter, text.unknown),
+      beforeItems: toTagItems(localizedBefore),
+      afterItems: toTagItems(localizedAfter),
+      outcome: change.outcome,
+    };
+  };
   const comparisonLabels = {
     beforeLabel: text.before, afterLabel: text.after, beforeTooltip: text.beforeTooltip,
     afterTooltip: text.afterTooltip, resultLabel: text.result, notAppliedLabel: text.notApplied,
@@ -177,20 +198,69 @@ export function ActivityLogDetail({
   const timeLabel = date?.toLocaleTimeString('es-CR') ?? text.unknown;
   const count = isViewedRow && viewedRow.status === 'ready'
     ? viewedRow.data?.fields.length ?? 0 : data?.summary?.changeCount ?? item.changeCount ?? 0;
-  const renderFields = (
-    value: unknown,
-    localizeValue: (value: unknown, field: string) => unknown,
-    fallbackLabel: string,
-  ) => (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      {getViewedFields(value, '', {
-        ...fieldLabels,
-        salesCustomerMode: locale.pages.clientReports.salesCustomerMode,
-      }, localizeValue, '').map((field, index) => (
-        <DetailField key={`${field.label}:${index}`} label={field.label || fallbackLabel} value={field.value} />
-      ))}
-    </div>
-  );
+  const resolveReportFieldLabel = (key: string) =>
+    formatDynamicReportColumnKey(
+      key,
+      (base) => resolveActivityFieldLabel(fieldLabels, base),
+      locale.pages.clientReports,
+      Object.keys(fieldLabels)
+    );
+
+  const localizeReportValue = (entry: unknown, field: string) => {
+    const isColumnKeyField =
+      field === 'visibleColumns' ||
+      field === 'hiddenColumnKeys' ||
+      field === 'sortBy' ||
+      field === 'pivotBy' ||
+      field === 'key';
+    if (isColumnKeyField) {
+      if (Array.isArray(entry)) {
+        return entry.map((item) => (typeof item === 'string' ? resolveReportFieldLabel(item) : item));
+      }
+      if (typeof entry === 'string') {
+        return resolveReportFieldLabel(entry);
+      }
+    }
+    return localizeActivityChangeValue(entry, 'report', field, optionLabels, { booleanLabels: boolLabels });
+  };
+
+  const renderViewedChange = (change: LogChange) => {
+    if (change.field === 'filters' && change.after && typeof change.after === 'object' && !Array.isArray(change.after)) {
+      const rawFilters = change.after as Record<string, unknown>;
+      const structuredFields = buildReportConfigurationSummary(
+        rawFilters,
+        [],
+        locale.pages.clientReports,
+        resolveReportFieldLabel,
+        undefined,
+        { omitDefaultRowVisibility: true, omitHiddenColumns: true }
+      );
+      const hasDroppedFilterBy =
+        Array.isArray(rawFilters.filterBy) &&
+        rawFilters.filterBy.length > 0 &&
+        !structuredFields.some((field) => field.label === locale.pages.clientReports.savedAdvancedFilters);
+      const extraFilters = Object.fromEntries(
+        Object.entries(rawFilters).filter(
+          ([key]) =>
+            !HANDLED_REPORT_SUMMARY_FILTER_KEYS.has(key) ||
+            (key === 'filterBy' && hasDroppedFilterBy)
+        )
+      );
+      const extraFields = Object.keys(extraFilters).length
+        ? getViewedFields(extraFilters, '', fieldLabels, localizeReportValue, 'filters', true)
+        : [];
+      return <ConfigurationSummaryGrid fields={[...structuredFields, ...extraFields]} />;
+    }
+    const cleanValue =
+      change.field === 'visibleColumns' && Array.isArray(change.after)
+        ? change.after.filter((col) => typeof col !== 'string' || !col.startsWith('__reportGroupColumn'))
+        : change.after;
+    return (
+      <ConfigurationSummaryGrid
+        fields={getViewedFields(cleanValue, '', fieldLabels, localizeReportValue, change.field, change.field === 'filters')}
+      />
+    );
+  };
   const localizeRowValue = (value: unknown, field: string) => {
     const matches = Object.keys(valueAliases ?? {}).filter(key => context?.table &&
       (field === key || field === getFieldAliasForSource(sourceKey, context.table, key)));
@@ -227,7 +297,7 @@ export function ActivityLogDetail({
     <>
       <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
         <DialogContent
-          className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] max-w-4xl flex-col overflow-hidden sm:w-full"
+          className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl"
           onOpenAutoFocus={event => {
             if (isViewedRow && titleRef.current) { event.preventDefault(); titleRef.current.focus(); }
           }}
@@ -339,9 +409,7 @@ export function ActivityLogDetail({
                               <Eye className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                               <span className="min-w-0 break-words">{formatField(change.field, change.label)}</span>
                             </h4>
-                            {renderFields(change.after, (value, field) =>
-                              localizeActivityChangeValue(value, 'report', field, optionLabels, { booleanLabels: boolLabels }),
-                            formatField(change.field, change.label))}
+                            {renderViewedChange(change)}
                           </section>
                         ) : null) : changeRows.map(change => {
                           const label = change.entityType === 'virtual_parameter_value' ? change.parameterName ?? text.field :

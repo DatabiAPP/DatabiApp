@@ -62,6 +62,11 @@ test('expone el catálogo de reportes registrados', () => {
     requiredSourceTable: 'Invoice',
     columns: [
       {
+        key: 'customerHierarchy',
+        label: getServerTexts().CUSTOMER_HIERARCHY_COLUMN,
+        type: 'string',
+      },
+      {
         key: reportColumnKeys.customerName,
         label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.customerName],
       },
@@ -79,11 +84,6 @@ test('expone el catálogo de reportes registrados', () => {
         key: reportColumnKeys.total,
         label: getServerTexts().REPORT_COLUMN_LABELS[reportColumnKeys.total],
         type: 'number',
-      },
-      {
-        key: 'customerHierarchy',
-        label: getServerTexts().CUSTOMER_HIERARCHY_COLUMN,
-        type: 'string',
       },
     ],
     filters: [
@@ -126,10 +126,10 @@ test('el catálogo mantiene las columnas estándar y no ofrece parámetros sin s
   const sales = catalog.find(report => report.key === 'sales');
   const billing = catalog.find(report => report.key === 'total-billing');
   assert.deepEqual(sales?.columns?.map(column => column.key), [
+    'customerHierarchy',
     'currency',
     'customerName',
     'netSales',
-    'customerHierarchy',
   ]);
   assert.equal(sales?.viewFeatures?.pivot, false);
   const provider = getReportProvider(quickBooksDesktopOrigin)!;
@@ -601,7 +601,7 @@ test('No Ventas y Facturación Pagos mantienen período, sin totales ni pivote n
     assert.deepEqual(definition.filters.map(filter => filter.key), ['startDate', 'endDate']);
   }
   assert.deepEqual(getReportStrategy('customers-without-sales').definition.columns?.map(column => column.key),
-    ['alias', 'customerName', 'lastPurchaseDate', 'lastPurchaseAmount', 'customerHierarchy']);
+    ['customerHierarchy', 'alias', 'customerName', 'lastPurchaseDate', 'lastPurchaseAmount']);
   assert.deepEqual(getReportStrategy('items-without-sales').definition.columns?.map(column => column.key),
     ['code', 'description', 'lastSaleDate', 'lastSaleQuantity', 'lastPurchaseDate', 'lastPurchaseQuantity']);
 });

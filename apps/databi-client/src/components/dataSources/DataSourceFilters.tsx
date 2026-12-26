@@ -46,8 +46,9 @@ export function DataSourceFilters({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
       <div className="flex min-w-0 flex-col gap-1.5">
-        <Label>{pageDataSources.ariaLabels.search}</Label>
+        <Label htmlFor="data-source-search">{pageDataSources.ariaLabels.search}</Label>
         <SearchInput
+          id="data-source-search"
           value={searchQuery}
           onChange={(v) => {
             setSearchQuery(v);

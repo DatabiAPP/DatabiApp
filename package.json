@@ -9,6 +9,8 @@
     "dev": "turbo run dev",
     "build": "turbo run build",
     "lint": "turbo run lint",
+    "audit:ui": "node .github/skills/databi-app-guide/scripts/audit-ui-invariants.mjs --diff",
+    "skill:eval": "node .github/skills/databi-app-guide/scripts/eval-skill-competence.mjs",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "clean": "turbo run clean"

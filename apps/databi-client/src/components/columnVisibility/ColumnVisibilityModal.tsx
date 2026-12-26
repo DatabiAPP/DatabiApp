@@ -94,6 +94,7 @@ export function ColumnVisibilityModal({
           ariaLabel={labels.title}
           loadingLabel={labels.loading}
           maxColumns={3}
+          fillHeight
           loading={loading}
           minimumSelectionCount={1}
           searchLabel={labels.searchLabel}

@@ -20,6 +20,7 @@
 - [ ] Revisar el tamaño, el desplazamiento, la paginación en el pie y los estados de creación, actualización, eliminación y carga Excel en varios anchos con sesión autenticada.
 - [ ] Verificar una carga Excel fallida con varios campos rechazados en la misma fila, y cargas con una y varias filas: cada campo debe aparecer como columna en DataViewer.
 - [ ] Comparar actualizaciones de parámetros y empresa: mismo layout, icono a la izquierda del campo, valores de peso normal y sin el título redundante «Valor del parámetro».
+- [ ] **Injerencia pendiente (`Columna específica`):** verificar que el modal **`Columna específica`** ([Data Viewer Parameter Population](../2026-12-22-data-viewer-parameter-population/validacion.md)) cumple ancho `sm:max-w-4xl`, altura `h-[90vh]`, encabezado y `ModalFooter` fijos, contenedor `flex-1` ocupando el espacio disponible, cero errores Radix `DialogTitle`, cierre con `Escape` y `DataViewerProvider` aislado del visor principal.
 
 Evidencia estática registrada: ESLint enfocado de los componentes y la página del detalle pasó; `npm.cmd run typecheck` del Servidor y `npm.cmd run build` de SharedTypes pasaron. El typecheck completo de Cliente conserva dos errores TS2532 reportados en `tests/reportActiveTable.test.ts` (1745 y 1747), ajenos a los archivos del feature. No se ejecutaron pruebas automatizadas ni inspección visual autenticada en esta actualización; la revisión en navegador sigue pendiente.
 

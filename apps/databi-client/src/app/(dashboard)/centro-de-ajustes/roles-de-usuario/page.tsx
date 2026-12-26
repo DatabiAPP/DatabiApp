@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import {
   getCompanyAssignments,
@@ -16,6 +16,7 @@ import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/Confirm
 import CompanyCustomRolesTab from '@/components/companies/CompanyCustomRolesTab';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -53,7 +54,6 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
     hasPermission,
   } = useCompanyPermissions();
   const [roles, setRoles] = useState<HierarchicalAuthorizationRole[]>([]);
-  const tabsId = useId();
   const [activeTab, setActiveTab] = useState<'users' | 'customRoles'>('users');
   const [companyName, setCompanyName] = useState<string | null>(null);
   const [companyNameError, setCompanyNameError] = useState(false);
@@ -187,6 +187,98 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
   if (access === 'denied') return <p role="alert" className="p-6">{text.denied}</p>;
   if (access === 'error') return <p role="alert" className="p-6">{text.loadError}</p>;
 
+  const assignedUsersContent = (
+    <>
+      <h2 className="text-lg font-semibold">{text.assignedUsers}</h2>
+      {assignments.length === 0 ? <p className="text-sm text-muted-foreground">{text.noAssignments}</p> : null}
+      {assignments.length > 0 ? (
+        <Table
+          containerClassName="w-full overflow-x-auto rounded-lg border bg-card"
+          className="h-auto min-w-[640px] text-sm"
+        >
+          <TableHeader className="bg-muted/50">
+            <TableRow>
+              <TableHead className="h-11 w-[27%] px-4">{text.name}</TableHead>
+              <TableHead className="h-11 w-[40%] px-4">{text.email}</TableHead>
+              <TableHead className="h-11 w-[20%] px-4">{text.role}</TableHead>
+              <TableHead className="h-11 w-[13%] px-4 text-right">
+                <span className="sr-only">{text.userActions}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {assignments.map(assignment => {
+              const assignmentRole = roles.find(role => role.key === assignment.roleKey);
+              const isLastTopRole =
+                assignmentRole?.hierarchyLevel === highestRoleLevel && topLevelMembersCount <= 1;
+              const canManageTarget =
+                assignment.userId !== currentUserId && canManageRole(assignment.roleKey);
+
+              return (
+                <TableRow key={assignment.userId}>
+                  <TableCell className="whitespace-normal px-4 py-3 font-medium">{assignment.name}</TableCell>
+                  <TableCell className="whitespace-normal break-all px-4 py-3 text-muted-foreground">{assignment.email}</TableCell>
+                  <TableCell className="px-4 py-3">
+                    <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
+                      {assignmentRole?.name ?? assignment.roleKey}
+                    </span>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      {canUpdateUsers && canManageTarget ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-primary hover:bg-primary/10 hover:text-primary"
+                              aria-label={`${text.changeRole}: ${assignment.name}`}
+                              disabled={savingUserId !== null}
+                              onClick={() => {
+                                setError(null);
+                                setRoleKey('');
+                                setEditing(assignment);
+                              }}
+                            >
+                              <Pencil className="size-4" aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">{text.changeRole}</TooltipContent>
+                        </Tooltip>
+                      ) : null}
+                      {canDeleteUsers && canManageTarget && !isLastTopRole ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              aria-label={`${text.removeAssignment}: ${assignment.name}`}
+                              disabled={savingUserId !== null}
+                              onClick={() => {
+                                setError(null);
+                                setAssignmentToRemove(assignment);
+                              }}
+                            >
+                              <UserMinus className="size-4" aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">{text.removeAssignment}</TooltipContent>
+                        </Tooltip>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="flex flex-1 flex-col gap-6 p-4">
       <SeccionTitleGroup
@@ -205,133 +297,18 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
         </DismissibleNotice>
       ) : null}
       {canAdministerCompanyRoles ? (
-        <div role="tablist" aria-label={text.rolesTitle} className="flex flex-wrap gap-2 border-b">
-          {([
-            { key: 'users', label: text.assignedUsers },
-            { key: 'customRoles', label: text.customCompanyRoles },
-          ] as const).map(({ key, label }) => (
-            <button key={key} type="button" role="tab"
-              id={`${tabsId}-${key}`}
-              aria-controls={`${tabsId}-${key}-panel`}
-              aria-selected={activeTab === key}
-              tabIndex={activeTab === key ? 0 : -1}
-              className={`border-b-2 px-3 py-2 text-sm font-medium ${
-                activeTab === key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'
-              }`}
-              onClick={() => setActiveTab(key)}
-              onKeyDown={event => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-                event.preventDefault();
-                const next = event.key === 'Home' ? 'users' : event.key === 'End' ? 'customRoles'
-                  : key === 'users' ? 'customRoles' : 'users';
-                setActiveTab(next);
-                document.getElementById(`${tabsId}-${next}`)?.focus();
-              }}>
-              {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <section
-        id={canAdministerCompanyRoles ? `${tabsId}-users-panel` : undefined}
-        role={canAdministerCompanyRoles ? 'tabpanel' : undefined}
-        aria-labelledby={canAdministerCompanyRoles ? `${tabsId}-users` : undefined}
-        hidden={showCustomRoles}
-        className={showCustomRoles ? 'hidden' : 'grid w-full gap-3'}
-      >
-        <h2 className="text-lg font-semibold">{text.assignedUsers}</h2>
-        {assignments.length === 0 ? <p className="text-sm text-muted-foreground">{text.noAssignments}</p> : null}
-        {assignments.length > 0 ? (
-            <Table
-              containerClassName="w-full overflow-x-auto rounded-lg border bg-card"
-              className="h-auto min-w-[640px] text-sm"
-            >
-              <TableHeader className="bg-muted/50">
-                <TableRow>
-                  <TableHead className="h-11 w-[27%] px-4">{text.name}</TableHead>
-                  <TableHead className="h-11 w-[40%] px-4">{text.email}</TableHead>
-                  <TableHead className="h-11 w-[20%] px-4">{text.role}</TableHead>
-                  <TableHead className="h-11 w-[13%] px-4 text-right">
-                    <span className="sr-only">{text.userActions}</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {assignments.map(assignment => {
-                  const assignmentRole = roles.find(role => role.key === assignment.roleKey);
-                  const isLastTopRole =
-                    assignmentRole?.hierarchyLevel === highestRoleLevel && topLevelMembersCount <= 1;
-                  const canManageTarget =
-                    assignment.userId !== currentUserId && canManageRole(assignment.roleKey);
-
-                  return (
-                    <TableRow key={assignment.userId}>
-                      <TableCell className="whitespace-normal px-4 py-3 font-medium">{assignment.name}</TableCell>
-                      <TableCell className="whitespace-normal break-all px-4 py-3 text-muted-foreground">{assignment.email}</TableCell>
-                      <TableCell className="px-4 py-3">
-                        <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
-                          {assignmentRole?.name ?? assignment.roleKey}
-                        </span>
-                      </TableCell>
-                      <TableCell className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          {canUpdateUsers && canManageTarget ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-primary hover:bg-primary/10 hover:text-primary"
-                                  aria-label={`${text.changeRole}: ${assignment.name}`}
-                                  disabled={savingUserId !== null}
-                                  onClick={() => {
-                                    setError(null);
-                                    setRoleKey('');
-                                    setEditing(assignment);
-                                  }}
-                                >
-                                  <Pencil className="size-4" aria-hidden="true" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">{text.changeRole}</TooltipContent>
-                            </Tooltip>
-                          ) : null}
-                          {canDeleteUsers && canManageTarget && !isLastTopRole ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                  aria-label={`${text.removeAssignment}: ${assignment.name}`}
-                                  disabled={savingUserId !== null}
-                                  onClick={() => {
-                                    setError(null);
-                                    setAssignmentToRemove(assignment);
-                                  }}
-                                >
-                                  <UserMinus className="size-4" aria-hidden="true" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">{text.removeAssignment}</TooltipContent>
-                            </Tooltip>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-        ) : null}
-      </section>
-
-      {canAdministerCompanyRoles ? (
-        <section id={`${tabsId}-customRoles-panel`} role="tabpanel"
-          aria-labelledby={`${tabsId}-customRoles`} hidden={!showCustomRoles}>
-          {showCustomRoles ? (
+        <Tabs
+          value={activeTab}
+          onValueChange={value => setActiveTab(value as 'users' | 'customRoles')}
+        >
+          <TabsList aria-label={text.rolesTitle}>
+            <TabsTrigger value="users">{text.assignedUsers}</TabsTrigger>
+            <TabsTrigger value="customRoles">{text.customCompanyRoles}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="users" forceMount className={showCustomRoles ? 'hidden' : 'grid w-full gap-3'}>
+            {assignedUsersContent}
+          </TabsContent>
+          <TabsContent value="customRoles">
             <CompanyCustomRolesTab
               companyId={companyId}
               roles={roles.filter((role): role is CustomCompanyRole => role.permissions !== undefined)}
@@ -341,9 +318,11 @@ function CompanyRoles({ companyId, currentUserId }: { companyId: string; current
                 : [...current, role])}
               onDeleted={roleKey => setRoles(current => current.filter(role => role.key !== roleKey))}
             />
-          ) : null}
-        </section>
-      ) : null}
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <section className="grid w-full gap-3">{assignedUsersContent}</section>
+      )}
 
       <Dialog open={editing !== null} onOpenChange={open => {
         if (!open && savingUserId === null) {

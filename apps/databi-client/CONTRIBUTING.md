@@ -1,6 +1,6 @@
 # 📋 Guía de Contribución - Databi App
 
-Esta guía documenta las convenciones y patrones establecidos en el proyecto.
+Esta guía documenta las convenciones y patrones establecidos en el proyecto. Para el sistema de diseño actualizado, catálogo de reuso en 4 niveles (incluyendo secciones nuevas dentro de páginas existentes, modales `Plantillas`, skeletons continuos y auditoría estática), consulta [databi-app-guide](../../.github/skills/databi-app-guide/SKILL.md).
 
 - En cambios de interfaz, parte de la vista más cercana y reutiliza componentes, variantes y [tokens semánticos](./src/app/globals.css). Conserva estados de carga, vacío, error y deshabilitado, así como foco y teclado. Comprueba los anchos afectados si hay navegador disponible.
 - Todo selector sin opciones disponibles permanece inhabilitado. El [Select compartido](./src/components/ui/select.tsx) detecta los items habilitados en su contenido; mantén los items en ese árbol, también dentro de grupos o fragmentos. Los filtros con «Todos» y los selectores nativos deben comprobar además que su colección de opciones reales no esté vacía.
@@ -55,7 +55,8 @@ src/
 | ----------------------- | -------------------------------- |
 | `.icon-impact-animate`  | Animación de entrada para iconos |
 | `.animate-spin`         | Rotación continua (spinners)     |
-| `.animate-databi-cards` | Animación de entrada para cards  |
+| `.databi-reveal`        | Transición de entrada (`SkeletonTransition` / filas / tabs) |
+| `.expandable-list-content` | Colapso animado accesible (`0fr ↔ 1fr`) |
 
 ---
 
@@ -474,6 +475,12 @@ Antes de hacer merge, verificar:
 - [ ] Nuevos hooks tienen tests unitarios
 - [ ] Nuevos slices tienen tests
 - [ ] Flujos críticos tienen tests de integración
+
+### Sistema de diseño y UI (`databi-app-guide`)
+
+- [ ] Se cumplió el protocolo de 4 niveles en [databi-app-guide](../../.github/skills/databi-app-guide/SKILL.md) (reusar -> extender -> `shadcn` -> promover) sin copiar patrones legados al añadir secciones nuevas
+- [ ] Pasó `npm run audit:ui` con 0 errores sobre los archivos modificados
+- [ ] Verificado en navegador (`1280×800` y `390×844`) sin errores de consola Radix ni desbordamientos
 
 ### Limpieza
 

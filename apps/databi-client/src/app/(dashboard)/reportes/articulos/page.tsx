@@ -14,7 +14,12 @@ export default function ArticleReportsPage() {
 
   return (
     <ReportViewer
-      labels={{ ...texts, title: category.title, description: category.description }}
+      labels={{
+        ...texts,
+        title: category.title,
+        description: category.description,
+        pagination: { ariaLabel: category.paginationAriaLabel },
+      }}
       reportAliases={texts.reportAliases}
       commonLabels={{
         ...locale.common,

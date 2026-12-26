@@ -36,6 +36,7 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getExternalDbOrThrow, getTableOrThrow } from './externalDbService.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { executeItemReferenceAggregate, getItemReferenceReadStages, getItemTypeReadFilter } from './itemTypeReadService.js';
+import { buildSearchFilter } from './tableDataService.js';
 import { getServerTexts } from '../i18n/index.js';
 import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
 import { resolveOriginKey, getVisibleFieldNames } from '../utils/modelUtils.js';
@@ -2273,7 +2274,15 @@ export const updateDataViewerParameterBatch = async (
   externalDbId: string,
   tableName: string,
   parameterId: string,
-  input: { recordIds: string[]; value: unknown; expectedRevisions?: Record<string, number> },
+  input: {
+    recordIds?: string[];
+    applyToAll?: boolean;
+    excludedIds?: string[];
+    search?: string;
+    value: unknown;
+    recordValues?: Record<string, unknown>;
+    expectedRevisions?: Record<string, number>;
+  },
   lang?: string,
   audit: PopulationUpdateContext = {}
 ) => {
@@ -2295,53 +2304,107 @@ export const updateDataViewerParameterBatch = async (
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
   const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
-  const recordIds = [...new Set(input.recordIds)];
-  assertOrThrow(recordIds.length === input.recordIds.length, 400, t.VIRTUALPARAM_VALUES_REQUIRED);
-  const rows = await dataModel
-    .find({ $and: [{ [uniqueKeyParam.name]: { $in: recordIds } }, itemFilter] })
-    .select({ [uniqueKeyParam.name]: 1, [parameter.name]: 1, [CUSTOMER_COUNTRY_PARAM]: 1 })
-    .lean()
-    .exec() as Array<Record<string, unknown>>;
-  assertOrThrow(rows.length === recordIds.length, 404, t.VIRTUALPARAM_ROW_NOT_FOUND('selected'));
+
+  let rows: Array<Record<string, unknown>>;
+  let recordIds: string[];
+  if (input.applyToAll) {
+    const conditions: Record<string, unknown>[] = [];
+    if (Object.keys(itemFilter).length > 0) conditions.push(itemFilter);
+    if (input.search?.trim()) {
+      const searchFilter = buildSearchFilter(input.search, table.params ?? []);
+      if (Object.keys(searchFilter).length > 0) conditions.push(searchFilter);
+    }
+    if (input.excludedIds?.length) {
+      conditions.push({ [uniqueKeyParam.name]: { $nin: input.excludedIds } });
+    }
+    const queryFilter = conditions.length > 1 ? { $and: conditions } : (conditions[0] ?? {});
+    rows = await dataModel
+      .find(queryFilter)
+      .select({ [uniqueKeyParam.name]: 1, [parameter.name]: 1, [CUSTOMER_COUNTRY_PARAM]: 1 })
+      .lean()
+      .exec() as Array<Record<string, unknown>>;
+    recordIds = rows
+      .map(row => row[uniqueKeyParam.name])
+      .filter(value => value !== null && value !== undefined)
+      .map(String);
+    assertOrThrow(recordIds.length > 0, 400, t.VIRTUALPARAM_VALUES_REQUIRED);
+  } else {
+    const requestedIds = input.recordIds ?? [];
+    recordIds = [...new Set(requestedIds)];
+    assertOrThrow(
+      recordIds.length > 0 && recordIds.length === requestedIds.length,
+      400,
+      t.VIRTUALPARAM_VALUES_REQUIRED
+    );
+    rows = await dataModel
+      .find({ $and: [{ [uniqueKeyParam.name]: { $in: recordIds } }, itemFilter] })
+      .select({ [uniqueKeyParam.name]: 1, [parameter.name]: 1, [CUSTOMER_COUNTRY_PARAM]: 1 })
+      .lean()
+      .exec() as Array<Record<string, unknown>>;
+    assertOrThrow(rows.length === recordIds.length, 404, t.VIRTUALPARAM_ROW_NOT_FOUND('selected'));
+  }
+  const rowsByKey = new Map(rows.map(row => [String(row[uniqueKeyParam.name]), row]));
 
   const countryParam = parameter.name.toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase()
     ? parameter.name
     : CUSTOMER_COUNTRY_PARAM;
   const geoCache = GeoDataCache.getInstance();
-  let normalizedValue: unknown = input.value;
-  if (input.value === null || input.value === undefined || input.value === '') {
-    normalizedValue = null;
-  } else if (requiresEmailFormat(tableName, parameter.name)) {
-    assertOrThrow(
-      typeof input.value === 'string' &&
-        (input.value.trim() === '' || normalizeEmailParamValue(input.value.trim())),
-      400,
-      t.ERR_EMAIL_INVALID
-    );
-    normalizedValue = (input.value as string).trim();
-  } else if (parameter.name.toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase()) {
-    normalizedValue = String(input.value).trim().toUpperCase();
-    assertOrThrow(await isActiveCountryCode(normalizedValue), 400, t.ERR_COUNTRY_INVALID);
-  } else if (parameter.name.toLowerCase() === CUSTOMER_LOCATION_PARAM.toLowerCase() ||
-             String(parameter.parameterType) === 'geolocation') {
-    assertOrThrow(
-      rows.every(row => String(row[countryParam] ?? '').toUpperCase() === COSTA_RICA_COUNTRY_CODE),
-      400,
-      t.ERR_LOCATION_COUNTRY_RESTRICTED
-    );
+  const isGeoParam =
+    parameter.name.toLowerCase() === CUSTOMER_LOCATION_PARAM.toLowerCase() ||
+    String(parameter.parameterType) === 'geolocation';
+  if (isGeoParam) {
     await geoCache.ensureLoaded();
-    const districtId = Number(input.value);
-    assertOrThrow(!Number.isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
-    normalizedValue = geoCache.resolveGeoRefByDistrictId(districtId);
-    assertOrThrow(normalizedValue, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
-  } else {
+  }
+
+  const normalizeRowValue = async (rawValue: unknown, row: Record<string, unknown>) => {
+    if (rawValue === null || rawValue === undefined || rawValue === '') {
+      return null;
+    }
+    if (requiresEmailFormat(tableName, parameter.name)) {
+      assertOrThrow(
+        typeof rawValue === 'string' &&
+          (rawValue.trim() === '' || normalizeEmailParamValue(rawValue.trim())),
+        400,
+        t.ERR_EMAIL_INVALID
+      );
+      return (rawValue as string).trim();
+    }
+    if (parameter.name.toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase()) {
+      const normalized = String(rawValue).trim().toUpperCase();
+      assertOrThrow(await isActiveCountryCode(normalized), 400, t.ERR_COUNTRY_INVALID);
+      return normalized;
+    }
+    if (isGeoParam) {
+      assertOrThrow(
+        String(row[countryParam] ?? '').toUpperCase() === COSTA_RICA_COUNTRY_CODE,
+        400,
+        t.ERR_LOCATION_COUNTRY_RESTRICTED
+      );
+      const districtId = Number(rawValue);
+      assertOrThrow(!Number.isNaN(districtId), 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_TYPE);
+      const resolved = geoCache.resolveGeoRefByDistrictId(districtId);
+      assertOrThrow(resolved, 400, t.ERR_INVALID_DEFAULT_VALUE_GEOLOCATION_COORDS);
+      return resolved;
+    }
     validateDefaultValue(
-      input.value,
+      rawValue,
       String(parameter.parameterType) as VirtualParameterType,
       parameter.categories,
       parameter.discreteCount,
       lang
     );
+    return rawValue;
+  };
+
+  const normalizedByRowKey = new Map<string, unknown>();
+  for (const rowKey of recordIds) {
+    const row = rowsByKey.get(rowKey);
+    assertOrThrow(row, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
+    const rawValue =
+      input.recordValues && Object.prototype.hasOwnProperty.call(input.recordValues, rowKey)
+        ? input.recordValues[rowKey]
+        : input.value;
+    normalizedByRowKey.set(rowKey, await normalizeRowValue(rawValue, row));
   }
 
   const companyId = String(externalDb.companyId);
@@ -2363,18 +2426,19 @@ export const updateDataViewerParameterBatch = async (
     async session => {
       const changes: LogChange[] = [];
       for (const rowKey of recordIds) {
+        const nextValue = normalizedByRowKey.get(rowKey) ?? null;
         const previous = await dataModel
           .findOneAndUpdate(
             { $and: [{ [uniqueKeyParam.name]: rowKey }, itemFilter] },
-            normalizedValue === null
+            nextValue === null
               ? { $unset: { [parameter.name]: 1 } }
-              : { $set: { [parameter.name]: normalizedValue } },
+              : { $set: { [parameter.name]: nextValue } },
             { session, strict: false, returnDocument: 'before' }
           )
           .lean()
           .exec() as Record<string, unknown> | null;
         assertOrThrow(previous, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
-        if (!isDeepStrictEqual(previous[parameter.name], normalizedValue)) {
+        if (!isDeepStrictEqual(previous[parameter.name], nextValue)) {
           changes.push({
             id: rowKey,
             entity: { type: 'virtual_parameter_value', id: parameterId },
@@ -2383,7 +2447,7 @@ export const updateDataViewerParameterBatch = async (
             ...(Object.prototype.hasOwnProperty.call(previous, parameter.name)
               ? { before: previous[parameter.name] }
               : {}),
-            after: normalizedValue,
+            after: nextValue,
           });
         }
       }

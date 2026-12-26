@@ -12,6 +12,8 @@
 2. El [visor de reportes](../../../apps/databi-client/src/components/reports/ReportViewer.tsx) aplica la configuración y prepara el resultado activo.
 3. Las [acciones de exportación](../../../apps/databi-client/src/components/reports/ReportExportActions.tsx) ofrecen Excel, PDF e impresión; la [lista de archivos](../../../apps/databi-client/src/components/reports/ReportFilesList.tsx) presenta resultados guardados por separado.
 4. [x] Separar en los requisitos la preparación interactiva/exportación de las reglas de tipos, el cálculo del servidor y la conversión monetaria.
+5. [x] **[Alta — Unificar resumen de configuración, diseño gemelo y visor PDF]** Adoptados `ConfigurationSummaryGrid` + `TagValueList` (`SortDirectionValue` `↑`/`↓`) con evaluación perezosa en [ReportTemplatesList](../../../apps/databi-client/src/components/reports/ReportTemplatesList.tsx), [ReportFilesList](../../../apps/databi-client/src/components/reports/ReportFilesList.tsx) y [ReportTemplateDialog](../../../apps/databi-client/src/components/reports/ReportTemplateDialog.tsx); unificado el diseño gemelo sin paginación (avatar seleccionable 3A, `SelectionBulkBar` fija sobre el scroll, `SelectionActionButtons`, menú móvil `⋮` y tooltips solo por overflow) y migrada la vista previa PDF a `pdfjs-dist` en [ReportFilePreviewDialog](../../../apps/databi-client/src/components/reports/ReportFilePreviewDialog.tsx).
+6. [ ] **[Alta — Caché compartido de catálogos de reportes y plantillas]** Cachear `fetchReports` por `(companyId, sourceId)` y las plantillas por `companyId` en Redux/store compartido (invalidando al crear/borrar) para eliminar latencia y parpadeos al cambiar selects de fuente/reporte o abrir plantillas.
 
 ## Backend (BE) — Plan: Plantillas y archivos de reporte
 

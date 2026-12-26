@@ -885,7 +885,7 @@ test('el visor traduce el tipo de artículo sin cambiar el valor de la fila', as
   assert.equal(data[0].ItemType, 'inventory_assembly');
 });
 
-test('cached tables and pages show loading before presenting rows without requesting data again', async () => {
+test('cached tables and pages present rows immediately without flashing loading or requesting data again', async () => {
   const store = cachedViewerStore();
   const originalFetch = globalThis.fetch;
   let requests = 0;
@@ -895,23 +895,16 @@ test('cached tables and pages show loading before presenting rows without reques
       initialProps: { tableName: 'Invoice' },
       wrapper: ({ children }) => React.createElement(Provider, { store }, children),
     });
-    assert.equal(view.result.current.loading, true);
-    assert.deepEqual(view.result.current.data, []);
-    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.loading, false);
     assert.equal(view.result.current.data[0].name, 'Invoice-1');
     act(() => view.result.current.goToPage(2));
-    assert.equal(view.result.current.loading, true);
-    assert.deepEqual(view.result.current.data, []);
-    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.loading, false);
     assert.equal(view.result.current.data[0].name, 'Invoice-2');
     view.rerender({ tableName: 'Customer' });
-    assert.equal(view.result.current.loading, true);
-    assert.deepEqual(view.result.current.data, []);
-    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.loading, false);
     assert.equal(view.result.current.data[0].name, 'Customer-1');
     view.rerender({ tableName: 'Invoice' });
-    assert.equal(view.result.current.loading, true);
-    await waitFor(() => assert.equal(view.result.current.loading, false));
+    assert.equal(view.result.current.loading, false);
     assert.equal(view.result.current.data[0].name, 'Invoice-1');
     assert.equal(requests, 0);
   } finally {
@@ -932,8 +925,7 @@ test('superseded cached presentations never reveal the previously selected table
   });
   view.rerender({ tableName: 'Customer' });
   view.rerender({ tableName: 'Invoice' });
-  assert.equal(view.result.current.loading, true);
-  await waitFor(() => assert.equal(view.result.current.loading, false));
+  assert.equal(view.result.current.loading, false);
   assert.equal(view.result.current.data[0].name, 'Invoice-1');
   assert.equal(presentations.some(({ tableName, name }) => name && !name.startsWith(tableName)), false);
 });
@@ -1026,4 +1018,42 @@ test('la información de cálculo aparece con foco sin activar el ordenamiento',
   assert.equal(view.getByRole('tooltip').querySelectorAll('p').length, 1);
   fireEvent.click(info);
   assert.equal(sorts, 0);
+});
+
+test('wide tables with few columns keep Actions compact and distribute free space across data columns', () => {
+  tableWidth = 1800;
+  const viewWithActions = render(React.createElement(DataTable, props({
+    columns: [
+      { key: 'parentAccount', label: 'Cuenta padre', type: 'string' },
+      { key: 'accountNumber', label: 'Número de cuenta', type: 'string' },
+      { key: 'taxCode', label: 'Código impuesto ventas', type: 'string' },
+    ],
+    data: [{ parentAccount: 'Impuestos por Pagar:Renta', accountNumber: '2109201', taxCode: '-' }],
+    onRowDetail() {},
+    fitColumnWidths: true,
+  })));
+  const actionCols = widths(viewWithActions).map(parseFloat);
+  assert.equal(actionCols.length, 4);
+  assert.equal(actionCols[3], 96);
+  assert.ok(actionCols[0] > 440);
+  assert.ok(actionCols[1] > 440);
+  assert.ok(actionCols[2] > 440);
+  assert.equal(actionCols.reduce((sum, w) => sum + w, 0), tableWidth);
+
+  cleanup();
+  tableWidth = 1600;
+  const viewWithCompactLast = render(React.createElement(DataTable, props({
+    columns: [
+      { key: 'customer', label: 'Cliente', type: 'string' },
+      { key: 'reference', label: 'Referencia', type: 'string' },
+      { key: 'createdDate', label: 'Fecha', type: 'date' },
+    ],
+    data: [{ customer: 'Ana', reference: 'REF-1', createdDate: '2026-06-29' }],
+    fitColumnWidths: true,
+  })));
+  const noActionCols = widths(viewWithCompactLast).map(parseFloat);
+  assert.equal(noActionCols.length, 3);
+  assert.ok(noActionCols[2] <= 128);
+  assert.ok(noActionCols[0] > 520);
+  assert.equal(noActionCols.reduce((sum, w) => sum + w, 0), tableWidth);
 });

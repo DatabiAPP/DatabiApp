@@ -17,6 +17,8 @@ import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { LoadingState } from '@/components/ui/loading-state';
+import { Spinner } from '@/components/ui/spinner';
+import { TableState } from '@/components/tableState';
 import { getLocaleTexts } from '@/i18n';
 
 interface Props {
@@ -173,12 +175,20 @@ export default function ManageUserCompaniesModal({ user, onClose, onChanged }: P
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="general-modal-container max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="general-modal-container flex min-h-[50vh] max-h-[90vh] w-[95vw] flex-col overflow-y-auto sm:w-full sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{text.manageUserCompanies}</DialogTitle>
           <DialogDescription>{text.manageUserCompaniesDescription(user.name)}</DialogDescription>
         </DialogHeader>
-        {!options && !error ? <LoadingState label={text.loadingMemberships} /> : null}
+        {!options && !error ? (
+          <div role="status" aria-busy="true" className="flex min-h-0 flex-1">
+            <TableState
+              icon={<Spinner className="size-8 text-muted-foreground" />}
+              text={text.loadingMemberships}
+              className="min-h-0 flex-1"
+            />
+          </div>
+        ) : null}
         {error ? (
           <DismissibleNotice
             variant="error"

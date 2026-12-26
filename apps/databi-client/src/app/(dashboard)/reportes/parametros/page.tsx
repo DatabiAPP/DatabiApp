@@ -144,7 +144,7 @@ export default function ParametrosPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 relative">
+    <div className="relative flex min-h-0 flex-1 flex-col gap-4 p-4 pb-20 md:pb-4">
       <SeccionTitleGroup
         title={page.title}
         description={page.description}
@@ -182,19 +182,22 @@ export default function ParametrosPage() {
           />
 
           <div
-            className={`overflow-hidden transition-all duration-500 lg:hidden ${
-              showFilters ? 'max-h-[280px] opacity-100 mb-0' : 'max-h-0 opacity-0 -mb-2'
-            }`}
+            className="expandable-list-content lg:hidden"
+            data-state={showFilters ? 'open' : 'closed'}
+            aria-hidden={!showFilters}
+            inert={!showFilters}
           >
-            <ParameterMobileFilters
-              filters={filters}
-              filterOptions={filterOptions}
-              setFilters={setFilters}
-              setCurrentPage={setFilterPage}
-              isDisabled={isDisabled}
-              pageParameters={page}
-              tableOptionLabels={tableOptionLabels}
-            />
+            <div className="min-h-0 overflow-hidden">
+              <ParameterMobileFilters
+                filters={filters}
+                filterOptions={filterOptions}
+                setFilters={setFilters}
+                setCurrentPage={setFilterPage}
+                isDisabled={isDisabled}
+                pageParameters={page}
+                tableOptionLabels={tableOptionLabels}
+              />
+            </div>
           </div>
         </div>
 

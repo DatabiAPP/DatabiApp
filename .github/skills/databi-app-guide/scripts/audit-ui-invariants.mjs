@@ -72,7 +72,9 @@ export function auditContent(filePath, content) {
     (/(?:Modal|Dialog|FilesList|TemplatesList)\.tsx$/i.test(rel) ||
       content.includes('<DialogContent') ||
       content.includes('<SearchableListModalContent') ||
+      content.includes('<StandardModalContent') ||
       content.includes('<ReportDialogContent'));
+  const isDashboardPage = isTsx && /\/app\/\(dashboard\)\/.*\/page\.tsx$/i.test(rel);
 
   const violations = [];
   const push = (rule, severity, line, message) => {
@@ -116,7 +118,7 @@ export function auditContent(filePath, content) {
     if (isModalFile) {
       for (const m of collectRegexMatches(
         content,
-        /<DialogContent\b[^>]*\b((?:sm:)?max-w-(?:md|lg|xl|2xl|3xl))\b/g,
+        /<DialogContent\b[^>]*\b((?:sm:)?max-w-(?:md|lg|xl|2xl|3xl|5xl))\b/g,
         (match, line) => ({ line, token: match[1] })
       )) {
         push('modal-standard-width', 'error', m.line, `Non-standard modal width "${m.token}"; use sm:max-w-4xl.`);
@@ -271,7 +273,163 @@ export function auditContent(filePath, content) {
       }
     }
 
-    // 17. Hardcoded verbose button text in JSX (outside aria-label)
+    // 18. Dashboard pages must use DataViewer instead of hand-rolled <TableHeader>
+    if (isDashboardPage) {
+      for (const m of collectRegexMatches(content, /<TableHeader\b/g, (_match, line) => ({ line }))) {
+        push(
+          'no-raw-page-table',
+          'error',
+          m.line,
+          'Use DataViewerProvider + DataViewer (DataTable) instead of hand-rolled <TableHeader> on dashboard pages.'
+        );
+      }
+    }
+
+    // 19. Raw HTML <table> outside ui/table.tsx and dedicated print/preview renderers
+    if (!rel.endsWith('/ui/table.tsx') && !/print|preview/i.test(rel)) {
+      for (const m of collectRegexMatches(content, /<table\b/g, (_match, line) => ({ line }))) {
+        push(
+          'no-raw-html-table',
+          'error',
+          m.line,
+          'Avoid raw HTML <table>; use DataViewer (pages) or Table / RolePermissionGroups (modals).'
+        );
+      }
+    }
+
+    // 20. TabsList must stay single-row horizontal (never flex-wrap)
+    if (rel.endsWith('/ui/tabs.tsx')) {
+      for (const m of collectRegexMatches(
+        content,
+        /role="tablist"[\s\S]{0,120}\bflex-wrap\b/g,
+        (_match, line) => ({ line })
+      )) {
+        push(
+          'no-tabslist-wrap',
+          'error',
+          m.line,
+          'TabsList must use flex-nowrap overflow-x-auto instead of flex-wrap so mobile tabs stay on one row.'
+        );
+      }
+    }
+    for (const m of collectRegexMatches(
+      content,
+      /<TabsList\b[^>]*\bflex-wrap\b/g,
+      (_match, line) => ({ line })
+    )) {
+      push(
+        'no-tabslist-wrap',
+        'error',
+        m.line,
+        'TabsList must stay single-row horizontal (avoid flex-wrap).'
+      );
+    }
+
+    // 20b. Performance guardrails (TSX-only: ui/dialog.tsx, ui/tooltip.tsx)
+    if (rel.endsWith('/ui/dialog.tsx')) {
+      for (const m of collectRegexMatches(content, /\bbackdrop-blur(?:-[a-z0-9]+)?\b/g, (_match, line) => ({ line }))) {
+        push(
+          'no-backdrop-blur-dialog-overlay',
+          'error',
+          m.line,
+          'Avoid backdrop-blur on DialogOverlay over dense tables; use a solid translucent scrim (bg-black/50).'
+        );
+      }
+    }
+    if (rel.endsWith('/ui/tooltip.tsx')) {
+      for (const m of collectRegexMatches(content, /<TooltipPrimitive\.Provider\b/g, (_match, line) => ({ line }))) {
+        push(
+          'no-nested-tooltip-provider',
+          'error',
+          m.line,
+          'Do not wrap every <Tooltip> in its own TooltipProvider; mount a single root provider instead.'
+        );
+      }
+    }
+
+    // 20c. Save modal footer must explicitly pass primaryDisabled (dirty-state gate)
+    for (const m of collectRegexMatches(
+      content,
+      /<ModalFooter\b[\s\S]*?\/>/g,
+      (match, line) => {
+        const tag = match[0];
+        const isSaveCta = /primaryText\s*=\s*(?:\{[^}]*\bsave\b[^}]*\}|["']Guardar["'])/i.test(tag);
+        if (!isSaveCta || /\bprimaryDisabled\b/.test(tag)) return null;
+        return { line };
+      }
+    )) {
+      push(
+        'save-modal-requires-disabled-gate',
+        'error',
+        m.line,
+        'ModalFooter with a "Guardar" CTA must pass primaryDisabled gated by dirty state (useHasChanges / !hasChanges).'
+      );
+    }
+
+    // 20d. ModalFooter primary CTA must not render primaryIcon (ReportTemplateDialog pixel contract)
+    for (const m of collectRegexMatches(
+      content,
+      /<ModalFooter\b[\s\S]*?\/>/g,
+      (match, line) => (/\bprimaryIcon\s*=/.test(match[0]) ? { line } : null)
+    )) {
+      push(
+        'no-modal-footer-primary-icon',
+        'error',
+        m.line,
+        'Do not pass primaryIcon to ModalFooter; modal primary CTAs ("Crear"/"Guardar"/"Cerrar") render plain 1-word text matching ReportTemplateDialog.'
+      );
+    }
+
+    // 20e. SelectTrigger must not pass bare h-7 (use size="xs" + TableColumn.compactCell so row height stays 37px)
+    if (!isUiPrimitive) {
+      for (const m of collectRegexMatches(
+        content,
+        /<SelectTrigger\b[\s\S]*?>/g,
+        (match, line) => {
+          const tag = match[0];
+          const classMatch = tag.match(/\bclassName\s*=\s*["'][^"']*\bh-7\b[^"']*["']/);
+          if (!classMatch || /\bsize\s*=\s*["']xs["']/.test(tag)) return null;
+          return { line };
+        }
+      )) {
+        push(
+          'no-bare-h7-select-trigger',
+          'error',
+          m.line,
+          'Do not pass bare h-7 to SelectTrigger; use size="xs" (h-7 py-0) + TableColumn.compactCell so inline table rows keep 37px height.'
+        );
+      }
+    }
+
+    // 20f. SelectTrigger / SelectItem must inherit body weight (250); never pass font-normal/medium/semibold/bold
+    if (!rel.endsWith('/ui/select.tsx')) {
+      for (const m of collectRegexMatches(
+        content,
+        /<(?:SelectTrigger|SelectItem)\b[^>]*\bclassName\s*=\s*(?:"[^"]*\bfont-(?:normal|medium|semibold|bold)\b[^"]*"|'[^']*\bfont-(?:normal|medium|semibold|bold)\b[^']*'|\{[^}]*\bfont-(?:normal|medium|semibold|bold)\b[^}]*\})/g,
+        (match, line) => ({ line, tag: match[0].startsWith('<SelectItem') ? 'SelectItem' : 'SelectTrigger' })
+      )) {
+        push(
+          'no-weighted-select',
+          'error',
+          m.line,
+          `Avoid explicit font-weight utilities on <${m.tag}>; inherit DATABI body font-weight (250).`
+        );
+      }
+    }
+
+    // 20e. Route-level loading.tsx must not render generic full-page Skeleton chrome
+    if (/\/app\/.*\/loading\.tsx$/i.test(rel)) {
+      for (const m of collectRegexMatches(content, /<Skeleton\b/g, (_match, line) => ({ line }))) {
+        push(
+          'no-route-chrome-skeleton',
+          'error',
+          m.line,
+          'Do not render generic full-page <Skeleton> chrome inside loading.tsx; keep static page chrome real on frame 1 (CompanyAdvancedSettingsTab standard).'
+        );
+      }
+    }
+
+    // 21. Hardcoded verbose button text in JSX (outside aria-label)
     for (const phrase of VERBOSE_PRIMARY_PHRASES) {
       const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       for (const m of collectRegexMatches(
@@ -286,6 +444,29 @@ export function auditContent(filePath, content) {
           `Avoid verbose button text "${phrase}"; use a 1-word verb from es.ts.`
         );
       }
+    }
+  }
+
+  if (isTsx || ext === '.ts') {
+    for (const m of collectRegexMatches(content, /\b(?:withMinDelay|applyMinDelay)\s*\(/g, (_match, line) => ({ line }))) {
+      push(
+        'no-with-min-delay',
+        'warning',
+        m.line,
+        'Avoid artificial post-response sleep delays (withMinDelay/applyMinDelay); delay showing spinners instead.'
+      );
+    }
+    for (const m of collectRegexMatches(
+      content,
+      /useAppSelector\(\s*\(?state\)?\s*=>\s*state\.[a-zA-Z0-9_]+\s*\)/g,
+      (_match, line) => ({ line })
+    )) {
+      push(
+        'no-whole-slice-selector',
+        'warning',
+        m.line,
+        'Select narrow primitives or createSelector outputs instead of an entire Redux slice.'
+      );
     }
   }
 

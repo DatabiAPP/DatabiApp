@@ -4,11 +4,12 @@
  * Canonical DATABI blueprint — Incremental new section added inside an existing host Card
  * (without rewriting unrelated legacy blocks). Features balanced SubseccionTitleGroup,
  * static label rendering + SkeletonTransition only on server data, Switch toggle,
- * mutually exclusive Select filtering, and optional permission-scoped card footer CTA.
+ * mutually exclusive Select filtering, and dirty-state gated Save CTA via useHasChanges.
  */
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
+import { useHasChanges } from '@/hooks/useHasChanges';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { ActionButton } from '@/components/ui/action-button';
 import { Label } from '@/components/ui/label';
@@ -27,7 +28,7 @@ interface ExampleSectionAdditionProps {
   saving?: boolean;
   onValueChange: (next: string) => void;
   onEnabledChange: (next: boolean) => void;
-  onSave?: () => void;
+  onSave?: () => Promise<void> | void;
   labels: {
     sectionTitle: string;
     toggleLabel: string;
@@ -50,7 +51,27 @@ export function ExampleSectionAddition({
   onSave,
   labels,
 }: ExampleSectionAdditionProps) {
-  const [localDirty, setLocalDirty] = useState(false);
+  const draftState = useMemo(() => ({ value, enabled }), [value, enabled]);
+  const { hasChanges, setOriginal, resetOriginal } = useHasChanges(draftState);
+  const hydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (loading) {
+      hydratedRef.current = false;
+      resetOriginal();
+      return;
+    }
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      setOriginal(draftState);
+    }
+  }, [loading, draftState, setOriginal, resetOriginal]);
+
+  const handleSave = async () => {
+    if (!onSave || !hasChanges || loading || saving) return;
+    await onSave();
+    setOriginal(draftState);
+  };
 
   if (!canRead) return null;
 
@@ -83,10 +104,7 @@ export function ExampleSectionAddition({
                 id="new-section-switch"
                 checked={enabled}
                 disabled={!canUpdate || saving}
-                onCheckedChange={(checked) => {
-                  setLocalDirty(true);
-                  onEnabledChange(checked);
-                }}
+                onCheckedChange={onEnabledChange}
               />
             </SkeletonTransition>
           </div>
@@ -102,12 +120,9 @@ export function ExampleSectionAddition({
               <Select
                 value={value}
                 disabled={!canUpdate || saving}
-                onValueChange={(next) => {
-                  setLocalDirty(true);
-                  onValueChange(next);
-                }}
+                onValueChange={onValueChange}
               >
-                <SelectTrigger id="new-section-select" className="font-normal">
+                <SelectTrigger id="new-section-select">
                   <SelectValue placeholder={labels.selectPlaceholder} />
                 </SelectTrigger>
                 <SelectContent>
@@ -129,8 +144,8 @@ export function ExampleSectionAddition({
               type="button"
               variant="primary"
               loading={saving}
-              disabled={loading || saving || !localDirty}
-              onClick={onSave}
+              disabled={loading || saving || !hasChanges}
+              onClick={() => void handleSave()}
             >
               {labels.save}
             </ActionButton>

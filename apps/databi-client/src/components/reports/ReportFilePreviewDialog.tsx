@@ -124,62 +124,128 @@ function PdfCanvasViewer({
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    const debouncedMeasure = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(measure, 150);
+    };
+    const observer = new ResizeObserver(debouncedMeasure);
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      clearTimeout(resizeTimer);
+      observer.disconnect();
+    };
   }, [pdfDoc]);
 
   useEffect(() => {
     const host = pagesRef.current;
+    const scrollContainer = containerRef.current;
     if (!pdfDoc || !host || containerWidth <= 0) return;
     let cancelled = false;
-    const tasks: RenderTask[] = [];
+    const activeTasks = new Map<number, RenderTask>();
+    const renderedPages = new Set<number>();
     const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+    let observer: IntersectionObserver | null = null;
 
-    const renderAll = async () => {
-      host.innerHTML = '';
-      for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
-        if (cancelled) return;
+    const renderPage = async (pageNumber: number, wrapper: HTMLDivElement) => {
+      if (cancelled || renderedPages.has(pageNumber) || activeTasks.has(pageNumber)) return;
+      renderedPages.add(pageNumber);
+      try {
         const page = await pdfDoc.getPage(pageNumber);
         if (cancelled) return;
         const baseViewport = page.getViewport({ scale: 1 });
         const targetScale = (containerWidth / baseViewport.width) * zoom;
         const viewport = page.getViewport({ scale: targetScale });
 
+        wrapper.style.width = `${Math.floor(viewport.width)}px`;
+        wrapper.style.height = `${Math.floor(viewport.height)}px`;
+
         const canvas = document.createElement('canvas');
         canvas.width = Math.floor(viewport.width * outputScale);
         canvas.height = Math.floor(viewport.height * outputScale);
         canvas.style.width = `${Math.floor(viewport.width)}px`;
         canvas.style.height = `${Math.floor(viewport.height)}px`;
-        canvas.className = 'block shrink-0 rounded-sm border border-border bg-white shadow-sm';
-        host.appendChild(canvas);
+        canvas.className = 'block size-full rounded-sm border border-border bg-white shadow-sm';
+        wrapper.replaceChildren(canvas);
 
         const context = canvas.getContext('2d');
-        if (!context) continue;
+        if (!context) return;
         const task = page.render({
           canvas,
           canvasContext: context,
           viewport,
           transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
         });
-        tasks.push(task);
+        activeTasks.set(pageNumber, task);
         await task.promise;
+      } catch {
+        // Cancelación normal durante resize/zoom/unmount.
+        renderedPages.delete(pageNumber);
+      } finally {
+        activeTasks.delete(pageNumber);
       }
     };
 
-    renderAll().catch(() => {
+    const setupPlaceholders = async () => {
+      host.innerHTML = '';
+      // Measure page 1 as the default placeholder aspect ratio for unvisited pages.
+      const firstPage = await pdfDoc.getPage(1);
+      if (cancelled) return;
+      const baseViewport = firstPage.getViewport({ scale: 1 });
+      const defaultScale = (containerWidth / baseViewport.width) * zoom;
+      const defaultViewport = firstPage.getViewport({ scale: defaultScale });
+      const placeholderWidth = `${Math.floor(defaultViewport.width)}px`;
+      const placeholderHeight = `${Math.floor(defaultViewport.height)}px`;
+
+      const wrappers: HTMLDivElement[] = [];
+      for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
+        const wrapper = document.createElement('div');
+        wrapper.dataset.pageNumber = String(pageNumber);
+        wrapper.style.width = placeholderWidth;
+        wrapper.style.height = placeholderHeight;
+        wrapper.className = 'shrink-0 rounded-sm border border-border bg-white shadow-sm';
+        host.appendChild(wrapper);
+        wrappers.push(wrapper);
+      }
+
+      if (typeof IntersectionObserver === 'undefined') {
+        for (let i = 0; i < wrappers.length; i += 1) {
+          await renderPage(i + 1, wrappers[i]);
+        }
+        return;
+      }
+
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const wrapper = entry.target as HTMLDivElement;
+            const pageNumber = Number(wrapper.dataset.pageNumber);
+            if (pageNumber > 0) void renderPage(pageNumber, wrapper);
+          }
+        },
+        { root: scrollContainer, rootMargin: '600px 0px' }
+      );
+      for (const wrapper of wrappers) {
+        observer.observe(wrapper);
+      }
+    };
+
+    setupPlaceholders().catch(() => {
       // Cancelación normal durante resize/zoom/unmount.
     });
 
     return () => {
       cancelled = true;
-      for (const task of tasks) {
+      observer?.disconnect();
+      for (const task of activeTasks.values()) {
         try {
           task.cancel();
         } catch {
           // Ignorar si ya finalizó.
         }
       }
+      activeTasks.clear();
     };
   }, [containerWidth, pdfDoc, zoom]);
 
@@ -284,7 +350,12 @@ export default function ReportFilePreviewDialog({
   const snapshotFormat = snapshot?.format;
 
   useEffect(() => {
-    if (!snapshotId || downloadDisabled) return;
+    if (!snapshotId || downloadDisabled) {
+      setContent(null);
+      setFailure(null);
+      setActiveSheet(0);
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     setContent(null);

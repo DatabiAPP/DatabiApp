@@ -1,4 +1,4 @@
-import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSelector, createSlice } from '@reduxjs/toolkit';
 import type { Country } from '@ikxvxn/databi-sharedtypes';
 import { getCountries } from '@/api/countryService';
 
@@ -24,6 +24,12 @@ export const fetchCountries = createAsyncThunk(
     } catch (error) {
       return rejectWithValue(error instanceof Error ? error.message : 'countries-load-failed');
     }
+  },
+  {
+    condition: (_, { getState }) => {
+      const { countries } = getState() as { countries: CountryState };
+      return !countries.loading && !countries.loaded;
+    },
   }
 );
 
@@ -54,5 +60,15 @@ export const selectCountriesLoading = (state: { countries: CountryState }) =>
   state.countries.loading;
 export const selectCountriesLoaded = (state: { countries: CountryState }) => state.countries.loaded;
 export const selectCountriesError = (state: { countries: CountryState }) => state.countries.error;
+
+const selectCountryMap = createSelector(
+  [selectCountries],
+  (items) => new Map(items.map((country) => [country.code, country.name]))
+);
+
+export const selectCountryNameByCode = (
+  state: { countries: CountryState },
+  code: string | null | undefined
+): string | undefined => (code ? selectCountryMap(state).get(code) : undefined);
 
 export default countrySlice.reducer;

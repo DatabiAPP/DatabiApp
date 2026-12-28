@@ -59,12 +59,26 @@ export default function AppDataSync() {
     };
   }, [dispatch, isAuthenticated, router, selectedCompanyId]);
 
+  const hasActiveSync = useAppSelector((state) =>
+    state.dataSources.items.some(
+      (source) =>
+        source.status === 'syncing' ||
+        (source.sync !== null && source.sync !== undefined && !isTerminal(source.sync.status))
+    )
+  );
+  const hasActiveSyncRef = useRef(hasActiveSync);
+  hasActiveSyncRef.current = hasActiveSync;
+
   useEffect(() => {
     if (!isAuthenticated || !selectedCompanyId) return;
 
     const refreshDataSources = () => {
       if (document.visibilityState !== 'visible') return;
-      void dispatch(fetchDataSources({ companyId: selectedCompanyId, force: true }));
+      if (hasActiveSyncRef.current) {
+        void dispatch(fetchDataSources({ companyId: selectedCompanyId, force: true }));
+      } else {
+        void dispatch(fetchDataSources(selectedCompanyId));
+      }
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshDataSources();
@@ -100,7 +114,8 @@ export default function AppDataSync() {
           current,
           source.name,
           locale,
-          activeModalDataSourceId !== source.id
+          activeModalDataSourceId !== source.id,
+          (href) => router.push(href)
         );
       }
 
@@ -109,7 +124,7 @@ export default function AppDataSync() {
         status: current.status,
       });
     }
-  }, [activeModalDataSourceId, dataSources, isAuthenticated, locale, selectedCompanyId]);
+  }, [activeModalDataSourceId, dataSources, isAuthenticated, locale, router, selectedCompanyId]);
 
   return null;
 }
@@ -122,7 +137,8 @@ function notifySyncFinished(
   run: SyncRunSummary,
   sourceName: string,
   locale: ReturnType<typeof getLocaleTexts>,
-  showDetailsAction: boolean
+  showDetailsAction: boolean,
+  onNavigate: (href: string) => void
 ) {
   const notifications = locale.pages.dataSources.syncNotifications;
   const description =
@@ -156,7 +172,7 @@ function notifySyncFinished(
           action: {
             label: notifications.viewDetails,
             onClick: () =>
-              window.location.assign(
+              onNavigate(
                 `/centro-de-ajustes/fuentes-de-datos?${detailsQuery.toString()}`
               ),
           },

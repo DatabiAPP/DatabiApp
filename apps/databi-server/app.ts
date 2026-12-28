@@ -128,7 +128,7 @@ const isLargePayloadRoute = (req: express.Request) =>
   (req.method === 'POST' && req.path === '/external-dbs/full') ||
   (req.method === 'PUT' && /^\/external-dbs\/[^/]+$/.test(req.path)) ||
   (req.method === 'PATCH' && /^\/external-dbs\/[^/]+\/tables$/.test(req.path)) ||
-  (req.method === 'POST' && /^\/report-templates(?:\/[^/]+)?\/snapshots$/.test(req.path));
+  (req.method === 'POST' && /^\/(?:report-templates|reports\/templates)(?:\/[^/]+)?\/snapshots$/.test(req.path));
 
 app.use((req, res, next) => {
   (isLargePayloadRoute(req) ? largeJsonParser : strictJsonParser)(req, res, next);
@@ -147,6 +147,7 @@ app.use('/auth/verify-email', verifyEmailLimiter);
 app.use('/auth/accept-invitation', resetPasswordLimiter);
 app.use('/auth/forgot-password', forgotPasswordIpLimiter, forgotPasswordAccountLimiter);
 app.use('/auth/reset-password', resetPasswordLimiter);
+app.use('/auth/change-password', resetPasswordLimiter);
 app.use('/auth/resend-verification', resendVerificationIpLimiter, resendVerificationAccountLimiter);
 app.use('/auth/google', googleAuthLimiter);
 

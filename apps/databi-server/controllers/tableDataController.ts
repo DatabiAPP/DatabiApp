@@ -14,8 +14,12 @@ import { getValidated } from '../middlewares/validateRequest.js';
 import { type tableDataSchemas } from '../schemas/tableData.js';
 import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizationUtils.js';
 import { pickDefined } from '../schemas/common.js';
-import { recordCompanyLogWithLowLatency } from '../services/logService.js';
+import {
+  recordCommittedCompanyLog,
+  recordCompanyLogWithLowLatency,
+} from '../services/logService.js';
 import { getServerTexts } from '../i18n/index.js';
+import { attachReportRevisionHeader } from '../reports/reportExecutionCache.js';
 
 // Los parámetros de la URL y de la query llegan validados y tipados (schemas/tableData.ts).
 
@@ -48,6 +52,8 @@ export const getTableData = asyncHandler(async (req: Request, res: Response) => 
     res.locals.lang
   );
 
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
+  res.setHeader('Cache-Control', 'no-store');
   res.json(result);
 });
 
@@ -84,9 +90,9 @@ export const recordRowRead = asyncHandler(async (req: Request, res: Response) =>
  */
 export const getTableSchema = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof tableDataSchemas.table>(req);
-  res.json(
-    await tableDataService.getTableSchema(params.externalDbId, params.tableName, res.locals.lang)
-  );
+  const schema = await tableDataService.getTableSchema(params.externalDbId, params.tableName, res.locals.lang);
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
+  res.json(schema);
 });
 
 /**
@@ -116,6 +122,27 @@ export const getParameterTableTemplate = asyncHandler(async (req: Request, res: 
     query.discreteCount,
     res.locals.lang
   );
+  const target = await tableDataService.getDataTableExportTarget(
+    params.externalDbId,
+    params.tableName,
+    res.locals.lang
+  );
+  assertOrThrow(
+    target.companyId === getAuthorizedCompanyId(res),
+    403,
+    getServerTexts(res.locals.lang).ERR_COMPANY_ACCESS_DENIED
+  );
+
+  await recordCommittedCompanyLog({
+    companyId: target.companyId,
+    category: 'data',
+    actionCode: 'data_record.exported',
+    result: 'success',
+    actor: { type: 'user', id: getRequestSession(req).user.id },
+    entity: target.entity,
+    context: target.context,
+    correlationId: res.locals.requestId,
+  });
 
   setExcelDownloadHeaders(res, query.parameterName);
   res.send(Buffer.from(buffer));
@@ -158,9 +185,7 @@ export const getAllParamsTemplate = asyncHandler(async (req: Request, res: Respo
     403,
     getServerTexts(res.locals.lang).ERR_COMPANY_ACCESS_DENIED
   );
-  setExcelDownloadHeaders(res, `${params.tableName}_params_template`);
-  res.send(Buffer.from(buffer));
-  recordCompanyLogWithLowLatency({
+  await recordCommittedCompanyLog({
     companyId: target.companyId,
     category: 'data',
     actionCode: 'data_record.exported',
@@ -170,6 +195,8 @@ export const getAllParamsTemplate = asyncHandler(async (req: Request, res: Respo
     context: target.context,
     correlationId: res.locals.requestId,
   });
+  setExcelDownloadHeaders(res, `${params.tableName}_params_template`);
+  res.send(Buffer.from(buffer));
 });
 
 /**
@@ -223,6 +250,7 @@ export const updateRowParams = asyncHandler(async (req: Request, res: Response) 
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(result);
 });
 
@@ -237,6 +265,7 @@ export const updateParameterCell = asyncHandler(async (req: Request, res: Respon
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(result);
 });
 
@@ -250,5 +279,6 @@ export const updateParameterBatch = asyncHandler(async (req: Request, res: Respo
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(result);
 });

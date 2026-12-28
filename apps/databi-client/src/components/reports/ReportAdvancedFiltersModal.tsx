@@ -571,7 +571,7 @@ export default function ReportAdvancedFiltersModal({
               {canComparePreviousYear && (
                 <div className="space-y-2 border-t pt-3">
                   <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">
+                    <legend className="sr-only">
                       {labels.comparisonYearsSelect}
                     </legend>
                     {canCompareCurrentRange &&
@@ -596,7 +596,7 @@ export default function ReportAdvancedFiltersModal({
                           }
                           selectAllLabel={labels.comparisonYearsSelectAll}
                           clearLabel={labels.comparisonYearsClear}
-                          searchLabel={labels.selectionSearchLabel}
+                          searchLabel={labels.comparisonYearsSelect}
                           searchPlaceholder={labels.comparisonYearsSearchPlaceholder}
                           noSearchResultsLabel={labels.selectionSearchNoResults}
                           clearSearchLabel={labels.selectionSearchClearLabel}

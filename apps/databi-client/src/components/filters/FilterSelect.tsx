@@ -10,6 +10,7 @@ import {
 import { ALL_FILTER_VALUE } from './filterConstants';
 
 interface FilterSelectProps {
+  id?: string;
   value: string;
   options: string[];
   onChange: (value: string) => void;
@@ -20,6 +21,7 @@ interface FilterSelectProps {
 }
 
 export function FilterSelect({
+  id,
   value,
   options,
   onChange,
@@ -36,7 +38,7 @@ export function FilterSelect({
       }
       disabled={disabled || options.length === 0}
     >
-      <SelectTrigger className="w-full" aria-label={label}>
+      <SelectTrigger id={id} className="w-full" aria-label={label}>
         <SelectValue placeholder={label} />
       </SelectTrigger>
       <SelectContent>

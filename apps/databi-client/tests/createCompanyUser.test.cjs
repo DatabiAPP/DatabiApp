@@ -72,7 +72,7 @@ storeHooks.useAppDispatch = () => action => action;
 const authorization = require('../src/api/authorizationService');
 const companies = require('../src/api/companyService');
 const authService = require('../src/api/authService');
-const Page = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-usuarios/page.tsx').default;
+const Page = require('../src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx').default;
 const AccountPage = require('../src/app/(dashboard)/cuenta/page.tsx').default;
 const CompanyManagementPage = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-empresas/page.tsx').default;
 const CompanyRequiredParametersTab = require('../src/components/companies/CompanyRequiredParametersTab').default;
@@ -82,15 +82,16 @@ const CreateCompanyDialog = require('../src/components/companies/CreateCompanyDi
 const {
   toCompanyBusinessProfileInput,
 } = require('../src/components/companies/CompanyBusinessProfileFields');
-const RolesPage = require('../src/app/(dashboard)/centro-de-ajustes/roles-de-usuario/page.tsx').default;
+const RolesPage = Page;
 const DataViewerPage = require('../src/app/(dashboard)/inicio/page.tsx').default;
 const ConfigurationCenterPage = require('../src/app/(dashboard)/centro-de-ajustes/page.tsx').default;
-const MatrixPage = require('../src/app/(dashboard)/centro-de-ajustes/matriz-de-permisos/page.tsx').default;
+const MatrixPage = require('../src/app/(dashboard)/centro-de-ajustes/roles-y-permisos/page.tsx').default;
 const ReportTemplatesList = require('../src/components/reports/ReportTemplatesList').default;
 const ReportFilesList = require('../src/components/reports/ReportFilesList').default;
 const ReportViewer = require('../src/components/reports/ReportViewer').default;
 const reportServices = require('../src/api/reportServices');
 const viewPreferences = require('../src/api/viewPreferenceService');
+const { clearScopedCache } = require('../src/api/scopedCache');
 const { Users } = require('lucide-react');
 const text = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
 const accountText = require('../src/i18n').getLocaleTexts().pages.account;
@@ -101,6 +102,7 @@ const companyText = locale.pages.companyManagement;
 
 afterEach(() => {
   cleanup();
+  clearScopedCache();
   state.auth = {
     selectedCompanyId: null,
     session: {
@@ -213,7 +215,7 @@ test('configuration center shows skeletons until permissions and capabilities re
   state.auth.selectedCompanyId = 'company-a';
   let resolveCapabilities;
   let resolvePermissions;
-  context.mock.method(authorization, 'getPlatformCapabilities', () => new Promise(resolve => {
+  context.mock.method(authorization, 'getAccountCapabilities', () => new Promise(resolve => {
     resolveCapabilities = resolve;
   }));
   context.mock.method(authorization, 'getCompanyPermissions', () => new Promise(resolve => {
@@ -225,16 +227,53 @@ test('configuration center shows skeletons until permissions and capabilities re
   assert.ok(view.container.querySelector('[data-slot="skeleton"]'));
   assert.equal(screen.queryByRole('link'), null);
 
-  await act(async () => resolveCapabilities({ capabilities: ['users:manage'] }));
+  await act(async () => resolveCapabilities({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: true,
+    canManageOtherCompanies: false,
+  }));
   assert.ok(screen.getByRole('status'));
   await act(async () => resolvePermissions({ companyId: 'company-a', permissions: [] }));
   assert.equal(screen.queryByRole('status'), null);
-  assert.ok(screen.getByRole('link', { name: /gestión de usuarios/i }));
+  assert.ok(screen.getByRole('link', { name: /usuarios/i }));
+});
+
+test('configuration center shows Roles y permisos strictly when canManageRoles is true', async context => {
+  state.auth.selectedCompanyId = 'company-a';
+  let canManageRoles = false;
+  context.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
+  context.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: canManageRoles ? 'admin' : 'client',
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'update' },
+    ],
+  }));
+
+  const view = render(React.createElement(ConfigurationCenterPage));
+  assert.ok(await screen.findByRole('link', { name: /administrar: usuarios/i }));
+  assert.equal(screen.queryByRole('link', { name: /roles y permisos/i }), null);
+
+  view.unmount();
+  clearScopedCache();
+  canManageRoles = true;
+  render(React.createElement(ConfigurationCenterPage));
+  assert.ok(await screen.findByRole('link', { name: /administrar: usuarios/i }));
+  assert.ok(screen.getByRole('link', { name: /configurar: roles y permisos/i }));
 });
 
 test('configuration center replaces its skeletons with an error on failure', async context => {
   state.auth.selectedCompanyId = 'company-a';
-  context.mock.method(authorization, 'getPlatformCapabilities', async () => {
+  context.mock.method(authorization, 'getAccountCapabilities', async () => {
     throw new Error('Capability request failed');
   });
   context.mock.method(authorization, 'getCompanyPermissions', () => new Promise(() => {}));
@@ -258,7 +297,10 @@ test('required parameters show only eligible tables, with independent bulk selec
 
   render(React.createElement(CompanyRequiredParametersTab, { companyId: 'company-a' }));
   const customer = within(await screen.findByRole('region', { name: 'Cliente' }));
+  await customer.findByLabelText(/obligatorios/i);
+  assert.ok(customer.getByText('0 / 21'));
   const items = within(screen.getByRole('region', { name: 'Artículos' }));
+  assert.ok(items.getByText('1 / 9'));
   assert.equal(screen.getAllByRole('region').length, 2);
   assert.equal(screen.queryByRole('combobox'), null);
   fireEvent.click(customer.getByRole('button', { name: /Cliente/i }));
@@ -288,12 +330,16 @@ test('required parameters show only eligible tables, with independent bulk selec
 test('platform owner configures required parameters only for the active dashboard company', async t => {
   state.auth.session.user.companyIds = ['company-a', 'company-b'];
   state.auth.selectedCompanyId = 'company-a';
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['company_required_parameters:manage'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
   }));
   t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
     companyId,
-    permissions: [],
+    permissions: [{ resource: 'company_settings', action: 'manage' }],
   }));
   t.mock.method(companies, 'getCompanies', async ids =>
     ids.map(id => ({ id, name: id === 'company-a' ? 'Empresa A' : 'Empresa B' }))
@@ -350,8 +396,12 @@ test('company picker paginates only assigned companies even for the platform own
   ];
   state.auth.session.user.companyIds = assignedCompanies.map(company => company.id);
   state.auth.selectedCompanyId = 'company-a';
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['memberships:manage:any_company'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: true,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: true,
   }));
   const getAssigned = t.mock.method(companies, 'getCompanies', async ids =>
     [...assignedCompanies, { id: 'other-company', name: 'Empresa sin asignar' }].filter(company => ids.includes(company.id))
@@ -367,19 +417,23 @@ test('company picker paginates only assigned companies even for the platform own
   fireEvent.click(pagination.getByRole('link', { name: locale.common.next }));
   assert.equal(dialog.getAllByRole('listitem').filter(item => item.querySelector('button')).length, 2);
   assert.equal(dialog.getByRole('button', { name: 'Empresa B' }).disabled, false);
-  fireEvent.change(dialog.getByRole('textbox', { name: labels.searchCompany }), { target: { value: 'sede' } });
+  fireEvent.change(dialog.getByRole('searchbox', { name: labels.searchCompany }), { target: { value: 'sede' } });
   assert.equal(dialog.getAllByRole('listitem').filter(item => item.querySelector('button')).length, 10);
   assert.equal(dialog.queryByRole('navigation', { name: labels.pagination }), null);
-  fireEvent.change(dialog.getByRole('textbox', { name: labels.searchCompany }), { target: { value: 'empresa b' } });
+  fireEvent.change(dialog.getByRole('searchbox', { name: labels.searchCompany }), { target: { value: 'empresa b' } });
   assert.equal(dialog.queryByRole('button', { name: 'Empresa A' }), null);
   assert.ok(dialog.getByRole('button', { name: 'Empresa B' }));
-  fireEvent.change(dialog.getByRole('textbox', { name: labels.searchCompany }), { target: { value: 'sin asignar' } });
+  fireEvent.change(dialog.getByRole('searchbox', { name: labels.searchCompany }), { target: { value: 'sin asignar' } });
   assert.ok(dialog.getByText(labels.noMatchingCompanies));
 });
 
 test('platform parameter capability does not enable configuration without an active company', async t => {
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['company_required_parameters:manage'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
   }));
   const load = t.mock.method(companies, 'getCompanyRequiredParameters', async () => []);
   render(React.createElement(CompanyManagementPage));
@@ -498,38 +552,78 @@ test('Viewer starts unfiltered and keeps its incomplete notice until a fresh cou
     data: [],
     page: 1,
     totalPages: 1,
-    totalItems: 0,
+    totalItems: 12,
+    lastSync: '2026-11-28T12:00:00.000Z',
     searchQuery: '',
     loading: false,
     search: () => {},
     goToPage: () => {},
     refresh: () => {},
-    requiredParameterStatus: { requiredParameterNames: ['contact'], incompleteRowCount: 3 },
+    requiredParameterStatus: {
+      requiredParameterNames: ['contact', 'alias'],
+      incompleteRowCount: 3,
+      missingRequiredParameterCounts: { contact: 2, alias: 0 },
+    },
   };
   const requests = [];
   t.mock.method(viewerHook, 'useTableViewer', options => {
     requests.push(options);
     return result;
   });
-  const { container, rerender } = render(React.createElement(DataViewerPage));
+  const { rerender } = render(React.createElement(DataViewerPage));
   await screen.findByRole('button', { name: 'QuickBooks' });
-  const notice = labels.incompleteRowsNotice(3, 'Cliente');
-  assert.ok(await screen.findByText(notice));
+  const pendingIcon = await screen.findByLabelText(labels.pendingRowsCountTooltip);
+  const lastSyncIcon = screen.getByLabelText(labels.lastSyncTooltip);
+  const countIcon = screen.getByLabelText(labels.recordsCountTooltip);
+  assert.ok(lastSyncIcon.compareDocumentPosition(countIcon) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(countIcon.compareDocumentPosition(pendingIcon) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const pendingStat = pendingIcon.closest('span.text-detail') ?? pendingIcon.parentElement;
+  assert.equal(pendingStat.textContent?.trim(), '3');
+  assert.equal(screen.queryByRole('button', { name: labels.reviewIncompleteRows }), null);
+  assert.equal(screen.queryByText(labels.incompleteRowsNotice(3, 'Cliente')), null);
   assert.equal(requests.at(-1).incompleteOnly, false);
 
-  fireEvent.click(screen.getByRole('button', { name: labels.reviewIncompleteRows }));
+  fireEvent.click(pendingStat);
+  assert.equal(requests.at(-1).incompleteOnly, false);
+
+  const pendingSelect = screen.getByRole('combobox', { name: labels.missingRequiredParameter });
+  fireEvent.keyDown(pendingSelect, { key: 'ArrowDown' });
+  assert.ok(await screen.findByRole('option', { name: new RegExp(labels.allRequiredParameters) }));
+  const allIncompleteOption = await screen.findByRole('option', { name: new RegExp(labels.allIncompleteRowsOption) });
+  assert.match(allIncompleteOption.textContent ?? '', /3/);
+  fireEvent.click(allIncompleteOption);
   assert.equal(requests.at(-1).incompleteOnly, true);
+  assert.equal(requests.at(-1).missingRequiredParameter, undefined);
   assert.equal(requests.at(-1).importDate, undefined);
+
+  fireEvent.keyDown(pendingSelect, { key: 'ArrowDown' });
+  const contactOption = await screen.findByRole('option', { name: /Contacto/ });
+  assert.match(contactOption.textContent ?? '', /2/);
+  assert.equal(screen.queryByRole('option', { name: /Alias/ }), null);
+  fireEvent.click(contactOption);
+  assert.equal(requests.at(-1).incompleteOnly, false);
+  assert.equal(requests.at(-1).missingRequiredParameter, 'contact');
+
+  fireEvent.keyDown(pendingSelect, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(labels.allRequiredParameters) }));
+  assert.equal(requests.at(-1).incompleteOnly, false);
+  assert.equal(requests.at(-1).missingRequiredParameter, undefined);
+
   result.loading = true;
   result.requiredParameterStatus = undefined;
   rerender(React.createElement(DataViewerPage));
-  assert.ok(screen.getByText(notice));
+  assert.equal(screen.getByRole('combobox', { name: labels.missingRequiredParameter }).disabled, false);
   assert.equal(warn.mock.callCount(), 0);
 
   result.loading = false;
-  result.requiredParameterStatus = { requiredParameterNames: ['contact'], incompleteRowCount: 0 };
+  result.requiredParameterStatus = {
+    requiredParameterNames: ['contact', 'alias'],
+    incompleteRowCount: 0,
+    missingRequiredParameterCounts: { contact: 0, alias: 0 },
+  };
   rerender(React.createElement(DataViewerPage));
-  assert.equal(screen.queryByText(notice), null);
+  assert.equal(screen.queryByLabelText(labels.pendingRowsCountTooltip), null);
+  assert.equal(screen.getByRole('combobox', { name: labels.missingRequiredParameter }).disabled, true);
 });
 
 test('viewer waits for column visibility configuration before showing columns on cached data', async t => {
@@ -582,24 +676,58 @@ test('viewer waits for column visibility configuration before showing columns on
 
 test('row details list pending parameters and direct editors to edit the record, not upload a template', () => {
   const { RowDetailModal } = require('../src/components/appModals/RowDetailModal');
+  const { TypeOfOriginEnum } = require('@ikxvxn/databi-sharedtypes');
   const labels = locale.pages.dataViewer;
   render(React.createElement(RowDetailModal, {
     open: true,
     onOpenChange: () => {},
-    row: { missingRequiredParameters: ['personalIdType'] },
+    row: { importedAt: '2026-11-27T12:00:00.000Z', missingRequiredParameters: ['personalIdType'] },
     rowKey: 'customer-1',
     columns: [],
     virtualParams: [],
     externalDbId: 'source-1',
-    sourceKey: 'quickbooks_desktop',
+    sourceKey: TypeOfOriginEnum.quickbooks_desktop,
     tableName: 'Customer',
     canEditRows: true,
   }));
   const dialog = within(screen.getByRole('dialog'));
-  assert.ok(dialog.getByText('Tipo de Identificación del Cliente', { selector: 'li' }));
-  assert.ok(dialog.getByText(labels.incompleteRequiredParametersHint));
-  assert.ok(dialog.getByRole('button', { name: labels.editButton }));
+  assert.ok(dialog.getAllByText('27/11/2026').length >= 1);
+  const pendingCard = dialog.getByText(labels.incompleteRequiredParametersTitle).closest('.expandable-list-item');
+  assert.ok(pendingCard);
+  assert.ok(within(pendingCard).getByLabelText(labels.incompleteRequiredParametersCountTooltip));
+  assert.ok(within(pendingCard).getByText('1'));
+  assert.ok(!within(pendingCard).queryByText(/1\s+obligatorio/i));
+  assert.ok(!within(pendingCard).queryByText('Tipo de Identificación del Cliente'));
+  fireEvent.click(within(pendingCard).getByRole('button', { name: 'Expandir' }));
+  assert.ok(within(pendingCard).getByText('Tipo de Identificación del Cliente').closest('li'));
+  assert.ok(!within(pendingCard).queryByText(/Edita el registro para/i));
+  const editButton = dialog.getByRole('button', { name: labels.editButton });
+  assert.equal(editButton.querySelector('svg'), null);
   assert.equal(dialog.queryByText(/plantilla/i), null);
+  fireEvent.click(editButton);
+  const saveButton = dialog.getByRole('button', { name: labels.editParams.saveButton });
+  assert.equal(saveButton.disabled, true);
+  assert.ok(dialog.getByRole('button', { name: locale.common.cancel }));
+
+  cleanup();
+  render(React.createElement(RowDetailModal, {
+    open: true,
+    onOpenChange: () => {},
+    row: { importedAt: '2026-11-27T12:00:00.000Z', missingRequiredParameters: ['personalIdType', 'country'] },
+    rowKey: 'customer-2',
+    columns: [],
+    virtualParams: [],
+    externalDbId: 'source-1',
+    sourceKey: TypeOfOriginEnum.quickbooks_desktop,
+    tableName: 'Customer',
+    canEditRows: false,
+  }));
+  const readOnlyDialog = within(screen.getByRole('dialog'));
+  const readOnlyPendingCard = readOnlyDialog.getByText(labels.incompleteRequiredParametersTitle).closest('.expandable-list-item');
+  assert.ok(within(readOnlyPendingCard).getByLabelText(labels.incompleteRequiredParametersCountTooltip));
+  assert.ok(within(readOnlyPendingCard).getByText('2'));
+  fireEvent.click(within(readOnlyPendingCard).getByRole('button', { name: 'Expandir' }));
+  assert.ok(within(readOnlyPendingCard).getByText(labels.incompleteRequiredParametersReadOnlyHint));
 });
 
 test('row details with country and client type parameters open without a render loop', async () => {
@@ -692,55 +820,79 @@ test('row details place the contact email under location and contact and validat
   assert.deepEqual(update.mock.calls[0].arguments[3], { contactEmail: 'reportes@example.com' });
 });
 
+function openMenuTrigger(trigger) {
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  fireEvent.click(trigger);
+}
+
 test('Create user displays and submits the selected company as the destination', async t => {
+  state.auth.selectedCompanyId = 'company-b';
   const create = t.mock.method(authorization, 'createCompanyUser', async payload => ({
     id: 'new', name: payload.name, email: payload.email, emailVerified: false,
   }));
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['users:manage'] }));
-  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
-    data: [], pagination: { page: 1, totalItems: 0, totalPages: 1 },
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'create' },
+    ],
   }));
   t.mock.method(authorization, 'getCompanyRoles', async () => [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => []);
   t.mock.method(companies, 'getCompanies', async ids =>
     ids.map(id => ({ id, name: id === 'company-b' ? 'Company B' : 'Company A' }))
   );
 
   const page = render(React.createElement(Page));
-  assert.equal((await screen.findByRole('button', { name: text.createUser })).disabled, true);
-
-  state.auth.selectedCompanyId = 'company-b';
-  page.rerender(React.createElement(Page));
-  fireEvent.click(screen.getByRole('button', { name: text.createUser }));
+  openMenuTrigger(await screen.findByRole('button', { name: locale.common.moreActions }));
+  fireEvent.click(await screen.findByText(text.addUserToCompany));
+  fireEvent.click(await screen.findByRole('menuitem', { name: text.createNewUser }));
   const dialog = within(await screen.findByRole('dialog'));
-  assert.ok(await dialog.findByText('Company B'));
-  const initialRole = dialog.getByLabelText(text.initialRole);
-  assert.equal(initialRole.value, 'analyst');
-  assert.equal(Array.from(initialRole.options).some(option => option.value === 'admin'), false);
-  fireEvent.change(initialRole, { target: { value: 'employee' } });
+  assert.ok((await dialog.findAllByText('Company B')).length >= 1);
+  const initialRole = await dialog.findByRole('combobox', { name: text.initialRole });
+  assert.match(initialRole.textContent ?? '', /Analista/);
+  fireEvent.keyDown(initialRole, { key: 'ArrowDown' });
+  assert.ok(await screen.findByRole('option', { name: 'Administrador' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Empleado' }));
 
   state.auth.selectedCompanyId = 'company-a';
   page.rerender(React.createElement(Page));
-  fireEvent.change(dialog.getByLabelText(text.name), { target: { value: 'New User' } });
-  fireEvent.change(dialog.getByLabelText(text.email), { target: { value: 'new@example.com' } });
-  fireEvent.click(dialog.getByRole('button', { name: text.createUser }));
+  await waitFor(() => assert.equal(screen.queryByRole('dialog'), null));
+
+  openMenuTrigger(await screen.findByRole('button', { name: locale.common.moreActions }));
+  fireEvent.click(await screen.findByText(text.addUserToCompany));
+  fireEvent.click(await screen.findByRole('menuitem', { name: text.createNewUser }));
+  const reopened = within(await screen.findByRole('dialog'));
+  assert.ok((await reopened.findAllByText('Company A')).length >= 1);
+  const roleA = await reopened.findByRole('combobox', { name: text.initialRole });
+  fireEvent.keyDown(roleA, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: 'Empleado' }));
+  fireEvent.change(reopened.getByLabelText(text.name), { target: { value: 'New User' } });
+  fireEvent.change(reopened.getByLabelText(text.email), { target: { value: 'new@example.com' } });
+  fireEvent.click(reopened.getByRole('button', { name: locale.common.create }));
   await waitFor(() => assert.deepEqual(create.mock.calls.map(call => call.arguments[0]), [{
-    companyId: 'company-b', name: 'New User', email: 'new@example.com',
+    companyId: 'company-a', name: 'New User', email: 'new@example.com',
     roleKey: 'employee',
   }]));
   await waitFor(() => assert.equal(screen.queryByRole('dialog'), null));
-
-  fireEvent.click(screen.getByRole('button', { name: text.createUser }));
-  assert.ok(await within(await screen.findByRole('dialog')).findByText('Company A'));
 });
 
 test('the user table refreshes after linking and unlinking companies from the same modal', async t => {
-  const user = { id: 'target', name: 'Target User', email: 'target@example.com', emailVerified: true };
+  state.auth.selectedCompanyId = 'company-a';
   const employeeRole = { key: 'employee', name: 'Empleado', hierarchyLevel: 2 };
+  const adminRole = { key: 'admin', name: 'Administrador', hierarchyLevel: 4 };
   const readonly = { companyId: 'company-a', companyName: 'Company A', roleKey: 'employee',
     assignableRoles: [employeeRole], canAdd: false, canUpdate: false, canRemove: false, protectedLastAdmin: false };
   const editable = {
@@ -753,44 +905,123 @@ test('the user table refreshes after linking and unlinking companies from the sa
     protectedLastAdmin: false,
   };
   let linked = false;
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['users:manage'] }));
-  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
-    data: [{ ...user, memberships: linked ? [readonly, editable] : [readonly] }],
-    pagination: { page: 1, totalItems: 1, totalPages: 1 },
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: true,
+    canManageOtherCompanies: false,
   }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'update' },
+    ],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [adminRole, employeeRole]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => [
+    {
+      userId: 'operator',
+      companyId: 'company-a',
+      roleKey: 'admin',
+      name: 'Admin User',
+      email: 'admin@example.com',
+      emailVerified: true,
+      memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+    },
+    {
+      userId: 'target',
+      companyId: 'company-a',
+      roleKey: 'employee',
+      name: 'Target User',
+      email: 'target@example.com',
+      emailVerified: true,
+      memberships: linked ? [readonly, editable] : [readonly],
+    },
+  ]);
+  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
+    data: [
+      {
+        id: 'operator',
+        name: 'Admin User',
+        email: 'admin@example.com',
+        emailVerified: true,
+        memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+      },
+      {
+        id: 'target',
+        name: 'Target User',
+        email: 'target@example.com',
+        emailVerified: true,
+        memberships: linked ? [readonly, editable] : [readonly],
+      },
+    ],
+    pagination: { page: 1, totalItems: 2, totalPages: 1 },
+  }));
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
   t.mock.method(authorization, 'getUserMembershipOptions', async () => [
     readonly, { ...editable, roleKey: linked ? 'employee' : null, canAdd: !linked, canRemove: linked },
   ]);
   const add = t.mock.method(authorization, 'assignCompanyUsers', async () => { linked = true; });
   const remove = t.mock.method(authorization, 'removeCompanyAssignment', async () => { linked = false; });
   const successToast = t.mock.method(toast, 'success', () => undefined);
-  const page = render(React.createElement(Page));
-  assert.ok(await within(page.container).findByText('Company A'));
-  const manageButton = screen.getByRole('button', { name: `${text.manageUserCompanies}: ${user.name}` });
-  assert.ok(within(manageButton).getByText(text.manageUserCompanies));
-  fireEvent.click(manageButton);
+  render(React.createElement(Page));
+
+  // Tab 1 (Miembros de empresa): no Building2, no linked-companies Detalles icon, and row-click does not open modal
+  const tab1Row = await screen.findByRole('row', { name: /Target User/ });
+  assert.equal(within(tab1Row).queryByRole('button', { name: `${text.manageUserCompanies}: Target User` }), null);
+  assert.equal(within(tab1Row).queryByRole('button', { name: text.onlyThisCompany }), null);
+  fireEvent.click(within(tab1Row).getByText('Target User'));
+  assert.equal(screen.queryByRole('dialog'), null);
+
+  // Tab 2 (Miembros de compañía): shows linked-companies tooltip, Building2 action, and opens modal on row click
+  fireEvent.click(screen.getByRole('tab', { name: text.systemAccountsTab }));
+  const targetRow = () => screen.getByRole('row', { name: /Target User/, hidden: true });
+  assert.ok(await within(await screen.findByRole('row', { name: /Target User/ })).findByRole('button', {
+    name: text.onlyThisCompany,
+  }));
+  assert.equal(within(targetRow()).queryByText('Company A, Company B'), null);
+  assert.ok(screen.getByRole('button', { name: `${text.manageUserCompanies}: Target User` }));
+  fireEvent.click(within(targetRow()).getByText('Target User'));
   const dialog = within(await screen.findByRole('dialog'));
-  assert.ok(await dialog.findByText(text.membershipReadOnly));
-  fireEvent.click(dialog.getByRole('button', { name: text.addCompanyAccess }));
+  assert.ok(await dialog.findByText('Company A'));
+  assert.equal(dialog.queryByRole('button', { name: locale.common.save }), null);
+  assert.equal(dialog.queryByRole('button', { name: locale.common.cancel }), null);
+  assert.ok(dialog.getByRole('button', { name: `${text.removeCompanyAccess}: Company A` }).disabled);
+  fireEvent.click(dialog.getByRole('button', { name: `${text.addCompanyAccess}: Company B` }));
   await waitFor(() => assert.ok(successToast.mock.calls.some(
     call => call.arguments[0] === text.companyAccessAdded('Company B')
   )));
   assert.deepEqual(add.mock.calls[0].arguments[0], {
     companyId: 'company-b', userIds: ['target'], roleKey: 'employee',
   });
-  assert.ok(await within(page.container).findByText('Company B'));
+  assert.ok(await within(targetRow()).findByRole('button', {
+    name: text.thisCompanyAndMore(1),
+    hidden: true,
+  }));
 
-  fireEvent.click(await dialog.findByRole('button', { name: text.removeCompanyAccess }));
+  fireEvent.click(await dialog.findByRole('button', { name: `${text.removeCompanyAccess}: Company B` }));
   assert.equal(remove.mock.callCount(), 0);
-  const confirm = dialog.getAllByRole('button', { name: text.removeCompanyAccess })
-    .find(button => !button.disabled);
-  fireEvent.click(confirm);
+  // Explicit temporary modal-over-modal exception: ConfirmModal opens above ManageUserCompaniesModal
+  const allDialogs = await screen.findAllByRole('dialog', { hidden: true });
+  assert.equal(allDialogs.length, 2);
+  const confirmDialog = within(screen.getByRole('dialog', { name: text.removeCompanyAccess }));
+  fireEvent.click(confirmDialog.getByRole('button', { name: text.removeShort }));
+  await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
   await waitFor(() => assert.ok(successToast.mock.calls.some(
     call => call.arguments[0] === text.companyAccessRemoved('Company B')
   )));
   assert.deepEqual(remove.mock.calls[0].arguments, ['company-b', 'target']);
-  await waitFor(() => assert.equal(within(page.container).queryByText('Company B'), null));
-  assert.ok(within(page.container).getByText('Company A'));
+  await waitFor(() => assert.equal(within(targetRow()).queryByRole('button', {
+    name: text.thisCompanyAndMore(1),
+    hidden: true,
+  }), null));
+  assert.ok(within(targetRow()).getByRole('button', {
+    name: text.onlyThisCompany,
+    hidden: true,
+  }));
 });
 
 test('the current account has a marker but no company-management action', async t => {
@@ -806,28 +1037,42 @@ test('the current account has a marker but no company-management action', async 
     expiresAt: 'current-user-session',
     provider: 'local',
   };
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['users:manage'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
   }));
-  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
-    data: [{
-      id: 'current-user',
-      name: 'Current User',
-      email: 'current@example.com',
-      emailVerified: true,
-      memberships: [],
-    }],
-    pagination: { page: 1, totalItems: 1, totalPages: 1 },
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'employee',
+    permissions: [{ resource: 'company_membership', action: 'read' }],
   }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [
+    { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+  ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => [{
+    userId: 'current-user',
+    companyId: 'company-a',
+    roleKey: 'employee',
+    name: 'Current User',
+    email: 'current@example.com',
+    emailVerified: true,
+    memberships: [],
+  }]);
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
 
   render(React.createElement(Page));
   const row = within(await screen.findByRole('row', { name: /Current User/ }));
 
-  assert.ok(row.getByText(text.currentUser));
+  assert.equal(screen.queryByRole('tab'), null);
+  assert.ok(row.getByRole('button', { name: text.currentUser }));
+  assert.equal(row.queryByText(text.currentUser), null);
   assert.equal(row.queryByRole('button', {
     name: `${text.manageUserCompanies}: Current User`,
   }), null);
-  assert.equal(row.queryByRole('button', { name: `${text.deleteUser}: Current User` }), null);
+  assert.equal(row.getByRole('button', { name: `${text.removeAssignment}: Current User` }).disabled, true);
 });
 
 test('platform owner can add a company to their own account without changing the active company', async t => {
@@ -846,13 +1091,36 @@ test('platform owner can add a company to their own account without changing the
     return action;
   });
   const roles = [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
   ];
   let assignedRole = null;
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['users:manage', 'memberships:manage:any_company'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: true,
+    canCreateCompany: true,
+    canManageRoles: true,
+    canManageUsers: true,
+    canManageOtherCompanies: true,
   }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'update' },
+    ],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => roles);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => [{
+    userId: user.id,
+    companyId: 'company-a',
+    roleKey: 'admin',
+    name: user.name,
+    email: user.email,
+    emailVerified: true,
+    memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+  }]);
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
   t.mock.method(authorization, 'getManagedUsersPage', async () => ({
     data: [{
       ...user,
@@ -880,16 +1148,16 @@ test('platform owner can add a company to their own account without changing the
   const successToast = t.mock.method(toast, 'success', () => undefined);
 
   render(React.createElement(Page));
-  const row = within(await screen.findByRole('row', { name: /Company Admin Candidate/ }));
-  assert.ok(row.getByText(text.currentUser));
-  assert.equal(row.queryByRole('button', { name: `${text.deleteUser}: ${user.name}` }), null);
-  fireEvent.click(await screen.findByRole('button', {
-    name: `${text.manageUserCompanies}: ${user.name}`,
-  }));
+  fireEvent.click(await screen.findByRole('tab', { name: text.systemAccountsTab }));
+  assert.ok(await screen.findByText(user.name));
+  assert.equal(screen.getByRole('button', { name: `${text.deleteUser}: ${user.name}` }).disabled, true);
+  fireEvent.click(screen.getByRole('button', { name: `${text.manageUserCompanies}: ${user.name}` }));
   const dialog = within(await screen.findByRole('dialog'));
-  const roleSelect = await dialog.findByLabelText(`${text.selectRole}: Company B`);
-  fireEvent.change(roleSelect, { target: { value: 'admin' } });
-  fireEvent.click(dialog.getByRole('button', { name: text.addCompanyAccess }));
+  assert.ok(await dialog.findByText('Company B'));
+  const roleSelect = await dialog.findByRole('combobox', { name: `${text.selectRole}: Company B` });
+  fireEvent.keyDown(roleSelect, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: 'Administrador' }));
+  fireEvent.click(dialog.getByRole('button', { name: `${text.addCompanyAccess}: Company B` }));
   await waitFor(() => assert.ok(successToast.mock.calls.some(
     call => call.arguments[0] === text.companyAccessAdded('Company B')
   )));
@@ -900,9 +1168,6 @@ test('platform owner can add a company to their own account without changing the
   });
   assert.deepEqual(state.auth.session.user.companyIds, ['company-a', 'company-b']);
   assert.equal(state.auth.selectedCompanyId, 'company-a');
-  await waitFor(() => assert.equal(dialog.queryByRole('button', { name: text.addCompanyAccess }), null));
-  assert.equal(dialog.queryByRole('button', { name: text.changeRole }), null);
-  assert.equal(dialog.queryByRole('button', { name: text.removeCompanyAccess }), null);
 });
 
 test('company assignment modal searches and paginates both lists independently', async t => {
@@ -927,7 +1192,7 @@ test('company assignment modal searches and paginates both lists independently',
   const currentNav = within(await dialog.findByRole('navigation', { name: text.currentUserCompaniesPagination }));
   const availableNav = within(dialog.getByRole('navigation', { name: text.availableUserCompaniesPagination }));
   assert.equal(dialog.getAllByText(/^Actual \d$/).length, 5);
-  assert.equal(dialog.getAllByRole('button', { name: text.addCompanyAccess }).length, 5);
+  assert.equal(dialog.getAllByRole('button', { name: new RegExp(text.addCompanyAccess) }).length, 5);
   fireEvent.click(currentNav.getByRole('link', { name: locale.common.next }));
   assert.ok(dialog.getByText('Actual 6'));
   assert.equal(dialog.queryByText('Actual 1'), null);
@@ -935,22 +1200,26 @@ test('company assignment modal searches and paginates both lists independently',
   fireEvent.click(availableNav.getByRole('link', { name: locale.common.next }));
   assert.ok(dialog.getByText('Actual 6'));
   assert.ok(dialog.getByText('Disponible 6'));
-  fireEvent.click(dialog.getByRole('button', { name: text.addCompanyAccess }));
+  fireEvent.click(dialog.getByRole('button', { name: `${text.addCompanyAccess}: Disponible 6` }));
   assert.ok(await dialog.findByText('Disponible 1'));
   assert.equal(dialog.queryByRole('navigation', { name: text.availableUserCompaniesPagination }), null);
   assert.ok(dialog.getByText('Actual 6'));
 
   const search = dialog.getByRole('searchbox', { name: locale.pages.companySwitcher.searchCompany });
   fireEvent.change(search, { target: { value: '  5  ' } });
-  assert.ok(dialog.getByText('Actual 5'));
+  // Search filters ONLY Empresas disponibles; Empresas actuales stays on page 6 (Actual 6)
+  assert.ok(dialog.getByText('Actual 6'));
   assert.ok(dialog.getByText('Disponible 5'));
-  assert.equal(dialog.queryByText('Actual 6'), null);
-  assert.equal(dialog.queryByRole('navigation'), null);
+  assert.equal(dialog.queryByText('Disponible 1'), null);
+  assert.equal(dialog.queryByRole('navigation', { name: text.availableUserCompaniesPagination }), null);
   fireEvent.change(search, { target: { value: 'DISPONIBLE 2' } });
   assert.ok(dialog.getByText('Disponible 2'));
+  assert.ok(dialog.getByText('Actual 6'));
+  fireEvent.change(search, { target: { value: 'NO-MATCH' } });
   assert.ok(dialog.getByText(locale.pages.companySwitcher.noMatchingCompanies));
+  assert.ok(dialog.getByText('Actual 6'));
   fireEvent.change(search, { target: { value: '' } });
-  assert.ok(dialog.getByText('Actual 1'));
+  assert.ok(dialog.getByText('Actual 6'));
   assert.ok(dialog.getByText('Disponible 1'));
 });
 
@@ -980,7 +1249,7 @@ test('account page shows account details and each company role separately', asyn
       { companyId: 'company-a', companyName: 'Company A', roleKey: 'employee', roleName: 'Empleado' },
       { companyId: 'company-b', companyName: 'Company B', roleKey: 'analyst', roleName: 'Analista' },
     ],
-    platformCapabilities: ['memberships:manage:any_company'],
+    isOrganizationOwner: true,
   }));
 
   render(React.createElement(AccountPage));
@@ -989,7 +1258,7 @@ test('account page shows account details and each company role separately', asyn
   assert.ok(await screen.findByText('Empleado'));
   assert.ok(await screen.findByText('Analista'));
   assert.ok(await screen.findByText(accountText.activeCompany));
-  assert.ok(await screen.findByText(accountText.platformOwner));
+  assert.ok(await screen.findByText(accountText.organizationOwner));
   assert.equal(screen.queryByLabelText(accountText.currentPassword), null);
   fireEvent.click(screen.getByRole('button', { name: accountText.security }));
   assert.ok(await screen.findByText(accountText.passwordNotConfigured));
@@ -1006,7 +1275,7 @@ test('account page rejects mismatched password confirmation before submitting', 
       hasPassword: true,
     },
     memberships: [],
-    platformCapabilities: [],
+    isOrganizationOwner: false,
   }));
   const changePassword = t.mock.method(authService, 'changePassword', async () => ({ ok: true }));
   render(React.createElement(AccountPage));
@@ -1036,7 +1305,7 @@ test('account page shows localized strength rules and blocks a weak password wit
       hasPassword: true,
     },
     memberships: [],
-    platformCapabilities: [],
+    isOrganizationOwner: false,
   }));
   const changePassword = t.mock.method(authService, 'changePassword', async () => ({ ok: true }));
   render(React.createElement(AccountPage));
@@ -1063,7 +1332,7 @@ test('account page saves the display name and refreshes the session-facing profi
       hasPassword: true,
     },
     memberships: [],
-    platformCapabilities: [],
+    isOrganizationOwner: false,
   };
   t.mock.method(authService, 'getAccountOverview', async () => overview);
   const update = t.mock.method(authService, 'updateAccountName', async name => ({
@@ -1326,8 +1595,12 @@ test('platform company creator can open company creation in settings without an 
     companyId,
     permissions: [],
   }));
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['companies:create'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: true,
+    canCreateCompany: true,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
   }));
 
   render(React.createElement(CompanyManagementPage));
@@ -1338,7 +1611,13 @@ test('platform company creator can open company creation in settings without an 
 
 test('the roles heading and members follow the active company', async t => {
   state.auth.selectedCompanyId = 'company-a';
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
   t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
     companyId,
     permissions: [{ resource: 'company_membership', action: 'read' }],
@@ -1352,25 +1631,31 @@ test('the roles heading and members follow the active company', async t => {
   }]);
 
   const page = render(React.createElement(RolesPage));
-  assert.ok(await screen.findByRole('heading', { name: text.rolesCompanyTitle('Company A') }));
+  assert.ok(await screen.findByText('Company A'));
   assert.ok(screen.getByText('Member of company-a'));
   state.auth.selectedCompanyId = 'company-b';
   page.rerender(React.createElement(RolesPage));
-  assert.ok(await screen.findByRole('heading', { name: text.rolesCompanyTitle('Company B') }));
+  assert.ok(await screen.findByText('Company B'));
   assert.ok(screen.getByText('Member of company-b'));
   assert.equal(screen.queryByText('Member of company-a'), null);
 });
 
-test('an entrepreneur can only choose strictly lower roles in the change-role form', async t => {
+test('users with company_membership:update see all active roles without artificial hierarchy walls', async t => {
   state.auth.selectedCompanyId = 'company-a';
   const memberText = name => `Member ${name}`;
   const roleOptions = [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ];
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
   t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
     companyId,
     permissions: [
@@ -1393,16 +1678,22 @@ test('an entrepreneur can only choose strictly lower roles in the change-role fo
   assert.ok(peerRow);
   assert.ok(employeeRow);
   assert.equal(screen.queryByRole('button', { name: text.createCompanyRole }), null);
-  assert.equal(within(peerRow).queryByRole('button', { name: new RegExp(text.changeRole) }), null);
-  fireEvent.click(within(employeeRow).getByRole('button', { name: new RegExp(text.changeRole) }));
-  const dialog = within(await screen.findByRole('dialog'));
-  const select = dialog.getByLabelText(text.selectRole);
-  assert.deepEqual(Array.from(select.options).map(option => option.value), ['', 'analyst']);
+  assert.ok(within(peerRow).getByRole('combobox', { name: new RegExp(text.changeRole) }));
+  const select = within(employeeRow).getByRole('combobox', { name: new RegExp(text.changeRole) });
+  fireEvent.keyDown(select, { key: 'ArrowDown' });
+  const options = await screen.findAllByRole('option');
+  assert.deepEqual(options.map(option => option.textContent), ['Administrador', 'Empresario', 'Empleado', 'Analista']);
 });
 
-test('change-role select is disabled when no alternative role can be assigned', async t => {
+test('change-role select is disabled when only the current role exists', async t => {
   state.auth.selectedCompanyId = 'company-a';
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
   t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
     companyId, permissions: [
       { resource: 'company_membership', action: 'read' },
@@ -1410,8 +1701,6 @@ test('change-role select is disabled when no alternative role can be assigned', 
     ],
   }));
   t.mock.method(authorization, 'getCompanyRoles', async () => [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
-    { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
   ]);
   t.mock.method(authorization, 'getCompanyAssignments', async companyId => [
@@ -1420,22 +1709,26 @@ test('change-role select is disabled when no alternative role can be assigned', 
   ]);
   t.mock.method(companies, 'getCompanies', async id => [{ id: id[0], name: 'Company A' }]);
   render(React.createElement(RolesPage));
-  fireEvent.click(await screen.findByRole('button', { name: `${text.changeRole}: Empleado` }));
-  const select = within(screen.getByRole('dialog')).getByLabelText(text.selectRole);
+  const select = await screen.findByRole('combobox', { name: `${text.changeRole}: Empleado` });
   assert.equal(select.disabled, true);
-  assert.deepEqual(Array.from(select.options).map(option => option.value), ['']);
 });
 
 test('role management leaves account creation and company linking to user management', async t => {
   state.auth.selectedCompanyId = 'company-a';
   const roleText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
   const roleOptions = [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ];
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['users:manage'] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
   t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
     companyId,
     permissions: [
@@ -1456,63 +1749,93 @@ test('role management leaves account creation and company linking to user manage
   assert.ok(await screen.findByText('Existing Member'));
   assert.equal(screen.queryByRole('button', { name: /Agregar empleado/ }), null);
   assert.equal(screen.queryByRole('button', { name: /Vincular cuentas existentes/ }), null);
-  assert.ok(screen.getByRole('button', { name: new RegExp(roleText.changeRole) }));
-  assert.match(roleText.rolesDescription, /Gestión de usuarios/);
+  assert.ok(screen.getByRole('combobox', { name: new RegExp(roleText.changeRole) }));
+  assert.equal(screen.queryByRole('tab', { name: roleText.systemAccountsTab }), null);
 });
 
 function mockCompanyRoleAdmin(t, members) {
   state.auth.selectedCompanyId = 'company-a';
+  const customRoles = [];
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: true,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
+  t.mock.method(authorization, 'getAuthorizationPolicy', async () => ({
+    revision: 1,
+    roles: [
+      { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
+      { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+      { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+    ],
+    catalog: [{ resourceKey: 'report', actions: ['read', 'run'] }],
+    grants: [],
+    history: [],
+  }));
   t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
     companyId,
+    roleKey: 'admin',
     permissions: [
       { resource: 'company_membership', action: 'read' },
       { resource: 'company_membership', action: 'update' },
     ],
   }));
   t.mock.method(authorization, 'getCompanyRoles', async () => [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+    ...customRoles,
   ]);
   t.mock.method(authorization, 'getCompanyAssignments', async companyId => [
     { userId: 'operator', companyId, roleKey: 'admin', name: 'Admin User' },
     ...members.map(member => ({ ...member, companyId })),
   ]);
   t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
+  return customRoles;
 }
 
-test('company Admin manages custom roles in their tab and cannot delete an assigned role', async t => {
+test('company Admin manages custom roles in Roles y permisos and cannot delete an assigned role', async t => {
   const member = { userId: 'member', roleKey: 'employee', name: 'Existing Member' };
-  mockCompanyRoleAdmin(t, [member]);
+  const customRoles = mockCompanyRoleAdmin(t, [member]);
   const list = t.mock.method(authorization, 'getDelegableCompanyPermissions', async () => [
     { resourceKey: 'report', actionKey: 'read' },
     { resourceKey: 'report', actionKey: 'run' },
   ]);
-  const create = t.mock.method(authorization, 'createCompanyRole', async () => ({
-    key: 'company-custom-role', name: 'Revisión', hierarchyLevel: 1,
-    permissions: [{ resourceKey: 'report', actionKey: 'read' }],
-  }));
-  const update = t.mock.method(authorization, 'updateCompanyRole', async () => undefined);
+  const create = t.mock.method(authorization, 'createCompanyRole', async () => {
+    const created = {
+      key: 'company-custom-role', name: 'Revisión', hierarchyLevel: 1,
+      permissions: [{ resourceKey: 'report', actionKey: 'read' }],
+    };
+    customRoles.push(created);
+    return created;
+  });
+  const update = t.mock.method(authorization, 'updateCompanyRole', async (key, payload) => {
+    const found = customRoles.find(r => r.key === key);
+    if (found) Object.assign(found, { name: payload.name, permissions: payload.permissions });
+  });
   const remove = t.mock.method(authorization, 'deleteCompanyRole', async () => undefined);
   const assign = t.mock.method(authorization, 'setCompanyAssignment', async payload => {
     member.roleKey = payload.roleKey;
   });
 
-  render(React.createElement(RolesPage));
-  fireEvent.click(await screen.findByRole('tab', { name: text.customCompanyRoles }));
-  assert.ok(screen.getByText(text.noCustomCompanyRoles));
+  const rolesView = render(React.createElement(MatrixPage));
+  assert.ok(await screen.findByText('Administrador'));
+  assert.equal(screen.getByRole('button', { name: `${text.deleteRole}: Administrador` }).disabled, true);
+  assert.equal(screen.getByRole('button', { name: `${text.deleteRole}: Analista` }).disabled, false);
   fireEvent.click(screen.getByRole('button', { name: text.createCompanyRole }));
   const dialog = within(screen.getByRole('dialog'));
   const [read, run] = await dialog.findAllByRole('checkbox');
   assert.equal(list.mock.calls[0].arguments[0], 'company-a');
   assert.equal(read.checked, false);
   assert.equal(run.checked, false);
-  const submit = dialog.getByRole('button', { name: text.createCompanyRole });
+  const submit = dialog.getByRole('button', { name: locale.common.create });
   fireEvent.change(dialog.getByLabelText(text.companyRoleName), { target: { value: ' Revisión ' } });
   assert.equal(submit.disabled, true);
   fireEvent.click(read);
   fireEvent.click(submit);
-  await screen.findByRole('heading', { name: 'Revisión' });
+  assert.ok(await screen.findByText('Revisión'));
   assert.deepEqual(create.mock.calls[0].arguments, [{
     companyId: 'company-a', name: 'Revisión', permissions: [{ resourceKey: 'report', actionKey: 'read' }],
   }]);
@@ -1525,35 +1848,33 @@ test('company Admin manages custom roles in their tab and cannot delete an assig
   fireEvent.click(editRun);
   fireEvent.change(editor.getByLabelText(text.companyRoleName), { target: { value: 'Control de ventas' } });
   fireEvent.click(editor.getByRole('button', { name: locale.common.save }));
-  await screen.findByRole('heading', { name: 'Control de ventas' });
+  assert.ok(await screen.findByText('Control de ventas'));
   assert.deepEqual(update.mock.calls[0].arguments, ['company-custom-role', {
     companyId: 'company-a', name: 'Control de ventas',
     permissions: [{ resourceKey: 'report', actionKey: 'read' }, { resourceKey: 'report', actionKey: 'run' }],
   }]);
+  rolesView.unmount();
 
-  fireEvent.click(screen.getByRole('tab', { name: text.assignedUsers }));
-  fireEvent.click(screen.getByRole('button', { name: `${text.changeRole}: Existing Member` }));
-  const edit = within(screen.getByRole('dialog'));
-  assert.equal(edit.getByRole('option', { name: 'Control de ventas' }).value, 'company-custom-role');
-  fireEvent.change(edit.getByLabelText(text.selectRole), { target: { value: 'company-custom-role' } });
-  fireEvent.click(edit.getByRole('button', { name: text.changeRole }));
-  assert.ok(await screen.findByText('Control de ventas'));
-  assert.deepEqual(assign.mock.calls[0].arguments, [{
+  const usersView = render(React.createElement(RolesPage));
+  const select = await screen.findByRole('combobox', { name: `${text.changeRole}: Existing Member` });
+  fireEvent.keyDown(select, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: 'Control de ventas' }));
+  await waitFor(() => assert.deepEqual(assign.mock.calls[0].arguments, [{
     companyId: 'company-a', userId: 'member', roleKey: 'company-custom-role',
-  }]);
-  fireEvent.click(screen.getByRole('tab', { name: text.customCompanyRoles }));
-  const deleteLabel = `${text.deleteCompanyRole}: Control de ventas`;
-  assert.equal(screen.getByRole('button', { name: deleteLabel }).disabled, true);
-  fireEvent.click(screen.getByRole('tab', { name: text.assignedUsers }));
-  fireEvent.click(screen.getByRole('button', { name: `${text.changeRole}: Existing Member` }));
-  const reassign = within(screen.getByRole('dialog'));
-  fireEvent.change(reassign.getByLabelText(text.selectRole), { target: { value: 'employee' } });
-  fireEvent.click(reassign.getByRole('button', { name: text.changeRole }));
-  await screen.findByText('Empleado');
-  fireEvent.click(screen.getByRole('tab', { name: text.customCompanyRoles }));
-  fireEvent.click(screen.getByRole('button', { name: deleteLabel }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: text.deleteCompanyRole }));
-  assert.ok(await screen.findByText(text.noCustomCompanyRoles));
+  }]));
+  usersView.unmount();
+
+  const rolesViewAssigned = render(React.createElement(MatrixPage));
+  const deleteLabel = `${text.deleteRole}: Control de ventas`;
+  assert.equal((await screen.findByRole('button', { name: deleteLabel })).disabled, true);
+  rolesViewAssigned.unmount();
+
+  member.roleKey = 'employee';
+  render(React.createElement(MatrixPage));
+  fireEvent.click(await screen.findByRole('button', { name: deleteLabel }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: text.deleteRole }));
+  await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+  await waitFor(() => assert.equal(screen.queryByText('Control de ventas'), null));
   assert.deepEqual(remove.mock.calls[0].arguments, ['company-a', 'company-custom-role']);
 });
 
@@ -1579,7 +1900,7 @@ test('removing a company role asks for confirmation before revoking only that me
   state.auth.selectedCompanyId = 'company-a';
   const roleText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
   const roleOptions = [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
     { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
@@ -1626,11 +1947,20 @@ test('removing a company role asks for confirmation before revoking only that me
   assert.equal(screen.queryByText('Existing Member'), null);
 });
 
-test('permission matrix is unavailable to policy managers without platform-owner access', async t => {
+test('permission matrix is unavailable when canManageRoles is false', async t => {
   state.auth.selectedCompanyId = 'company-a';
   const matrixText = require('../src/i18n').getLocaleTexts().pages.authorizationAdmin;
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['policy:manage'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: false,
+    canManageOtherCompanies: false,
+  }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'employee',
+    permissions: [],
   }));
   const loadPolicy = t.mock.method(authorization, 'getAuthorizationPolicy', async () => {
     throw new Error('company policy should not load');
@@ -1656,7 +1986,7 @@ test('permission matrix lists roles and edits a selected role while history rema
     actionKey: 'create',
   };
   const roles = [
-    { key: 'admin', name: 'Admin', hierarchyLevel: 4 },
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
     { key: 'client', name: 'Empresario', hierarchyLevel: 3 },
     { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
   ];
@@ -1673,9 +2003,24 @@ test('permission matrix lists roles and edits a selected role while history rema
     { revision: 3, grants: [], actorId: 'system', createdAt: '2026-11-18T12:00:00.000Z' },
   ];
   let updatedHistory = history;
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({
-    capabilities: ['policy:manage', 'memberships:manage:any_company'],
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: true,
+    canCreateCompany: true,
+    canManageRoles: true,
+    canManageUsers: true,
+    canManageOtherCompanies: true,
   }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => roles);
+  t.mock.method(authorization, 'getCompanyAssignments', async companyId => [
+    { userId: 'analyst-member', companyId, roleKey: 'analyst', name: 'Analyst Member' },
+  ]);
+  t.mock.method(authorization, 'getDelegableCompanyPermissions', async () => []);
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
   t.mock.method(authorization, 'getAuthorizationPolicy', async () => ({
     revision: 8,
     roles,
@@ -1719,25 +2064,12 @@ test('permission matrix lists roles and edits a selected role while history rema
   const successToast = t.mock.method(toast, 'success', () => undefined);
 
   render(React.createElement(MatrixPage));
-  assert.ok(await screen.findByRole('heading', { name: matrixText.companyRoleListTitle }));
-  const platformRoleName = accountText.platformOwner;
-  const platformRow = screen.getByRole('row', { name: new RegExp(platformRoleName) });
-  assert.ok(within(platformRow).getByText(matrixText.platformRoleScope));
-  fireEvent.click(within(platformRow).getByRole('button', {
-    name: matrixText.viewPermissionsFor(platformRoleName),
-  }));
-  const platformDialog = within(await screen.findByRole('dialog', {
-    name: matrixText.platformRolePermissionsTitle,
-  }));
-  assert.ok(platformDialog.getByText(accountText.manageUsers));
-  assert.ok(platformDialog.getByText(accountText.managePolicy));
-  assert.ok(platformDialog.getByText(accountText.createCompanies));
-  assert.ok(platformDialog.getByText(accountText.manageAnyMemberships));
-  assert.equal(platformDialog.queryAllByRole('checkbox').length, 0);
-  fireEvent.click(platformDialog.getAllByRole('button', { name: locale.common.close })[0]);
-
-  const analystRow = screen.getByRole('row', { name: /Analista/ });
-  fireEvent.click(within(analystRow).getByRole('button', {
+  assert.equal(screen.queryByRole('button', { name: 'Propietario de plataforma' }), null);
+  const analystCard = await screen.findByRole('button', { name: 'Analista' });
+  assert.equal(within(analystCard).getByRole('button', {
+    name: `${matrixText.deleteRole}: Analista`,
+  }).disabled, true);
+  fireEvent.click(within(analystCard).getByRole('button', {
     name: matrixText.editRolePermissionsFor('Analista'),
   }));
   const editor = within(await screen.findByRole('dialog', {
@@ -1749,7 +2081,7 @@ test('permission matrix lists roles and edits a selected role while history rema
   assert.equal(analystTemplateGrant.disabled, false);
   fireEvent.click(analystTemplateGrant);
   assert.equal(analystTemplateGrant.checked, true);
-  fireEvent.click(editor.getByRole('button', { name: matrixText.saveRolePermissions }));
+  fireEvent.click(editor.getByRole('button', { name: locale.common.save }));
   await waitFor(() => assert.equal(updatePolicy.mock.callCount(), 1));
   assert.deepEqual(updatePolicy.mock.calls[0].arguments[0], {
     companyId: 'company-a',
@@ -1759,25 +2091,8 @@ test('permission matrix lists roles and edits a selected role while history rema
   await waitFor(() => assert.ok(
     successToast.mock.calls.some(call => call.arguments[0] === matrixText.matrixSaved)
   ));
-
-  fireEvent.click(screen.getByRole('button', { name: matrixText.openRevisionHistory }));
-  const dialog = within(await screen.findByRole('dialog', { name: matrixText.revisionHistory }));
-  assert.ok(dialog.getByText('Empresario · Reportes · Ejecutar'));
-  assert.ok(dialog.getAllByText(matrixText.historyAdded).length > 0);
-  assert.equal(dialog.getAllByRole('article').length, 5);
-  fireEvent.click(dialog.getByRole('link', { name: locale.common.next }));
-  await waitFor(() => assert.equal(dialog.getAllByRole('article').length, 2));
-  const revisionThree = dialog.getAllByRole('article').find(article =>
-    article.textContent.includes(matrixText.revisionLabel(3))
-  );
-  assert.ok(revisionThree);
-  fireEvent.click(within(revisionThree).getByRole('button', { name: matrixText.restoreRevision }));
-  const confirmation = within(await screen.findByRole('dialog', { name: matrixText.confirmRestoreTitle }));
-  assert.ok(confirmation.getByRole('heading', { name: matrixText.confirmRestoreTitle }));
-  fireEvent.click(confirmation.getByRole('button', { name: matrixText.restoreRevision }));
-  await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
-  await waitFor(() => assert.equal(screen.queryByRole('dialog'), null), { timeout: 3000 });
-  assert.deepEqual(restorePolicy.mock.calls[0].arguments, ['company-a', 3, 9]);
+  assert.equal(screen.queryByRole('button', { name: matrixText.openRevisionHistory }), null);
+  assert.equal(restorePolicy.mock.callCount(), 0);
 });
 
 test('report template deletion is disabled without its permission', async () => {
@@ -2098,4 +2413,671 @@ test('late permissions from the previous company and session cannot enable repor
 
   const sourceTrigger = screen.getByRole('combobox', { name: reportText.selectSource });
   assert.equal(sourceTrigger.disabled, true);
+});
+
+test('Phase 9: Usuarios gates Compañía tab strictly on canManageUsers, scopes Más acciones to Tab 1, and supports Tab 2 delete & company management', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'operator', name: 'Admin User', email: 'admin@example.com', companyIds: ['company-a'] },
+    expiresAt: 'phase9-sort',
+    provider: 'local',
+  };
+  let assignments = [
+    {
+      userId: 'zoe',
+      companyId: 'company-a',
+      roleKey: 'employee',
+      name: 'Zoe Ruiz',
+      email: 'zoe@example.com',
+      emailVerified: true,
+      memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'employee' }],
+    },
+    {
+      userId: 'operator',
+      companyId: 'company-a',
+      roleKey: 'admin',
+      name: 'Admin User',
+      email: 'admin@example.com',
+      emailVerified: true,
+      memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+    },
+    {
+      userId: 'ana',
+      companyId: 'company-a',
+      roleKey: 'employee',
+      name: 'Ana Solís',
+      email: 'ana@example.com',
+      emailVerified: false,
+      memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'employee' }],
+    },
+  ];
+  let canManageUsersFlag = false;
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: canManageUsersFlag,
+    canManageOtherCompanies: false,
+  }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'assign' },
+      { resource: 'company_membership', action: 'update' },
+    ],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
+    { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+    { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+  ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => assignments);
+  t.mock.method(authorization, 'getManagedUsersPage', async () => ({
+    data: [
+      {
+        id: 'external-user',
+        name: 'External User',
+        email: 'ext@example.com',
+        emailVerified: true,
+        memberships: [{ companyId: 'company-b', companyName: 'Company B', roleKey: 'employee' }],
+      },
+      {
+        id: 'operator',
+        name: 'Admin User',
+        email: 'admin@example.com',
+        emailVerified: true,
+        memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+      },
+    ],
+    pagination: { page: 1, totalItems: 2, totalPages: 1 },
+  }));
+  const deleteUser = t.mock.method(authorization, 'deleteManagedUser', async () => undefined);
+  t.mock.method(toast, 'success', () => undefined);
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
+  t.mock.method(authorization, 'setCompanyAssignment', async ({ userId, roleKey }) => {
+    assignments = assignments
+      .map(item => (item.userId === userId ? { ...item, roleKey } : item))
+      .reverse();
+    return assignments.find(item => item.userId === userId);
+  });
+
+  // 1. Role with only company_membership:assign (canManageUsers: false) NEVER sees Tab 2
+  const firstRender = render(React.createElement(Page));
+  assert.ok(screen.getByText(text.loadingMembers));
+  assert.equal(screen.queryByText(text.loading), null);
+  await screen.findByText('Ana Solís');
+  assert.equal(screen.queryByRole('tab'), null, 'Single-tab collapse when canManageUsers is false');
+
+  const readNamesOrder = () =>
+    screen.getAllByRole('row').slice(1).map(row => row.querySelector('td')?.textContent?.trim());
+
+  assert.deepEqual(readNamesOrder(), ['Admin User', 'Ana Solís', 'Zoe Ruiz']);
+  const anaSelect = screen.getByRole('combobox', { name: `${text.changeRole}: Ana Solís` });
+  assert.equal(anaSelect.getAttribute('data-size'), 'xs');
+  fireEvent.keyDown(anaSelect, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: 'Analista' }));
+  await waitFor(() => assert.equal(anaSelect.textContent?.includes('Analista'), true));
+  assert.deepEqual(readNamesOrder(), ['Admin User', 'Ana Solís', 'Zoe Ruiz']);
+
+  openMenuTrigger(screen.getByRole('button', { name: locale.common.moreActions }));
+  const assignMenu = within(await screen.findByRole('menu'));
+  assert.ok(assignMenu.getByText(text.usersMenuSection));
+  assert.ok(assignMenu.getByText(text.addUserToCompany));
+  firstRender.unmount();
+  clearScopedCache();
+
+  // 2. Role with canManageUsers: true sees both tabs; Tab 2 hides Usuarios menu and supports ConfirmModal delete
+  canManageUsersFlag = true;
+  const secondRender = render(React.createElement(Page));
+  const membersTab = await screen.findByRole('tab', { name: text.companyMembersTab });
+  const companyTab = await screen.findByRole('tab', { name: text.systemAccountsTab });
+  assert.ok(membersTab);
+  assert.ok(companyTab);
+
+  fireEvent.click(companyTab);
+  await screen.findByText('External User');
+  const extRow = screen.getByRole('row', { name: /External User/ });
+  assert.ok(within(extRow).getByRole('button', { name: text.companyCountTooltip(1) }));
+  assert.ok(within(extRow).getByRole('button', { name: `${text.manageUserCompanies}: External User` }));
+  fireEvent.click(within(extRow).getByRole('button', { name: `${text.deleteUser}: External User` }));
+  const confirmDialog = within(await screen.findByRole('dialog', { name: text.deleteUserTitle }));
+  fireEvent.click(confirmDialog.getByRole('button', { name: locale.common.delete }));
+  await waitFor(() => assert.deepEqual(deleteUser.mock.calls[0].arguments, ['external-user', 'company-a']));
+
+  openMenuTrigger(screen.getByRole('button', { name: locale.common.moreActions }));
+  const tab2Menu = within(await screen.findByRole('menu'));
+  assert.ok(tab2Menu.getByText(locale.common.viewerMenu));
+  assert.equal(tab2Menu.queryByText(text.usersMenuSection), null);
+  secondRender.unmount();
+  clearScopedCache();
+
+  // 3. !companyId && canManageUsers === true renders Tab 2 directly without selectUserPrompt
+  state.auth.selectedCompanyId = null;
+  state.auth.session.user = { ...state.auth.session.user, companyIds: [] };
+  const noCompanyRender = render(React.createElement(Page));
+  await noCompanyRender.findByText('External User');
+  assert.equal(noCompanyRender.queryByText(text.selectUserPrompt), null);
+  assert.equal(noCompanyRender.queryByRole('tab'), null);
+  noCompanyRender.unmount();
+  clearScopedCache();
+
+  // 4. Legacy ?tab=cuentas / ?panel=gestion-avanzada deep link opens Tab 2 when both tabs authorized
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session.user = { ...state.auth.session.user, companyIds: ['company-a'] };
+  dom.reconfigure({ url: 'http://localhost/centro-de-ajustes/usuarios?tab=cuentas' });
+  const deepLinkRender = render(React.createElement(Page));
+  const selectedCompanyTab = await deepLinkRender.findByRole('tab', { name: text.systemAccountsTab });
+  assert.equal(selectedCompanyTab.getAttribute('aria-selected'), 'true');
+  deepLinkRender.unmount();
+  dom.reconfigure({ url: 'http://localhost' });
+});
+
+test('Phase 9: AddCompanyUsersModal uses multi-select DataViewer and ColumnPopulationModal preloads shared editor options once', async t => {
+  const AddCompanyUsersModal = require('../src/components/appModals/AddCompanyUsersModal').default;
+  const { ColumnPopulationModal } = require('../src/components/tableViewer/ColumnPopulationModal');
+  const ManageUserCompaniesModal = require('../src/components/appModals/ManageUserCompaniesModal').default;
+  const viewerHook = require('../src/hooks/useTableViewer');
+  const tableData = require('../src/api/tableDataService');
+  const countryApi = require('../src/api/countryService');
+  const { clearParamSuggestionsCache } = require('../src/hooks/useParamSuggestions');
+  const labels = locale.pages.dataViewer;
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'admin-self', name: 'Admin Self', email: 'admin@alfa.test', companyIds: ['company-a'] },
+    expiresAt: 'phase9-modals',
+    provider: 'local',
+  };
+  const roles = [
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
+    { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+    { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+  ];
+
+  // 1. AddCompanyUsersModal (Desde compañía) renders DataViewer table + multi-select checkboxes
+  const getCandidates = t.mock.method(authorization, 'getManagedUsersPage', async (_p, _l, _s, filters) => ({
+    data: filters?.excludeCompanyId
+      ? [
+          {
+            id: 'u1',
+            name: 'María López',
+            email: 'maria@alfa.test',
+            emailVerified: true,
+            memberships: [{ companyId: 'company-b', companyName: 'Company B', roleKey: 'employee' }],
+          },
+          {
+            id: 'u2',
+            name: 'Luis Pérez',
+            email: 'luis@alfa.test',
+            emailVerified: false,
+            memberships: [],
+          },
+        ]
+      : [],
+    pagination: { page: 1, limit: 20, totalItems: 2, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+  }));
+  const batchAssign = t.mock.method(authorization, 'assignCompanyUsers', async () => []);
+  const addedCounts = [];
+  const addModal = render(
+    React.createElement(AddCompanyUsersModal, {
+      companyId: 'company-a',
+      companyName: 'Company A',
+      preloadedRoles: roles,
+      onClose() {},
+      onAdded(count) { addedCounts.push(count); },
+    })
+  );
+  const addDialog = within(await screen.findByRole('dialog'));
+  await addDialog.findByText('María López');
+  assert.ok(addDialog.getByRole('table'));
+  assert.equal(getCandidates.mock.calls[0].arguments[3]?.excludeCompanyId, 'company-a');
+  const submitAdd = addDialog.getByRole('button', { name: locale.common.add });
+  assert.equal(submitAdd.disabled, true);
+  assert.equal(submitAdd.querySelector('svg'), null);
+
+  fireEvent.click(addDialog.getByRole('checkbox', { name: text.selectAllUsersOnPage }));
+  assert.equal(submitAdd.disabled, false);
+  fireEvent.click(submitAdd);
+  await waitFor(() => assert.deepEqual(batchAssign.mock.calls[0].arguments[0], {
+    companyId: 'company-a',
+    userIds: ['u1', 'u2'],
+    roleKey: 'analyst',
+  }));
+  assert.deepEqual(addedCounts, [2]);
+  addModal.unmount();
+
+  // 2. ColumnPopulationModal removes pending filter in Step 1, inherits main-list filter, and preloads Valor options once per modal
+  const viewerCalls = [];
+  t.mock.method(viewerHook, 'useTableViewer', options => {
+    viewerCalls.push(options);
+    return {
+      columns: [{ key: 'Name', label: 'Nombre', type: 'string' }],
+      data: [
+        { _id: 'row-1', Name: 'Cliente 1', virtualParams: {} },
+        { _id: 'row-2', Name: 'Cliente 2', virtualParams: {} },
+      ],
+      page: 1,
+      totalPages: 1,
+      totalItems: 2,
+      keyField: '_id',
+      searchQuery: '',
+      loading: false,
+      search: () => {},
+      goToPage: () => {},
+      refresh: () => {},
+      requiredParameterStatus: {
+        requiredParameterNames: ['contact', 'alias', 'country', 'consolidatedCustomer'],
+        incompleteRowCount: 4,
+        missingRequiredParameterCounts: { contact: 3, alias: 0, country: 2, consolidatedCustomer: 1 },
+      },
+    };
+  });
+  const getCountriesMock = t.mock.method(countryApi, 'getCountries', async () => [
+    { code: 'CR', name: 'Costa Rica' },
+    { code: 'US', name: 'Estados Unidos' },
+  ]);
+  clearParamSuggestionsCache();
+  const getSuggestionsMock = t.mock.method(tableData, 'fetchParamSuggestions', async () => [
+    'Grupo Consolidado Alpha',
+  ]);
+  const batchUpdate = t.mock.method(tableData, 'updateDataViewerParameterBatch', async () => ({
+    updatedCount: 2,
+  }));
+  t.mock.method(toast, 'success', () => undefined);
+
+  const originalCountriesState = state.countries;
+  const listeners = new Set();
+  state.countries = { items: [], loading: false, loaded: false, error: null };
+  t.mock.method(storeHooks, 'useAppSelector', select => {
+    const [, forceUpdate] = React.useReducer(x => x + 1, 0);
+    React.useEffect(() => {
+      listeners.add(forceUpdate);
+      return () => { listeners.delete(forceUpdate); };
+    }, []);
+    return select({ ...state });
+  });
+  const notifyStore = () => {
+    for (const listener of listeners) listener();
+  };
+  t.mock.method(storeHooks, 'useAppDispatch', () => {
+    const dispatch = action => {
+      if (typeof action === 'function') return action(dispatch, () => ({ ...state }), undefined);
+      if (action?.type === 'countries/fetchCountries/pending') {
+        state.countries = { ...state.countries, loading: true, error: null };
+        notifyStore();
+      } else if (action?.type === 'countries/fetchCountries/fulfilled') {
+        state.countries = { items: action.payload, loading: false, loaded: true, error: null };
+        notifyStore();
+      }
+      return action;
+    };
+    return dispatch;
+  });
+
+  const popView = render(
+    React.createElement(ColumnPopulationModal, {
+      open: true,
+      onOpenChange() {},
+      externalDbId: 'db-1',
+      tableName: 'Customer',
+      initialMissingRequiredParameter: 'contact',
+      initialParameterId: 'vp-contact',
+      parameters: [
+        { id: 'vp-contact', name: 'contact', label: 'Contacto', parameterType: 'text' },
+        { id: 'vp-alias', name: 'alias', label: 'Alias', parameterType: 'text' },
+        { id: 'vp-country', name: 'country', label: 'País', parameterType: 'category' },
+        { id: 'vp-consolidated', name: 'consolidatedCustomer', label: 'Cliente consolidado', parameterType: 'text' },
+      ],
+      visibleColumns: [{ key: 'Name', label: 'Nombre', type: 'string' }],
+      paramsLoading: false,
+      dataSourceName: 'QuickBooks',
+      tableDisplayName: 'Cliente',
+      requiredParameterStatus: {
+        requiredParameterNames: ['contact', 'alias', 'country', 'consolidatedCustomer'],
+        incompleteRowCount: 4,
+        missingRequiredParameterCounts: { contact: 3, alias: 0, country: 2, consolidatedCustomer: 1 },
+      },
+    })
+  );
+  const popDialog = within(await screen.findByRole('dialog'));
+  assert.equal(popDialog.queryByRole('combobox', { name: labels.missingRequiredParameter }), null);
+  assert.equal(popDialog.getByRole('button', { name: text.clearFilters }).disabled, true);
+  assert.equal(viewerCalls.at(-1).missingRequiredParameter, 'contact');
+
+  const paramToPopulate = popDialog.getByRole('combobox', { name: labels.population.parameter });
+  assert.match(paramToPopulate.textContent ?? '', /Contacto/);
+  fireEvent.keyDown(paramToPopulate, { key: 'ArrowDown' });
+  const targetContactOpt = await screen.findByRole('option', { name: /Contacto/ });
+  assert.match(targetContactOpt.textContent ?? '', /3/);
+  const targetAliasOpt = await screen.findByRole('option', { name: /Alias/ });
+  assert.doesNotMatch(targetAliasOpt.textContent ?? '', /\d/);
+  fireEvent.click(targetContactOpt);
+
+  fireEvent.click(popDialog.getByRole('checkbox', { name: labels.population.selectAllVisible }));
+  const bulkInput = popDialog.getAllByPlaceholderText(labels.editParams.textPlaceholder)[0];
+  fireEvent.change(bulkInput, { target: { value: 'Juan' } });
+  fireEvent.click(popDialog.getByRole('button', { name: locale.common.save }));
+  await waitFor(() => assert.equal(batchUpdate.mock.callCount(), 1));
+  assert.equal(batchUpdate.mock.calls[0].arguments[2], 'vp-contact');
+  assert.equal(batchUpdate.mock.calls[0].arguments[4], 'Juan');
+  assert.deepEqual(batchUpdate.mock.calls[0].arguments[5], {
+    applyToAll: true,
+    excludedIds: [],
+    search: undefined,
+    incompleteOnly: undefined,
+    missingRequiredParameter: 'contact',
+    recordValues: undefined,
+  });
+
+  // Switching Step 2 parameter to País & Cliente consolidado reuses Redux without per-row fetches
+  fireEvent.keyDown(paramToPopulate, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: /País/ }));
+  await waitFor(() => assert.equal(getCountriesMock.mock.callCount(), 1));
+  await waitFor(() => assert.equal(popDialog.getAllByRole('combobox', { name: 'country' }).every(el => !el.disabled), true));
+  const rowCountryComboboxes = popDialog.getAllByRole('combobox', { name: 'country' });
+  assert.equal(rowCountryComboboxes.length, 2);
+  fireEvent.keyDown(rowCountryComboboxes[0], { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: 'Costa Rica' }));
+  await waitFor(() => assert.match(rowCountryComboboxes[0].textContent ?? '', /Costa Rica/));
+  assert.equal(getCountriesMock.mock.callCount(), 1);
+  state.countries = originalCountriesState;
+
+  fireEvent.keyDown(paramToPopulate, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: /Cliente consolidado/ }));
+  const consolidatedInputs = popDialog.getAllByPlaceholderText(labels.editParams.textPlaceholder);
+  fireEvent.focus(consolidatedInputs[0]);
+  await waitFor(() => assert.equal(getSuggestionsMock.mock.callCount(), 1));
+  fireEvent.focus(consolidatedInputs[1]);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(getSuggestionsMock.mock.callCount(), 1);
+  popView.unmount();
+
+  // 3. ManageUserCompaniesModal available section uses gap-3 spacing between search block and container
+  t.mock.method(authorization, 'getUserMembershipOptions', async () => []);
+  const manageView = render(
+    React.createElement(ManageUserCompaniesModal, {
+      user: { id: 'u-gap', name: 'Gap Test', email: 'gap@alfa.test', emailVerified: true },
+      onClose() {},
+      onChanged() {},
+    })
+  );
+  const manageDialog = within(await screen.findByRole('dialog'));
+  const availableHeading = await manageDialog.findByText(text.availableUserCompanies);
+  assert.ok(availableHeading.closest('section')?.className.includes('gap-3'));
+  manageView.unmount();
+});
+
+test('CreateCompanyUserModal matches Crear plantilla structure with preloaded roles and CreateCompanyRoleDialog saves only on changes', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'admin-user', companyIds: ['company-a'] },
+    expiresAt: 'session-modal-ui',
+    provider: 'local',
+  };
+  const roles = [
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
+    { key: 'employee', name: 'Empleado', hierarchyLevel: 2 },
+    { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+  ];
+  const fetchRoles = t.mock.method(authorization, 'getCompanyRoles', async () => roles);
+  const fetchDelegable = t.mock.method(authorization, 'getDelegableCompanyPermissions', async () => [
+    { resourceKey: 'report', actionKey: 'read' },
+    { resourceKey: 'report', actionKey: 'run' },
+  ]);
+  const CreateCompanyUserModal = require('../src/components/appModals/CreateCompanyUserModal').default;
+  const CreateCompanyRoleDialog = require('../src/components/appModals/CreateCompanyRoleDialog').default;
+
+  const userModal = render(
+    React.createElement(CreateCompanyUserModal, {
+      companyId: 'company-a',
+      title: text.createUser,
+      preloadedRoles: roles,
+      onClose() {},
+      onCreated() {},
+    })
+  );
+  const userDialog = within(await screen.findByRole('dialog'));
+  assert.equal(fetchRoles.mock.callCount(), 0);
+  assert.equal(userDialog.getByLabelText(text.name).getAttribute('placeholder'), text.userNamePlaceholder);
+  assert.equal(userDialog.getByLabelText(text.email).getAttribute('placeholder'), text.userEmailPlaceholder);
+  const createBtn = userDialog.getByRole('button', { name: locale.common.create });
+  assert.equal(createBtn.querySelector('svg'), null);
+  userModal.unmount();
+
+  render(
+    React.createElement(CreateCompanyRoleDialog, {
+      companyId: 'company-a',
+      companyName: 'Company A',
+      role: {
+        key: 'company-custom',
+        name: 'Auditoría',
+        hierarchyLevel: 1,
+        permissions: [{ resourceKey: 'report', actionKey: 'read' }],
+      },
+      preloadedPermissions: [{ resourceKey: 'report', actionKey: 'read' }, { resourceKey: 'report', actionKey: 'run' }],
+      preloadedPermissionsError: false,
+      trigger: null,
+      onClose() {},
+      onSaved() {},
+    })
+  );
+  const roleDialog = within(await screen.findByRole('dialog'));
+  assert.equal(fetchDelegable.mock.callCount(), 0);
+  const saveBtn = roleDialog.getByRole('button', { name: locale.common.save });
+  assert.equal(saveBtn.disabled, true);
+  fireEvent.change(roleDialog.getByLabelText(text.companyRoleName), { target: { value: 'Auditoría v2' } });
+  assert.equal(saveBtn.disabled, false);
+});
+
+test('Phase 7 UI: frame-1 filters, Tipo filter, read-only Administrador, and ManageUserCompaniesModal empty states', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'p7-operator', name: 'P7 Operator', email: 'p7@alfa.test', companyIds: ['company-a'] },
+    expiresAt: 'phase7-ui',
+    provider: 'local',
+  };
+
+  // 1. Frame-1 filter chrome on Usuarios during hydration
+  t.mock.method(authorization, 'getAccountCapabilities', () => new Promise(() => {}));
+  t.mock.method(authorization, 'getCompanyPermissions', () => new Promise(() => {}));
+  const usersView = render(React.createElement(Page));
+  assert.ok(usersView.getByRole('searchbox', { name: text.searchMembersLabel }));
+  assert.ok(usersView.getByRole('combobox', { name: text.filterByRole }));
+  usersView.unmount();
+  clearScopedCache();
+
+  // 2. Roles y permisos: Tipo filter from frame 1, custom role metadata, read-only Administrador modal
+  t.mock.restoreAll();
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: true,
+    canCreateCompany: true,
+    canManageRoles: true,
+    canManageUsers: true,
+    canManageOtherCompanies: true,
+  }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [],
+  }));
+  t.mock.method(authorization, 'getAuthorizationPolicy', async () => ({
+    revision: 1,
+    roles: [{ key: 'admin', name: 'Administrador', hierarchyLevel: 4 }],
+    catalog: [
+      { resourceKey: 'organization', actions: ['create_company', 'manage_roles', 'manage_users', 'manage_other_companies'] },
+      { resourceKey: 'report', actions: ['read'] },
+    ],
+    grants: [
+      { roleKey: 'admin', resourceKey: 'organization', actionKey: 'create_company' },
+      { roleKey: 'admin', resourceKey: 'organization', actionKey: 'manage_roles' },
+      { roleKey: 'admin', resourceKey: 'organization', actionKey: 'manage_users' },
+      { roleKey: 'admin', resourceKey: 'report', actionKey: 'read' },
+    ],
+    history: [],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4, memberCount: 1 },
+    {
+      key: 'company-custom',
+      name: 'Auditor Custom',
+      hierarchyLevel: 1,
+      memberCount: 0,
+      permissions: [{ resourceKey: 'report', actionKey: 'read' }],
+    },
+  ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => []);
+  t.mock.method(authorization, 'getDelegableCompanyPermissions', async () => [
+    { resourceKey: 'report', actionKey: 'read' },
+  ]);
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
+
+  const matrixView = render(React.createElement(MatrixPage));
+  assert.ok(matrixView.getByRole('combobox', { name: text.filterByScope }));
+  await matrixView.findByText('Auditor Custom');
+  assert.equal(matrixView.getAllByText(text.globalRoleMetadata).length, 2);
+  fireEvent.click(matrixView.getByRole('button', { name: 'Administrador' }));
+  const adminDialog = within(await screen.findByRole('dialog'));
+  assert.equal(adminDialog.queryByRole('button', { name: locale.common.save }), null);
+  assert.ok(
+    adminDialog
+      .getAllByRole('button', { name: locale.common.close })
+      .some(button => button.textContent?.trim() === locale.common.close)
+  );
+  const orgPermCheckbox = adminDialog.getByRole('checkbox', {
+    name: `Administrador: ${text.resources.organization} — ${text.actions.create_company}`,
+  });
+  assert.equal(orgPermCheckbox.checked, true);
+  assert.equal(orgPermCheckbox.disabled, true);
+  assert.ok(orgPermCheckbox.closest('.sm\\:col-span-2'), 'Compañía permissions card spans full width');
+  matrixView.unmount();
+  clearScopedCache();
+
+  // 3. ManageUserCompaniesModal empty containers
+  const ManageUserCompaniesModal = require('../src/components/appModals/ManageUserCompaniesModal').default;
+  t.mock.method(authorization, 'getUserMembershipOptions', async () => []);
+  render(React.createElement(ManageUserCompaniesModal, {
+    user: { id: 'empty-user', name: 'Sin Empresas', email: 'empty@alfa.test', emailVerified: true },
+    onClose() {},
+    onChanged() {},
+  }));
+  const modal = within(await screen.findByRole('dialog'));
+  assert.ok(await modal.findByText(text.noCompaniesLinkedYet));
+  assert.ok(modal.getByText(text.noAvailableUserCompanies));
+});
+
+test('Phase 9: removing a member from Tab 1 refreshes Tab 2, retains them in Compañía, and allows re-adding from Desde compañía', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'operator', name: 'Admin User', email: 'admin@example.com', companyIds: ['company-a'] },
+    expiresAt: 'phase9-remove-retain',
+    provider: 'local',
+  };
+  let assignedToCompanyA = true;
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: true,
+    canManageOtherCompanies: false,
+  }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'assign' },
+      { resource: 'company_membership', action: 'update' },
+      { resource: 'company_membership', action: 'delete' },
+    ],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
+    { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+  ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => [
+    {
+      userId: 'operator',
+      companyId: 'company-a',
+      roleKey: 'admin',
+      name: 'Admin User',
+      email: 'admin@example.com',
+      emailVerified: true,
+      memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+    },
+    ...(assignedToCompanyA
+      ? [{
+          userId: 'retained-user',
+          companyId: 'company-a',
+          roleKey: 'analyst',
+          name: 'Retained User',
+          email: 'retained@example.com',
+          emailVerified: true,
+          memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'analyst' }],
+        }]
+      : []),
+  ]);
+  t.mock.method(authorization, 'getManagedUsersPage', async (_page, _limit, _signal, filters = {}) => {
+    const excluded = filters.excludeCompanyId === 'company-a';
+    const companyUsers = [
+      {
+        id: 'operator',
+        name: 'Admin User',
+        email: 'admin@example.com',
+        emailVerified: true,
+        memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+      },
+      ...(!excluded || !assignedToCompanyA
+        ? [{
+            id: 'retained-user',
+            name: 'Retained User',
+            email: 'retained@example.com',
+            emailVerified: true,
+            memberships: assignedToCompanyA
+              ? [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'analyst' }]
+              : [],
+          }]
+        : []),
+    ];
+    const data = excluded
+      ? companyUsers.filter(u => u.id !== 'operator' && (!assignedToCompanyA || u.id !== 'retained-user'))
+      : companyUsers;
+    return { data, pagination: { page: 1, totalItems: data.length, totalPages: 1 } };
+  });
+  const remove = t.mock.method(authorization, 'removeCompanyAssignment', async () => {
+    assignedToCompanyA = false;
+  });
+  const assign = t.mock.method(authorization, 'assignCompanyUsers', async () => {
+    assignedToCompanyA = true;
+    return [{ userId: 'retained-user', companyId: 'company-a', roleKey: 'analyst' }];
+  });
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
+  t.mock.method(toast, 'success', () => undefined);
+
+  render(React.createElement(Page));
+  await screen.findByText('Retained User');
+
+  // Remove from Tab 1 active empresa
+  fireEvent.click(screen.getByRole('button', { name: `${text.removeAssignment}: Retained User` }));
+  const confirm = within(await screen.findByRole('dialog'));
+  fireEvent.click(confirm.getByRole('button', { name: text.removeAssignment }));
+  await waitFor(() => assert.equal(remove.mock.callCount(), 1));
+  await waitFor(() => assert.equal(screen.queryByText('Retained User'), null));
+
+  // Verify user remains visible in Tab 2 Compañía
+  fireEvent.click(screen.getByRole('tab', { name: text.systemAccountsTab }));
+  assert.ok(await screen.findByText('Retained User'));
+
+  // Switch back to Tab 1 and re-add from Más acciones -> Usuarios -> Agregar usuario a empresa -> Desde compañía
+  fireEvent.click(screen.getByRole('tab', { name: text.companyMembersTab }));
+  openMenuTrigger(screen.getByRole('button', { name: locale.common.moreActions }));
+  fireEvent.click(await screen.findByText(text.addUserToCompany));
+  fireEvent.click(await screen.findByRole('menuitem', { name: text.fromCompany }));
+
+  const picker = within(await screen.findByRole('dialog'));
+  const retainedRow = await picker.findByRole('row', { name: /Retained User/ });
+  fireEvent.click(within(retainedRow).getByRole('checkbox'));
+  fireEvent.click(picker.getByRole('button', { name: locale.common.add }));
+  await waitFor(() => assert.equal(assign.mock.callCount(), 1));
+  assert.ok(await screen.findByText('Retained User'));
 });

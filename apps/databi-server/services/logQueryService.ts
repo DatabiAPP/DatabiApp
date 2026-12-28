@@ -22,7 +22,12 @@ import type {
 import type { ILogEvent } from '../models/logEventModel.js';
 import { AuthorizationAssignment } from '../models/authorizationModels.js';
 import { companyAuthorizationFacade } from './companyAuthorizationFacade.js';
-import { setCompanyAssignment, assignCompanyUsers, removeCompanyAssignment } from './authorizationService.js';
+import {
+  assignCompanyUsers,
+  removeCompanyAssignment,
+  rolesForOrganization,
+  setCompanyAssignment,
+} from './authorizationService.js';
 import { randomUUID } from 'node:crypto';
 import { User } from '../models/userModel.js';
 import { Company } from '../models/companyModel.js';
@@ -35,7 +40,11 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { decryptLogName } from '../utils/encryptationUtils.js';
 import { getAliasForColumnName } from '../utils/fileUtils.js';
-import { isResourceNameLabel } from '../utils/logSafety.js';
+import {
+  isResourceNameLabel,
+  omitPaginationFromReportFilters,
+  redactTraceLine,
+} from '../utils/logSafety.js';
 import { resolveOriginKey } from '../utils/modelUtils.js';
 import { getTableData, getTableSchema } from './tableDataService.js';
 import { getExternalDbOrThrow } from './externalDbService.js';
@@ -44,7 +53,6 @@ import {
   getItemReferenceReadStages,
   getItemTypeReadFilter,
 } from './itemTypeReadService.js';
-import { redactTraceLine } from '../utils/logSafety.js';
 import { resolveTenantModel } from './virtualParamService.js';
 import {
   addDays,
@@ -261,11 +269,12 @@ async function projectLogChangeRows(
   rows: readonly LogChangeRow[],
   canReadResourceNames: boolean,
   lang?: string,
-  columnLabelFor?: (change: ILogEvent['changes'][number]) => string | undefined
+  columnLabelFor?: (change: ILogEvent['changes'][number]) => string | undefined,
+  companyId?: string
 ): Promise<LogChangeRow[]> {
   const changes = rows.flatMap(row => row.changes);
   const [values, changeReferences, rowReferences] = await Promise.all([
-    projectResourceValues(changes, canReadResourceNames, lang),
+    projectResourceValues(changes, canReadResourceNames, lang, undefined, companyId),
     projectNamedReferences([], changes.map(change => change.entity), canReadResourceNames, lang),
     projectNamedReferences([], rows.map(row => row.entity), canReadResourceNames, lang),
   ]);
@@ -576,7 +585,8 @@ async function projectResourceValues(
   changes: LogChange[],
   canReadResourceNames: boolean | readonly boolean[],
   lang?: string,
-  parameterContexts?: ReadonlyArray<ParameterLocalizationContext | undefined>
+  parameterContexts?: ReadonlyArray<ParameterLocalizationContext | undefined>,
+  companyId?: string
 ): Promise<LogChange[]> {
   if (Array.isArray(canReadResourceNames)) {
     const groups = new Map<boolean, Array<{ change: LogChange; index: number }>>();
@@ -592,7 +602,8 @@ async function projectResourceValues(
         group.map(item => item.change),
         allowed,
         lang,
-        parameterContexts ? group.map(item => parameterContexts[item.index]) : undefined
+        parameterContexts ? group.map(item => parameterContexts[item.index]) : undefined,
+        companyId
       );
       group.forEach((item, index) => { projected[item.index] = values[index]; });
     }));
@@ -634,8 +645,15 @@ async function projectResourceValues(
     .filter(change => change.field === 'externalDbId')
     .flatMap(change => [change.before, change.after])
     .filter((value): value is string => typeof value === 'string' && Types.ObjectId.isValid(value)))];
+  const companyDoc = roleKeys.length && companyId && Types.ObjectId.isValid(companyId)
+    ? await Company.findById(companyId).select('organizationId').lean<{ organizationId?: Types.ObjectId } | null>().exec()
+    : null;
+  const roleFilter = {
+    key: { $in: roleKeys },
+    ...(companyDoc?.organizationId ? rolesForOrganization(String(companyDoc.organizationId), companyId) : {}),
+  };
   const [roles, sources] = await Promise.all([
-    roleKeys.length ? AuthorizationRole.find({ key: { $in: roleKeys } }).select('key name').lean().exec() : [],
+    roleKeys.length ? AuthorizationRole.find(roleFilter).select('key name').lean().exec() : [],
     sourceIds.length ? ExternalDb.find({ _id: { $in: sourceIds } }).select('_id name').lean().exec() : [],
   ]);
   const roleNames = new Map(roles.map(role => [role.key, role.name]));
@@ -646,16 +664,17 @@ async function projectResourceValues(
       ? { ...change, label: decryptLogName(change.label) }
       : change;
     const names = change.field === 'roleKey' ? roleNames : change.field === 'externalDbId' ? sourceNames : undefined;
-    const decodeReportValue = (value: unknown) => {
+    const decodeReportValue = (field: string, value: unknown) => {
       if (typeof value !== 'string') throw new TypeError('Encrypted report audit value must be a string');
       const decrypted = decryptLogName(value);
-      return JSON.parse(decrypted) as unknown;
+      const parsed = JSON.parse(decrypted) as unknown;
+      return field === 'filters' ? omitPaginationFromReportFilters(parsed) : parsed;
     };
     const decodedChange = ['filters', 'visibleColumns'].includes(change.field)
       ? {
           ...projectedChange,
-          ...('before' in change ? { before: decodeReportValue(change.before) } : {}),
-          ...('after' in change ? { after: decodeReportValue(change.after) } : {}),
+          ...('before' in change ? { before: decodeReportValue(change.field, change.before) } : {}),
+          ...('after' in change ? { after: decodeReportValue(change.field, change.after) } : {}),
         }
       : projectedChange;
     const localizeParamNameValue = (value: unknown) => {
@@ -1080,7 +1099,8 @@ export async function getLogPage(
     input.lang,
     detailCandidates.flatMap(candidate =>
       candidate.changesToProject.map(() => projectedParameterContexts[candidate.index])
-    )
+    ),
+    input.companyId
   );
   let valueOffset = 0;
   const details: Record<string, LogDetailResponse> = {};
@@ -1361,7 +1381,8 @@ export async function getLogDetail(input: {
         projectedChanges,
         canReadResourceNames,
         input.lang,
-        projectedChanges.map(() => projected.parameterContexts[0])
+        projectedChanges.map(() => projected.parameterContexts[0]),
+        input.companyId
       );
   const columnProjection = isBulk
     ? getBulkChangeColumnProjection(changes, canReadResourceNames, input.lang)
@@ -1374,7 +1395,8 @@ export async function getLogDetail(input: {
         allRows.slice(0, pageSize),
         canReadResourceNames,
         input.lang,
-        columnProjection?.labelFor
+        columnProjection?.labelFor,
+        input.companyId
       )
     : undefined;
   const visibleChangeRows = rawVisibleChangeRows
@@ -1462,7 +1484,8 @@ export async function getLogChanges(input: {
     rows,
     canReadResourceNames,
     input.lang,
-    columnProjection.labelFor
+    columnProjection.labelFor,
+    input.companyId
   );
   const eventRowLabels = canReadResourceNames
     ? (await resolveMissingMultiRowLabels([event], input.companyId, input.lang)).get(event.eventId)
@@ -1681,6 +1704,13 @@ export async function confirmLogRestore(input: LogRestoreRequest & {
 
   const userId = String(preview.targetUserId);
   assertOrThrow(!(await models.LogEvent.exists({ companyId: input.companyId, relatedEventId: input.eventId })), 409, getServerTexts(input.lang).ERR_LOG_RESTORE_ALREADY_APPLIED);
+  const claimedPreview = await models.LogRestorePreview.findOneAndDelete({
+    previewId: input.previewId,
+    companyId: input.companyId,
+    actorId: input.actorId,
+    expiresAt: { $gt: new Date() },
+  }).lean().exec();
+  assertOrThrow(claimedPreview, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_PREVIEW_EXPIRED);
   if (preview.operation === 'assign') {
     assertOrThrow(preview.expectedRoleKey, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
     await removeCompanyAssignment(input.actorId, input.companyId, userId, input.lang, preview.expectedRoleKey, input.eventId);
@@ -1701,7 +1731,6 @@ export async function confirmLogRestore(input: LogRestoreRequest & {
     await assignCompanyUsers(input.actorId, input.companyId, [userId], preview.oldRoleKey, input.lang, input.eventId);
   }
 
-  await models.LogRestorePreview.deleteOne({ previewId: input.previewId }).exec();
   return {
     eventId: input.eventId,
     mode: input.mode,

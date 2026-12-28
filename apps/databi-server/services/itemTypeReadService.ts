@@ -11,7 +11,7 @@ type EffectiveItemSettings = {
   settings: { enabledItemTypes: readonly string[] };
 };
 
-function hasItemReference(
+export function hasItemReference(
   externalDb: { typeOfOrigin?: unknown },
   table: { name: string; params?: readonly { name: string }[] }
 ): boolean {

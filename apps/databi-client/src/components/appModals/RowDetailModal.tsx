@@ -1,17 +1,20 @@
 ﻿'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, FileText, Info, Pencil, Sliders } from 'lucide-react';
+import { Calendar, CircleAlert, FileText, Info, Sliders } from 'lucide-react';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
+import StandardModalContent from '@/components/appModals/StandardModalContent';
+import { ExpandableListItem } from '@/components/expandableListItem';
+import { StatItem } from '@/components/statItem';
 import { EmptyState } from '@/components/emptyState';
-import { ActionButton } from '@/components/ui/action-button';
 import { Label } from '@/components/ui/label';
 import { getLocaleTexts } from '@/i18n';
 import { updateRowParams } from '@/api/tableDataService';
+import { useHasChanges } from '@/hooks/useHasChanges';
 import { formatDateDDMMYYYYInTimeZone } from '@/utils/dateFormatting';
+import { isMissingParameterValue } from '@/utils/parameterValue';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
@@ -225,12 +228,14 @@ export function RowDetailModal({
       )
     : [];
 
-  // Valores en edición por nombre de param, y cuáles fueron tocados por el usuario.
+  // Valores en edición por nombre de param, línea base hidratada y estado de acordeón.
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
-  const [touchedParams, setTouchedParams] = useState<Set<string>>(new Set());
+  const [savedBaseline, setSavedBaseline] = useState<Record<string, unknown>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [pendingParamsExpanded, setPendingParamsExpanded] = useState(false);
+  const { hasChanges, setOriginal, resetOriginal } = useHasChanges(paramValues);
   // Ancestry completo (provincia/cantón/distrito) de los params geolocation recién elegidos
   // en la cascada, para reflejarlos de inmediato en "Información General" tras guardar sin
   // esperar a que el backend los vuelva a resolver.
@@ -244,8 +249,14 @@ export function RowDetailModal({
     if (!open) {
       setActiveTab('general');
       setIsEditing(false);
+      setPendingParamsExpanded(false);
+      resetOriginal();
     }
-  }, [open]);
+  }, [open, resetOriginal]);
+
+  useEffect(() => {
+    setPendingParamsExpanded(false);
+  }, [rowKey]);
 
   useEffect(() => {
     if (!canEditRows) {
@@ -287,13 +298,14 @@ export function RowDetailModal({
     }
     setParamValues(initial);
     savedParamValuesRef.current = initial;
-    setTouchedParams(new Set());
+    setSavedBaseline(initial);
+    setOriginal(initial);
     setFieldErrors({});
     setResolvedGeoByParam({});
     setIsEditing(false);
     autoSuggestedClientTypeRef.current = undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowKey, open, virtualParams]);
+  }, [rowKey, open, virtualParams, setOriginal]);
 
   /** Formatea el valor de una celda. */
   function formatValue(value: unknown): string {
@@ -493,14 +505,20 @@ export function RowDetailModal({
     return sections.filter((section) => section.items.length > 0);
   }, [generalItems, isCustomerTable, isEditing, pageTexts.customerInfoSections]);
 
-  const hasPendingChanges = touchedParams.size > 0;
+  const dirtyParamNames = useMemo(
+    () =>
+      Object.keys({ ...savedBaseline, ...paramValues }).filter(
+        (name) => !Object.is(savedBaseline[name], paramValues[name]) &&
+          JSON.stringify(savedBaseline[name]) !== JSON.stringify(paramValues[name])
+      ),
+    [paramValues, savedBaseline]
+  );
 
   const handleParamChange = (name: string, value: unknown) => {
     if (isClientTypeParamName(name)) {
       autoSuggestedClientTypeRef.current = undefined;
     }
     setParamValues((prev) => ({ ...prev, [name]: value }));
-    setTouchedParams((prev) => new Set(prev).add(name));
     setFieldErrors((prev) => {
       if (!prev[name]) return prev;
       const next = { ...prev };
@@ -527,13 +545,12 @@ export function RowDetailModal({
     if (canSuggest && suggestion) {
       autoSuggestedClientTypeRef.current = suggestion;
       setParamValues((prev) => ({ ...prev, [clientTypeParamName]: suggestion }));
-      setTouchedParams((prev) => new Set(prev).add(clientTypeParamName));
     }
   };
 
   const canSave = useMemo(
-    () => hasPendingChanges && !saving && !!externalDbId && !!tableName && !!rowKey,
-    [hasPendingChanges, saving, externalDbId, tableName, rowKey]
+    () => hasChanges && dirtyParamNames.length > 0 && !saving && !!externalDbId && !!tableName && !!rowKey,
+    [hasChanges, dirtyParamNames.length, saving, externalDbId, tableName, rowKey]
   );
   const editableParamsByName = useMemo(() => {
     const paramsByName = new Map<string, VirtualParam>();
@@ -584,15 +601,6 @@ export function RowDetailModal({
         ...(needsClientTypeUpdate ? { [clientTypeParamName]: suggestion } : {}),
       };
     });
-    setTouchedParams((prev) => {
-      const next = new Set(prev);
-      const shouldTouchCountry = countryNeedsNormalization && !next.has(countryParamName);
-      const shouldTouchClientType = !next.has(clientTypeParamName);
-      if (!shouldTouchCountry && !shouldTouchClientType) return prev;
-      if (shouldTouchCountry) next.add(countryParamName);
-      if (shouldTouchClientType) next.add(clientTypeParamName);
-      return next;
-    });
   }, [clientTypeParamName, countryParamName, paramValues, resolveCountryCode]);
 
   const handleStartEditing = () => {
@@ -606,8 +614,8 @@ export function RowDetailModal({
   };
 
   const handleCancelEditing = () => {
-    setParamValues({ ...savedParamValuesRef.current });
-    setTouchedParams(new Set());
+    setParamValues({ ...savedBaseline });
+    setOriginal(savedBaseline);
     setFieldErrors({});
     setResolvedGeoByParam({});
     setIsEditing(false);
@@ -733,10 +741,10 @@ export function RowDetailModal({
   };
 
   const handleSave = async () => {
-    if (!rowKey) return;
+    if (!rowKey || !hasChanges || dirtyParamNames.length === 0 || saving) return;
 
     const emailErrors = Object.fromEntries(
-      Array.from(touchedParams)
+      dirtyParamNames
         .filter((name) => {
           const value = paramValues[name];
           return (
@@ -756,8 +764,14 @@ export function RowDetailModal({
     setSaving(true);
     try {
       const values = Object.fromEntries(
-        Array.from(touchedParams)
-          .map((name) => [name, paramValues[name]] as const)
+        dirtyParamNames
+          .map((name) => {
+            const nextValue = paramValues[name];
+            if (nextValue === undefined && !isMissingParameterValue(savedBaseline[name])) {
+              return [name, null] as const;
+            }
+            return [name, nextValue] as const;
+          })
           .filter(([, value]) => value !== undefined)
       );
       const result =
@@ -770,15 +784,11 @@ export function RowDetailModal({
           result.updated.map((name) => [name, resolvedGeoByParam[name] ?? result.values[name]])
         );
         const allSavedValues = { ...result.values, ...savedValues };
+        const nextBaseline = { ...savedBaseline, ...allSavedValues };
+        savedParamValuesRef.current = nextBaseline;
+        setSavedBaseline(nextBaseline);
+        setOriginal(nextBaseline);
         setParamValues((prev) => ({ ...prev, ...allSavedValues }));
-        setTouchedParams((prev) => {
-          const next = new Set(prev);
-          result.updated.forEach((name) => next.delete(name));
-          return next;
-        });
-        result.updated.forEach((name) => {
-          savedParamValuesRef.current[name] = allSavedValues[name];
-        });
         onSaved?.(allSavedValues);
       }
 
@@ -786,13 +796,8 @@ export function RowDetailModal({
         setParamValues((prev) => {
           const next = { ...prev };
           result.errors.forEach(({ paramName }) => {
-            next[paramName] = savedParamValuesRef.current[paramName];
+            next[paramName] = savedBaseline[paramName];
           });
-          return next;
-        });
-        setTouchedParams((prev) => {
-          const next = new Set(prev);
-          result.errors.forEach(({ paramName }) => next.delete(paramName));
           return next;
         });
         setFieldErrors((prev) => {
@@ -813,46 +818,72 @@ export function RowDetailModal({
         if (inlineEditEnabled) setIsEditing(false);
       }
     } catch {
-      setParamValues((prev) => ({ ...prev, ...savedParamValuesRef.current }));
-      setTouchedParams(new Set());
+      setParamValues({ ...savedBaseline });
+      setOriginal(savedBaseline);
       toast.error(editUi.saveError);
     } finally {
       setSaving(false);
     }
   };
 
+  const formattedImportDate = formatDateDDMMYYYYInTimeZone(
+    row?.importedAt,
+    displayTimeZone,
+    pageTexts.importDateUnknown
+  );
+
+  const modalFooter = inlineEditEnabled ? (
+    isEditing ? (
+      <ModalFooter
+        primaryText={saving ? editUi.savingButton : editUi.saveButton}
+        secondaryText={locale.common.cancel}
+        onPrimary={() => void handleSave()}
+        onSecondary={handleCancelEditing}
+        secondaryDisabled={saving}
+        primaryDisabled={!canSave}
+        primaryLoading={saving}
+      />
+    ) : (
+      <ModalFooter
+        primaryText={pageTexts.editButton}
+        onPrimary={handleStartEditing}
+        primaryDisabled={!rowKey}
+      />
+    )
+  ) : canEditRows && activeTab === 'params' && orderedEditableVirtualParams.length > 0 ? (
+    <ModalFooter
+      primaryText={saving ? editUi.savingButton : editUi.saveButton}
+      onPrimary={() => void handleSave()}
+      primaryDisabled={!canSave}
+      primaryLoading={saving}
+    />
+  ) : (
+    <ModalFooter
+      primaryText={locale.common.close}
+      onPrimary={() => onOpenChange(false)}
+    />
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        aria-describedby={undefined}
-        className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl"
+      <StandardModalContent
+        title={pageTexts.detailModalTitle}
+        icon={FileText}
+        className="h-[90vh] max-h-[90vh]"
+        bodyClassName="overflow-hidden"
+        description={
+          isQuickBooksSource ? (
+            <StatItem inline icon={Calendar} iconTooltip={pageTexts.importDate}>
+              <span>{formattedImportDate}</span>
+            </StatItem>
+          ) : undefined
+        }
+        footer={modalFooter}
       >
         <div
           ref={detailContentRef}
-          className="w-full overflow-x-hidden flex flex-col flex-1 min-h-0"
+          className="flex min-h-0 flex-1 flex-col overflow-x-hidden"
         >
-          <DialogHeader>
-            <DialogTitle className="sr-only">{pageTexts.detailModalTitle}</DialogTitle>
-            <SeccionTitleGroup
-              title={pageTexts.detailModalTitle}
-              Icon={FileText}
-              action={
-                inlineEditEnabled && !isEditing ? (
-                  <ActionButton
-                    variant="outline"
-                    color="primary"
-                    icon={<Pencil className="size-4" />}
-                    onClick={handleStartEditing}
-                    disabled={!rowKey}
-                    type="button"
-                  >
-                    {pageTexts.editButton}
-                  </ActionButton>
-                ) : undefined
-              }
-            />
-          </DialogHeader>
-
           <Tabs
             value={activeTab}
             onValueChange={(value) => setActiveTab(value as Tab)}
@@ -867,36 +898,54 @@ export function RowDetailModal({
             )}
 
             {/* Tab: Información General */}
-            <TabsContent value="general" className="mt-0 min-h-0 flex-1 overflow-y-auto">
-                {isQuickBooksSource && (
-                  <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <DetailField
-                      label={pageTexts.importDate}
-                      value={formatDateDDMMYYYYInTimeZone(
-                        row?.importedAt,
-                        displayTimeZone,
-                        pageTexts.importDateUnknown
-                      )}
-                    />
-                  </div>
-                )}
+            <TabsContent value="general" className="mt-0 min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {missingRequiredParameterNames.length > 0 && (
-                  <section className="mb-4 grid gap-2 rounded-md border border-amber-500/40 bg-amber-50/50 p-3 dark:bg-amber-950/20">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold">
-                      <AlertCircle className="size-4 text-amber-600" aria-hidden="true" />
-                      {pageTexts.incompleteRequiredParametersTitle}
-                    </h3>
-                    <ul className="list-inside list-disc text-sm">
-                      {missingRequiredParameterNames.map(name => (
-                        <li key={name}>{paramLabel(name)}</li>
-                      ))}
-                    </ul>
-                    <p className="text-xs text-muted-foreground">
-                      {canEditRows
-                        ? pageTexts.incompleteRequiredParametersHint
-                        : pageTexts.incompleteRequiredParametersReadOnlyHint}
-                    </p>
-                  </section>
+                  <div className="mb-4 shrink-0">
+                    <ExpandableListItem
+                      id="row-detail-pending-required-params"
+                      expanded={pendingParamsExpanded}
+                      onExpandedChange={setPendingParamsExpanded}
+                      icon={
+                        <CircleAlert
+                          className="size-4 shrink-0 text-[var(--color-warning)]"
+                          aria-hidden="true"
+                        />
+                      }
+                      title={
+                        <h3 className="text-sm font-medium text-foreground">
+                          {pageTexts.incompleteRequiredParametersTitle}
+                        </h3>
+                      }
+                      description={
+                        <StatItem
+                          inline
+                          icon={Sliders}
+                          iconTooltip={pageTexts.incompleteRequiredParametersCountTooltip}
+                        >
+                          {missingRequiredParameterNames.length}
+                        </StatItem>
+                      }
+                    >
+                      <div className="grid gap-3">
+                        <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+                          {missingRequiredParameterNames.map((name) => (
+                            <li key={name} className="flex min-w-0 items-center gap-2 text-foreground">
+                              <span
+                                className="size-1.5 shrink-0 rounded-full bg-[var(--color-warning)]"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{paramLabel(name)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {!canEditRows && (
+                          <p className="text-xs text-muted-foreground">
+                            {pageTexts.incompleteRequiredParametersReadOnlyHint}
+                          </p>
+                        )}
+                      </div>
+                    </ExpandableListItem>
+                  </div>
                 )}
                 {inlineEditEnabled && !rowKey && (
                   <p
@@ -1007,39 +1056,13 @@ export function RowDetailModal({
                         );
                       })}
                     </div>
-
-                    {orderedEditableVirtualParams.length > 0 && (
-                      <div className="flex justify-end pt-4 mt-auto">
-                        <ActionButton
-                          variant="primary"
-                          color="primary"
-                          onClick={handleSave}
-                          disabled={!canSave}
-                          loading={saving}
-                          type="button"
-                        >
-                          {saving ? editUi.savingButton : editUi.saveButton}
-                        </ActionButton>
-                      </div>
-                    )}
                   </>
                 )}
               </TabsContent>
             )}
           </Tabs>
         </div>
-        {inlineEditEnabled && isEditing && (
-          <ModalFooter
-            primaryText={saving ? editUi.savingButton : editUi.saveButton}
-            secondaryText={locale.common.cancel}
-            onPrimary={handleSave}
-            onSecondary={handleCancelEditing}
-            secondaryDisabled={saving}
-            primaryDisabled={!canSave}
-            primaryLoading={saving}
-          />
-        )}
-      </DialogContent>
+      </StandardModalContent>
     </Dialog>
   );
 }

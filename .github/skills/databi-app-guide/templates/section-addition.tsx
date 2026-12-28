@@ -83,7 +83,7 @@ export function ExampleSectionAddition({
   return (
     <>
       <Separator />
-      <section className="grid min-w-0 gap-4">
+      <section className="grid min-w-0 gap-4 [&>[data-slot=subsection-title]]:mb-1">
         <SubseccionTitleGroup
           title={labels.sectionTitle}
           Icon={SlidersHorizontal}

@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import type { ClientSession } from 'mongoose';
 import { User, SALT_ROUNDS } from '../models/userModel.js';
 import { Company } from '../models/companyModel.js';
+import { AuthorizationPolicy, AuthorizationRole } from '../models/authorizationModels.js';
+import { Organization } from '../models/organizationModel.js';
 import { PendingCompanyInvitation } from '../models/pendingCompanyInvitationModel.js';
 import { AppError } from '../utils/appError.js';
 import { MAX_PAGE_SIZE } from '@ikxvxn/databi-sharedtypes';
@@ -28,6 +30,17 @@ export async function releaseUnverifiedEmail(email: string): Promise<void> {
   for (const companyId of stale.companyIds) {
     const stillUsed = await User.exists({ companyIds: companyId });
     if (!stillUsed) await Company.deleteOne({ _id: companyId });
+  }
+  if (stale.organizationId) {
+    const [otherUser, otherCompany] = await Promise.all([
+      User.exists({ organizationId: stale.organizationId }),
+      Company.exists({ organizationId: stale.organizationId }),
+    ]);
+    if (!otherUser && !otherCompany) {
+      await AuthorizationRole.deleteMany({ organizationId: stale.organizationId }).exec();
+      await AuthorizationPolicy.deleteOne({ organizationId: stale.organizationId }).exec();
+      await Organization.deleteOne({ _id: stale.organizationId }).exec();
+    }
   }
 }
 
@@ -152,16 +165,43 @@ export async function createVerifiedInvitedUser(
 export async function listManagedUsers(
   search?: string,
   page = 1,
-  limit = MAX_PAGE_SIZE
+  limit = MAX_PAGE_SIZE,
+  status?: 'verified' | 'pending',
+  companyUserScope?: { organizationId: string; organizationIds?: string[]; assignedUserIds: string[] },
+  excludedUserIds?: string[]
 ) {
-  const filter = search
-    ? {
-        $or: [
-          { email: { $regex: escapeRegExp(search), $options: 'i' } },
-          { name: { $regex: escapeRegExp(search), $options: 'i' } },
-        ],
-      }
-    : {};
+  const conditions: Record<string, unknown>[] = [];
+  if (companyUserScope) {
+    const orgIds = companyUserScope.organizationIds?.length
+      ? companyUserScope.organizationIds
+      : [companyUserScope.organizationId];
+    conditions.push({
+      $or: [
+        { organizationId: orgIds.length === 1 ? orgIds[0] : { $in: orgIds } },
+        ...(companyUserScope.assignedUserIds.length > 0
+          ? [{ _id: { $in: companyUserScope.assignedUserIds } }]
+          : []),
+      ],
+    });
+  }
+  if (excludedUserIds && excludedUserIds.length > 0) {
+    conditions.push({ _id: { $nin: excludedUserIds } });
+  }
+  if (search) {
+    conditions.push({
+      $or: [
+        { email: { $regex: escapeRegExp(search), $options: 'i' } },
+        { name: { $regex: escapeRegExp(search), $options: 'i' } },
+      ],
+    });
+  }
+  if (status === 'verified') {
+    conditions.push({ emailVerified: { $ne: false } });
+  } else if (status === 'pending') {
+    conditions.push({ emailVerified: false });
+  }
+  const filter =
+    conditions.length === 0 ? {} : conditions.length === 1 ? conditions[0] : { $and: conditions };
 
   const totalItems = await User.countDocuments(filter).exec();
   const safeLimit = Math.min(Math.max(1, Math.floor(limit)), MAX_PAGE_SIZE);

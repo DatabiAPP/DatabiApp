@@ -275,7 +275,7 @@ test('report dialogs have localized labels and actions', () => {
     labels.saveTemplateDescription,
     'Guarda los distintos filtros seleccionados para reutilizarlos en el futuro'
   );
-  assert.equal(labels.generateFileTitle, 'Generar archivo de reporte');
+  assert.equal(labels.generateFileTitle, 'Generar reporte');
   assert.equal(
     labels.generateFileDescription,
     'Genere un archivo de reporte según la configuración seleccionada'
@@ -284,7 +284,7 @@ test('report dialogs have localized labels and actions', () => {
   assert.equal(labels.savedConfiguration, 'Configuración seleccionada');
   assert.equal(labels.savedReport, 'Nombre del reporte');
   assert.equal(labels.close, 'Cerrar');
-  assert.equal(labels.applyFilters, 'Aplicar filtros');
+  assert.equal(labels.applyFilters, 'Filtrar');
   assert.match(
     getLocaleTexts().common.confirmModal.deleteDescription,
     /Esta acción no se puede deshacer/
@@ -388,7 +388,7 @@ test('report catalog uses the aliases of its own source table and keeps custom n
   const mapped = mapReportAliases(report, undefined, origin);
   assert.equal(mapped.parameters?.[0].name, 'Marca');
   assert.equal(mapped.parameters?.[1].name, 'Notas internas');
-  assert.equal(mapped.columns?.[0].label, 'Código Articulo');
+  assert.equal(mapped.columns?.[0].label, 'Código Artículo');
   assert.equal(mapped.columns?.[1].label, 'Precio de Venta');
   assert.equal(report.parameters[0].name, 'brand');
   assert.equal(mapped.parameters?.[0].key, 'brand');

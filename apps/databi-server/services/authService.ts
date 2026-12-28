@@ -13,6 +13,7 @@ import {
   type RegisterResponse,
 } from '@ikxvxn/databi-sharedtypes';
 import { User } from '../models/userModel.js';
+import { Organization } from '../models/organizationModel.js';
 import { getGoogleAuthConfig } from '../config/runtimeConfig.js';
 import { AppError } from '../utils/appError.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
@@ -23,8 +24,9 @@ import { isMailConfigured } from '../utils/mailer.js';
 import { isSessionRevoked, SESSION_TTL_MS } from '../utils/sessionRevocation.js';
 import { recordUserActivity } from './userActivityLogService.js';
 import {
+  cleanupUnverifiedOrganization,
+  createOrganizationForAccount,
   getCompanyIdsForUser,
-  getPlatformCapabilities,
   listAccountMemberships,
 } from './authorizationService.js';
 
@@ -34,13 +36,6 @@ const googleClient = new OAuth2Client(
   googleConfig.clientSecret,
   googleConfig.redirectUri
 );
-
-type AccountPlatformCapability =
-  | AccountOverviewResponse['platformCapabilities'][number]
-  | 'company_required_parameters:manage';
-type ExtendedAccountOverviewResponse = Omit<AccountOverviewResponse, 'platformCapabilities'> & {
-  platformCapabilities: AccountPlatformCapability[];
-};
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -62,15 +57,15 @@ async function buildSession(user: InstanceType<typeof User>): Promise<AuthSessio
 export async function getAccountOverview(
   userId: string,
   lang?: string
-): Promise<ExtendedAccountOverviewResponse> {
+): Promise<AccountOverviewResponse> {
   const t = getServerTexts(lang);
   const user = await User.findById(userId)
     .select('name email avatarUrl provider emailVerified passwordHash')
     .exec();
   assertOrThrow(user, 401, t.AUTH_SESSION_REQUIRED);
-  const [memberships, platformCapabilities] = await Promise.all([
+  const [memberships, ownedOrg] = await Promise.all([
     listAccountMemberships(userId),
-    getPlatformCapabilities(userId),
+    Organization.exists({ ownerUserId: userId }),
   ]);
 
   return {
@@ -84,7 +79,7 @@ export async function getAccountOverview(
       hasPassword: Boolean(user.passwordHash),
     },
     memberships,
-    platformCapabilities,
+    isOrganizationOwner: Boolean(ownedOrg),
   };
 }
 
@@ -97,10 +92,11 @@ export async function updateAccountName(userId: string, name: string, lang?: str
   ).select('_id name').exec();
   assertOrThrow(updatedUser, 401, t.AUTH_SESSION_REQUIRED);
   if (updatedUser.name !== name.trim()) {
-    void recordUserActivity({
+    await recordUserActivity({
       targetUserId: userId,
       actor: { type: 'user', id: userId },
       actionCode: 'managed_user.updated',
+      resourceLabel: name.trim(),
       changes: [{
         id: 'name',
         field: 'name',
@@ -160,7 +156,9 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
     user.googleId = googleId;
     user.provider = 'google';
     if (picture) user.avatarUrl = picture;
-    await user.save();
+  }
+  if (payload.email_verified === true && user.emailVerified !== true) {
+    user.emailVerified = true;
   }
 
   // Actualizar último login
@@ -168,8 +166,20 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
   user.loginTries = 0;
   await user.save();
 
-  return { ok: true, session: await buildSession(user) };
+  const session = await buildSession(user);
+  await recordUserActivity({
+    targetUserId: String(user._id),
+    actor: { type: 'user', id: String(user._id) },
+    actionCode: 'auth.login.succeeded',
+    result: 'success',
+    resourceLabel: user.name || user.email,
+  });
+  return { ok: true, session };
 }
+
+// Hash bcrypt válido usado cuando el usuario no existe o no tiene contraseña local,
+// evitando un oráculo de temporización al enumerar correos.
+const DUMMY_PASSWORD_HASH = '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
 // ─── Login local ─────────────────────────────────────────────────────────────
 
@@ -178,12 +188,17 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   const { email, password } = payload;
 
   const user = await User.findOne({ email });
-  assertOrThrow(user, 401, t.AUTH_INVALID_CREDENTIALS);
+  if (!user) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+    assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
+  }
   if (!user.passwordHash) {
-    void recordUserActivity({
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+    await recordUserActivity({
       targetUserId: String(user._id),
       actionCode: 'auth.login.failed',
       result: 'failure',
+      resourceLabel: user.name || user.email,
     });
     assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
   }
@@ -194,10 +209,11 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   if (!isValid) {
     user.loginTries += 1;
     await user.save();
-    void recordUserActivity({
+    await recordUserActivity({
       targetUserId: String(user._id),
       actionCode: 'auth.login.failed',
       result: 'failure',
+      resourceLabel: user.name || user.email,
     });
     assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
   }
@@ -205,10 +221,11 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   // Solo se revela que falta verificar a quien demostró conocer la contraseña: así este mensaje
   // no sirve para averiguar qué correos están registrados.
   if (user.emailVerified === false) {
-    void recordUserActivity({
+    await recordUserActivity({
       targetUserId: String(user._id),
       actionCode: 'auth.login.failed',
       result: 'failure',
+      resourceLabel: user.name || user.email,
     });
     throw new AppError(t.AUTH_EMAIL_NOT_VERIFIED, 403, { code: 'AUTH_EMAIL_NOT_VERIFIED' });
   }
@@ -218,11 +235,12 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   await user.save();
 
   const session = await buildSession(user);
-  void recordUserActivity({
+  await recordUserActivity({
     targetUserId: String(user._id),
     actor: { type: 'user', id: String(user._id) },
     actionCode: 'auth.login.succeeded',
     result: 'success',
+    resourceLabel: user.name || user.email,
   });
   return { ok: true, session };
 }
@@ -240,7 +258,19 @@ export async function registerUserAccount(
     payload.name,
     payload.password
   );
-  await issueVerificationEmail(String(user._id), lang);
+  let organizationId: mongoose.Types.ObjectId | undefined;
+  try {
+    const organization = await createOrganizationForAccount(payload.name, String(user._id));
+    organizationId = organization._id as mongoose.Types.ObjectId;
+    await User.updateOne({ _id: user._id }, { $set: { organizationId } }).exec();
+    await issueVerificationEmail(String(user._id), lang);
+  } catch (error) {
+    await User.deleteOne({ _id: user._id }).exec().catch(() => undefined);
+    if (organizationId) {
+      await cleanupUnverifiedOrganization(organizationId).catch(() => undefined);
+    }
+    throw error;
+  }
   return { ok: true, verificationRequired: true, email: user.email };
 }
 
@@ -268,9 +298,13 @@ export async function refreshSession(session: AuthSession): Promise<AuthSession 
 }
 // ─── Sesión ───────────────────────────────────────────────────────────────────
 
-export function buildGetSessionResponse(session: AuthSession | null): GetSessionResponse {
+export function buildGetSessionResponse(
+  session: AuthSession | null,
+  authzRevision?: string
+): GetSessionResponse {
   return {
     authenticated: session !== null,
     session,
+    ...(authzRevision ? { authzRevision } : {}),
   };
 }

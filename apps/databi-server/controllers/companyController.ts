@@ -5,6 +5,8 @@ import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizatio
 import * as authorizationService from '../services/authorizationService.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type companySchemas } from '../schemas/company.js';
+import { attachAuthzRevisionHeader } from '../utils/authzRevisionHeader.js';
+import { attachReportRevisionHeader } from '../reports/reportExecutionCache.js';
 
 // Los datos llegan validados y con la forma exacta del esquema (schemas/company.ts); cada handler
 // arma explícitamente lo que se escribe en MongoDB, sin pasar el body tal cual.
@@ -22,8 +24,10 @@ export const createCompany = asyncHandler(async (req: Request, res: Response) =>
   const newCompany = await companyService.createCompanyForOperator(
     body,
     userId,
-    res.locals?.lang
+    res.locals?.lang,
+    body.activeCompanyId
   );
+  await attachAuthzRevisionHeader(res, { companyId: String(newCompany._id) });
   res.status(201).json(newCompany);
 });
 
@@ -57,7 +61,9 @@ export const updateCompanyProfile = asyncHandler(async (req: Request, res: Respo
 export const deleteCompany = asyncHandler(async (req: Request, res: Response) => {
   getValidated<typeof companySchemas.byId>(req);
   const userId = getRequestSession(req).user.id;
-  res.json(await companyService.deleteCompany(getAuthorizedCompanyId(res), userId, res.locals?.lang));
+  const deleted = await companyService.deleteCompany(getAuthorizedCompanyId(res), userId, res.locals?.lang);
+  await attachAuthzRevisionHeader(res, { userId });
+  res.json(deleted);
 });
 
 export const addBusinessToCompany = asyncHandler(async (req: Request, res: Response) => {
@@ -77,7 +83,10 @@ export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: 
 export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {
   getValidated<typeof companySchemas.byCompanyId>(req);
   const userId = getRequestSession(req).user.id;
-  res.json(await companyService.getExternalDbSourcesForCompany(getAuthorizedCompanyId(res), userId));
+  const companyId = getAuthorizedCompanyId(res);
+  const sources = await companyService.getExternalDbSourcesForCompany(companyId, userId);
+  await attachReportRevisionHeader(res, companyId);
+  res.json(sources);
 });
 
 export const getBusinessesForCompany = asyncHandler(async (req: Request, res: Response) => {

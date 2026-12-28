@@ -4,6 +4,7 @@ import { heavyLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { virtualParamSchemas } from '../schemas/virtualParam.js';
 import {
+  requireAllCompanyPermissions,
   requireCompanyPermission,
   resolveVirtualParamCompany,
   resolveVirtualParamListCompany,
@@ -31,7 +32,13 @@ router.delete('/:id', validateRequest(virtualParamSchemas.byId), requireCompanyP
 router.post(
   '/:id/upload',
   validateRequest(virtualParamSchemas.upload),
-  requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'update' },
+      { resource: 'virtual_parameter', action: 'update' },
+    ],
+    resolveVirtualParamCompany
+  ),
   heavyLimiter,
   express.raw({ type: 'application/octet-stream', limit: '50mb' }),
   virtualParamController.uploadParam
@@ -41,7 +48,13 @@ router.post(
 router.post(
   '/upload-all/:externalDbId/:tableName',
   validateRequest(virtualParamSchemas.uploadAll),
-  requireCompanyPermission('virtual_parameter', 'update', resolveVirtualParamCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'update' },
+      { resource: 'virtual_parameter', action: 'update' },
+    ],
+    resolveVirtualParamCompany
+  ),
   heavyLimiter,
   express.raw({ type: 'application/octet-stream', limit: '50mb' }),
   virtualParamController.uploadAllParams

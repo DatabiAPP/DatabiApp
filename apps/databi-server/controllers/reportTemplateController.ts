@@ -124,7 +124,7 @@ export const downloadSnapshot = asyncHandler(async (req, res) => {
     companyId,
     res.locals.lang
   );
-  recordCommittedCompanyLog(service.snapshotAccessLog(
+  await recordCommittedCompanyLog(service.snapshotAccessLog(
     snapshot,
     query.purpose === 'preview' ? 'previewed' : 'downloaded',
     actorId,

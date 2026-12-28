@@ -19,6 +19,7 @@ import { getAuthorizedCompanyId, getRequestSession } from '../utils/authorizatio
 import { type virtualParamSchemas } from '../schemas/virtualParam.js';
 import { pickDefined } from '../schemas/common.js';
 import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { attachReportRevisionHeader } from '../reports/reportExecutionCache.js';
 
 // Los datos llegan validados (schemas/virtualParam.ts); cada handler arma explícitamente lo que se
 // escribe en MongoDB.
@@ -46,6 +47,7 @@ export const createParam = asyncHandler(async (req: Request, res: Response) => {
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.status(201).json(virtualParam);
 });
 
@@ -56,6 +58,7 @@ export const createParam = asyncHandler(async (req: Request, res: Response) => {
 export const getParam = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof virtualParamSchemas.byId>(req);
   const parameter = await getVirtualParamById(params.id, res.locals.lang);
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(parameter);
 });
 
@@ -79,6 +82,7 @@ export const listParams = asyncHandler(async (req: Request, res: Response) => {
     assertOrThrow(false, 400, t.ERR_REQUIRED_FIELD('externalDbId'));
   }
 
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(virtualParams || []);
 });
 
@@ -95,19 +99,20 @@ export const updateParam = asyncHandler(async (req: Request, res: Response) => {
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(virtualParam);
 });
 
 export const renameCategory = asyncHandler(async (req: Request, res: Response) => {
   const { params, body } = getValidated<typeof virtualParamSchemas.renameCategory>(req);
-  res.json(
-    await renameVirtualParameterCategory(
-      params.id,
-      body,
-      res.locals.lang,
-      { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
-    )
+  const renamed = await renameVirtualParameterCategory(
+    params.id,
+    body,
+    res.locals.lang,
+    { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
+  res.json(renamed);
 });
 
 /**
@@ -116,11 +121,13 @@ export const renameCategory = asyncHandler(async (req: Request, res: Response) =
  */
 export const deleteParam = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof virtualParamSchemas.byId>(req);
-  res.json(await deleteVirtualParam(
+  const deleted = await deleteVirtualParam(
     params.id,
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
-  ));
+  );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
+  res.json(deleted);
 });
 
 /**
@@ -140,6 +147,7 @@ export const uploadParam = asyncHandler(async (req: Request, res: Response) => {
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.status(200).json(updatedParam);
 });
 
@@ -161,5 +169,6 @@ export const uploadAllParams = asyncHandler(async (req: Request, res: Response) 
     res.locals.lang,
     { actorId: getRequestSession(req).user.id, correlationId: res.locals.requestId }
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.status(200).json(result);
 });

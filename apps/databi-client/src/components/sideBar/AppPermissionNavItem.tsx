@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SidebarLinkPendingHint } from '@/components/sideBar/SidebarLinkPendingHint';
 import {
   SidebarMenuButton,
   SidebarMenuItem,
@@ -49,6 +50,7 @@ export function AppPermissionNavItem({
         <Link href={href} className="navbar-item">
           <Icon aria-hidden="true" />
           <span>{label}</span>
+          <SidebarLinkPendingHint />
         </Link>
       </SidebarMenuButton>
     </SidebarMenuItem>

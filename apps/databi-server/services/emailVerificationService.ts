@@ -185,10 +185,11 @@ export async function verifyEmailToken(token: unknown, lang?: string): Promise<v
     { $set: { emailVerified: true, emailVerifiedAt: now }, $unset: { emailVerification: 1 } }
   );
   if (!user) return invalid();
-  void recordUserActivity({
+  await recordUserActivity({
     targetUserId: String(user._id),
     actor: { type: 'user', id: String(user._id) },
     actionCode: 'managed_user.email.verified',
+    resourceLabel: user.name || user.email,
   });
 }
 

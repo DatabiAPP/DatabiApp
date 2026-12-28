@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react';
 import {
   Database,
   FileSpreadsheet,
+  FilterX,
   RefreshCw,
   SearchX,
   Table2,
@@ -13,6 +14,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { ActionButton } from '@/components/ui/action-button';
 import { getLocaleTexts } from '@/i18n';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { getParameterPresentation } from '@/i18n/sourceAliases';
 import { useDeleteParameter } from '@/hooks/useDeleteParameter';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
@@ -45,6 +47,11 @@ export function ParameterConfigurationModal({
 }: ParameterConfigurationModalProps) {
   const locale = getLocaleTexts();
   const modal = locale.pages.parameters.modal;
+  const statusSelectId = useId();
+  const typeSelectId = useId();
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const canDeleteParameter =
+    permissionsStatus === 'ready' && hasPermission('virtual_parameter', 'delete');
   const { remove } = useDeleteParameter();
   const [deleteId, setDeleteId] = useState<string>();
   const [expandedParameterId, setExpandedParameterId] = useState<string>();
@@ -67,7 +74,11 @@ export function ParameterConfigurationModal({
     setExpandedParameterId(undefined);
   }, [group?.key, open]);
 
-  const parameterStatusConfig = getParameterStatusConfig(locale.pages.parameters.status);
+  const parameterStatusConfig = useMemo(
+    () => getParameterStatusConfig(locale.pages.parameters.status),
+    [locale.pages.parameters.status]
+  );
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const availableStatusOptions = useMemo(
     () =>
       Object.keys(parameterStatusConfig).filter((status) =>
@@ -95,13 +106,13 @@ export function ParameterConfigurationModal({
           const name = presentation.name ?? parameter.name;
           const matchesName = name
             .toLocaleLowerCase()
-            .includes(searchQuery.trim().toLocaleLowerCase());
+            .includes(deferredSearchQuery.trim().toLocaleLowerCase());
           const matchesStatus = !statusFilter || parameter.status === statusFilter;
           const matchesType = !typeFilter || parameter.parameterType === typeFilter;
           return matchesName && matchesStatus && matchesType;
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [group?.dataSourceOrigin, searchQuery, statusFilter, typeFilter, visibleParameters]
+    [deferredSearchQuery, group?.dataSourceOrigin, statusFilter, typeFilter, visibleParameters]
   );
 
   if (!group) return null;
@@ -114,7 +125,19 @@ export function ParameterConfigurationModal({
           icon={Table2}
           description={
             <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
-              <Database className="size-4 shrink-0" aria-hidden="true" />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="inline-flex shrink-0"
+                    aria-label={locale.pages.dataSources.ariaLabels.dataSource}
+                  >
+                    <Database className="size-4 shrink-0" aria-hidden="true" />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {locale.pages.dataSources.ariaLabels.dataSource}
+                </TooltipContent>
+              </Tooltip>
               <span className="truncate">{group.dataSourceName}</span>
             </span>
           }
@@ -127,31 +150,50 @@ export function ParameterConfigurationModal({
             clearAriaLabel: locale.common.ariaLabels.clearSearch,
           }}
           filters={
-              <div className="flex w-full flex-col gap-1.5 sm:w-auto">
-                <Label>{locale.pages.parameters.filterByCategory}</Label>
-                <div className="flex gap-2">
-                  <div className="w-48 min-w-0">
-                    <FilterSelect
-                      value={statusFilter}
-                      options={availableStatusOptions}
-                      onChange={setStatusFilter}
-                      label={locale.pages.parameters.ariaLabels.status}
-                      allLabel={locale.pages.parameters.allStatuses}
-                      optionLabels={locale.pages.parameters.status}
-                    />
-                  </div>
-                  <div className="w-52 min-w-0">
-                    <FilterSelect
-                      value={typeFilter}
-                      options={availableTypeOptions}
-                      onChange={setTypeFilter}
-                      label={modal.ui.typeTitle}
-                      allLabel={locale.pages.parameters.allTypes}
-                      optionLabels={modal.types}
-                    />
-                  </div>
-                </div>
+            <div className="flex w-full items-end gap-2 sm:w-auto">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:w-44 sm:flex-none">
+                <Label htmlFor={statusSelectId}>{locale.pages.parameters.ariaLabels.status}</Label>
+                <FilterSelect
+                  id={statusSelectId}
+                  value={statusFilter}
+                  options={availableStatusOptions}
+                  onChange={setStatusFilter}
+                  label={locale.pages.parameters.ariaLabels.status}
+                  allLabel={locale.pages.parameters.allStatuses}
+                  optionLabels={locale.pages.parameters.status}
+                />
               </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:w-48 sm:flex-none">
+                <Label htmlFor={typeSelectId}>{modal.ui.typeTitle}</Label>
+                <FilterSelect
+                  id={typeSelectId}
+                  value={typeFilter}
+                  options={availableTypeOptions}
+                  onChange={setTypeFilter}
+                  label={modal.ui.typeTitle}
+                  allLabel={locale.pages.parameters.allTypes}
+                  optionLabels={modal.types}
+                />
+              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ActionButton
+                    type="button"
+                    variant="outline"
+                    color="danger"
+                    icon={<FilterX />}
+                    disabled={!searchQuery.trim() && !statusFilter && !typeFilter}
+                    aria-label={locale.pages.parameters.resetFilters}
+                    onClick={() => {
+                      setSearchQuery('');
+                      setStatusFilter('');
+                      setTypeFilter('');
+                    }}
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="top">{locale.pages.parameters.resetFilters}</TooltipContent>
+              </Tooltip>
+            </div>
           }
         >
               {sortedParameters.length === 0 ? (
@@ -232,16 +274,21 @@ export function ParameterConfigurationModal({
                         actions={
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <ActionButton
-                                  variant="outline"
-                                  color="danger"
-                                  icon={<Trash2 className="size-4" />}
-                                  onClick={() => setDeleteId(parameter.id)}
-                                  aria-label={`${locale.pages.parameters.ariaLabels.delete}: ${parameter.name}`}
-                                />
+                                <span className="inline-flex">
+                                  <ActionButton
+                                    variant="outline"
+                                    color="danger"
+                                    icon={<Trash2 className="size-4" />}
+                                    disabled={!canDeleteParameter}
+                                    onClick={() => setDeleteId(parameter.id)}
+                                    aria-label={`${locale.pages.parameters.ariaLabels.delete}: ${parameter.name}`}
+                                  />
+                                </span>
                               </TooltipTrigger>
                               <TooltipContent side="top">
-                                {locale.pages.parameters.ariaLabels.delete}
+                                {canDeleteParameter
+                                  ? locale.pages.parameters.ariaLabels.delete
+                                  : locale.pages.authorizationAdmin.denied}
                               </TooltipContent>
                             </Tooltip>
                         }
@@ -256,10 +303,10 @@ export function ParameterConfigurationModal({
       </Dialog>
 
       <ConfirmModal
-        open={Boolean(deleteId)}
+        open={Boolean(deleteId) && canDeleteParameter}
         onOpenChange={(nextOpen) => !nextOpen && setDeleteId(undefined)}
         onConfirm={async () => {
-          if (deleteId) {
+          if (deleteId && canDeleteParameter) {
             await remove(deleteId);
             setVisibleParameters((current) =>
               current.filter((parameter) => parameter.id !== deleteId)

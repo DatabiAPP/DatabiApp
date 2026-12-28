@@ -2,13 +2,17 @@ import mongoose from 'mongoose';
 import type { IParam } from '@ikxvxn/databi-sharedtypes';
 import { sanitizeName } from './sanitizeUtils.js';
 import { IMPORTED_AT_FIELD } from './importDateMetadata.js';
+import { getTenantIndexDefinitions } from '../reports/tenantIndexDefinitions.js';
+import { logger } from './logger.js';
 
 export default class DynamicModelRegistry {
   private static _instance: DynamicModelRegistry | undefined;
   private dynamicModels: Map<string, mongoose.Model<Record<string, unknown>>>;
+  private indexedCollections: Set<string>;
 
   private constructor() {
     this.dynamicModels = new Map<string, mongoose.Model<Record<string, unknown>>>();
+    this.indexedCollections = new Set<string>();
   }
 
   static getInstance(): DynamicModelRegistry {
@@ -51,7 +55,7 @@ export default class DynamicModelRegistry {
     }
   }
 
-  private buildSchemaFromParams(params?: IParam[]) {
+  private buildSchemaFromParams(params?: IParam[], tableOrCollectionName?: string) {
     const def: Record<string, unknown> = {
       [IMPORTED_AT_FIELD]: { type: Date },
     };
@@ -70,18 +74,46 @@ export default class DynamicModelRegistry {
       versionKey: false,
     });
     schema.index({ [IMPORTED_AT_FIELD]: 1 }, { sparse: true });
+    if (tableOrCollectionName) {
+      for (const indexSpec of getTenantIndexDefinitions(tableOrCollectionName, params)) {
+        schema.index(indexSpec);
+      }
+    }
     return schema;
+  }
+
+  private ensureIndexesInBackground(
+    model: mongoose.Model<Record<string, unknown>>,
+    modelKey: string,
+    collectionName: string
+  ): void {
+    if (this.indexedCollections.has(modelKey)) return;
+    this.indexedCollections.add(modelKey);
+    if (typeof model.createIndexes !== 'function') return;
+    void model.createIndexes().catch((err: unknown) => {
+      this.indexedCollections.delete(modelKey);
+      logger.warn({
+        event: 'tenant.indexes.create_failed',
+        collectionName,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
   }
 
   getDynamicModel(
     conn: mongoose.Connection,
     collectionName: string,
-    params?: IParam[]
+    params?: IParam[],
+    tableName?: string
   ): mongoose.Model<Record<string, unknown>> {
     const modelKey = this.getModelKey(conn, collectionName);
-    if (this.dynamicModels.has(modelKey)) return this.dynamicModels.get(modelKey)!;
+    if (this.dynamicModels.has(modelKey)) {
+      const existing = this.dynamicModels.get(modelKey)!;
+      this.ensureIndexesInBackground(existing, modelKey, collectionName);
+      return existing;
+    }
 
-    const schema = this.buildSchemaFromParams(params);
+    const schema = this.buildSchemaFromParams(params, tableName ?? collectionName);
 
     // Registrar el modelo en la conexión del tenant, no en la conexión global.
     const model =
@@ -89,6 +121,7 @@ export default class DynamicModelRegistry {
       conn.model<Record<string, unknown>>(collectionName, schema, collectionName);
 
     this.dynamicModels.set(modelKey, model);
+    this.ensureIndexesInBackground(model, modelKey, collectionName);
     return model;
   }
 
@@ -98,6 +131,7 @@ export default class DynamicModelRegistry {
   removeModel(conn: mongoose.Connection, collectionName: string): void {
     const modelKey = this.getModelKey(conn, collectionName);
     this.dynamicModels.delete(modelKey);
+    this.indexedCollections.delete(modelKey);
     const models = conn.models as Record<string, unknown>;
     delete models[collectionName];
   }

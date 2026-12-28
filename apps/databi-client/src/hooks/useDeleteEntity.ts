@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { withMinDelay } from '@/hooks/useMinDelay';
+import { useAppSelector } from './useStore';
+import { selectCurrentCompanyId } from '@/store/authSlice';
 
 export type DeleteEntityStatus = 'idle' | 'deleting' | 'done' | 'error';
 
@@ -34,23 +35,33 @@ export function useDeleteEntity<T>({
   messages,
 }: UseDeleteEntityOptions<T>): UseDeleteEntityResult {
   const [status, setStatus] = useState<DeleteEntityStatus>('idle');
+  const currentCompanyId = useAppSelector(selectCurrentCompanyId);
+  const currentCompanyIdRef = useRef(currentCompanyId);
+  currentCompanyIdRef.current = currentCompanyId;
+  const pendingCountRef = useRef(0);
 
   const remove = useCallback(
     async (id: string) => {
       const removedItem = items.find((item) => getId(item) === id);
+      const companyIdAtStart = currentCompanyIdRef.current;
 
       // Borrado optimista
       onRemove(id);
+      pendingCountRef.current += 1;
       setStatus('deleting');
 
       try {
-        await withMinDelay(deleteFn(id));
-        setStatus('done');
+        await deleteFn(id);
+        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+        if (pendingCountRef.current === 0) setStatus('done');
         toast.success(messages.success, { duration: 3000 });
       } catch {
-        // Revertir el borrado optimista: la eliminación falló en el backend
-        if (removedItem) onRestore(removedItem);
-        setStatus('error');
+        // Revertir el borrado optimista solo si seguimos en la misma empresa
+        if (removedItem && currentCompanyIdRef.current === companyIdAtStart) {
+          onRestore(removedItem);
+        }
+        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+        if (pendingCountRef.current === 0) setStatus('error');
         toast.error(messages.error, { duration: 5000 });
       }
     },

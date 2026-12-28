@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import type { ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
@@ -87,8 +87,8 @@ import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTit
 import ReportSelector from '@/components/reports/ReportSelector';
 import ReportComparisonTable from '@/components/reports/ReportComparisonTable';
 import ReportComparisonTotals from '@/components/reports/ReportComparisonTotals';
-import ReportFilesList from '@/components/reports/ReportFilesList';
-import ReportTemplatesList from '@/components/reports/ReportTemplatesList';
+const ReportFilesList = lazy(() => import('@/components/reports/ReportFilesList'));
+const ReportTemplatesList = lazy(() => import('@/components/reports/ReportTemplatesList'));
 import ReportPrintTable from '@/components/reports/ReportPrintTable';
 import {
   ReportAdvancedFilters,
@@ -102,9 +102,15 @@ import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
 import { ApiError } from '@/api/apiClient';
+import { getScopedCached } from '@/api/scopedCache';
+import {
+  REPORT_RESULT_CACHE_PREFIX,
+  getObservedReportRevision,
+} from '@/api/reportDataObserver';
 import {
   fetchReports,
   fetchReportComparisonYears,
+  downloadReportFile,
   printReport,
   createReportTemplate,
   deleteReportTemplate,
@@ -169,10 +175,6 @@ import {
   type ReportPivotState,
 } from '@/components/reports/reportColumnUtils';
 import { buildExportSections } from '@/components/reports/reportExportSections';
-import {
-  exportReportToExcel,
-  exportReportToPdf,
-} from '@/components/reports/export';
 import {
   createReportAmountFormatter,
   hasReportNegativeParentheses,
@@ -273,8 +275,20 @@ function ReportViewerContent({
   runReport,
 }: ReportViewerProps) {
   const dataSources = useAppSelector(selectNormalizedDataSources);
+  const dataSourcesById = useMemo(
+    () => new Map(dataSources.map((source) => [source.id, source])),
+    [dataSources]
+  );
+  const getDataSourceName = useCallback(
+    (sourceId: string) => dataSourcesById.get(sourceId)?.name,
+    [dataSourcesById]
+  );
   const currentUser = useAppSelector(selectCurrentUser);
-  const dataSourcesState = useAppSelector((state) => state.dataSources);
+  const sessionExpiresAt = useAppSelector((state) => state.auth.session?.expiresAt ?? null);
+  const dataSourcesLoadingFlag = useAppSelector((state) => state.dataSources.loading);
+  const dataSourcesLoadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const dataSourcesHasActiveRequest = useAppSelector((state) => Boolean(state.dataSources.activeRequestId));
+  const dataSourcesHasError = useAppSelector((state) => Boolean(state.dataSources.error));
   const {
     companyId,
     userId,
@@ -282,14 +296,14 @@ function ReportViewerContent({
     hasPermission,
   } = useCompanyPermissions();
   const dataSourcesLoading =
-    dataSourcesState.loading ||
+    dataSourcesLoadingFlag ||
     (Boolean(companyId) &&
-      dataSourcesState.loadedCompanyId !== companyId &&
-      Boolean(dataSourcesState.activeRequestId)) ||
+      dataSourcesLoadedCompanyId !== companyId &&
+      dataSourcesHasActiveRequest) ||
     (Boolean(companyId) &&
-      !dataSourcesState.error &&
+      !dataSourcesHasError &&
       dataSources.length === 0 &&
-      dataSourcesState.loadedCompanyId !== companyId);
+      dataSourcesLoadedCompanyId !== companyId);
   const permissionsReady = permissionsStatus === 'ready';
   const canReadReports = hasPermission('report', 'read');
   const canRunReports = hasPermission('report', 'run');
@@ -427,7 +441,7 @@ function ReportViewerContent({
       requestedSnapshots.current.clear();
       setSnapshots([]);
     }
-    if (!templateScope || !permissionsReady || !canReadSnapshots) {
+    if (!templateScope || !permissionsReady || !canReadSnapshots || !isReportFilesOpen) {
       setSnapshotsLoading(false);
       return;
     }
@@ -532,13 +546,18 @@ function ReportViewerContent({
     () => getDefaultHiddenReportColumnKeys(selectedReport, selectedSourceOrigin),
     [selectedReport, selectedSourceOrigin]
   );
-  const sourceSchemaKey = stableSerialize(
-    selectedSource?.tables?.map((table) => ({
-      name: table.name,
-      params: table.params,
-      virtualParamIds: table.virtualParamIds,
-    })) ?? []
+  const getSourceSchemaKey = useCallback(
+    (sourceId: string) =>
+      stableSerialize(
+        dataSourcesById.get(sourceId)?.tables?.map((table) => ({
+          name: table.name,
+          params: table.params,
+          virtualParamIds: table.virtualParamIds,
+        })) ?? []
+      ),
+    [dataSourcesById]
   );
+  const sourceSchemaKey = getSourceSchemaKey(selectedSourceId);
   const validation = useMemo(
     () =>
       validator.validate({
@@ -565,6 +584,7 @@ function ReportViewerContent({
     isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
       ? { comparison: { enabled: true, years: comparisonYears } }
       : {}),
+    pageSize: 200,
   });
   const reportRequest = useMemo(
     () => JSON.parse(requestSignature) as ReportRequest,
@@ -978,7 +998,18 @@ function ReportViewerContent({
     setReportsLoading(true);
     clearCatalogError();
 
-    fetchReports(selectedSourceId, controller.signal)
+    const catalogCacheKey = `reports-catalog:${JSON.stringify([
+      userId ?? '',
+      sessionExpiresAt ?? '',
+      companyId ?? '',
+      selectedSourceId,
+      sourceSchemaKey,
+    ])}`;
+    getScopedCached(
+      catalogCacheKey,
+      (signal) => fetchReports(selectedSourceId, signal),
+      { signal: controller.signal, ttlMs: 60_000 }
+    )
       .then((catalog) => {
         if (!cancelled) {
           const localizedReports = catalog.reports.map((report) =>
@@ -1013,15 +1044,18 @@ function ReportViewerContent({
     };
   }, [
     clearCatalogError,
+    companyId,
     handleCatalogError,
     reportAliases,
     allowedReportKeys,
     selectedSourceId,
     selectedSourceOrigin,
+    sessionExpiresAt,
     sourceSchemaKey,
     permissionsReady,
     canReadReports,
     hasSelectedSource,
+    userId,
   ]);
 
   useEffect(() => {
@@ -1038,8 +1072,19 @@ function ReportViewerContent({
     Promise.all(
       sourceIds.map(async (sourceId) => {
         try {
-          const catalog = await fetchReports(sourceId, controller.signal);
-          const origin = dataSources.find((source) => source.id === sourceId)?.typeOfOrigin;
+          const catalogCacheKey = `reports-catalog:${JSON.stringify([
+            userId ?? '',
+            sessionExpiresAt ?? '',
+            companyId ?? '',
+            sourceId,
+            getSourceSchemaKey(sourceId),
+          ])}`;
+          const catalog = await getScopedCached(
+            catalogCacheKey,
+            (signal) => fetchReports(sourceId, signal),
+            { signal: controller.signal, ttlMs: 60_000 }
+          );
+          const origin = dataSourcesById.get(sourceId)?.typeOfOrigin;
           return [
             sourceId,
             catalog.reports.map((report) =>
@@ -1065,11 +1110,15 @@ function ReportViewerContent({
     isTemplatesListOpen,
     templates,
     templateCatalogs,
-    dataSources,
+    dataSourcesById,
+    getSourceSchemaKey,
     reportAliases,
     labels.templateListError,
     canReadTemplates,
     canReadReports,
+    companyId,
+    sessionExpiresAt,
+    userId,
   ]);
 
   useEffect(() => {
@@ -1111,16 +1160,79 @@ function ReportViewerContent({
     clearError();
 
     const requestedYears = reportRequest.comparison?.years ?? [];
-    runReport(selectedReport, reportRequest, controller.signal)
-      .then((response) => {
+    const continuationRequest: ReportRequest = { ...reportRequest };
+    delete continuationRequest.comparison;
+    const resultCacheKey = `${REPORT_RESULT_CACHE_PREFIX}${JSON.stringify([
+      userId ?? '',
+      sessionExpiresAt ?? '',
+      companyId ?? '',
+      getObservedReportRevision(companyId),
+      selectedSourceId,
+      selectedReportKey,
+      sourceSchemaKey,
+      requestSignature,
+      datePresetRefreshKey,
+    ])}`;
+    const REPORT_PAGE_CONCURRENCY = 4;
+
+    getScopedCached(
+      resultCacheKey,
+      async (signal) => {
+        const firstResponse = await runReport(selectedReport, reportRequest, signal);
+        let combinedRows = firstResponse.data;
+        const pagination = firstResponse.pagination;
+        if (pagination && pagination.totalPages > pagination.page && !signal.aborted) {
+          const pageSlots: Array<typeof firstResponse.data | undefined> = [];
+          pageSlots[0] = firstResponse.data;
+          const remainingPages: number[] = [];
+          for (let nextPage = pagination.page + 1; nextPage <= pagination.totalPages; nextPage += 1) {
+            remainingPages.push(nextPage);
+          }
+          for (
+            let batchStart = 0;
+            batchStart < remainingPages.length && !signal.aborted;
+            batchStart += REPORT_PAGE_CONCURRENCY
+          ) {
+            const batch = remainingPages.slice(batchStart, batchStart + REPORT_PAGE_CONCURRENCY);
+            const batchResponses = await Promise.all(
+              batch.map((pageNumber) =>
+                runReport(
+                  selectedReport,
+                  { ...continuationRequest, page: pageNumber, pageSize: pagination.pageSize },
+                  signal
+                )
+              )
+            );
+            if (signal.aborted) break;
+            for (let offset = 0; offset < batch.length; offset += 1) {
+              pageSlots[batch[offset]! - pagination.page] = batchResponses[offset]!.data;
+            }
+          }
+          combinedRows = pageSlots.flatMap((pageRows) => pageRows ?? []);
+        }
+        if (signal.aborted) {
+          const abortError = new Error('The operation was aborted.');
+          abortError.name = 'AbortError';
+          throw abortError;
+        }
+        return { response: firstResponse, rows: combinedRows };
+      },
+      {
+        signal: controller.signal,
+        ttlMs: 60_000,
+        namespace: REPORT_RESULT_CACHE_PREFIX,
+        maxEntries: 12,
+      }
+    )
+      .then(({ response, rows }) => {
         if (!cancelled) {
           const responseComparisonYears = response.comparisonOptions?.availableYears ?? [];
-          setAllRows(response.data);
+          setAllRows(rows);
           setAvailableComparisonYears(responseComparisonYears);
           setComparisonYearsKnown(Boolean(response.comparisonOptions));
           if (reportRequest.currency === ALL_CURRENCIES_VALUE) {
             const responseCurrencies = [
-              ...new Set(response.data.map((row) => String(row.currency ?? '')).filter(Boolean)),
+              ...new Set(rows.map((row) => String(row.currency ?? '')).filter(Boolean)),
             ].sort();
             if (responseCurrencies.length > 0) setAvailableCurrencies(responseCurrencies);
           }
@@ -1172,6 +1284,12 @@ function ReportViewerContent({
     runReport,
     reportQueryKey,
     reportRequest,
+    requestSignature,
+    selectedSourceId,
+    sourceSchemaKey,
+    companyId,
+    userId,
+    sessionExpiresAt,
     validation,
     permissionsReady,
     canRunReports,
@@ -1802,6 +1920,24 @@ function ReportViewerContent({
     }
   };
 
+  const buildExportRequest = (): ReportRequest => ({
+    externalDbId: selectedSourceId,
+    currency: currencyFilter,
+    filters: dateFilters.length
+      ? {
+          startDate: toBackendDate(startDate),
+          endDate: toBackendDate(endDate),
+        }
+      : {},
+    ...(comparisonYears.length > 0
+      ? { comparison: { enabled: true, years: comparisonYears } }
+      : {}),
+  });
+
+  const exportVisibleColumns = (
+    comparisonYears.length ? visibleComparisonColumns : visibleReportColumns
+  ).map((column) => column.key);
+
   const handlePrint = async () => {
     if (!selectedReport || !selectedSourceId) return;
     if (!permissionsReady || !canExportReports) {
@@ -1811,22 +1947,8 @@ function ReportViewerContent({
     try {
       await printReport(
         selectedReport,
-        {
-          externalDbId: selectedSourceId,
-          currency: currencyFilter,
-          filters: dateFilters.length
-            ? {
-                startDate: toBackendDate(startDate),
-                endDate: toBackendDate(endDate),
-              }
-            : {},
-          ...(comparisonYears.length > 0
-            ? { comparison: { enabled: true, years: comparisonYears } }
-            : {}),
-        },
-        (comparisonYears.length ? visibleComparisonColumns : visibleReportColumns).map(
-          (column) => column.key
-        ),
+        buildExportRequest(),
+        exportVisibleColumns,
         getExportSections(),
         columnPreference.numberFormat,
         columnPreference.amountScale
@@ -1843,10 +1965,16 @@ function ReportViewerContent({
       return;
     }
     try {
-      exportReportToExcel({
-        fileName: `${selectedReport.name}.xlsx`,
-        sections: getExportSections(),
-      });
+      await downloadReportFile(
+        selectedReport,
+        buildExportRequest(),
+        'xlsx',
+        exportVisibleColumns,
+        getExportSections(),
+        columnPreference.numberFormat,
+        columnPreference.amountScale,
+        `${selectedReport.name}.xlsx`
+      );
     } catch (requestError: unknown) {
       toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
     }
@@ -1859,10 +1987,16 @@ function ReportViewerContent({
       return;
     }
     try {
-      await exportReportToPdf({
-        fileName: `${selectedReport.name}.pdf`,
-        sections: getExportSections(),
-      });
+      await downloadReportFile(
+        selectedReport,
+        buildExportRequest(),
+        'pdf',
+        exportVisibleColumns,
+        getExportSections(),
+        columnPreference.numberFormat,
+        columnPreference.amountScale,
+        `${selectedReport.name}.pdf`
+      );
     } catch (requestError: unknown) {
       toast.error(requestError instanceof ApiError ? requestError.message : labels.downloadError);
     }
@@ -1883,9 +2017,9 @@ function ReportViewerContent({
         key,
         getTemplateReport(template),
         reportAliases[template.reportKey],
-        dataSources.find((source) => source.id === template.externalDbId)?.typeOfOrigin
+        dataSourcesById.get(template.externalDbId)?.typeOfOrigin
       ),
-    [dataSources, reportAliases, getTemplateReport]
+    [dataSourcesById, reportAliases, getTemplateReport]
   );
 
   /** Presenta la configuracion de una plantilla sin ejecutar el reporte. */
@@ -2297,6 +2431,82 @@ function ReportViewerContent({
     </div>
   );
 
+  const templateListLabels = useMemo(
+    () => ({
+      ...labels,
+      templates: labels.templates,
+      close: labels.close,
+      dataSourceTooltip: activityLabels.dataSource,
+      reportTooltip: activityLabels.report,
+    }),
+    [activityLabels.dataSource, activityLabels.report, labels]
+  );
+  const sharedBoolLabels = useMemo(
+    () => ({ true: commonLabels.boolTrue, false: commonLabels.boolFalse }),
+    [commonLabels.boolFalse, commonLabels.boolTrue]
+  );
+  const sharedPaginationLabels = useMemo(
+    () => ({
+      ariaLabel: labels.pagination.ariaLabel,
+      previousText: commonLabels.previous,
+      nextText: commonLabels.next,
+      goToPageText: commonLabels.ariaLabels.goToPage,
+    }),
+    [commonLabels.ariaLabels.goToPage, commonLabels.next, commonLabels.previous, labels.pagination.ariaLabel]
+  );
+  const closeReportFiles = useCallback(() => setIsReportFilesOpen(false), []);
+  const canLoadTemplate = useCallback(
+    (template: ReportTemplate) => Boolean(getTemplateReport(template)),
+    [getTemplateReport]
+  );
+  const handleLoadTemplate = useCallback(
+    (template: ReportTemplate) => {
+      applyTemplate(template);
+    },
+    [applyTemplate]
+  );
+  const reportFilesLabels = useMemo(
+    () => ({
+      loading: labels.loading,
+      empty: labels.noReportFiles,
+      name: labels.savedReport,
+      format: labels.reportFileFormat,
+      date: labels.reportFileDate,
+      status: labels.reportFileStatus,
+      actions: labels.reportFileActions,
+      formatExcel: labels.reportFileFormatExcel,
+      formatPdf: labels.reportFileFormatPdf,
+      pending: labels.reportFilePending,
+      completed: labels.reportFileCompleted,
+      failed: labels.reportFileFailed,
+      failureDetails: labels.reportFileFailureDetails,
+      download: labels.reportFileDownload,
+      preview: labels.reportFilePreview,
+      remove: getLocaleTexts().common.delete,
+      select: labels.reportFileSelect,
+      selectAll: labels.reportFileSelectAll,
+      bulkActions: labels.reportFileBulkActions,
+      bulkDownload: labels.reportFileBulkDownload,
+      bulkDelete: labels.reportFileBulkDelete,
+      bulkEmail: labels.reportFileBulkEmail,
+      deleteTitle: labels.reportFileDeleteTitle,
+      bulkDeleteDescription: labels.reportFileBulkDeleteDescription,
+      selectedCount: labels.reportFileSelectedCount,
+      emailRecipient: labels.reportFileEmailRecipient,
+      close: labels.close,
+      previewDialog: {
+        title: labels.reportFilePreviewTitle,
+        loading: labels.reportFilePreviewLoading,
+        error: labels.reportFilePreviewError,
+        empty: labels.reportFilePreviewEmpty,
+        truncated: labels.reportFilePreviewTruncated,
+        download: labels.reportFileDownload,
+        close: labels.reportFilePreviewClose,
+      },
+    }),
+    [labels]
+  );
+
   return (
     <div className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup
@@ -2587,74 +2797,41 @@ function ReportViewerContent({
         </p>
       ) : null}
 
-      <Dialog open={isReportFilesOpen} onOpenChange={setIsReportFilesOpen}>
-        <ReportDialogContent
-          title={labels.reportFiles}
-          description={reportFilesSubtitle}
-          icon={Archive}
-          className="h-[90vh]"
-        >
-          <ReportFilesList
-            snapshots={sectionSnapshots}
-            loading={snapshotsLoading}
-            searchPlaceholder={labels.templateSearchPlaceholder}
-            searchAriaLabel={commonLabels.search}
-            clearSearchLabel={commonLabels.ariaLabels.clearSearch}
-            getReportName={getTemplateReportName}
-            getDataSourceName={(sourceId) => dataSources.find((source) => source.id === sourceId)?.name}
-            renderSummary={renderConfigurationSummary}
-            dataSourceTooltip={activityLabels.dataSource}
-            reportTooltip={activityLabels.report}
-            onDownload={handleDownloadSnapshot}
-            onBulkDownload={handleBulkDownloadSnapshots}
-            onBulkDelete={handleBulkDeleteSnapshots}
-            onBulkEmail={handleBulkEmailSnapshots}
-            onClose={() => setIsReportFilesOpen(false)}
-            email={currentUser?.email}
-            selectionScope={companyId}
-            canDownload={canDownloadSnapshots}
-            canDelete={canDeleteSnapshots}
-            labels={{
-              loading: labels.loading,
-              empty: labels.noReportFiles,
-              name: labels.savedReport,
-              format: labels.reportFileFormat,
-              date: labels.reportFileDate,
-              status: labels.reportFileStatus,
-              actions: labels.reportFileActions,
-              formatExcel: labels.reportFileFormatExcel,
-              formatPdf: labels.reportFileFormatPdf,
-              pending: labels.reportFilePending,
-              completed: labels.reportFileCompleted,
-              failed: labels.reportFileFailed,
-              failureDetails: labels.reportFileFailureDetails,
-              download: labels.reportFileDownload,
-              preview: labels.reportFilePreview,
-              remove: getLocaleTexts().common.delete,
-              select: labels.reportFileSelect,
-              selectAll: labels.reportFileSelectAll,
-              bulkActions: labels.reportFileBulkActions,
-              bulkDownload: labels.reportFileBulkDownload,
-              bulkDelete: labels.reportFileBulkDelete,
-              bulkEmail: labels.reportFileBulkEmail,
-              deleteTitle: labels.reportFileDeleteTitle,
-              bulkDeleteDescription: labels.reportFileBulkDeleteDescription,
-              selectedCount: labels.reportFileSelectedCount,
-              emailRecipient: labels.reportFileEmailRecipient,
-              close: labels.close,
-              previewDialog: {
-                title: labels.reportFilePreviewTitle,
-                loading: labels.reportFilePreviewLoading,
-                error: labels.reportFilePreviewError,
-                empty: labels.reportFilePreviewEmpty,
-                truncated: labels.reportFilePreviewTruncated,
-                download: labels.reportFileDownload,
-                close: labels.reportFilePreviewClose,
-              },
-            }}
-          />
-        </ReportDialogContent>
-      </Dialog>
+      {isReportFilesOpen && (
+        <Dialog open={isReportFilesOpen} onOpenChange={setIsReportFilesOpen}>
+          <ReportDialogContent
+            title={labels.reportFiles}
+            description={reportFilesSubtitle}
+            icon={Archive}
+            className="h-[90vh]"
+          >
+            <Suspense fallback={null}>
+              <ReportFilesList
+                snapshots={sectionSnapshots}
+                loading={snapshotsLoading}
+                searchPlaceholder={labels.templateSearchPlaceholder}
+                searchAriaLabel={commonLabels.search}
+                clearSearchLabel={commonLabels.ariaLabels.clearSearch}
+                getReportName={getTemplateReportName}
+                getDataSourceName={getDataSourceName}
+                renderSummary={renderConfigurationSummary}
+                dataSourceTooltip={activityLabels.dataSource}
+                reportTooltip={activityLabels.report}
+                onDownload={handleDownloadSnapshot}
+                onBulkDownload={handleBulkDownloadSnapshots}
+                onBulkDelete={handleBulkDeleteSnapshots}
+                onBulkEmail={handleBulkEmailSnapshots}
+                onClose={closeReportFiles}
+                email={currentUser?.email}
+                selectionScope={companyId}
+                canDownload={canDownloadSnapshots}
+                canDelete={canDeleteSnapshots}
+                labels={reportFilesLabels}
+              />
+            </Suspense>
+          </ReportDialogContent>
+        </Dialog>
+      )}
 
       <ReportTemplateDialog
         open={pendingSnapshotFormat !== null}
@@ -2709,34 +2886,30 @@ function ReportViewerContent({
         </div>
       </ReportTemplateDialog>
 
-      <ReportTemplatesList
-        open={isTemplatesListOpen}
-        onOpenChange={setIsTemplatesListOpen}
-        templates={sectionTemplates}
-        loading={templatesLoading}
-        error={templatesError}
-        onRetry={() => void refreshTemplates()}
-        idPrefix={idPrefix}
-        clearSearchLabel={commonLabels.ariaLabels.clearSearch}
-        description={reportSectionSubtitle}
-        labels={{
-          ...labels,
-          templates: labels.templates,
-          close: labels.close,
-          dataSourceTooltip: activityLabels.dataSource,
-          reportTooltip: activityLabels.report,
-        }}
-        getReportName={getTemplateReportName}
-        getDataSourceName={(sourceId) => dataSources.find((source) => source.id === sourceId)?.name}
-        canLoadTemplate={(template) => Boolean(getTemplateReport(template))}
-        renderSummary={renderConfigurationSummary}
-        onLoad={(template) => {
-          applyTemplate(template);
-        }}
-        onDelete={setTemplateToDelete}
-        onBulkDelete={handleBulkDeleteTemplates}
-        canDelete={canDeleteTemplates}
-      />
+      {isTemplatesListOpen && (
+        <Suspense fallback={null}>
+          <ReportTemplatesList
+            open={isTemplatesListOpen}
+            onOpenChange={setIsTemplatesListOpen}
+            templates={sectionTemplates}
+            loading={templatesLoading}
+            error={templatesError}
+            onRetry={() => void refreshTemplates()}
+            idPrefix={idPrefix}
+            clearSearchLabel={commonLabels.ariaLabels.clearSearch}
+            description={reportSectionSubtitle}
+            labels={templateListLabels}
+            getReportName={getTemplateReportName}
+            getDataSourceName={getDataSourceName}
+            canLoadTemplate={canLoadTemplate}
+            renderSummary={renderConfigurationSummary}
+            onLoad={handleLoadTemplate}
+            onDelete={setTemplateToDelete}
+            onBulkDelete={handleBulkDeleteTemplates}
+            canDelete={canDeleteTemplates}
+          />
+        </Suspense>
+      )}
 
       <ReportTemplateDialog
         open={isSaveTemplateOpen}
@@ -2870,14 +3043,14 @@ function ReportViewerContent({
               }}
               onSourceChange={handleSourceChange}
               onReportChange={handleReportChange}
-              loadingSources={!permissionsReady || (canReadReports && dataSourcesLoading)}
+              loadingSources={!permissionsReady || (canReadReports && dataSourcesLoading && dataSources.length === 0)}
               loadingReports={
                 canReadReports &&
                 (reportsLoading ||
                   (Boolean(selectedSourceId) && catalogSourceId !== selectedSourceId && !catalogError))
               }
               disabled={
-                dataSourcesLoading ||
+                (dataSourcesLoading && dataSources.length === 0) ||
                 reportsLoading ||
                 dataSources.length === 0 ||
                 !permissionsReady ||
@@ -2891,7 +3064,7 @@ function ReportViewerContent({
               </p>
             )}
 
-            <search className="space-y-3" aria-label={labels.selectFilters}>
+            <search className="flex min-w-0 flex-col gap-3 [&>[data-slot=subsection-title]]:mb-2" aria-label={labels.selectFilters}>
               <SubseccionTitleGroup
                 title={labels.selectFilters}
                 ordinal={3}
@@ -3234,7 +3407,7 @@ function ReportViewerContent({
                   rows={filteredRows}
                   summary={displayedSummary}
                   visibleTotals={activeVisibleTotals}
-                  boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
+                  boolLabels={sharedBoolLabels}
                 />
               </div>
             )}
@@ -3252,13 +3425,8 @@ function ReportViewerContent({
                   rows={comparisonDetailRows}
                   loading={false}
                   printMode
-                  boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
-                  pagination={{
-                    ariaLabel: labels.pagination.ariaLabel,
-                    previousText: commonLabels.previous,
-                    nextText: commonLabels.next,
-                    goToPageText: commonLabels.ariaLabels.goToPage,
-                  }}
+                  boolLabels={sharedBoolLabels}
+                  pagination={sharedPaginationLabels}
                 />
               </div>
             )}
@@ -3278,13 +3446,8 @@ function ReportViewerContent({
               rows={comparisonDetailRows}
               loading={loading}
               loadingText={labels.loading}
-              boolLabels={{ true: commonLabels.boolTrue, false: commonLabels.boolFalse }}
-              pagination={{
-                ariaLabel: labels.pagination.ariaLabel,
-                previousText: commonLabels.previous,
-                nextText: commonLabels.next,
-                goToPageText: commonLabels.ariaLabels.goToPage,
-              }}
+              boolLabels={sharedBoolLabels}
+              pagination={sharedPaginationLabels}
             />
           )}
       </Card>

@@ -9,6 +9,7 @@ import { validateRequest } from '../middlewares/validateRequest.js';
 import { logSchemas } from '../schemas/log.js';
 import { assertOrThrow, asyncHandler } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import { AUTHZ_REVISION_HEADER } from '../utils/authzRevisionHeader.js';
 
 const router = Router();
 router.get('/cron/retention', controller.runRetentionCron);
@@ -47,6 +48,10 @@ const authorizeLogRead = asyncHandler(async (req: Request, res: Response, next: 
   );
   res.locals.authorizedCompany = { companyId: target.companyId };
   res.locals.logPermissions = permissions;
+  if (response.authzRevision) {
+    res.setHeader(AUTHZ_REVISION_HEADER, response.authzRevision);
+    res.locals.authzRevision = response.authzRevision;
+  }
   next();
 });
 router.use(requireAuth);

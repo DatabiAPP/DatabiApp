@@ -61,38 +61,37 @@ export function DataSourceFilters({
           className="w-full"
         />
       </div>
-      <div className="hidden min-w-0 flex-col gap-1.5 lg:col-span-2 lg:row-start-2 lg:flex xl:col-span-1 xl:col-start-2 xl:row-start-1">
-        <Label>{pageDataSources.filterByCategory}</Label>
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-[repeat(2,180px)]">
-          <div className="min-w-0">
-            <StatusFilter
-              value={filters.status || ''}
-              options={filterOptions.status}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, status: value }));
-                setCurrentPage(1);
-              }}
-              disabled={isDisabled}
-              placeholder={pageDataSources.filterByStatus}
-              statusLabels={pageDataSources.status}
-            />
-          </div>
-          <div className="min-w-0">
-            <OriginFilter
-              value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}
-              options={originTypeMap}
-              onChange={(value) => {
-                setFilters((prev) => ({
-                  ...prev,
-                  typeOfOrigin: value !== undefined ? String(value) : '',
-                }));
-                setCurrentPage(1);
-              }}
-              disabled={isDisabled}
-              placeholder={pageDataSources.filterBySource}
-              allLabel={pageDataSources.allSources}
-            />
-          </div>
+      <div className="hidden min-w-0 lg:col-span-2 lg:row-start-2 lg:grid lg:grid-cols-2 lg:gap-3 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:grid-cols-[repeat(2,180px)]">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label>{pageDataSources.ariaLabels.status}</Label>
+          <StatusFilter
+            value={filters.status || ''}
+            options={filterOptions.status}
+            onChange={(value) => {
+              setFilters((prev) => ({ ...prev, status: value }));
+              setCurrentPage(1);
+            }}
+            disabled={isDisabled}
+            placeholder={pageDataSources.filterByStatus}
+            statusLabels={pageDataSources.status}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label>{pageDataSources.ariaLabels.dataSource}</Label>
+          <OriginFilter
+            value={filters.typeOfOrigin ? Number(filters.typeOfOrigin) : undefined}
+            options={originTypeMap}
+            onChange={(value) => {
+              setFilters((prev) => ({
+                ...prev,
+                typeOfOrigin: value !== undefined ? String(value) : '',
+              }));
+              setCurrentPage(1);
+            }}
+            disabled={isDisabled}
+            placeholder={pageDataSources.filterBySource}
+            allLabel={pageDataSources.allSources}
+          />
         </div>
       </div>
       <div className="flex items-center gap-3 xl:col-start-3 xl:row-start-1">

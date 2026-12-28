@@ -1,7 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
 import { ShieldCheck, UserRound, type LucideIcon } from 'lucide-react';
+import { OverflowTooltipSpan } from '@/components/ui/overflow-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface ActivityResourceLabelProps {
@@ -39,8 +39,25 @@ function ContextIcon({
   showValue?: boolean;
   onlyWhenTruncated?: boolean;
 }) {
-  const labelRef = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
+  if (onlyWhenTruncated && showValue) {
+    return (
+      <span
+        role="img"
+        aria-label={`${tooltip}: ${label}`}
+        className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+      >
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
+        <OverflowTooltipSpan
+          tooltipContent={label}
+          className="min-w-0 truncate"
+          contentClassName="max-w-xs"
+        >
+          {label}
+        </OverflowTooltipSpan>
+      </span>
+    );
+  }
+
   const trigger = (
     <span
       role="img"
@@ -48,26 +65,9 @@ function ContextIcon({
       className={`inline-flex min-w-0 items-center text-muted-foreground ${showValue ? 'gap-1.5' : 'size-5 shrink-0 justify-center'}`}
     >
       <Icon className="size-4 shrink-0" aria-hidden="true" />
-      {showValue ? <span ref={labelRef} className="min-w-0 truncate">{label}</span> : null}
+      {showValue ? <span className="min-w-0 truncate">{label}</span> : null}
     </span>
   );
-
-  if (onlyWhenTruncated && showValue) {
-    return (
-      <Tooltip
-        open={open}
-        onOpenChange={(nextOpen) => {
-          const el = labelRef.current;
-          setOpen(Boolean(nextOpen && el && el.scrollWidth > el.clientWidth + 1));
-        }}
-      >
-        <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-        <TooltipContent side="top" className="max-w-xs whitespace-normal break-words">
-          {label}
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
 
   return (
     <Tooltip>

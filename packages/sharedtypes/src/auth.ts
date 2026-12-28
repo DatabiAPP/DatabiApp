@@ -40,6 +40,7 @@ export interface AuthSession {
 export interface GetSessionResponse {
   authenticated: boolean;
   session: AuthSession | null;
+  authzRevision?: string;
 }
 
 export interface LogoutResponse {

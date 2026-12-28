@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import * as tableDataController from '../controllers/tableDataController.js';
+import { exportLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { tableDataSchemas } from '../schemas/tableData.js';
 import {
+  requireAllCompanyPermissions,
   requireCompanyPermission,
   resolveExternalDbCompany,
 } from '../middlewares/authorization.js';
@@ -43,8 +45,16 @@ router.get(
 // GET /table-data/:externalDbId/:tableName/parameter-template
 router.get(
   '/:externalDbId/:tableName/parameter-template',
+  exportLimiter,
   validateRequest(tableDataSchemas.parameterTemplate),
-  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'download' },
+      { resource: 'data_viewer', action: 'read' },
+      { resource: 'virtual_parameter', action: 'read' },
+    ],
+    resolveExternalDbCompany
+  ),
   tableDataController.getParameterTableTemplate
 );
 
@@ -59,8 +69,16 @@ router.get(
 // GET /table-data/:externalDbId/:tableName/all-params-template
 router.get(
   '/:externalDbId/:tableName/all-params-template',
+  exportLimiter,
   validateRequest(tableDataSchemas.table),
-  requireCompanyPermission('data_viewer', 'read', resolveExternalDbCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'download' },
+      { resource: 'data_viewer', action: 'read' },
+      { resource: 'virtual_parameter', action: 'read' },
+    ],
+    resolveExternalDbCompany
+  ),
   tableDataController.getAllParamsTemplate
 );
 
@@ -84,21 +102,39 @@ router.get(
 router.patch(
   '/:externalDbId/:tableName/:rowKey/params',
   validateRequest(tableDataSchemas.updateRow),
-  requireCompanyPermission('data_viewer', 'update', resolveExternalDbCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'update' },
+      { resource: 'virtual_parameter', action: 'update' },
+    ],
+    resolveExternalDbCompany
+  ),
   tableDataController.updateRowParams
 );
 
 router.patch(
   '/:externalDbId/:tableName/:rowKey/virtual-params/:parameterId',
   validateRequest(tableDataSchemas.updateParameterCell),
-  requireCompanyPermission('virtual_parameter', 'update', resolveExternalDbCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'update' },
+      { resource: 'virtual_parameter', action: 'update' },
+    ],
+    resolveExternalDbCompany
+  ),
   tableDataController.updateParameterCell
 );
 
 router.post(
   '/:externalDbId/:tableName/virtual-params/:parameterId/bulk',
   validateRequest(tableDataSchemas.updateParameterBatch),
-  requireCompanyPermission('virtual_parameter', 'update', resolveExternalDbCompany),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'data_viewer', action: 'update' },
+      { resource: 'virtual_parameter', action: 'update' },
+    ],
+    resolveExternalDbCompany
+  ),
   tableDataController.updateParameterBatch
 );
 

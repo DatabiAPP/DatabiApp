@@ -198,7 +198,10 @@ export function applyReportQuery<TRow>(
   return {
     ...resultWithSummary,
     data: (paginate ? sortedRows.slice(start, start + pageSize) : sortedRows) as TRow[],
-    summary: updateSummary(resultWithSummary.summary, filteredRows),
+    summary:
+      filteredRows === rows
+        ? resultWithSummary.summary
+        : updateSummary(resultWithSummary.summary, filteredRows),
     pagination: {
       page: paginate ? page : 1,
       pageSize: paginate ? pageSize : sortedRows.length,

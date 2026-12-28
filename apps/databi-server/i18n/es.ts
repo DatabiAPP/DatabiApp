@@ -362,17 +362,18 @@ export const es = {
   AUTH_ADMIN_INVITATION_REQUIRES_VERIFICATION:
     'La creación de usuarios por invitación requiere activar ADMIN_USER_EMAIL_VERIFICATION_REQUIRED.',
   AUTHORIZATION_POLICY_UNAVAILABLE: 'El servicio de permisos no está disponible.',
-  AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND: 'El rol personalizado no existe en esta empresa.',
+  AUTHORIZATION_CUSTOM_ROLE_NOT_FOUND: 'El rol no existe en esta compañía.',
   AUTHORIZATION_CUSTOM_ROLE_IN_USE: 'Reasigna a los usuarios que tienen este rol antes de eliminarlo.',
+  AUTHORIZATION_ADMIN_ROLE_DELETE_FORBIDDEN: 'El rol Administrador no se puede eliminar.',
   AUTHORIZATION_POLICY_CONFLICT:
     'La matriz de permisos cambió mientras la editabas. Recarga la página y vuelve a intentar.',
   AUTHORIZATION_PROTECTED_GRANT: 'Este permiso está protegido y no se puede modificar.',
   AUTHORIZATION_REVISION_NOT_FOUND: 'La versión de la matriz de permisos no existe.',
   AUTHORIZATION_INVALID_INPUT: 'Los datos de autorización no son válidos.',
   AUTHORIZATION_ADMIN_ROLE_RESTRICTED:
-    'El rol Admin solo puede asignarse a un administrador autorizado de Databi.',
+    'El rol Administrador solo puede asignarse a un administrador autorizado de Databi.',
   AUTHORIZATION_ADMIN_ROLE_MANAGE_RESTRICTED:
-    'Solo un administrador puede quitar o degradar a otro administrador.',
+    'No puedes quitar o degradar tu propio acceso.',
   AUTHORIZATION_LAST_ADMIN: 'No se puede quitar o degradar al último administrador de la empresa.',
   AUTHORIZATION_ASSIGNMENT_NOT_FOUND: 'No se encontró la asignación del usuario en la empresa.',
   AUTHORIZATION_ASSIGNMENT_CONFLICT:
@@ -380,6 +381,7 @@ export const es = {
   AUTHORIZATION_ALREADY_ASSIGNED:
     'Uno o más usuarios ya tienen un rol en esta empresa. Usa «Cambiar rol» para editarlo.',
   AUTHORIZATION_USER_NOT_FOUND: 'No se encontró el usuario.',
+  AUTHORIZATION_INVITATION_NOT_FOUND: 'La invitación no existe o ya venció.',
   AUTHORIZATION_USER_DELETE_SELF: 'No puedes eliminar tu propia cuenta.',
   AUTHORIZATION_USER_LAST_ADMIN: 'No se puede eliminar al último administrador de una empresa.',
   AUTH_GOOGLE_EMAIL_UNVERIFIED: 'Google no confirma que ese correo esté verificado.',

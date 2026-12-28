@@ -26,6 +26,7 @@ import type {
 import type { ReportTemplateSnapshotFormat } from '../reports/snapshotTypes.js';
 import type { CompanyLogInput } from './logService.js';
 import { recordCommittedCompanyLog, withCompanyLogAfterCommit } from './logService.js';
+import { omitPaginationFromReportFilters } from '../utils/logSafety.js';
 import { sendMail } from '../utils/mailer.js';
 import { createZipArchive } from '../utils/zipArchive.js';
 import type {
@@ -154,7 +155,7 @@ export async function createTemplate(
         name: input.name!.trim(),
         module: input.module?.trim() || 'reports',
         reportKey: input.reportKey,
-        filters: input.filters ?? {},
+        filters: omitPaginationFromReportFilters(input.filters ?? {}),
         createdBy: new Types.ObjectId(actorId),
       }], { session });
       return template;
@@ -225,7 +226,9 @@ export async function updateTemplate(
       if (input.name !== undefined) template.name = input.name.trim();
       if (input.module !== undefined) template.module = input.module.trim();
       if (input.reportKey !== undefined) template.reportKey = input.reportKey;
-      if (input.filters !== undefined) template.filters = input.filters;
+      if (input.filters !== undefined) {
+        template.filters = omitPaginationFromReportFilters(input.filters);
+      }
       const changes: LogChange[] = [];
       for (const field of ['name', 'module', 'reportKey', 'externalDbId'] as const) {
         if (String(before[field]) !== String(template[field])) {
@@ -249,12 +252,20 @@ export async function deleteTemplate(
   lang?: string
 ) {
   const template = await getTemplateForCompany(id, companyId, lang);
-  const context = await getReportActivityContext(
-    String(template.externalDbId),
-    companyId,
-    template.reportKey,
-    lang
-  );
+  const source = await ExternalDb.findOne({ _id: template.externalDbId, companyId })
+    .select('_id name typeOfOrigin')
+    .lean<{ _id: unknown; name: string; typeOfOrigin: string } | null>()
+    .exec();
+  const context = source
+    ? reportActivityContext(source, template.reportKey, lang)
+    : {
+        dataSource: { type: 'data_source' as const, id: String(template.externalDbId) },
+        report: {
+          type: 'report' as const,
+          id: template.reportKey,
+          label: getReportTexts(lang).reportAliases[template.reportKey]?.name ?? template.reportKey,
+        },
+      };
   const snapshots = await ReportSnapshot.find({ templateId: template._id, companyId }).select('_id');
   for (const snapshot of snapshots) {
     await deleteSnapshot(String(snapshot._id), companyId, lang, actorId);
@@ -315,7 +326,7 @@ export function snapshotAccessLog(
       report: { type: 'report', id: snapshot.reportKey },
     },
     changes: [
-      { id: 'filters', field: 'filters', after: snapshot.filters },
+      { id: 'filters', field: 'filters', after: omitPaginationFromReportFilters(snapshot.filters) },
       { id: 'visibleColumns', field: 'visibleColumns', after: snapshot.visibleColumns },
     ],
     correlationId,
@@ -340,7 +351,7 @@ function snapshotExportLog(snapshot: IReportSnapshot): CompanyLogInput {
       report: { type: 'report', id: snapshot.reportKey },
     },
     changes: [
-      { id: 'filters', field: 'filters', after: snapshot.filters },
+      { id: 'filters', field: 'filters', after: omitPaginationFromReportFilters(snapshot.filters) },
       { id: 'visibleColumns', field: 'visibleColumns', after: snapshot.visibleColumns },
     ],
   };
@@ -396,7 +407,7 @@ export async function createSnapshot(
     companyId = externalDb.companyId;
     reportKey = requestedReportKey;
     reportName = input.reportName?.trim() || reportKey;
-    filters = input.filters ?? {};
+    filters = omitPaginationFromReportFilters(input.filters ?? {});
     visibleColumns = input.visibleColumns ?? [];
   }
 
@@ -516,7 +527,7 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
     snapshotLog(snapshot, snapshot.status, String(snapshot.requestedBy)),
     session => snapshot.save({ session })
   );
-  recordCommittedCompanyLog(snapshotExportLog(savedSnapshot));
+  await recordCommittedCompanyLog(snapshotExportLog(savedSnapshot));
   return savedSnapshot;
 }
 
@@ -722,7 +733,7 @@ export async function bulkDownloadSnapshots(
     getServerTexts(lang).REPORT_SNAPSHOT_NO_DOWNLOADABLE_FILES
   );
   for (const item of collected.files) {
-    recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'downloaded', actorId));
+    await recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'downloaded', actorId));
   }
   const archive = createZipArchive([
     ...collected.files.map(file => ({ name: file.name, content: file.content })),
@@ -788,7 +799,7 @@ export async function emailSnapshots(
     attachments: collected.files.map(file => ({ filename: file.name, content: file.content })),
   });
   for (const item of collected.files) {
-    recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'emailed', actorId));
+    await recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'emailed', actorId));
   }
   return collected.result;
 }

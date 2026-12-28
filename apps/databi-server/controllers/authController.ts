@@ -9,6 +9,7 @@ import { getAuthSessionFromCookie } from '../utils/authSession.js';
 import { recordUserActivity } from '../services/userActivityLogService.js';
 import { signSession } from '../utils/sessionToken.js';
 import { getValidated } from '../middlewares/validateRequest.js';
+import { attachAuthzRevisionHeader } from '../utils/authzRevisionHeader.js';
 import { type authSchemas } from '../schemas/auth.js';
 import {
   OAUTH_STATE_COOKIE,
@@ -110,6 +111,12 @@ export const loginLocal = asyncHandler(async (req: Request, res: Response) => {
   });
 
   setSessionCookie(res, req, result.session);
+  await attachAuthzRevisionHeader(res, {
+    userId: result.session.user.id,
+    ...(typeof req.headers['x-company-id'] === 'string' && req.headers['x-company-id']
+      ? { companyId: req.headers['x-company-id'] }
+      : {}),
+  }).catch(() => undefined);
   res.json(result);
 });
 
@@ -219,17 +226,26 @@ export const getSession = asyncHandler(async (req: Request, res: Response) => {
   // Refresh silencioso: si la sesión es válida, renovar cookie
   if (session) setSessionCookie(res, req, session);
 
-  res.json(authService.buildGetSessionResponse(session));
+  const authzRevision = session
+    ? await attachAuthzRevisionHeader(res, {
+        userId: session.user.id,
+        ...(typeof req.headers['x-company-id'] === 'string' && req.headers['x-company-id']
+          ? { companyId: req.headers['x-company-id'] }
+          : {}),
+      }).catch(() => undefined)
+    : undefined;
+  res.json(authService.buildGetSessionResponse(session, authzRevision));
 });
 
 // POST /auth/logout
 export const logout = asyncHandler(async (req: Request, res: Response) => {
   const session = getAuthSessionFromCookie(req);
   if (session) {
-    void recordUserActivity({
+    await recordUserActivity({
       targetUserId: session.user.id,
       actor: { type: 'user', id: session.user.id },
       actionCode: 'auth.logout',
+      resourceLabel: session.user.name || session.user.email,
       correlationId: res.locals.requestId,
     });
   }

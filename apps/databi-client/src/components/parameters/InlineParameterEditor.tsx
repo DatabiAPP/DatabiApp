@@ -16,8 +16,9 @@ import {
 } from '@/api/virtualParamService';
 import { downloadTemplateFileForParamters } from '@/api/tableDataService';
 import { updateParameter } from '@/store/parameterSlice';
-import { replaceCachedParameterValue } from '@/store/tableViewerSlice';
+import { invalidateTableData, replaceCachedParameterValue } from '@/store/tableViewerSlice';
 import { useAppDispatch } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { buildDefaultValueValidator } from '@/app/validators/defaultValueValidation';
 import { createEnumMap, toEnumKey, toEnumValue } from '@/lib/utils';
@@ -119,6 +120,18 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   const modal = locale.pages.parameters.modal;
   const ui = modal.ui;
   const dispatch = useAppDispatch();
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const permissionsReady = permissionsStatus === 'ready';
+  const canUpdateParameter = permissionsReady && hasPermission('virtual_parameter', 'update');
+  const canDownloadTemplate =
+    permissionsReady &&
+    hasPermission('data_viewer', 'download') &&
+    hasPermission('data_viewer', 'read') &&
+    hasPermission('virtual_parameter', 'read');
+  const canUploadExcel =
+    permissionsReady &&
+    hasPermission('data_viewer', 'update') &&
+    hasPermission('virtual_parameter', 'update');
   const { validateExcelFile } = useExcelUploadValidation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const parameterRevisionRef = useRef(parameter.revision ?? 0);
@@ -167,6 +180,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
 
   const saveUpdates = useCallback(
     async (updates: Parameters<typeof updateVirtualParam>[1], field: string) => {
+      if (!canUpdateParameter) return undefined;
       setSavingField(field);
       try {
         const updated = await updateVirtualParam(parameter.id, updates);
@@ -182,7 +196,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
         setSavingField(null);
       }
     },
-    [dispatch, modal.errors.selectSource, parameter.id]
+    [canUpdateParameter, dispatch, modal.errors.selectSource, parameter.id]
   );
 
   const validSyncMethods = useMemo(() => getValidSyncMethods(parameterType), [parameterType]);
@@ -289,7 +303,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   };
 
   const handleCategoryRenameConfirm = async () => {
-    if (!pendingCategoryRename) return;
+    if (!pendingCategoryRename || !canUpdateParameter) return;
     setSavingField('categories');
     try {
       const result = await renameVirtualParameterCategory(parameter.id, {
@@ -332,6 +346,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   };
 
   const handleDownloadTemplate = async () => {
+    if (!canDownloadTemplate) return;
     setIsDownloading(true);
     try {
       await downloadTemplateFileForParamters({
@@ -349,6 +364,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
   };
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canUploadExcel) return;
     const file = event.target.files?.[0];
     if (!file || !validateExcelFile(file)) return;
     setSelectedFile(file);
@@ -360,6 +376,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
         toast.error(updated.errorMessage ?? modal.errors.uploadExcel);
         return;
       }
+      dispatch(invalidateTableData({ dbId: parameter.externalDbId, tableName: parameter.tableName }));
       setSelectedFile(null);
       toast.success(modal.success.uploadExcel);
     } catch (error) {
@@ -397,7 +414,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
           <CategoryOptionsEditor
             categories={categories}
             onChange={(next) => void handleCategoriesChange(next)}
-            disabled={savingField !== null}
+            disabled={!canUpdateParameter || savingField !== null}
             ui={ui}
             showLabel={false}
           />
@@ -420,7 +437,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                 icon={<Download />}
                 className="font-light"
                 onClick={() => void handleDownloadTemplate()}
-                disabled={isDownloading || isUploading}
+                disabled={!canDownloadTemplate || isDownloading || isUploading}
                 loading={isDownloading}
               >
                 {ui.downloadExcelButton}
@@ -431,7 +448,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                 icon={<Upload />}
                 className="font-light"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isDownloading || isUploading}
+                disabled={!canUploadExcel || isDownloading || isUploading}
                 loading={isUploading}
               >
                 {ui.uploadExcelButton}
@@ -442,7 +459,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                 accept=".xlsx,.xls,.csv"
                 onChange={(event) => void handleFileSelect(event)}
                 className="hidden"
-                disabled={isDownloading || isUploading}
+                disabled={!canUploadExcel || isDownloading || isUploading}
               />
             </div>
           </div>
@@ -458,7 +475,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
           <Select
             value={String(effectiveSyncMethod)}
             onValueChange={handleSyncChange}
-            disabled={savingField !== null}
+            disabled={!canUpdateParameter || savingField !== null}
           >
             <SelectTrigger className="w-full">
               <SelectValue />
@@ -473,24 +490,21 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
           </Select>
         </div>
         <div
-          className={`overflow-hidden transition-all duration-500 ${
-            parameter.status === 'error' && parameter.errorMessage
-              ? 'max-h-16 opacity-100'
-              : 'max-h-0 opacity-0'
-          }`}
+          className="expandable-list-content"
+          data-state={parameter.status === 'error' && parameter.errorMessage ? 'open' : 'closed'}
         >
-          {parameter.status === 'error' && parameter.errorMessage && (
-            <p className="hint-error-text">{parameter.errorMessage}</p>
-          )}
+          <div className="min-h-0 overflow-hidden">
+            {parameter.status === 'error' && parameter.errorMessage && (
+              <p className="hint-error-text">{parameter.errorMessage}</p>
+            )}
+          </div>
         </div>
         {supportsDefaultValue(parameterType) && (
           <div
-            className={`overflow-hidden transition-all duration-500 ${
-              effectiveSyncMethod === VirtualSyncMethodEnum.default_value
-                ? 'max-h-40 opacity-100'
-                : 'max-h-0 opacity-0'
-            }`}
+            className="expandable-list-content"
+            data-state={effectiveSyncMethod === VirtualSyncMethodEnum.default_value ? 'open' : 'closed'}
           >
+            <div className="min-h-0 overflow-hidden">
             <div className="flex flex-col gap-1.5 px-1 pb-4 pt-1">
               <Label className="text-sm font-normal text-muted-foreground">{ui.valueLabel}</Label>
               {parameterType === VirtualParameterTypeEnum.category ? (
@@ -498,7 +512,7 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                   <Select
                     value={String((isEditingDefault ? draftDefaultValue : defaultValue) ?? '')}
                     onValueChange={handleCategoryDefaultChange}
-                    disabled={savingField !== null}
+                    disabled={!canUpdateParameter || savingField !== null}
                   >
                     <SelectTrigger className="h-8 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus:ring-0">
                       <SelectValue placeholder={ui.defaultValuePlaceholderCategory} />
@@ -538,11 +552,12 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                     }}
                     aria-label={ui.valueLabel}
                     className="h-8 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-                    disabled={!isEditingDefault || savingField !== null}
+                    disabled={!canUpdateParameter || !isEditingDefault || savingField !== null}
                   />
                   <DefaultValueAction
                     isEditing={isEditingDefault}
                     onEdit={() => {
+                      if (!canUpdateParameter) return;
                       setDraftDefaultValue(defaultValue);
                       setIsEditingDefault(true);
                     }}
@@ -551,13 +566,14 @@ export function InlineParameterEditor({ parameter }: InlineParameterEditorProps)
                       setDraftDefaultValue(defaultValue);
                       setIsEditingDefault(false);
                     }}
-                    disabled={savingField !== null}
+                    disabled={!canUpdateParameter || savingField !== null}
                     editLabel={ui.editDefaultValue}
                     saveLabel={ui.saveDefaultValue}
                     cancelLabel={ui.cancelDefaultValueEdit}
                   />
                 </div>
               )}
+            </div>
             </div>
           </div>
         )}

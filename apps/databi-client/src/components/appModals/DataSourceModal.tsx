@@ -96,7 +96,11 @@ function DataSourceModal({
   onOpenChange,
 }: DataSourceModalProps) {
   const dispatch = useAppDispatch();
-  const { hasPermission } = useCompanyPermissions();
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const permissionsReady = permissionsStatus === 'ready';
+  const canCreateDataSource = permissionsReady && hasPermission('data_source', 'create');
+  const canUpdateDataSource = permissionsReady && hasPermission('data_source', 'update');
+  const canSyncDataSource = permissionsReady && hasPermission('data_source', 'sync');
   const locale = getLocaleTexts();
   const common = locale.common;
   const pageDataSources = locale.pages.dataSources;
@@ -114,6 +118,7 @@ function DataSourceModal({
   }, [initialMode, initialDataSourceId]);
 
   const isEditMode = mode === DataSourceModalMode.Edit;
+  const canMutateDataSource = isEditMode ? canUpdateDataSource : canCreateDataSource;
 
   // Empresa seleccionada en la sesión actual (no un id hardcodeado).
   // Si Redux aún no se ha rehidratado (p. ej. recarga de página sin cookie
@@ -128,8 +133,8 @@ function DataSourceModal({
       : undefined
   );
 
-  // Estado solo lectura: solo syncing bloquea la edición
-  const isReadOnly = useMemo(() => {
+  // Estado solo lectura: syncing o falta de permiso bloquean la edición
+  const isSyncLocked = useMemo(() => {
     if (!isEditMode || !existingDataSource) return false;
     const statusEnum = toEnumValue(
       DataSourceStatusEnum,
@@ -138,6 +143,7 @@ function DataSourceModal({
     );
     return statusEnum === DataSourceStatusEnum.syncing;
   }, [isEditMode, existingDataSource]);
+  const isReadOnly = isSyncLocked || !canMutateDataSource;
 
   // Estado centralizado del formulario
   const formState = useModalFormState();
@@ -674,7 +680,7 @@ function DataSourceModal({
 
   // Actualización manual de tablas (ej: refrescar tablas de QuickBooks)
   const handleManualSyncTables = useCallback(async () => {
-    if (!dataSourceId || selectedTables.length === 0 || !selectedCompanyId) return;
+    if (!canSyncDataSource || !dataSourceId || selectedTables.length === 0 || !selectedCompanyId) return;
 
     setSelectedHistoryRun(null);
     const result = await manualSyncTables({
@@ -686,11 +692,11 @@ function DataSourceModal({
       historyRefreshRunIdRef.current = result.runId;
       setHistoryRefreshKey((value) => value + 1);
     }
-  }, [dataSourceId, selectedTables, selectedCompanyId, manualSyncTables]);
+  }, [canSyncDataSource, dataSourceId, selectedTables, selectedCompanyId, manualSyncTables]);
 
   const handleRetryTable = useCallback(
     async (tableName: string) => {
-      if (!dataSourceId || !displayedSyncRun) return;
+      if (!canSyncDataSource || !dataSourceId || !displayedSyncRun) return;
       const { id: runId } = displayedSyncRun;
       setRetryingTable(tableName);
       try {
@@ -726,11 +732,11 @@ function DataSourceModal({
         setRetryingTable(null);
       }
     },
-    [dataSourceId, displayedSyncRun, modal.saveMessages]
+    [canSyncDataSource, dataSourceId, displayedSyncRun, modal.saveMessages]
   );
 
   const handleRetryAllTables = useCallback(async () => {
-    if (!dataSourceId || !displayedSyncRun || retryingAllTables) return;
+    if (!canSyncDataSource || !dataSourceId || !displayedSyncRun || retryingAllTables) return;
     const run = displayedSyncRun;
     const failedTables = run.tables.filter((table) => table.status === 'failed');
     if (failedTables.length < 2) return;
@@ -784,7 +790,7 @@ function DataSourceModal({
       toast.success(summary);
     }
     setRetryingAllTables(false);
-  }, [dataSourceId, displayedSyncRun, modal.saveMessages, retryingAllTables]);
+  }, [canSyncDataSource, dataSourceId, displayedSyncRun, modal.saveMessages, retryingAllTables]);
 
   const handleOpenSyncDetails = useCallback(
     async (runId: string) => {
@@ -927,7 +933,7 @@ function DataSourceModal({
           <SeccionTitleGroup title={modalTitle} description={modalDescription} Icon={Database} />
           {isReadOnly && (
             <p className="mt-2 rounded-md border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 p-2 text-sm text-[var(--color-warning)]">
-              {modal.readOnlyNotice}
+              {isSyncLocked ? modal.readOnlyNotice : locale.pages.authorizationAdmin.denied}
             </p>
           )}
           <span aria-live="polite" className="sr-only">
@@ -956,7 +962,7 @@ function DataSourceModal({
               onDataSourceNameChange={setDataSourceName}
               externalNameError={nameErrorMessage}
               sourceId={open && isEditMode ? dataSourceId : undefined}
-              canUpdateCurrency={hasPermission('data_source', 'update')}
+              canUpdateCurrency={canUpdateDataSource}
             />
             <StepTables
               isActive={stepActive[1]}
@@ -1023,6 +1029,7 @@ function DataSourceModal({
                 }
                 retryingAll={retryingAllTables}
                 retryingTable={retryingTable}
+                canRetry={canSyncDataSource}
                 onPageChange={setHistoryPageNumber}
                 onOpenDetails={handleOpenSyncDetails}
                 onDetailsOpenChange={handleSyncDetailsOpenChange}
@@ -1049,6 +1056,7 @@ function DataSourceModal({
             onSecondary={handleClose}
             onPrimary={handleSave}
             primaryDisabled={
+              !canMutateDataSource ||
               isReadOnly ||
               isSaving ||
               hasMappingErrors ||
@@ -1062,6 +1070,7 @@ function DataSourceModal({
               text: isManualSyncing ? manualSyncingButtonText : manualSyncButtonText,
               onClick: handleManualSyncTables,
               disabled:
+                !canSyncDataSource ||
                 !dataSourceId ||
                 !selectedCompanyId ||
                 selectedTables.length === 0 ||

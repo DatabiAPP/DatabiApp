@@ -8,6 +8,7 @@ import {
   AutomaticSyncModeEnum,
   DataSourceStatusEnum,
   SyncModeEnum,
+  TypeOfOriginEnum,
   VirtualParameterStatusEnum,
   VirtualParameterTypeEnum,
   VirtualPopulationMethodEnum,
@@ -20,7 +21,7 @@ import { getParameterPresentation } from '@/i18n/sourceAliases';
 
 type ActivityLocale = ReturnType<typeof getLocaleTexts>;
 
-const MUTATION_CATEGORIES = new Set<LogCategory>(['parameters', 'data_sources', 'companies', 'users', 'roles']);
+const MUTATION_CATEGORIES = new Set<LogCategory>(['parameters', 'data_sources', 'companies', 'roles']);
 
 function getActionCategory(actionCode: string): LogCategory | undefined {
   if (actionCode.startsWith('virtual_parameter.') || actionCode.startsWith('company_required_parameters.')) return 'parameters';
@@ -31,7 +32,7 @@ function getActionCategory(actionCode: string): LogCategory | undefined {
   if (actionCode.startsWith('authorization.policy.') || actionCode.startsWith('company_role.')) return 'roles';
   if (actionCode.startsWith('report.query.') || actionCode.startsWith('report.export.') ||
     actionCode === 'report_snapshot.previewed' || actionCode === 'report_snapshot.downloaded' ||
-    actionCode === 'data_record.detail_viewed') return 'advanced_activity';
+    actionCode === 'report_snapshot.emailed' || actionCode === 'data_record.detail_viewed') return 'advanced_activity';
   if (actionCode.startsWith('report.') || actionCode.startsWith('report_template.') || actionCode.startsWith('report_snapshot.')) return 'reports';
   if (actionCode.startsWith('data_record.')) return 'data';
   if (actionCode.startsWith('logs.retention.')) return 'activity_records';
@@ -73,8 +74,8 @@ function getActionOperation(category: LogCategory, actionCode: string) {
 
 function getFallbackActionLabel(code: string, text: ActivityLocale['pages']['activityRecords']) {
   if (code.endsWith('.created')) return text.actionLabels.create;
-  if (code.endsWith('.updated') || code.endsWith('.upserted') || code.endsWith('.values_updated')) return text.actionLabels.update;
-  if (code.endsWith('.deleted')) return text.actionLabels.delete;
+  if (code.endsWith('.updated') || code.endsWith('.upserted') || code.endsWith('.values_updated') || code.endsWith('_renamed')) return text.actionLabels.update;
+  if (code.endsWith('.deleted') || code.endsWith('.revoked')) return text.actionLabels.delete;
   if (code.endsWith('.exported')) return text.actionLabels.export;
   if (code.endsWith('.imported') || code.endsWith('.values_imported')) return text.actionLabels.load;
   if (code.endsWith('.downloaded')) return text.actionLabels.download;
@@ -181,22 +182,33 @@ export function buildActivityFieldLabels(
 ): Record<string, string> {
   const merged: Record<string, string> = {};
 
-  // 1. Lowest priority: all table/parameter aliases from the source origin (covers report views without context.table)
+  // 1. Lowest priority: all table/parameter aliases from the source origin (or registered origins when source is unavailable)
   const origin = resolveOriginKey(sourceKey);
-  if (origin !== undefined) {
-    const tables = getTableAliasesForOrigin(origin, currentLang);
-    if (tables) {
-      for (const entry of Object.values(tables)) {
-        if (entry.fields) Object.assign(merged, entry.fields);
-        if (entry.paramAliases) Object.assign(merged, entry.paramAliases);
-      }
-      if (tableName) {
-        const target = Object.entries(tables).find(
+  const candidateOrigins =
+    origin !== undefined
+      ? [origin]
+      : sourceKey === undefined || sourceKey === null
+        ? (Object.values(TypeOfOriginEnum).filter(
+            (value): value is number => typeof value === 'number'
+          ))
+        : [];
+  for (const candidateOrigin of candidateOrigins) {
+    const tables = getTableAliasesForOrigin(candidateOrigin, currentLang);
+    if (!tables) continue;
+    for (const entry of Object.values(tables)) {
+      if (entry.fields) Object.assign(merged, entry.fields);
+      if (entry.paramAliases) Object.assign(merged, entry.paramAliases);
+    }
+    if (tableName) {
+      const target =
+        Object.entries(tables).find(
           ([key]) => normalizeLookupKey(key) === normalizeLookupKey(tableName)
-        )?.[1];
-        if (target?.fields) Object.assign(merged, target.fields);
-        if (target?.paramAliases) Object.assign(merged, target.paramAliases);
-      }
+        )?.[1] ??
+        Object.values(tables).find(
+          (entry) => normalizeLookupKey(entry.alias) === normalizeLookupKey(tableName)
+        );
+      if (target?.fields) Object.assign(merged, target.fields);
+      if (target?.paramAliases) Object.assign(merged, target.paramAliases);
     }
   }
 
@@ -367,11 +379,51 @@ export function createActivityChangeOptionLabels(
   const parameterModal = locale.pages.parameters.modal;
   const dataSourceModal = locale.pages.dataSources.modal;
   const syncRunMessages = dataSourceModal.saveMessages;
+  const companyManagement = locale.pages.companyManagement;
+  const advancedSettings = companyManagement.advancedSettings;
+  const reportAliases = locale.pages.clientReports.reportAliases ?? {};
+  const reportKeyLabels: Record<string, string> = Object.fromEntries(
+    Object.entries(reportAliases)
+      .map(([key, definition]) => [key, definition?.name] as const)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0)
+  );
+  const reportModuleLabels = {
+    clients: locale.pages.reports.availableReports.clients.title,
+    articles: locale.pages.reports.availableReports.articles.title,
+    providers: locale.pages.reports.availableReports.providers.title,
+  };
   const fieldAliasLabels = extraFieldLabels
     ? { ...extraFieldLabels, ...locale.pages.activityRecords.fieldLabels }
     : locale.pages.activityRecords.fieldLabels;
 
   return {
+    company_profile: {
+      companyType: {
+        fisica: companyManagement.physicalPerson,
+        juridica: companyManagement.legalPerson,
+        0: companyManagement.physicalPerson,
+        1: companyManagement.legalPerson,
+      },
+    },
+    company_advanced_settings: {
+      dataSource: {
+        desktop: advancedSettings.desktop,
+        quickbooks_desktop: advancedSettings.desktop,
+        online: advancedSettings.online,
+        quickbooks_online: advancedSettings.online,
+      },
+      enabledItemTypes: {
+        inventory: advancedSettings.inventory,
+        inventory_assembly: advancedSettings.inventory_assembly,
+        non_inventory: advancedSettings.non_inventory,
+        service: advancedSettings.service,
+        other_charge: advancedSettings.other_charge,
+        group: advancedSettings.group,
+      },
+    },
+    company_required_parameters: {
+      parameterNames: fieldAliasLabels,
+    },
     virtual_parameter: {
       type: getEnumOptionLabels(VirtualParameterTypeEnum, parameterModal.types),
       populationMethod: getEnumOptionLabels(VirtualPopulationMethodEnum, parameterModal.populationMethods),
@@ -421,6 +473,16 @@ export function createActivityChangeOptionLabels(
       pivotBy: fieldAliasLabels,
       hiddenColumnKeys: fieldAliasLabels,
       visibleColumns: fieldAliasLabels,
+      module: reportModuleLabels,
+      reportKey: reportKeyLabels,
+    },
+    report_template: {
+      module: reportModuleLabels,
+      reportKey: reportKeyLabels,
+    },
+    report_snapshot: {
+      module: reportModuleLabels,
+      reportKey: reportKeyLabels,
     },
   };
 }

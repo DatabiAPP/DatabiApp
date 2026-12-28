@@ -305,7 +305,7 @@ export default function CompanyAdvancedSettingsTab({
     <Card className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-hidden p-4">
       <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => void save(event)}>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-          <div className="grid min-w-0 gap-5">
+          <div className="grid min-w-0 gap-5 [&>[data-slot=subsection-title]]:mb-0">
             <SubseccionTitleGroup
               title={text.generalSection}
               Icon={Database}
@@ -325,7 +325,7 @@ export default function CompanyAdvancedSettingsTab({
               </div>
             </div>
             <Separator />
-            <div className="grid min-w-0 gap-3">
+            <div className="grid min-w-0 gap-3 [&>[data-slot=subsection-title]]:mb-2">
               <SubseccionTitleGroup
                 title={text.currencyGroup}
                 Icon={Coins}
@@ -349,7 +349,7 @@ export default function CompanyAdvancedSettingsTab({
               <Skeleton className="h-14 w-full rounded-lg" />
             </div>
             <Separator />
-            <div className="grid min-w-0 gap-3">
+            <div className="grid min-w-0 gap-3 [&>[data-slot=subsection-title]]:mb-2">
               <SubseccionTitleGroup
                 title={text.itemTypes}
                 Icon={Package}
@@ -413,7 +413,7 @@ export default function CompanyAdvancedSettingsTab({
 
               <Separator />
 
-              <fieldset className="grid min-w-0 gap-3">
+              <fieldset className="grid min-w-0 gap-3 [&>[data-slot=subsection-title]]:mb-2">
                 <legend className="sr-only">{text.currencyGroup}</legend>
                 <SubseccionTitleGroup
                   title={text.currencyGroup}
@@ -707,7 +707,7 @@ export default function CompanyAdvancedSettingsTab({
 
               <Separator />
 
-              <fieldset className="grid min-w-0 gap-3">
+              <fieldset className="grid min-w-0 gap-3 [&>[data-slot=subsection-title]]:mb-2">
                 <legend className="sr-only">{text.itemTypes}</legend>
                 <SubseccionTitleGroup
                   title={text.itemTypes}

@@ -1,11 +1,9 @@
-import { Card, CardContent } from '@/components/ui/card';
 import { Box, CalendarCheck, CalendarClock, CalendarPlus, Edit, RefreshCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusConfig } from '@/config/pagesSchema';
 import { StatItem } from '@/components/statItem';
-import { ENTITY_CARD_CLASS_NAME } from '@/components/entityCardStyles';
-import { EntityStatusBar } from '@/components/entityStatusBar';
+import { EntityListCard } from '@/components/entityListCard';
 import type { NormalizedDataSource } from '@/store/dataSourceSlice';
 import { formatDateDDMMYYYY } from '@/utils/dateFormatting';
 import { getLocaleTexts } from '@/i18n';
@@ -22,6 +20,8 @@ interface DataSourceCardProps {
   onClick?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
   loading?: boolean;
 }
 
@@ -32,6 +32,8 @@ export function DataSourceCard({
   onClick,
   onEdit,
   onDelete,
+  canEdit = true,
+  canDelete = true,
   loading = false,
 }: DataSourceCardProps) {
   const syncTexts = getLocaleTexts().pages.dataSources.syncCard;
@@ -72,105 +74,99 @@ export function DataSourceCard({
   };
 
   return (
-    <Card
-      className={`${ENTITY_CARD_CLASS_NAME} shrink-0`}
-      role="article"
-      aria-label={
+    <EntityListCard
+      className="shrink-0"
+      statusConfig={safeStatusConfig}
+      statusAriaLabel={`${ariaLabels?.status}: ${safeStatusConfig.label}`}
+      ariaLabel={
         loading
           ? ariaLabels?.dataSource
           : `${ariaLabels?.dataSource}: ${source?.name ?? source?.typeOfOriginFormatted ?? source?.typeOfOrigin}`
       }
-      onClick={loading ? undefined : onClick}
-    >
-      <CardContent className="p-0 m-0">
-        <div className="flex items-stretch flex-1">
-          <EntityStatusBar
-            statusConfig={safeStatusConfig}
-            ariaLabel={loading ? undefined : `${ariaLabels?.status}: ${safeStatusConfig.label}`}
-            loading={loading}
-          />
+      loading={loading}
+      onClick={onClick}
+      interactive={Boolean(onClick)}
+      rightContent={
+        !loading && (canEdit || canDelete) ? (
+          <div className="mr-1 flex items-center gap-2">
+            {canEdit && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`${ariaLabels?.edit} ${source?.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit?.();
+                }}
+              >
+                <Edit className="icon-sm" />
+              </Button>
+            )}
 
-          <div className="flex flex-row items-center sm:flex-wrap flex-1 min-w-0">
-            <div className="flex-grow min-w-0 mr-4">
-              {loading ? (
-                <>
-                  <Skeleton className="h-4 w-32 mb-1" />
-                  <div className="flex items-center gap-2 mb-1">
-                    <Skeleton className="h-3 w-3 rounded-full" />
-                    <Skeleton className="h-3 w-24" />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Skeleton className="h-3 w-3 rounded-full" />
-                    <Skeleton className="h-3 w-20" />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h3 className="font-normal truncate text-sm">{source?.name}</h3>
-                  <StatItem icon={Box}>
-                    {source?.typeOfOriginFormatted ?? source?.typeOfOrigin}
-                  </StatItem>
-                  <StatItem icon={CalendarPlus} dateTime={String(source?.createdAt)}>
-                    {source?.createdAt ? formatDateDDMMYYYY(String(source.createdAt)) : '-'}
-                  </StatItem>
-                  {syncStatusLabel && sync && (
-                    <>
-                      <StatItem icon={RefreshCw} dateTime={sync.lastUpdatedAt}>
-                        {syncTexts.title}: {syncStatusLabel}
-                        {syncProgress ? ` · ${syncProgress}` : ''} ·{' '}
-                        {sync.completedTableCount} {syncTexts.completedTables} /{' '}
-                        {sync.failedTableCount} {syncTexts.failedTables}
-                        {sync.totalProcessedRows > 0
-                          ? ` · ${sync.totalProcessedRows} ${syncTexts.rows}`
-                          : ''}
-                      </StatItem>
-                      <StatItem icon={CalendarClock} dateTime={sync.startedAt}>
-                        {syncTexts.startedAt}: {formatSyncTimestamp(sync.startedAt)}
-                      </StatItem>
-                      <StatItem icon={CalendarClock} dateTime={sync.lastUpdatedAt}>
-                        {syncTexts.updatedAt}: {formatSyncTimestamp(sync.lastUpdatedAt)}
-                      </StatItem>
-                      {sync.completedAt && (
-                        <StatItem icon={CalendarCheck} dateTime={sync.completedAt}>
-                          {syncTexts.completedAt}: {formatSyncTimestamp(sync.completedAt)}
-                        </StatItem>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-
-            {!loading && (
-              <div className="flex items-center gap-2 mr-2">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`${ariaLabels?.edit} ${source?.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEdit?.();
-                  }}
-                >
-                  <Edit className="icon-sm" />
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`${ariaLabels?.delete} ${source?.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete?.();
-                  }}
-                >
-                  <Trash2 className="icon-sm text-destructive" />
-                </Button>
-              </div>
+            {canDelete && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`${ariaLabels?.delete} ${source?.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete?.();
+                }}
+              >
+                <Trash2 className="icon-sm text-destructive" />
+              </Button>
             )}
           </div>
-        </div>
-      </CardContent>
-    </Card>
+        ) : undefined
+      }
+    >
+      {loading ? (
+        <>
+          <Skeleton className="h-4 w-32 mb-1" />
+          <div className="flex items-center gap-2 mb-1">
+            <Skeleton className="h-3 w-3 rounded-full" />
+            <Skeleton className="h-3 w-24" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-3 w-3 rounded-full" />
+            <Skeleton className="h-3 w-20" />
+          </div>
+        </>
+      ) : (
+        <>
+          <h3 className="font-normal truncate text-sm">{source?.name}</h3>
+          <StatItem icon={Box}>
+            {source?.typeOfOriginFormatted ?? source?.typeOfOrigin}
+          </StatItem>
+          <StatItem icon={CalendarPlus} dateTime={String(source?.createdAt)}>
+            {source?.createdAt ? formatDateDDMMYYYY(String(source.createdAt)) : '-'}
+          </StatItem>
+          {syncStatusLabel && sync && (
+            <>
+              <StatItem icon={RefreshCw} dateTime={sync.lastUpdatedAt}>
+                {syncTexts.title}: {syncStatusLabel}
+                {syncProgress ? ` · ${syncProgress}` : ''} ·{' '}
+                {sync.completedTableCount} {syncTexts.completedTables} /{' '}
+                {sync.failedTableCount} {syncTexts.failedTables}
+                {sync.totalProcessedRows > 0
+                  ? ` · ${sync.totalProcessedRows} ${syncTexts.rows}`
+                  : ''}
+              </StatItem>
+              <StatItem icon={CalendarClock} dateTime={sync.startedAt}>
+                {syncTexts.startedAt}: {formatSyncTimestamp(sync.startedAt)}
+              </StatItem>
+              <StatItem icon={CalendarClock} dateTime={sync.lastUpdatedAt}>
+                {syncTexts.updatedAt}: {formatSyncTimestamp(sync.lastUpdatedAt)}
+              </StatItem>
+              {sync.completedAt && (
+                <StatItem icon={CalendarCheck} dateTime={sync.completedAt}>
+                  {syncTexts.completedAt}: {formatSyncTimestamp(sync.completedAt)}
+                </StatItem>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </EntityListCard>
   );
 }

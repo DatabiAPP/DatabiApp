@@ -3,29 +3,33 @@
 import { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
-import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { fetchParameters } from '@/store/parameterSlice';
 
 const RETRY_INTERVAL_MS = 10_000;
 
-export function useParameterDataSync() {
+export function useParameterDataSync(options?: { enabled?: boolean }) {
+  const enabled = options?.enabled ?? true;
   const dispatch = useAppDispatch();
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const dataSources = useAppSelector(selectNormalizedDataSources);
-  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const invalidationEpoch = useAppSelector((state) => state.parameter.invalidationEpoch);
+  const externalDbIdsKey = useAppSelector((state) => {
+    if (!enabled || !selectedCompanyId || state.dataSources.loadedCompanyId !== selectedCompanyId) {
+      return '';
+    }
+    return state.dataSources.items
+      .map((source) => source.id)
+      .sort()
+      .join(',');
+  });
 
   useEffect(() => {
-    if (
-      !selectedCompanyId ||
-      loadedCompanyId !== selectedCompanyId ||
-      dataSources.length === 0
-    ) {
+    if (!enabled || !selectedCompanyId || !externalDbIdsKey) {
       return;
     }
 
     let cancelled = false;
     let retryTimeoutId: number | undefined;
-    const externalDbIds = dataSources.map((source) => source.id);
+    const externalDbIds = externalDbIdsKey.split(',');
 
     const loadParameters = async () => {
       const result = await dispatch(fetchParameters(externalDbIds));
@@ -51,5 +55,5 @@ export function useParameterDataSync() {
       if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
       window.removeEventListener('online', retryNow);
     };
-  }, [dataSources, dispatch, loadedCompanyId, selectedCompanyId]);
+  }, [dispatch, enabled, externalDbIdsKey, invalidationEpoch, selectedCompanyId]);
 }

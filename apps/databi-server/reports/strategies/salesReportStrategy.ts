@@ -26,12 +26,12 @@ import {
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
-  loadCustomerConsolidationMap,
-  loadCustomerHierarchy,
+  loadCustomerMetadata,
   loadReportLogicalRules,
   normalizeCustomerLookup,
   queryReportAvailableYears,
   resolveCustomerConsolidation,
+  type CustomerMetadata,
 } from '../reportModelUtils.js';
 import { quickBooksDesktopBillingSourceFields } from '../origins/quickbooksDesktop/sourceFields.js';
 import {
@@ -105,7 +105,7 @@ interface ConsolidatedSalesBucket {
   homeCurrencyRows: Array<{ _homeCurrency: ReportHomeCurrencyValues }>;
 }
 
-type SalesHierarchies = Map<string, Awaited<ReturnType<typeof loadCustomerHierarchy>>>;
+type SalesHierarchies = Map<string, CustomerMetadata['hierarchy']>;
 
 function compareSalesCustomers(
   a: NativeSalesBucket | ConsolidatedSalesBucket,
@@ -307,30 +307,17 @@ function makeNativeCurrencyRows(rows: SourceSalesRow[], hierarchies: SalesHierar
 async function makeConsolidatedCustomerRows(
   rows: SourceSalesRow[],
   context: ReportContext,
-  hierarchies: SalesHierarchies
+  hierarchies: SalesHierarchies,
+  customerMetadataBySource: Map<string, CustomerMetadata>
 ): Promise<SalesReportRow[]> {
   if (rows.length === 0) return [];
-  const sourceIds = new Set(rows.map(row => row.sourceId));
-  const customerMaps = new Map(
-    await Promise.all(
-      context.externalDbs
-        .filter(externalDb => sourceIds.has(String(externalDb._id)))
-        .map(
-          async externalDb =>
-            [
-              String(externalDb._id),
-              await loadCustomerConsolidationMap(externalDb, context.tenantConnection),
-            ] as const
-        )
-    )
-  );
   const buckets = new Map<string, ConsolidatedSalesBucket>();
 
   for (const row of rows) {
     const strictIdentity = context.companySettings?.consolidatedCustomer === true;
     const customerId = normalizeCustomerLookup(row.customerId);
     const group = resolveCustomerConsolidation(
-      customerMaps.get(row.sourceId) ?? { byId: new Map(), byName: new Map() },
+      customerMetadataBySource.get(row.sourceId)?.consolidation ?? { byId: new Map(), byName: new Map() },
       row.customerId,
       strictIdentity && customerId ? undefined : row.customerName
     );
@@ -371,6 +358,7 @@ async function makeConsolidatedCustomerRows(
 }
 
 const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = {
+  sourceScope: 'companyOriginSources',
   definition: {
     key: billingReportKeys.sales,
     name: salesAliases?.name ?? billingReportKeys.sales,
@@ -433,18 +421,27 @@ const salesReportStrategy: ReportStrategy<SalesReportFilters, SalesReportRow> = 
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-    const rows = await querySalesRows(context, startDate, endExclusive);
-    const sourceIds = new Set(rows.filter(row => row.customerId).map(row => row.sourceId));
-    const hierarchies = new Map(await Promise.all(
-      context.externalDbs.filter(source => sourceIds.has(String(source._id))).map(async source =>
-        [String(source._id), await loadCustomerHierarchy(source, context.tenantConnection)] as const
-      )
-    ));
-    const data =
+    const isConsolidated =
       filters.salesCustomerMode === CONSOLIDATED_CUSTOMER_MODE &&
-      context.companySettings?.consolidatedCustomer !== false
-        ? await makeConsolidatedCustomerRows(rows, context, hierarchies)
-        : makeNativeCurrencyRows(rows, hierarchies, context.lang);
+      context.companySettings?.consolidatedCustomer !== false;
+    const [rows, metadataEntries] = await Promise.all([
+      querySalesRows(context, startDate, endExclusive),
+      Promise.all(
+        context.externalDbs.map(async source =>
+          [
+            String(source._id),
+            await loadCustomerMetadata(source, context.tenantConnection, context),
+          ] as const
+        )
+      ),
+    ]);
+    const customerMetadataBySource = new Map<string, CustomerMetadata>(metadataEntries);
+    const hierarchies: SalesHierarchies = new Map(
+      metadataEntries.map(([sourceId, metadata]) => [sourceId, metadata.hierarchy])
+    );
+    const data = isConsolidated
+      ? await makeConsolidatedCustomerRows(rows, context, hierarchies, customerMetadataBySource)
+      : makeNativeCurrencyRows(rows, hierarchies, context.lang);
 
     return { report: this.definition.key, filters, data };
   },

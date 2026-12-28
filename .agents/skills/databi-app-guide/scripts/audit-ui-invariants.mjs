@@ -149,6 +149,24 @@ export function auditContent(filePath, content) {
           'Modal headers must render SeccionTitleGroup without balancedSpacing (Plantillas standard).'
         );
       }
+
+      // 7b. Modal headers must not pass action={...} to SeccionTitleGroup (collides with top-right X; move to ModalFooter)
+      for (const m of collectRegexMatches(
+        content,
+        /<DialogHeader\b[\s\S]*?<\/DialogHeader>/g,
+        (match) => {
+          const innerIdx = match[0].search(/<SeccionTitleGroup\b[\s\S]*?\baction\s*=/);
+          if (innerIdx === -1) return null;
+          return { line: lineNumberAt(content, match.index + innerIdx) };
+        }
+      )) {
+        push(
+          'no-modal-header-action',
+          'error',
+          m.line,
+          'Do not pass action={...} to SeccionTitleGroup inside DialogHeader; move modal actions ("Editar") to pinned ModalFooter.'
+        );
+      }
     }
 
     // 8. ColumnSelectionChecklist inside full-height modal without fillHeight
@@ -415,6 +433,20 @@ export function auditContent(filePath, content) {
           `Avoid explicit font-weight utilities on <${m.tag}>; inherit DATABI body font-weight (250).`
         );
       }
+    }
+
+    // 20g. Direct parent wrapping <SubseccionTitleGroup> must not stack uncompensated gap-*/space-y-* over its built-in mb-5 (20px)
+    for (const m of collectRegexMatches(
+      content,
+      /<(?:div|section|search|form)\b([^>]*\bclassName\s*=\s*(?:"[^"]*\b(?:gap-(?:[1-9]|1[0-2])|gap-y-(?:[1-9]|1[0-2])|space-y-(?:[1-9]|1[0-2]))\b[^"]*"|'[^']*\b(?:gap-(?:[1-9]|1[0-2])|gap-y-(?:[1-9]|1[0-2])|space-y-(?:[1-9]|1[0-2]))\b[^']*'))[^>]*>\s*<SubseccionTitleGroup\b/g,
+      (match, line) => (match[1].includes('data-slot=subsection-title') ? null : { line })
+    )) {
+      push(
+        'no-subsection-title-double-gap',
+        'error',
+        m.line,
+        'Avoid stacking uncompensated gap-*/space-y-* on a direct parent of SubseccionTitleGroup; preserve its 20px (mb-5) standard gap or compensate via [&>[data-slot=subsection-title]]:mb-*.'
+      );
     }
 
     // 20e. Route-level loading.tsx must not render generic full-page Skeleton chrome

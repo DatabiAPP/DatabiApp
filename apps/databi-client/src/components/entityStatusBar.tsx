@@ -11,7 +11,7 @@ interface EntityStatusBarProps {
 export function EntityStatusBar({ statusConfig, icon, ariaLabel, loading }: EntityStatusBarProps) {
   const StatusIcon = icon ?? statusConfig?.icon;
   const baseClasses =
-    'self-stretch w-8 mr-4 -ml-4 -my-6 rounded-l-lg flex items-center justify-center flex-shrink-0';
+    'self-stretch w-8 flex items-center justify-center flex-shrink-0';
 
   if (loading) {
     return (

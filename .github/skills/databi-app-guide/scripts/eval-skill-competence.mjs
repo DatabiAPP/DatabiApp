@@ -230,6 +230,8 @@ function evalAuditorConfusionMatrix() {
     { name: 'route-loading-fullpage-skeleton', file: 'apps/databi-client/src/app/(dashboard)/loading.tsx', rule: 'no-route-chrome-skeleton', code: 'export default function Loading() { return <Skeleton className="h-7 w-56" />; }' },
     { name: 'weighted-select-trigger', file: 'src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx', rule: 'no-weighted-select', code: 'export const A = () => <SelectTrigger size="xs" className="w-full font-normal" />;' },
     { name: 'weighted-select-item', file: 'src/components/appModals/DemoModal.tsx', rule: 'no-weighted-select', code: 'export const A = () => <SelectItem value="a" className="font-medium">A</SelectItem>;' },
+    { name: 'modal-header-action-edit', file: 'src/components/appModals/RowDetailModal.tsx', rule: 'no-modal-header-action', code: 'export const A = () => <DialogContent className="sm:max-w-4xl"><DialogHeader><DialogTitle>T</DialogTitle><SeccionTitleGroup title="T" action={<ActionButton>Edit</ActionButton>} /></DialogHeader></DialogContent>;' },
+    { name: 'subsection-title-double-gap', file: 'src/components/Demo.tsx', rule: 'no-subsection-title-double-gap', code: 'export const A = () => <section className="flex flex-col gap-3"><SubseccionTitleGroup title="S" ordinal={1} /><div /></section>;' },
   ];
 
   const negativeFixtures = [
@@ -257,6 +259,8 @@ function evalAuditorConfusionMatrix() {
     { name: 'clean-route-loading-null', file: 'apps/databi-client/src/app/(dashboard)/loading.tsx', code: 'export default function Loading() { return null; }' },
     { name: 'clean-unweighted-select-trigger', file: 'src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx', code: 'export const A = () => <SelectTrigger size="xs" className="w-full" />;' },
     { name: 'clean-unweighted-select-item', file: 'src/components/appModals/DemoModal.tsx', code: 'export const A = () => <SelectItem value="a">A</SelectItem>;' },
+    { name: 'clean-modal-footer-edit', file: 'src/components/appModals/RowDetailModal.tsx', code: 'export const A = () => <DialogContent className="sm:max-w-4xl"><DialogHeader><DialogTitle>T</DialogTitle><SeccionTitleGroup title="T" /></DialogHeader><ModalFooter primaryText="Editar" /></DialogContent>;' },
+    { name: 'clean-subsection-title-compensated-gap', file: 'src/components/Demo.tsx', code: 'export const A = () => <section className="grid gap-4 [&>[data-slot=subsection-title]]:mb-1"><SubseccionTitleGroup title="S" ordinal={1} /><div /></section>;' },
   ];
 
   const realCleanPaths = [
@@ -360,7 +364,7 @@ function evalRepoCohorts() {
     'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx',
     'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/roles-y-permisos/page.tsx',
     'apps/databi-client/src/components/appModals/AddCompanyUsersModal.tsx',
-    'apps/databi-client/src/components/appModals/CompanyUsersAdvancedModal.tsx',
+    'apps/databi-client/src/components/appModals/RowDetailModal.tsx',
     'apps/databi-client/src/components/ui/tabs.tsx',
     'apps/databi-client/src/components/selectionBulkBar.tsx',
     'apps/databi-client/src/components/selectionActionButtons.tsx',

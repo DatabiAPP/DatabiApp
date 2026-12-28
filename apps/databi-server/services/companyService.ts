@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { Company } from '../models/companyModel.js';
+import { User } from '../models/userModel.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   AuthorizationAssignment,
@@ -27,6 +29,7 @@ import ExternalDb from '../models/externalDbModel.js';
 import { getLatestSyncSummary } from './syncRunService.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
 import { companyAssignmentLog, recordCommittedCompanyLog, runWithCompanyLogs } from './logService.js';
+import { bumpOrganizationAuthzRevision } from '../utils/authzRevisionHeader.js';
 
 // Payload type aliases
 export type CompanyPayload = Partial<ICompany>;
@@ -136,15 +139,22 @@ export const createCompany = async (payload: CompanyPayload, session?: ClientSes
 export async function createCompanyForOperator(
   payload: CompanyProfileInput,
   userId: string,
-  lang?: string
+  lang?: string,
+  activeCompanyId?: string
 ) {
-  await authorizationService.requirePlatformCapability(userId, 'companies:create', lang);
+  await authorizationService.requireCanCreateCompany(userId, lang, activeCompanyId);
+  const organizationId = await authorizationService.resolveOrCreateActorOrganization(
+    userId,
+    payload.name,
+    activeCompanyId
+  );
   let created: Awaited<ReturnType<typeof createCompany>> | undefined;
   await runWithCompanyLogs(async (session, addEvent) => {
     created = await createCompany({
+      organizationId: oid(organizationId),
       name: payload.name,
       businesses: [createBusinessRecord(payload.business)],
-    }, session);
+    } as CompanyPayload, session);
     created.set(
       'businesses.0.companyType',
       CompanyTypeEnum[payload.business.companyType]
@@ -157,13 +167,14 @@ export async function createCompanyForOperator(
       session,
       addEvent
     );
+    await bumpOrganizationAuthzRevision(organizationId, session);
     addEvent({
       companyId: String(created._id),
       category: 'companies',
       actionCode: 'company.created',
       result: 'success',
       actor: { type: 'user', id: userId },
-      entity: { type: 'company_profile', id: String(created._id) },
+      entity: { type: 'company_profile', id: String(created._id), label: created.name },
       changes: [
         { id: 'name', field: 'name', after: created.name },
         { id: 'economicActivity', field: 'economicActivity', after: payload.business.economicActivity },
@@ -223,7 +234,7 @@ export async function updateCompanyProfile(
       actionCode: 'company.updated',
       result: 'success',
       actor: { type: 'user', id: actorId },
-      entity: { type: 'company_profile', id: companyId },
+      entity: { type: 'company_profile', id: companyId, label: current.name },
       changes,
     });
   });
@@ -247,7 +258,7 @@ export const updateCompany = async (id: string, updates: CompanyPayload, actorId
       actionCode: 'company.updated',
       result: 'success',
       actor: { type: 'user', id: actorId },
-      entity: { type: 'company_profile', id },
+      entity: { type: 'company_profile', id, label: updated.name },
       changes: [{ id: 'name', field: 'name', before: current.name, after: updated.name }],
     });
   });
@@ -261,8 +272,24 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
   await runWithCompanyLogs(async (session, addEvent) => {
     const company = await Company.findById(id).session(session).exec();
     assertOrThrow(company, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
+    const orgId = (company as unknown as { organizationId?: Types.ObjectId }).organizationId;
+    const siblingCompanies = orgId
+      ? await Company.find({ organizationId: orgId, _id: { $ne: company._id } })
+          .select('_id dataDbName')
+          .session(session)
+          .lean<{ _id: Types.ObjectId; dataDbName?: string }[]>()
+          .exec()
+      : [];
     const assignments = await AuthorizationAssignment.find({ companyId: id }).session(session).lean().exec();
     if (assignments.length > 0) {
+      const targetUsers = await User.find({ _id: { $in: assignments.map(a => a.userId) } })
+        .select('name email')
+        .session(session)
+        .lean<{ _id: Types.ObjectId; name?: string; email?: string }[]>()
+        .exec();
+      const targetLabels = new Map(
+        targetUsers.map(u => [String(u._id), u.name?.trim() || u.email?.trim()])
+      );
       await AuthorizationAssignmentAudit.create(assignments.map(assignment => ({
         actorId,
         targetUserId: assignment.userId,
@@ -274,27 +301,53 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
         addEvent(companyAssignmentLog({
           actorId,
           targetUserId: String(assignment.userId),
+          targetUserLabel: targetLabels.get(String(assignment.userId)),
           companyId: id,
           dataDbName: company.dataDbName || defaultTenantDbName(id),
           action: 'revoke',
           oldRoleKey: assignment.roleKey,
         }));
       }
+      if (orgId) {
+        await authorizationService.ensureUsersOrganizationIfExclusive(
+          assignments.map(a => a.userId),
+          String(orgId),
+          [company._id as Types.ObjectId, ...siblingCompanies.map(c => c._id)],
+          session
+        );
+      }
       await AuthorizationAssignment.deleteMany({ companyId: id }, { session }).exec();
     }
-    await AuthorizationRole.deleteMany({ companyId: id }, { session }).exec();
+    if (orgId) {
+      await bumpOrganizationAuthzRevision(orgId, session);
+    }
+    // Only delete legacy company-tied roles that do not belong to an Organization.
+    await AuthorizationRole.deleteMany({ companyId: id, organizationId: { $exists: false } }, { session }).exec();
     deleted = await Company.findByIdAndDelete(id, { session }).exec();
     assertOrThrow(deleted, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
-    addEvent({
-      companyId: id,
-      category: 'companies',
-      actionCode: 'company.deleted',
-      dataDbName: company.dataDbName || defaultTenantDbName(id),
-      result: 'success',
-      actor: { type: 'user', id: actorId },
-      entity: { type: 'company_profile', id },
+    const deleteEventId = randomUUID();
+    const deleteEventBase = {
+      eventId: deleteEventId,
+      category: 'companies' as const,
+      actionCode: 'company.deleted' as const,
+      result: 'success' as const,
+      actor: { type: 'user' as const, id: actorId },
+      entity: { type: 'company_profile', id, label: deleted.name },
       changes: [{ id: 'name', field: 'name', before: deleted.name }],
+    };
+    addEvent({
+      ...deleteEventBase,
+      companyId: id,
+      dataDbName: company.dataDbName || defaultTenantDbName(id),
     });
+    for (const sibling of siblingCompanies) {
+      const siblingId = String(sibling._id);
+      addEvent({
+        ...deleteEventBase,
+        companyId: siblingId,
+        dataDbName: sibling.dataDbName || defaultTenantDbName(siblingId),
+      });
+    }
   });
   return deleted;
 };

@@ -5,24 +5,38 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
 import { cn } from '@/lib/utils';
 
+const TooltipProviderContext = React.createContext(false);
+
 function TooltipProvider({
-  delayDuration = 0,
+  delayDuration = 250,
+  skipDelayDuration = 150,
+  children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={delayDuration}
-      {...props}
-    />
+    <TooltipProviderContext.Provider value={true}>
+      <TooltipPrimitive.Provider
+        data-slot="tooltip-provider"
+        delayDuration={delayDuration}
+        skipDelayDuration={skipDelayDuration}
+        {...props}
+      >
+        {children}
+      </TooltipPrimitive.Provider>
+    </TooltipProviderContext.Provider>
   );
 }
 
 function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+  const hasProvider = React.useContext(TooltipProviderContext);
+  if (hasProvider) {
+    return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+  }
+  // Standalone test/render fallback when mounted outside ReduxProvider's single root provider.
   return (
-    <TooltipProvider>
+    <TooltipPrimitive.Provider delayDuration={0}>
       <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-    </TooltipProvider>
+    </TooltipPrimitive.Provider>
   );
 }
 

@@ -25,7 +25,16 @@ export type DataSourceConfigurationUpdate = {
 
 export function dataSourceConfigurationLog(input: DataSourceConfigurationUpdate): CompanyLogInput | null {
   if (input.changedFields.length === 0) return null;
-  const allowedFields = new Set(['name', 'status', 'syncMode', 'automaticSyncMode']);
+  const allowedFields = new Set([
+    'name',
+    'status',
+    'syncMode',
+    'automaticSyncMode',
+    'endpointUrl',
+    'auth',
+    'typeOfOrigin',
+    'homeCurrency',
+  ]);
   const changes = (input.changes ?? [])
     .filter(change => allowedFields.has(change.field))
     .map((change, index) => ({ id: `${input.externalDbId}:${index}`, ...change }));
@@ -42,16 +51,20 @@ export function dataSourceConfigurationLog(input: DataSourceConfigurationUpdate)
   };
 }
 
+const MAX_ACTIVITY_CANDIDATES = 1000;
+
 export async function listDataSourceActivity(
   externalDbId: string,
   companyId: string,
   page = 1,
-  pageSize = 20
+  pageSize = 20,
+  lang?: string
 ): Promise<DataSourceActivityPage> {
-  const safePage = Math.max(1, page);
   const safePageSize = Math.min(100, Math.max(1, pageSize));
+  const maxSafePage = Math.max(1, Math.floor(MAX_ACTIVITY_CANDIDATES / safePageSize));
+  const safePage = Math.min(maxSafePage, Math.max(1, page));
   const offset = (safePage - 1) * safePageSize;
-  const candidateCount = offset + safePageSize;
+  const candidateCount = Math.min(MAX_ACTIVITY_CANDIDATES, offset + safePageSize);
   const externalDbObjectId = oid(externalDbId);
   const companyObjectId = oid(companyId);
   const sourceFilter = { _id: externalDbObjectId, companyId: companyObjectId };
@@ -105,9 +118,9 @@ export async function listDataSourceActivity(
       }).exec(),
     ]);
 
-  assertOrThrow(source, 404, getServerTexts().ERR_EXTERNAL_DB_NOT_FOUND);
+  assertOrThrow(source, 404, getServerTexts(lang).ERR_EXTERNAL_DB_NOT_FOUND);
 
-  const text = getServerTexts();
+  const text = getServerTexts(lang);
   const items: DataSourceActivityItem[] = [
     ...(safePage === 1
       ? [

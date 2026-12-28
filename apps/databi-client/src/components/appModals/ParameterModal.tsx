@@ -14,6 +14,7 @@ import { useParameterFormState } from '@/hooks/useParameterFormState';
 import { useParameterStepActivation } from '@/hooks/useParameterStepActivation';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { addParameter, updateParameter } from '@/store/parameterSlice';
 import { downloadTemplateFileForParamters } from '@/api/tableDataService';
 import { createVirtualParam, uploadVirtualParamExcel } from '@/api/virtualParamService';
@@ -43,6 +44,18 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
   const common = locale.common;
   const modal = locale.pages.parameters.modal;
   const dispatch = useAppDispatch();
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const permissionsReady = permissionsStatus === 'ready';
+  const canCreateParameter = permissionsReady && hasPermission('virtual_parameter', 'create');
+  const canDownloadTemplate =
+    permissionsReady &&
+    hasPermission('data_viewer', 'download') &&
+    hasPermission('data_viewer', 'read') &&
+    hasPermission('virtual_parameter', 'read');
+  const canUploadExcel =
+    permissionsReady &&
+    hasPermission('data_viewer', 'update') &&
+    hasPermission('virtual_parameter', 'update');
 
   const [isDownloading, setIsDownloading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -89,9 +102,9 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
   const canSave = useMemo(
     () =>
       isCreated
-        ? populationMethod === VirtualPopulationMethodEnum.excel && selectedFile !== null
-        : step3IsActive && syncMethod !== undefined,
-    [isCreated, populationMethod, selectedFile, step3IsActive, syncMethod]
+        ? canUploadExcel && populationMethod === VirtualPopulationMethodEnum.excel && selectedFile !== null
+        : canCreateParameter && step3IsActive && syncMethod !== undefined,
+    [canCreateParameter, canUploadExcel, isCreated, populationMethod, selectedFile, step3IsActive, syncMethod]
   );
 
   // Cerrar y limpiar
@@ -252,6 +265,7 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
   ]);
 
   const handleDownloadTemplate = useCallback(async () => {
+    if (!canDownloadTemplate) return;
     const snapshot = {
       dataSourceId,
       tableName,
@@ -289,12 +303,13 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
     } finally {
       setIsDownloading(false);
     }
-  }, [dataSourceId, tableName, parameterName, parameterType, categories, discreteCount]);
+  }, [canDownloadTemplate, dataSourceId, tableName, parameterName, parameterType, categories, discreteCount]);
 
   const { validateExcelFile } = useExcelUploadValidation();
 
   const handleUploadExcel = useCallback(
     async (file: File): Promise<void> => {
+      if (!canUploadExcel) return;
       // Validar archivo usando el hook
       if (!validateExcelFile(file)) {
         return;
@@ -303,7 +318,7 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
       // Guardar archivo localmente
       setSelectedFile(file);
     },
-    [validateExcelFile]
+    [canUploadExcel, validateExcelFile]
   );
 
   // Al cambiar tipo, resetear datos específicos del tipo anterior
@@ -372,6 +387,8 @@ function ParameterModal({ open, onOpenChange }: ParameterModalProps) {
               onUploadExcel={handleUploadExcel}
               isDownloading={isDownloading}
               isUploading={isUploading}
+              canDownloadTemplate={canDownloadTemplate}
+              canUploadExcel={canUploadExcel}
               readOnly={isCreated}
             />
 

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useId,
+  useMemo,
   useRef,
   type HTMLAttributes,
   type KeyboardEvent,
@@ -52,16 +53,22 @@ function Tabs({ value, onValueChange, className, children, ...props }: TabsProps
     }
   }, []);
 
-  const getTriggerValues = useCallback(() => [...orderRef.current], []);
+  const getTriggerValues = useCallback(
+    () => orderRef.current.filter((key) => !triggersRef.current.get(key)?.disabled),
+    []
+  );
 
   const focusTrigger = useCallback((key: string) => {
     triggersRef.current.get(key)?.focus();
   }, []);
 
+  const contextValue = useMemo<TabsContextValue>(
+    () => ({ value, onValueChange, baseId, registerTrigger, getTriggerValues, focusTrigger }),
+    [value, onValueChange, baseId, registerTrigger, getTriggerValues, focusTrigger]
+  );
+
   return (
-    <TabsContext.Provider
-      value={{ value, onValueChange, baseId, registerTrigger, getTriggerValues, focusTrigger }}
-    >
+    <TabsContext.Provider value={contextValue}>
       <div data-slot="tabs" className={cn('flex flex-col gap-4', className)} {...props}>
         {children}
       </div>
@@ -78,7 +85,10 @@ function TabsList({ className, ...props }: TabsListProps) {
     <div
       data-slot="tabs-list"
       role="tablist"
-      className={cn('flex flex-wrap gap-2 border-b', className)}
+      className={cn(
+        'flex flex-nowrap gap-2 overflow-x-auto border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        className
+      )}
       {...props}
     />
   );
@@ -116,9 +126,16 @@ function TabsTrigger({ value, disabled, className, onKeyDown, children, ...props
     }
   };
 
+  const refCallback = useCallback(
+    (element: HTMLButtonElement | null) => {
+      registerTrigger(value, element);
+    },
+    [registerTrigger, value]
+  );
+
   return (
     <button
-      ref={element => registerTrigger(value, element)}
+      ref={refCallback}
       type="button"
       data-slot="tabs-trigger"
       data-state={active ? 'active' : 'inactive'}
@@ -131,7 +148,7 @@ function TabsTrigger({ value, disabled, className, onKeyDown, children, ...props
       onClick={() => onValueChange(value)}
       onKeyDown={handleKeyDown}
       className={cn(
-        'border-b-2 px-3 py-2 text-sm font-medium transition-colors duration-180 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none',
+        'shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors duration-180 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none',
         active
           ? 'border-primary text-primary'
           : 'border-transparent text-muted-foreground hover:text-foreground',

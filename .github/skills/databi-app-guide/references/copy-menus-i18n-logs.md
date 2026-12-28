@@ -14,14 +14,13 @@ Every data-table page (**Listados generales**, **Reportes**, **Registros de acti
    - Action **`"Columna específica"`** (`SquarePen`) -> opens `ColumnPopulationModal` (`"Poblar columna específica"`)
 3. **Section `"Exportar"`** (Reportes):
    - `"Excel"`, `"PDF"`, **`"Imprimir"`** (1 word — never `"Imprimir reporte actual"`)
-4. **Section `"Usuarios"`** (Usuarios — rendered only when authorized):
+4. **Section `"Usuarios"`** (Usuarios — rendered **ONLY** when authorized AND the active tab is **`"Miembros de empresa"`**; omitted on **`"Miembros de compañía"`** where `"Más acciones"` shows `"Visor"` -> `"Columnas y filas"` only):
    - Submenu **`"Agregar usuario a empresa"`** (`UserPlus`) -> `"Crear nuevo"` (`CreateCompanyUserModal`), `"Desde compañía"` (`AddCompanyUsersModal` exclusive multi-select batch picker)
-   - Action **`"Gestión avanzada"`** (`UserCog`) -> opens `CompanyUsersAdvancedModal` (Archetype 4 accordion console managing all organization users and cross-company memberships without modal-over-modal)
 
 ## 2. Microcopy, 1-Word CTAs, and Zero Redundancy
 
 - **Primary actions & buttons (keep `aria-label` full/descriptive):**
-  - Use `"Crear"` (not `"Crear empresa"`), `"Agregar"`, `"Guardar"` (not `"Guardar cambios"` / `"Guardar configuración"`), `"Filtrar"` (not `"Aplicar filtros"`), `"Enviar"` (not `"Enviar por correo"`), `"Imprimir"` (not `"Imprimir reporte actual"`), `"Organizar"` (not `"Gestionar empresa"`).
+  - Use `"Crear"` (not `"Crear empresa"`), `"Editar"` (plain 1-word, zero icon in `ModalFooter`), `"Agregar"`, `"Guardar"` (not `"Guardar cambios"` / `"Guardar configuración"`), `"Filtrar"` (not `"Aplicar filtros"`), `"Enviar"` (not `"Enviar por correo"`), `"Imprimir"` (not `"Imprimir reporte actual"`), `"Organizar"` (not `"Gestionar empresa"`).
 - **Sentence-case headings:** capitalize only the first word and acronyms (`IVA`, `PDF`, `CRC`, `USD`, `EUR`, `DATABI`).
 - **Typographic ellipsis:** always use `…` (U+2026) in placeholders and loading strings (`"Buscar por nombre…"`, `"Cargando…"`), never three ASCII dots (`...`).
 - **Zero redundant headings, verbose child labels, or tooltip noise:**

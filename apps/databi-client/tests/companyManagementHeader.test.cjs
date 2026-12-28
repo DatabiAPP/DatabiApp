@@ -16,14 +16,15 @@ const authorization = require('../src/api/authorizationService');
 const companyService = require('../src/api/companyService');
 const text = require('../src/i18n').getLocaleTexts().pages.companyManagement;
 const Page = require('../src/app/(dashboard)/centro-de-ajustes/gestion-de-empresas/page').default;
-afterEach(cleanup);
+const { clearScopedCache } = require('../src/api/scopedCache');
+afterEach(() => { cleanup(); clearScopedCache(); });
 
 test('company creation action shares the section heading row', async t => {
   const session = { user: { id: 'owner' }, expiresAt: 'session' };
   t.mock.method(hooks, 'useAppSelector', () => session);
   t.mock.method(hooks, 'useAppDispatch', () => () => {});
   t.mock.method(permissions, 'useCompanyPermissions', () => ({ companyId: null, status: 'idle', hasPermission: () => false }));
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['companies:create'] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({ isOrganizationOwner: true, canCreateCompany: true, canManageRoles: false, canManageUsers: false, canManageOtherCompanies: false }));
   const view = render(React.createElement(Page));
   const button = await view.findByRole('button', { name: text.createCompany });
   const heading = view.getByRole('heading', { name: text.title });
@@ -36,7 +37,7 @@ test('company creation action floats on mobile with an accessible name', async t
   t.mock.method(hooks, 'useAppSelector', () => session);
   t.mock.method(hooks, 'useAppDispatch', () => () => {});
   t.mock.method(permissions, 'useCompanyPermissions', () => ({ companyId: null, status: 'idle', hasPermission: () => false }));
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['companies:create'] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({ isOrganizationOwner: true, canCreateCompany: true, canManageRoles: false, canManageUsers: false, canManageOtherCompanies: false }));
   const view = render(React.createElement(Page));
   const button = await view.findByRole('button', { name: text.createCompany });
   await waitFor(() => assert.ok(button.classList.contains('fixed')));
@@ -49,7 +50,7 @@ test('required parameters are reached from advanced settings, not a separate tab
   t.mock.method(permissions, 'useCompanyPermissions', () => ({
     companyId: 'company', status: 'ready', hasPermission: (_resource, action) => action === 'read' || action === 'manage',
   }));
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: [] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({ isOrganizationOwner: false, canCreateCompany: false, canManageRoles: false, canManageUsers: false, canManageOtherCompanies: false }));
   t.mock.method(companyService, 'getCompanyById', async () => ({ _id: 'company', name: 'Empresa', businesses: [] }));
   t.mock.method(companyService, 'getCompanyAdvancedSettings', async () => ({
     settings: { dataSource: 'quickbooks_desktop', multiCurrency: true, currencies: ['CRC'], baseCurrency: 'CRC', currencyLinks: [], enabledItemTypes: [] }, sources: [], revision: 1,
@@ -70,9 +71,9 @@ test('parameter managers without company read permission retain access', async t
   t.mock.method(hooks, 'useAppSelector', () => session);
   t.mock.method(hooks, 'useAppDispatch', () => () => {});
   t.mock.method(permissions, 'useCompanyPermissions', () => ({
-    companyId: 'company', status: 'ready', hasPermission: () => false,
+    companyId: 'company', status: 'ready', hasPermission: (resource, action) => resource === 'company_settings' && action === 'manage',
   }));
-  t.mock.method(authorization, 'getPlatformCapabilities', async () => ({ capabilities: ['company_required_parameters:manage'] }));
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({ isOrganizationOwner: false, canCreateCompany: false, canManageRoles: false, canManageUsers: false, canManageOtherCompanies: false }));
   t.mock.method(companyService, 'getCompanyRequiredParameters', async () => []);
   const view = render(React.createElement(Page));
   assert.ok(await view.findByText(text.requiredParameters.title));

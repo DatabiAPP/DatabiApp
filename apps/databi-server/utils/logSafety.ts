@@ -43,3 +43,20 @@ export function redactTraceLine(line: string): string {
     .replace(/\b(request|response)\s+body\b.*$/i, '$1 body [REDACTED]')
     .slice(0, 500);
 }
+
+const NON_AUDITABLE_REPORT_FILTER_KEYS = new Set(['page', 'pageSize']);
+
+/** Removes pagination keys (`page`, `pageSize`) so they are never persisted or projected in activity log filters. */
+export function omitPaginationFromReportFilters<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (
+    !Object.prototype.hasOwnProperty.call(record, 'page') &&
+    !Object.prototype.hasOwnProperty.call(record, 'pageSize')
+  ) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => !NON_AUDITABLE_REPORT_FILTER_KEYS.has(key))
+  ) as T;
+}

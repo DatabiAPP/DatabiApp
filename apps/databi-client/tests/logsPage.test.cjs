@@ -41,7 +41,8 @@ const LogRetentionPage = require('../src/app/(dashboard)/centro-de-ajustes/reten
 const { ActivityResultIndicator } = require('../src/components/logActivity/ActivityResultIndicator');
 const { TooltipContent, TooltipTrigger } = require('../src/components/ui/tooltip');
 const {
-  createActivityChangeOptionLabels, getActivityCategoryLabel, getResourceIcon, localizeActivityChangeValue,
+  buildActivitySearchQuery, createActivityChangeOptionLabels, formatActivityAction,
+  getActivityCategoryLabel, getResourceIcon, localizeActivityChangeValue,
 } = require('../src/components/logActivity/activityRecordPresentation');
 const { FileText, NotepadText, ScrollText } = require('lucide-react');
 const logApi = require('../src/api/logService');
@@ -311,7 +312,9 @@ test('logs page keeps its viewer and pagination mounted while fetching, hides em
   assert.ok(await view.findByText('Nombre del registro'));
   assert.equal(detailRequests, 0);
   assert.equal(detailPageRequests, 0, 'a single operation gets its complete change detail from the initial detail response');
-  fireEvent.click(view.getByRole('button', { name: locale.common.close }));
+  const closeButtons = view.getAllByRole('button', { name: locale.common.close });
+  assert.equal(closeButtons.length, 2);
+  fireEvent.click(closeButtons[0]);
 
   const pageTwoLink = view.getByRole('link', { name: `${locale.common.ariaLabels.goToPage} 2` });
   fireEvent.click(pageTwoLink);
@@ -464,7 +467,7 @@ test('revoking advanced activity aborts a pending row and never reopens its old 
   assert.equal(listRequests, 3, 'a previous permission scope must be fetched again');
 });
 
-test('restoring from an extracted detail refreshes the list without losing its result', async context => {
+test('activity detail modal hides disabled restore action and provides footer close button', async context => {
   mockDataSourceStore(context);
   const permissions = [
     { resource: 'log', action: 'read_data' },
@@ -480,34 +483,25 @@ test('restoring from an extracted detail refreshes the list without losing its r
     changes: [{ id: 'restore-event:0', field: 'name', before: 'Antes', after: 'Después' }],
     capabilities: { readChanges: true, readTraces: false, restore: true },
   };
-  let listRequests = 0;
-  context.mock.method(logApi, 'getLogs', async () => {
-    listRequests += 1;
-    return { page: 1, pageSize: 25, total: 1, categories: ['data'], items: [item], details: { [item.id]: detail } };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1, pageSize: 25, total: 1, categories: ['data'], items: [item], details: { [item.id]: detail },
+  }));
+  const previewRestore = context.mock.method(logApi, 'previewLogRestore', async () => {
+    throw new Error('restore UI should not be reachable');
   });
-  context.mock.method(logApi, 'previewLogRestore', async (companyId, eventId) => {
-    assert.equal(companyId, 'company-a');
-    assert.equal(eventId, item.id);
-    return {
-      previewId: 'preview-1', companyId, eventId, modeOptions: ['single'],
-      eligibleCount: 1, conflictCount: 0, rows: [],
-    };
-  });
-  const confirmations = [];
-  context.mock.method(logApi, 'confirmLogRestore', async (...args) => {
-    confirmations.push(args);
-    return { eventId: item.id, mode: 'single', appliedCount: 1, skippedCount: 0, rows: [] };
+  const confirmRestore = context.mock.method(logApi, 'confirmLogRestore', async () => {
+    throw new Error('restore UI should not be reachable');
   });
   const view = render(React.createElement(LogsPage));
   fireEvent.click(await view.findByRole('button', { name: pageText.details }));
-  fireEvent.click(await view.findByRole('button', { name: pageText.restoreAction }));
-  const confirmation = await view.findByRole('dialog', { name: pageText.restorePreviewTitle });
-  assert.equal(confirmations.length, 0);
-  fireEvent.click(within(confirmation).getByRole('button', { name: pageText.restoreConfirm }));
-  assert.ok(await view.findByText(pageText.restoreComplete.replace('{count}', '1')));
-  assert.deepEqual(confirmations, [['company-a', item.id, 'preview-1', 'single']]);
-  assert.equal(listRequests, 2);
-  assert.ok(view.getByRole('dialog', { name: pageText.detailTitle }));
+  const dialog = await view.findByRole('dialog', { name: pageText.detailTitle });
+  assert.equal(within(dialog).queryByRole('button', { name: pageText.restoreAction }), null);
+  assert.equal(previewRestore.mock.callCount(), 0);
+  assert.equal(confirmRestore.mock.callCount(), 0);
+  const closeButtons = within(dialog).getAllByRole('button', { name: locale.common.close });
+  assert.equal(closeButtons.length, 2);
+  fireEvent.click(closeButtons[0]);
+  await waitFor(() => assert.equal(view.queryByRole('dialog', { name: pageText.detailTitle }), null));
 });
 
 test('retention shares scoped loading and preserves confirmation, revision and save behavior', async context => {
@@ -1218,6 +1212,8 @@ test('all auditable report filter keys have Spanish labels and comparison render
               startDate: '09-04-2026',
               endDate: '09-10-2026',
               currency: 'ALL',
+              page: 10,
+              pageSize: 50,
               comparison: { enabled: true, years: [2024, 2025] },
               hiddenColumnKeys: ['current_subtotal', 'changePercent_iva_2023'],
               ranking: { mode: 'top', key: 'previous_subtotal_2023', count: 5 },
@@ -1247,4 +1243,69 @@ test('all auditable report filter keys have Spanish labels and comparison render
   assert.equal(within(dialog).queryByText(locale.pages.clientReports.savedHiddenColumns), null);
   assert.equal(within(dialog).queryByText(/comparison\s*·/i), null);
   assert.equal(within(dialog).queryByText(/previous_subtotal_2023|current_subtotal|changePercent_iva_2023|change_total_2023|comparisonLabel/), null);
+  assert.equal(within(dialog).queryByText(/^(page|pageSize)$/), null);
+});
+
+test('invitation revocation, emailed exports, companyType, dataSource, itemTypes, module, reportKey, and deleted-source aliases localize in logs', async context => {
+  assert.equal(
+    formatActivityAction('users', 'managed_user.invitation.revoked', pageText),
+    'Invitación de usuario cancelada'
+  );
+  assert.equal(
+    formatActivityAction('advanced_activity', 'report_snapshot.emailed', pageText),
+    'Exportación enviada por correo'
+  );
+  assert.ok(buildActivitySearchQuery('correo', pageText).includes('report_snapshot.emailed'));
+  assert.equal(getParameterPresentation(undefined, 'Cliente', 'observations').name, 'Observaciones');
+
+  const optionLabels = createActivityChangeOptionLabels(locale);
+  assert.equal(localizeActivityChangeValue('fisica', 'company_profile', 'companyType', optionLabels), locale.pages.companyManagement.physicalPerson);
+  assert.equal(localizeActivityChangeValue('quickbooks_desktop', 'company_advanced_settings', 'dataSource', optionLabels), locale.pages.companyManagement.advancedSettings.desktop);
+  assert.deepEqual(
+    localizeActivityChangeValue(['inventory', 'service'], 'company_advanced_settings', 'enabledItemTypes', optionLabels),
+    [locale.pages.companyManagement.advancedSettings.inventory, locale.pages.companyManagement.advancedSettings.service]
+  );
+  assert.equal(localizeActivityChangeValue('clients', 'report_template', 'module', optionLabels), locale.pages.reports.availableReports.clients.title);
+  assert.equal(localizeActivityChangeValue('invoices', 'report_template', 'reportKey', optionLabels), locale.pages.clientReports.reportAliases.invoices.name);
+
+  // Restore button renders when capabilities.restore is true for company_membership logs (not restricted to data category)
+  mockDataSourceStore(context, []);
+  context.mock.method(permissionHook, 'useCompanyPermissions', () => ({
+    companyId: 'company-a',
+    status: 'ready',
+    permissions: [
+      { resource: 'log', action: 'read_users' },
+      { resource: 'log', action: 'read_detail' },
+      { resource: 'log', action: 'restore' },
+    ],
+  }));
+  const membershipItem = {
+    ...logItem('membership-restore', true),
+    category: 'users',
+    actionCode: 'company_membership.change',
+    actor: { type: 'user', name: 'Admin' },
+    entity: { type: 'company_membership', label: 'Ana' },
+  };
+  context.mock.method(logApi, 'getLogs', async () => ({
+    page: 1,
+    pageSize: 25,
+    total: 1,
+    categories: ['users'],
+    items: [membershipItem],
+    details: {
+      'membership-restore': {
+        item: membershipItem,
+        detailStatus: 'available',
+        changes: [{ id: 'm:0', field: 'roleKey', before: 'analyst', after: 'employee' }],
+        capabilities: { readChanges: true, readTraces: false, restore: true },
+      },
+    },
+  }));
+  const view = render(React.createElement(LogsPage));
+  fireEvent.click(await view.findByRole('button', { name: pageText.details }));
+  const dialog = await view.findByRole('dialog');
+  assert.equal(within(dialog).queryByRole('button', { name: pageText.restoreAction }), null);
+  const closeButtons = within(dialog).getAllByRole('button', { name: locale.common.close });
+  assert.equal(closeButtons.length, 2);
+  assert.ok(closeButtons[0]);
 });

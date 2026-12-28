@@ -12,8 +12,11 @@ import { type z } from 'zod';
 import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
 import {
   recordCommittedCompanyLog,
+  recordCompanyLogWithLowLatency,
   type CompanyLogInput,
 } from '../services/logService.js';
+import { omitPaginationFromReportFilters } from '../utils/logSafety.js';
+import { setReportRevisionHeader } from '../reports/reportExecutionCache.js';
 
 // Los datos llegan validados (schemas/report.ts): los filtros son JSON acotado y `filterBy` solo
 // admite valores escalares, así que ninguno puede llevar operadores de MongoDB.
@@ -51,7 +54,7 @@ export function reportExportLog(input: {
       report,
     },
     changes: [
-      { id: 'filters', field: 'filters', after: input.filters },
+      { id: 'filters', field: 'filters', after: omitPaginationFromReportFilters(input.filters) },
       ...(input.visibleColumns
         ? [{ id: 'visibleColumns', field: 'visibleColumns', after: input.visibleColumns }]
         : []),
@@ -82,7 +85,9 @@ export function reportQueryLog(input: {
       dataSource: { type: 'data_source', id: input.externalDbId },
       report,
     },
-    changes: [{ id: 'filters', field: 'filters', after: input.filters }],
+    changes: [
+      { id: 'filters', field: 'filters', after: omitPaginationFromReportFilters(input.filters) },
+    ],
     correlationId: input.requestId,
   };
 }
@@ -110,7 +115,15 @@ export const getReportCatalog = asyncHandler(async (req: Request, res: Response)
   const reports = await reportService.getAvailableReports(
     query.externalDbId,
     session?.user.id,
-    res.locals.lang
+    res.locals.lang,
+    query.externalDbId
+      ? {
+          authorizedCompanyId: getAuthorizedCompanyId(res),
+          onContextResolved: ({ companyId, reportDataRevision }) => {
+            setReportRevisionHeader(res, companyId, reportDataRevision);
+          },
+        }
+      : undefined
   );
   res.json(reports);
 });
@@ -122,6 +135,7 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
 
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
+  const authorizedCompanyId = getAuthorizedCompanyId(res);
   // El visor transforma los resultados en el cliente; los archivos descargables usan export-file.
   const filters = getReportFilters(body);
   let result: Awaited<ReturnType<typeof reportService.executeReport>>;
@@ -132,11 +146,17 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
       session.user.id,
       filters,
       res.locals.lang,
-      { paginate: false }
+      {
+        paginate: true,
+        authorizedCompanyId,
+        onContextResolved: ({ companyId, reportDataRevision }) => {
+          setReportRevisionHeader(res, companyId, reportDataRevision);
+        },
+      }
     );
   } catch (error) {
-    recordCommittedCompanyLog(reportQueryLog({
-      companyId: getAuthorizedCompanyId(res),
+    recordCompanyLogWithLowLatency(reportQueryLog({
+      companyId: authorizedCompanyId,
       actorId: session.user.id,
       reportKey: params.reportKey,
       externalDbId: body.externalDbId,
@@ -147,16 +167,18 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
     }));
     throw error;
   }
-  recordCommittedCompanyLog(reportQueryLog({
-    companyId: getAuthorizedCompanyId(res),
-    actorId: session.user.id,
-    reportKey: params.reportKey,
-    externalDbId: body.externalDbId,
-    filters,
-    requestId: res.locals.requestId,
-    lang: res.locals.lang,
-    result: 'success',
-  }));
+  if (body.page === undefined || body.page === 1) {
+    recordCompanyLogWithLowLatency(reportQueryLog({
+      companyId: authorizedCompanyId,
+      actorId: session.user.id,
+      reportKey: params.reportKey,
+      externalDbId: body.externalDbId,
+      filters,
+      requestId: res.locals.requestId,
+      lang: res.locals.lang,
+      result: 'success',
+    }));
+  }
   if (params.reportKey === 'invoices') {
     res.json(result as unknown as InvoiceReportResponse);
     return;
@@ -172,6 +194,7 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
 
   assertOrThrow(session, 401, t.AUTH_INVALID_TOKEN);
 
+  const authorizedCompanyId = getAuthorizedCompanyId(res);
   const filters = getReportFilters(body);
   let result: Awaited<ReturnType<typeof reportService.executeReport>>;
   try {
@@ -181,11 +204,17 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
       session.user.id,
       filters,
       res.locals.lang,
-      { paginate: false }
+      {
+        paginate: false,
+        authorizedCompanyId,
+        onContextResolved: ({ companyId, reportDataRevision }) => {
+          setReportRevisionHeader(res, companyId, reportDataRevision);
+        },
+      }
     );
   } catch (error) {
-    recordCommittedCompanyLog(reportQueryLog({
-      companyId: getAuthorizedCompanyId(res),
+    await recordCommittedCompanyLog(reportExportLog({
+      companyId: authorizedCompanyId,
       actorId: session.user.id,
       reportKey: params.reportKey,
       externalDbId: body.externalDbId,
@@ -196,8 +225,8 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
     }));
     throw error;
   }
-  recordCommittedCompanyLog(reportQueryLog({
-    companyId: getAuthorizedCompanyId(res),
+  await recordCommittedCompanyLog(reportExportLog({
+    companyId: authorizedCompanyId,
     actorId: session.user.id,
     reportKey: params.reportKey,
     externalDbId: body.externalDbId,
@@ -227,13 +256,20 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
       session.user.id,
       filters,
       res.locals.lang,
-      { paginate: false }
+      {
+        paginate: false,
+        authorizedCompanyId: companyId,
+        onContextResolved: ({ companyId: resolvedCompanyId, reportDataRevision }) => {
+          setReportRevisionHeader(res, resolvedCompanyId, reportDataRevision);
+        },
+      }
     );
     const definition = await reportService.getAuthorizedReportDefinition(
       params.reportKey,
       body.externalDbId,
       session.user.id,
-      res.locals.lang
+      res.locals.lang,
+      { authorizedCompanyId: companyId }
     );
     file = await generateReportFile(
       definition,
@@ -285,6 +321,16 @@ export const getReportComparisonYears = asyncHandler(async (req: Request, res: R
   const { params, body } = getValidated<typeof reportSchemas.run>(req);
   assertOrThrow(session, 401, getServerTexts(res.locals.lang).AUTH_INVALID_TOKEN);
   res.json(await reportService.getReportComparisonOptions(
-    params.reportKey, body.externalDbId, session.user.id, getReportFilters(body), res.locals.lang
+    params.reportKey,
+    body.externalDbId,
+    session.user.id,
+    getReportFilters(body),
+    res.locals.lang,
+    {
+      authorizedCompanyId: getAuthorizedCompanyId(res),
+      onContextResolved: ({ companyId, reportDataRevision }) => {
+        setReportRevisionHeader(res, companyId, reportDataRevision);
+      },
+    }
   ));
 });

@@ -1,13 +1,10 @@
 import mongoose from 'mongoose';
-import type { PlatformCapability } from '../models/authorizationModels.js';
 import { Company } from '../models/companyModel.js';
 import CompanyRequiredParameter from '../models/companyRequiredParameterModel.js';
 import {
   getTableAliasEntry,
   TypeOfOriginEnum,
-  type CompanySummary,
 } from '@ikxvxn/databi-sharedtypes';
-import { getPlatformCapabilities } from './authorizationService.js';
 import { companyAuthorizationFacade } from './companyAuthorizationFacade.js';
 import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
@@ -28,15 +25,11 @@ export interface CompanyRequiredParameterConfigResponse {
   updatedBy: string | null;
 }
 
-export async function authorizeCompanyAdminOrPlatformCapability(
+export async function authorizeCompanyRequiredParameters(
   actorId: string,
   companyId: string,
-  capability: PlatformCapability,
   lang?: string
 ): Promise<{ companyId: string }> {
-  const capabilities = await getPlatformCapabilities(actorId);
-  if (capabilities.includes(capability)) return { companyId };
-
   return companyAuthorizationFacade.authorize({
     actorId,
     target: { kind: 'company', companyId },
@@ -81,18 +74,6 @@ function validateIds(companyId: string, actorId?: string, lang?: string) {
 async function assertCompanyExists(companyId: string, lang?: string) {
   const exists = await Company.exists({ _id: companyId });
   assertOrThrow(exists, 404, getServerTexts(lang).ERR_COMPANY_NOT_FOUND);
-}
-
-export async function listRequiredParameterCompanies(): Promise<CompanySummary[]> {
-  const companies = await Company.find({})
-    .select('name')
-    .sort({ name: 1 })
-    .lean()
-    .exec();
-  return companies.map(company => ({
-    id: String(company._id),
-    name: company.name,
-  }));
 }
 
 export async function getCompanyRequiredParameterConfigs(

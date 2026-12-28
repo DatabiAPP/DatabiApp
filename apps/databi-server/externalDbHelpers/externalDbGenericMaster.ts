@@ -157,7 +157,7 @@ export async function syncSingleDB(db: IExternalDb, context: SyncExecutionContex
       if (runId) {
         await failSyncRun(runId, companyId, 'Deletion requested');
       }
-      await externalDbService.deleteExternalDb(dbId);
+      await externalDbService.deleteExternalDb(dbId, deletionQueue.getActor(dbId));
       try {
         deletionQueue.remove(dbId);
       } catch (e) {
@@ -783,7 +783,7 @@ export async function fullOverwriteSingleDB(db: IExternalDb, context: SyncExecut
   if (deletionQueue.isQueued(dbId)) {
     console.log(`${db.name} - Deletion queued, aborting overwrite and deleting entry`);
     try {
-      await externalDbService.deleteExternalDb(dbId);
+      await externalDbService.deleteExternalDb(dbId, deletionQueue.getActor(dbId));
       try {
         deletionQueue.remove(dbId);
       } catch (e) {
@@ -1001,7 +1001,8 @@ export async function retryFailedTable(
   externalDbId: string,
   companyId: string,
   runId: string,
-  tableName: string
+  tableName: string,
+  actorId?: string
 ): Promise<{ runId: string; externalDbId: string; tableName: string; status: 'retrying' }> {
   const t = getServerTexts();
   const db = await ExternalDb.findById(externalDbId);
@@ -1024,7 +1025,7 @@ export async function retryFailedTable(
     const company = await Company.findById(db.companyId).select('dataDbName').lean();
     assertOrThrow(company?.dataDbName, 409, t.ERR_COMPANY_NO_TENANT_DB);
     const tenantConn = getTenantConnection(company.dataDbName);
-    const retry = await prepareTableRetry(runId, companyId, tableName);
+    const retry = await prepareTableRetry(runId, companyId, tableName, externalDbId, actorId);
     const execution: SyncExecutionContext = {
       runId,
       companyId,

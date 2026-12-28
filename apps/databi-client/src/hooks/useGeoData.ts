@@ -20,13 +20,14 @@ const RETRY_PROVINCIAS_INTERVAL_MS = 10_000;
 interface UseGeoDataParams {
   province: string;
   canton: string;
+  skipInitialFetch?: boolean;
 }
 
 /**
  * Hook que maneja la carga en cascada de datos geográficos con caché de forma granular
  * y expone `geoReady` para revelar Provincia/Cantón/Distrito de forma atómica.
  */
-export function useGeoData({ province, canton }: UseGeoDataParams) {
+export function useGeoData({ province, canton, skipInitialFetch = false }: UseGeoDataParams) {
   const dispatch = useAppDispatch();
   const loadingProvincias = useAppSelector(selectLoadingProvincias);
   const loadingCantones = useAppSelector(selectLoadingCantones);
@@ -40,10 +41,10 @@ export function useGeoData({ province, canton }: UseGeoDataParams) {
 
   // Cargar provincias al montar el componente (solo si no están en caché)
   useEffect(() => {
-    if (provincias.length === 0 && !loadingProvincias) {
+    if (!skipInitialFetch && provincias.length === 0 && !loadingProvincias && errorPointer !== 1) {
       void dispatch(fetchProvinciasList());
     }
-  }, [dispatch, provincias.length, loadingProvincias]);
+  }, [dispatch, errorPointer, loadingProvincias, provincias.length, skipInitialFetch]);
 
   // Retry periódico si provincias fallaron (errorPointer === 1)
   useEffect(() => {

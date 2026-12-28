@@ -25,7 +25,10 @@ const {
   updateAccountName,
   handleGoogleCallback,
   loginWithPassword,
+  registerUserAccount,
 } = await import('../services/authService.js');
+const { Organization } = await import('../models/organizationModel.js');
+const { AuthorizationRole } = await import('../models/authorizationModels.js');
 const { hashVerificationToken, RESEND_COOLDOWN_MS } = await import('../utils/emailVerification.js');
 const { setMailTransport } = await import('../utils/mailer.js');
 const { getServerTexts } = await import('../i18n/index.js');
@@ -358,4 +361,31 @@ test('Google: rechaza correo no verificado, dominio no permitido y usuario no pr
     OAuth2Client.prototype.getToken = originalGetToken;
     OAuth2Client.prototype.verifyIdToken = originalVerifyIdToken;
   }
+});
+
+test('registro: cada cuenta nueva crea su Compañía (Organization) con los 4 roles iniciales y limpia huérfanas al liberar correo no verificado', async () => {
+  await withDatabase('register_organization_flow', async () => {
+    setMailTransport(async () => undefined);
+    try {
+      const response = await registerUserAccount({
+        name: 'Fundador Compañía',
+        email: 'founder@example.com',
+        password: 'Q7!river-Lamp-84',
+      });
+      assert.equal(response.ok, true);
+      const user = await User.findOne({ email: 'founder@example.com' }).lean();
+      assert.ok(user?.organizationId);
+      const org = await Organization.findById(user.organizationId).lean();
+      assert.ok(org?.rolesSeededAt);
+      const roles = await AuthorizationRole.find({ organizationId: org._id }).lean();
+      assert.equal(roles.find(r => r.key === 'admin')?.name, 'Administrador');
+      assert.equal(roles.length, 4);
+
+      await userService.releaseUnverifiedEmail('founder@example.com');
+      assert.equal(await Organization.exists({ _id: org._id }), null);
+      assert.equal(await AuthorizationRole.countDocuments({ organizationId: org._id }), 0);
+    } finally {
+      setMailTransport(null);
+    }
+  });
 });

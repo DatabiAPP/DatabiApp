@@ -66,3 +66,35 @@ export function buildAnyMissingRequiredParameterCondition(
     $or: requiredParameterNames.map(buildMissingRequiredParameterCondition),
   };
 }
+
+/**
+ * Expresión de agregación para `$group`/`$cond` equivalente a `isMissingRequiredParameterValue`.
+ */
+export function buildMissingRequiredParameterExpr(
+  parameterName: string
+): Record<string, unknown> {
+  const fieldRef = `$${parameterName}`;
+  return {
+    $switch: {
+      branches: [
+        {
+          case: { $in: [{ $type: fieldRef }, ['missing', 'null', 'undefined']] },
+          then: true,
+        },
+        {
+          case: { $eq: [{ $type: fieldRef }, 'string'] },
+          then: { $eq: [{ $strLenCP: { $trim: { input: fieldRef } } }, 0] },
+        },
+        {
+          case: { $eq: [{ $type: fieldRef }, 'array'] },
+          then: { $eq: [{ $size: fieldRef }, 0] },
+        },
+        {
+          case: { $eq: [{ $type: fieldRef }, 'object'] },
+          then: { $eq: [{ $size: { $objectToArray: fieldRef } }, 0] },
+        },
+      ],
+      default: false,
+    },
+  };
+}

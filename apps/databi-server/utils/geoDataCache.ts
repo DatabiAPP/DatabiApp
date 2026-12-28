@@ -182,5 +182,8 @@ export class GeoDataCache {
     this.provinciaByName.clear();
     this.cantonByName.clear();
     this.distritoByName.clear();
+    this.provinciaById.clear();
+    this.cantonById.clear();
+    this.distritoById.clear();
   }
 }

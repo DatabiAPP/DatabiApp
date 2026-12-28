@@ -2,7 +2,8 @@ import 'dotenv/config';
 import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { User } from '../models/userModel.js';
-import { PlatformAdmin } from '../models/authorizationModels.js';
+import { Organization } from '../models/organizationModel.js';
+import { createOrganizationForAccount } from '../services/authorizationService.js';
 
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
@@ -21,7 +22,7 @@ async function main() {
   await mongoose.connect(uri);
   try {
     const user = await User.findOne({ email })
-      .select('_id emailVerified provider passwordHash')
+      .select('_id name emailVerified provider passwordHash organizationId')
       .lean();
     if (!user) throw new Error('La cuenta indicada no existe.');
     if (user.provider !== 'local' || !user.passwordHash) {
@@ -33,15 +34,13 @@ async function main() {
       );
     }
 
-    const capabilities = [
-      'users:manage',
-      'policy:manage',
-      'companies:create',
-      'company_required_parameters:manage',
-      'memberships:manage:any_company',
-    ];
+    const existingOrg = await Organization.findOne({ ownerUserId: user._id }).select('_id').lean();
     if (!confirm) {
-      console.log(`DRY RUN: se otorgarán ${capabilities.length} capacidades al usuario ${String(user._id)}.`);
+      console.log(
+        existingOrg
+          ? `DRY RUN: la cuenta ${String(user._id)} ya posee la organización ${String(existingOrg._id)}.`
+          : `DRY RUN: se creará y vinculará una compañía para el propietario ${String(user._id)}.`
+      );
       if (user.emailVerified !== true) {
         console.log('El correo también se marcará como verificado mediante la excepción inicial autorizada.');
       }
@@ -49,51 +48,43 @@ async function main() {
       return;
     }
 
-    const session = await mongoose.startSession();
-    try {
-      await session.withTransaction(async () => {
-        const now = new Date();
-        if (user.emailVerified !== true) {
-          const verification = await User.updateOne(
-            {
-              _id: user._id,
-              emailVerified: { $ne: true },
-              provider: 'local',
-              passwordHash: { $type: 'string', $ne: '' },
-            },
-            {
-              $set: {
-                emailVerified: true,
-                emailVerifiedAt: now,
-                sessionsValidAfter: now,
-              },
-              $unset: { emailVerification: 1 },
-            },
-            { session, runValidators: true }
-          ).exec();
-          if (verification.modifiedCount !== 1) {
-            throw new Error('La cuenta cambió durante el bootstrap; no se otorgaron capacidades.');
-          }
-        }
-        await PlatformAdmin.updateOne(
-          { userId: user._id },
-          {
-            $set: { capabilities, createdBy: user._id },
-            $setOnInsert: { createdAt: now },
+    const now = new Date();
+    if (user.emailVerified !== true) {
+      const verification = await User.updateOne(
+        {
+          _id: user._id,
+          emailVerified: { $ne: true },
+          provider: 'local',
+          passwordHash: { $type: 'string', $ne: '' },
+        },
+        {
+          $set: {
+            emailVerified: true,
+            emailVerifiedAt: now,
+            sessionsValidAfter: now,
           },
-          { upsert: true, runValidators: true, session }
-        ).exec();
-      });
-    } finally {
-      await session.endSession();
+          $unset: { emailVerification: 1 },
+        },
+        { runValidators: true }
+      ).exec();
+      if (verification.modifiedCount !== 1) {
+        throw new Error('La cuenta cambió durante el bootstrap; no se modificó la organización.');
+      }
     }
-    console.log(`Bootstrap de administrador completado para el usuario ${String(user._id)}.`);
+    if (!existingOrg) {
+      const org = await createOrganizationForAccount(user.name || 'Compañía', String(user._id));
+      await User.updateOne(
+        { _id: user._id, organizationId: { $exists: false } },
+        { $set: { organizationId: org._id } }
+      ).exec();
+    }
+    console.log(`Bootstrap de propietario de compañía completado para el usuario ${String(user._id)}.`);
   } finally {
     await mongoose.disconnect();
   }
 }
 
 main().catch(error => {
-  console.error('[authorization-bootstrap] No se pudo otorgar el acceso inicial:', error);
+  console.error('[authorization-bootstrap] No se pudo completar el bootstrap:', error);
   process.exitCode = 1;
 });

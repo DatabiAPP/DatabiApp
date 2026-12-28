@@ -105,6 +105,8 @@ export const tableDataSchemas = {
         applyToAll: z.boolean().optional(),
         excludedIds: z.array(rowKeySchema).max(500).optional(),
         search: z.string().max(200).optional(),
+        incompleteOnly: z.boolean().optional(),
+        missingRequiredParameter: fieldNameSchema.optional(),
         value: safeJsonSchema({ maxDepth: 4, maxNodes: 200 }),
         recordValues: z
           .record(rowKeySchema, safeJsonSchema({ maxDepth: 4, maxNodes: 200 }))

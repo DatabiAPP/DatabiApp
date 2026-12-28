@@ -14,9 +14,18 @@ import { getLocaleTexts } from '@/i18n';
 import Link from 'next/link';
 import { Cog } from 'lucide-react';
 import { useAppSelector } from '@/hooks/useStore';
-import { getPlatformCapabilities } from '@/api/authorizationService';
-import type { PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
+import { getAccountCapabilitiesCached } from '@/api/authorizationService';
+import type { AccountCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
+import { selectAuthzInvalidationTick } from '@/store/authzSlice';
+
+const EMPTY_CAPABILITIES: AccountCapabilitiesResponse = {
+  isOrganizationOwner: false,
+  canCreateCompany: false,
+  canManageRoles: false,
+  canManageUsers: false,
+  canManageOtherCompanies: false,
+};
 
 export default function CentroDeAjustesPage() {
   const locale = getLocaleTexts();
@@ -24,37 +33,49 @@ export default function CentroDeAjustesPage() {
   const cardsConfig = locale.configurationCenter;
   const { companyId, status: permissionsStatus, hasPermission } = useCompanyPermissions();
   const session = useAppSelector(state => state.auth.session);
+  const authzTick = useAppSelector(selectAuthzInvalidationTick);
   const userId = session?.user.id ?? null;
   const sessionKey = session?.expiresAt ?? null;
   const [capabilityState, setCapabilityState] = useState<{
     sessionKey: string;
     userId: string;
-    capabilities: PlatformCapabilitiesResponse;
+    companyId: string | null;
+    capabilities: AccountCapabilitiesResponse;
     error: boolean;
   } | null>(null);
   const currentCapabilityState =
-    capabilityState?.sessionKey === sessionKey && capabilityState.userId === userId
+    capabilityState?.sessionKey === sessionKey &&
+    capabilityState.userId === userId &&
+    capabilityState.companyId === (companyId ?? null)
       ? capabilityState
       : null;
   const capabilities = currentCapabilityState?.capabilities ?? null;
   const loading =
-    !userId || currentCapabilityState === null || permissionsStatus === 'loading';
+    !userId ||
+    currentCapabilityState === null ||
+    (Boolean(companyId) && permissionsStatus === 'loading');
   const loadError =
-    (currentCapabilityState?.error ?? false) || permissionsStatus === 'error';
+    (currentCapabilityState?.error ?? false) || (Boolean(companyId) && permissionsStatus === 'error');
 
   useEffect(() => {
     if (!userId || !sessionKey) {
       setCapabilityState(null);
       return;
     }
+    const targetCompanyId = companyId ?? null;
     const controller = new AbortController();
-    getPlatformCapabilities(controller.signal)
-      .then(platform => {
+    getAccountCapabilitiesCached(
+      `${userId}:${sessionKey}`,
+      targetCompanyId ?? undefined,
+      controller.signal
+    )
+      .then(result => {
         if (controller.signal.aborted) return;
         setCapabilityState({
           sessionKey,
           userId,
-          capabilities: platform,
+          companyId: targetCompanyId,
+          capabilities: result,
           error: false,
         });
       })
@@ -63,35 +84,37 @@ export default function CentroDeAjustesPage() {
           setCapabilityState({
             sessionKey,
             userId,
-            capabilities: { capabilities: [] },
+            companyId: targetCompanyId,
+            capabilities: EMPTY_CAPABILITIES,
             error: true,
           });
         }
       });
     return () => controller.abort();
-  }, [sessionKey, userId]);
+  }, [authzTick, companyId, sessionKey, userId]);
 
   const canShowItem = (key: string) => {
-    if (key === 'userManagement') return capabilities?.capabilities.includes('users:manage') ?? false;
-    if (key === 'userRoles') {
-      return hasPermission('company_membership', 'read');
+    if (key === 'users') {
+      return (capabilities?.canManageUsers ?? false) || hasPermission('company_membership', 'read');
     }
-    if (key === 'permissionMatrix') {
-      return (
-        capabilities?.capabilities.includes('policy:manage') === true &&
-        capabilities.capabilities.includes('memberships:manage:any_company')
-      );
+    if (key === 'rolesAndPermissions') {
+      return capabilities?.canManageRoles ?? false;
     }
     if (key === 'companyManagement') {
       return (
         hasPermission('company_settings', 'read') ||
         hasPermission('company_settings', 'manage') ||
-        (capabilities?.capabilities.includes('companies:create') ?? false) ||
-        Boolean(companyId && capabilities?.capabilities.includes('company_required_parameters:manage'))
+        (capabilities?.canCreateCompany ?? false)
       );
     }
     if (key === 'dataSources') {
-      return hasPermission('data_source', 'create');
+      return (
+        hasPermission('data_source', 'read') ||
+        hasPermission('data_source', 'create') ||
+        hasPermission('data_source', 'update') ||
+        hasPermission('data_source', 'sync') ||
+        hasPermission('data_source', 'delete')
+      );
     }
     if (key === 'parameters') {
       return hasPermission('virtual_parameter', 'read');

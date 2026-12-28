@@ -22,12 +22,15 @@ export type {
 
 export interface ReportContext {
   companyId: string;
+  reportDataRevision?: number;
   externalDb: IExternalDb;
   externalDbs: IExternalDb[];
   tenantConnection: mongoose.Connection;
   companySettings?: CompanyAdvancedSettings;
   lang?: string;
 }
+
+export type ReportSourceScope = 'singleSource' | 'companyOriginSources';
 
 export type ReportCurrencyFilter = string;
 
@@ -37,6 +40,7 @@ export interface ReportStrategy<
   TSummary = unknown
 > {
   readonly definition: ServerReportDefinition;
+  readonly sourceScope?: ReportSourceScope;
   validateFilters(filters: Record<string, unknown>, lang?: string): TFilters;
   getAvailableComparisonYears?(
     filters: Record<string, unknown>,

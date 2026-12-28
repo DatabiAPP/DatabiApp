@@ -16,6 +16,8 @@ export interface DataViewerParameterBatchUpdateRequest {
   applyToAll?: boolean;
   excludedIds?: string[];
   search?: string;
+  incompleteOnly?: boolean;
+  missingRequiredParameter?: string;
   value: unknown;
   recordValues?: Record<string, unknown>;
   expectedRevisions?: Record<string, number>;

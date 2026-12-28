@@ -8,7 +8,8 @@ import {
 } from '@/store/countrySlice';
 import { useAppDispatch, useAppSelector } from './useStore';
 
-export function useCountries() {
+export function useCountries(options?: { enabled?: boolean }) {
+  const enabled = options?.enabled ?? true;
   const dispatch = useAppDispatch();
   const countries = useAppSelector(selectCountries);
   const loading = useAppSelector(selectCountriesLoading);
@@ -16,8 +17,8 @@ export function useCountries() {
   const error = useAppSelector(selectCountriesError);
 
   useEffect(() => {
-    if (!loaded && !loading) void dispatch(fetchCountries());
-  }, [dispatch, loaded, loading]);
+    if (enabled && !loaded && !loading && !error) void dispatch(fetchCountries());
+  }, [dispatch, enabled, error, loaded, loading]);
 
   return { countries, loading, loaded, error };
 }

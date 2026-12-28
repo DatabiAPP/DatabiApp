@@ -18,7 +18,7 @@ interface StepWrapperProps {
 const StepWrapper = ({ active = true, mt = false, children }: StepWrapperProps) => {
   return (
     <Card
-      className={`flex flex-col gap-4 p-4 ${
+      className={`flex flex-col gap-4 p-4 [&>[data-slot=subsection-title]]:mb-1 ${
         mt ? 'mt-4' : ''
       } relative transition-opacity duration-180 ease-out motion-reduce:transition-none ${
         !active ? 'opacity-50 pointer-events-none' : ''

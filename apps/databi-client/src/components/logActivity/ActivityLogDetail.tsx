@@ -2,11 +2,11 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { CircleMinus, CirclePlus, Database, Eye, FileText, Info, Pencil, ScrollText, SlidersHorizontal, Table2 } from 'lucide-react';
-import type { LogChange, LogChangePage, LogDetailResponse, LogListItem, LogRestoreMode, LogRestorePreview, LogRestoreResult } from '@ikxvxn/databi-sharedtypes';
-import { confirmLogRestore, getLogChanges, getViewedRow, previewLogRestore } from '@/api/logService';
+import type { LogChange, LogChangePage, LogDetailResponse, LogListItem } from '@ikxvxn/databi-sharedtypes';
+import { getLogChanges, getViewedRow } from '@/api/logService';
 import { ConfigurationSummaryGrid } from '@/components/appModals/ConfigurationSummaryGrid';
-import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import DetailField from '@/components/appModals/DetailField';
+import ModalFooter from '@/components/appModals/ModalFooter';
 import {
   HANDLED_REPORT_SUMMARY_FILTER_KEYS,
   buildReportConfigurationSummary,
@@ -17,7 +17,6 @@ import DataViewer from '@/components/tableViewer/DataViewer';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
 import { TableState } from '@/components/tableState';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getLocaleTexts } from '@/i18n';
@@ -43,21 +42,15 @@ interface ActivityLogDetailProps {
   sourceKey?: string | number;
   canReadAdvancedActivity: boolean;
   onClose: () => void;
-  onRestored: () => void;
 }
 
 export function ActivityLogDetail({
-  companyId, item, detail, sourceKey, canReadAdvancedActivity, onClose, onRestored,
+  companyId, item, detail, sourceKey, canReadAdvancedActivity, onClose,
 }: ActivityLogDetailProps) {
   const locale = getLocaleTexts();
   const text = locale.pages.activityRecords;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [page, setPage] = useState(1);
-  const [preview, setPreview] = useState<LogRestorePreview | null>(null);
-  const [mode, setMode] = useState<LogRestoreMode | ''>('');
-  const [restoreResult, setRestoreResult] = useState<LogRestoreResult | null>(null);
-  const [restoreLoading, setRestoreLoading] = useState(false);
-  const [restoreError, setRestoreError] = useState(false);
   const isViewedRow = item.category === 'advanced_activity' &&
     item.actionCode === 'data_record.detail_viewed' && canReadAdvancedActivity;
   const data = detail ?? (isViewedRow ? {
@@ -104,6 +97,14 @@ export function ActivityLogDetail({
       if (change.field === 'name' && entity?.type === 'virtual_parameter') {
         return getParameterPresentation(sourceKey, context.table, value).name;
       }
+    }
+    if (change.field === 'parameterNames' && entity?.type === 'company_required_parameters') {
+      const table = context?.table ?? '';
+      return Array.isArray(value)
+        ? value.map(entry => (typeof entry === 'string' ? getParameterPresentation(sourceKey, table, entry).name : entry))
+        : typeof value === 'string'
+          ? getParameterPresentation(sourceKey, table, value).name
+          : value;
     }
     return localizeActivityChangeValue(value, entity?.type, change.field, optionLabels, {
       sourceValueAliases: entity?.isGenericLabel ? undefined : valueAliases?.[change.field], booleanLabels: boolLabels,
@@ -242,8 +243,10 @@ export function ActivityLogDetail({
       const extraFilters = Object.fromEntries(
         Object.entries(rawFilters).filter(
           ([key]) =>
-            !HANDLED_REPORT_SUMMARY_FILTER_KEYS.has(key) ||
-            (key === 'filterBy' && hasDroppedFilterBy)
+            key !== 'page' &&
+            key !== 'pageSize' &&
+            (!HANDLED_REPORT_SUMMARY_FILTER_KEYS.has(key) ||
+              (key === 'filterBy' && hasDroppedFilterBy))
         )
       );
       const extraFields = Object.keys(extraFilters).length
@@ -268,34 +271,8 @@ export function ActivityLogDetail({
       sourceValueAliases: matches.length === 1 ? valueAliases?.[matches[0]] : undefined, booleanLabels: boolLabels,
     });
   };
-  const closePreview = () => { setPreview(null); setMode(''); };
-  const startRestore = async () => {
-    setRestoreLoading(true);
-    setRestoreError(false);
-    setRestoreResult(null);
-    try {
-      const result = await previewLogRestore(companyId, item.id);
-      setPreview(result);
-      setMode(result.modeOptions.length === 1 ? result.modeOptions[0] : '');
-    } catch { setRestoreError(true); }
-    finally { setRestoreLoading(false); }
-  };
-  const confirmRestore = async () => {
-    if (!preview || !mode) return false;
-    setRestoreLoading(true);
-    setRestoreError(false);
-    try {
-      setRestoreResult(await confirmLogRestore(companyId, item.id, preview.previewId, mode));
-      closePreview();
-      onRestored();
-      return true;
-    } catch { setRestoreError(true); return false; }
-    finally { setRestoreLoading(false); }
-  };
-
   return (
-    <>
-      <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
         <DialogContent
           className="general-modal-container flex h-[90vh] max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:w-full sm:max-w-4xl"
           onOpenAutoFocus={event => {
@@ -426,39 +403,15 @@ export function ActivityLogDetail({
                       </div>
                     ) : <p className="text-sm text-muted-foreground">{text.noChanges}</p>
                   ) : null}
-                  {item.category === 'data' && data.capabilities.restore ? (
-                    <button type="button" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50" disabled={restoreLoading} onClick={() => void startRestore()}>
-                      {restoreLoading ? text.restorePreviewLoading : text.restoreAction}
-                    </button>
-                  ) : null}
-                  {restoreError ? <p role="alert" className="text-sm text-destructive">{text.restoreError}</p> : null}
-                  {restoreResult ? <p role="status" className="text-sm text-muted-foreground">{text.restoreComplete.replace('{count}', String(restoreResult.appliedCount))}</p> : null}
                 </div>
               </ActivityDetailCard>
             )}
           </div>
+          <ModalFooter
+            primaryText={locale.common.close}
+            onPrimary={onClose}
+          />
         </DialogContent>
       </Dialog>
-      <ConfirmModal
-        open={Boolean(preview)} onOpenChange={open => { if (!open) closePreview(); }} intent={ConfirmModalIntent.Action}
-        title={text.restorePreviewTitle} description={text.restorePreviewDescription} confirmText={text.restoreConfirm}
-        confirmDisabled={!mode || restoreLoading || !preview?.modeOptions.length} onConfirm={confirmRestore}
-      >
-        {preview ? (
-          <div className="space-y-3">
-            <p>{text.restoreCounts.replace('{eligible}', String(preview.eligibleCount)).replace('{conflicts}', String(preview.conflictCount))}</p>
-            {preview.modeOptions.length ? (
-              <div className="space-y-1">
-                <label className="text-sm font-medium">{text.restoreMode}</label>
-                <Select value={mode} onValueChange={value => setMode(value as LogRestoreMode)}>
-                  <SelectTrigger aria-label={text.restoreMode}><SelectValue placeholder={text.restoreChooseMode} /></SelectTrigger>
-                  <SelectContent>{preview.modeOptions.map(value => <SelectItem key={value} value={value}>{text.restoreModes[value]}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-            ) : <p className="text-sm text-muted-foreground">{text.restoreUnavailable}</p>}
-          </div>
-        ) : null}
-      </ConfirmModal>
-    </>
   );
 }

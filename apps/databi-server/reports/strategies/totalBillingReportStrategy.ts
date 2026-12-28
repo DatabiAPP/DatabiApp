@@ -28,6 +28,7 @@ const documents = [billingDocuments.invoice, billingDocuments.creditMemo];
  * aritmetica duplicada y permite reutilizar reglas persistidas sin sumar monedas distintas. */
 const totalBillingReportStrategy: ReportStrategy<TotalBillingReportFilters, TotalBillingReportRow> =
   {
+    sourceScope: 'companyOriginSources',
     definition: {
       key: billingReportKeys.billing,
       name: billingReportKeys.billing,

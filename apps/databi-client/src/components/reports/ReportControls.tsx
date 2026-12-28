@@ -45,6 +45,7 @@ interface ReportControlsProps {
   title?: string;
   titleLoading?: boolean;
   leadingContent?: ReactNode;
+  trailingContent?: ReactNode;
   showText: string;
   hideText: string;
   hidden?: boolean;
@@ -57,6 +58,7 @@ export function ReportControls({
   title,
   titleLoading = false,
   leadingContent,
+  trailingContent,
   showText,
   hideText,
   hidden: controlledHidden,
@@ -87,14 +89,16 @@ export function ReportControls({
               {leadingContent}
             </div>
           )}
-          <ReportControlsToggle
-            controlsId={id}
-            hidden={hidden}
-            showText={showText}
-            hideText={hideText}
-            onToggle={() => setInternalHidden((current) => !current)}
-            className="ml-auto"
-          />
+          <div className="ml-auto flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-3">
+            {trailingContent}
+            <ReportControlsToggle
+              controlsId={id}
+              hidden={hidden}
+              showText={showText}
+              hideText={hideText}
+              onToggle={() => setInternalHidden((current) => !current)}
+            />
+          </div>
         </div>
       )}
       <div

@@ -14,6 +14,7 @@ import { getLocaleTexts } from '@/i18n';
 import { navbarSchema } from '@/config/navbarSchema';
 import { AppLogsNavLink } from './AppLogsNavLink';
 import { AppDataViewerNavLink } from './AppDataViewerNavLink';
+import { AppReportsNavLink } from './AppReportsNavLink';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 
 export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -43,6 +44,7 @@ export function AppNavbar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           loading={!permissions.userId || permissions.status === 'loading'}
           customMenuItems={{
             dataViewer: <AppDataViewerNavLink permissions={permissions} />,
+            reports: <AppReportsNavLink permissions={permissions} />,
             activityRecords: <AppLogsNavLink permissions={permissions} />,
           }}
         />

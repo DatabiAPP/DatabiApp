@@ -11,18 +11,8 @@ import {
   getCompanyCurrencyForSource,
 } from './currency.js';
 import type { BillingSourceFields } from './reportTypes.js';
-import { buildCustomerHierarchy, readCustomerReferences } from '../utils/customerHierarchy.js';
-
-export async function loadCustomerHierarchy(
-  externalDb: IExternalDb,
-  tenantConnection: mongoose.Connection
-) {
-  const table = externalDb.tables?.find(candidate => candidate.name === 'Customer');
-  if (!table) return buildCustomerHierarchy([]);
-  return buildCustomerHierarchy(await readCustomerReferences(
-    getReportDynamicModel(externalDb, tenantConnection, table)
-  ));
-}
+import { buildCustomerHierarchy } from '../utils/customerHierarchy.js';
+import { buildCustomerMetadataCacheKey, getReportExecutionCache } from './reportExecutionCache.js';
 
 export const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
 
@@ -31,33 +21,24 @@ export interface CustomerConsolidationMap {
   byName: Map<string, string>;
 }
 
+export interface CustomerMetadata {
+  consolidation: CustomerConsolidationMap;
+  hierarchy: ReturnType<typeof buildCustomerHierarchy>;
+  __approxBytes?: number;
+}
+
+export interface CustomerMetadataCacheScope {
+  companyId?: string;
+  reportDataRevision?: number;
+}
+
 export function normalizeCustomerLookup(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   const normalized = String(value).trim().toLocaleLowerCase();
   return normalized || undefined;
 }
 
-/** Carga una vez los aliases consolidados para enriquecer reportes que parten de Invoice. */
-export async function loadCustomerConsolidationMap(
-  externalDb: IExternalDb,
-  tenantConnection: mongoose.Connection
-): Promise<CustomerConsolidationMap> {
-  const customerTable = externalDb.tables?.find(table => table.name === 'Customer');
-  if (!customerTable) return { byId: new Map(), byName: new Map() };
-
-  const customerModel = getReportDynamicModel(externalDb, tenantConnection, customerTable);
-  const rows = await customerModel.collection
-    .find(
-      {},
-      {
-        projection: {
-          Id: 1,
-          FullName: 1,
-          [CONSOLIDATED_CUSTOMER_PARAM]: 1,
-        },
-      }
-    )
-    .toArray();
+function buildConsolidationMap(rows: readonly Record<string, unknown>[]): CustomerConsolidationMap {
   const result: CustomerConsolidationMap = { byId: new Map(), byName: new Map() };
   const names = new Map<string, { identity: string; group: string | null } | null>();
 
@@ -89,6 +70,79 @@ export async function loadCustomerConsolidationMap(
     if (candidate?.group) result.byName.set(name, candidate.group);
   }
   return result;
+}
+
+/**
+ * Single projected read of `Customer` returning both consolidation aliases and
+ * hierarchy lookup structures. Cached per `(companyId, reportDataRevision, externalDbId)`.
+ */
+export async function loadCustomerMetadata(
+  externalDb: IExternalDb,
+  tenantConnection: mongoose.Connection,
+  cacheScope?: CustomerMetadataCacheScope
+): Promise<CustomerMetadata> {
+  const customerTable = externalDb.tables?.find(table => table.name === 'Customer');
+  if (!customerTable) {
+    return {
+      consolidation: { byId: new Map(), byName: new Map() },
+      hierarchy: buildCustomerHierarchy([]),
+    };
+  }
+
+  const compute = async (): Promise<CustomerMetadata> => {
+    const customerModel = getReportDynamicModel(externalDb, tenantConnection, customerTable);
+    const rows = (await customerModel.collection
+      .find(
+        {},
+        {
+          projection: {
+            Id: 1,
+            ParentId: 1,
+            Sublevel: 1,
+            Name: 1,
+            FullName: 1,
+            [CONSOLIDATED_CUSTOMER_PARAM]: 1,
+          },
+        }
+      )
+      .toArray()) as Record<string, unknown>[];
+    return {
+      consolidation: buildConsolidationMap(rows),
+      hierarchy: buildCustomerHierarchy(rows),
+      // Account for closure-captured customer hierarchy Maps in reportExecutionCache sizing.
+      __approxBytes: rows.length * 384,
+    };
+  };
+
+  if (cacheScope?.companyId && cacheScope.reportDataRevision !== undefined) {
+    const key = buildCustomerMetadataCacheKey({
+      companyId: cacheScope.companyId,
+      reportDataRevision: cacheScope.reportDataRevision,
+      externalDbId: String(externalDb._id),
+    });
+    return getReportExecutionCache().getOrCompute(key, compute, {
+      companyId: cacheScope.companyId,
+    });
+  }
+
+  return compute();
+}
+
+export async function loadCustomerHierarchy(
+  externalDb: IExternalDb,
+  tenantConnection: mongoose.Connection,
+  cacheScope?: CustomerMetadataCacheScope
+) {
+  return (await loadCustomerMetadata(externalDb, tenantConnection, cacheScope)).hierarchy;
+}
+
+/** Carga una vez los aliases consolidados para enriquecer reportes que parten de Invoice. */
+export async function loadCustomerConsolidationMap(
+  externalDb: IExternalDb,
+  tenantConnection: mongoose.Connection,
+  cacheScope?: CustomerMetadataCacheScope
+): Promise<CustomerConsolidationMap> {
+  return (await loadCustomerMetadata(externalDb, tenantConnection, cacheScope)).consolidation;
 }
 
 export function resolveCustomerConsolidation(
@@ -220,6 +274,7 @@ export function getReportDynamicModel(
   return DynamicModelRegistry.getInstance().getDynamicModel(
     tenantConnection,
     collectionName,
-    table.params
+    table.params,
+    table.name
   );
 }

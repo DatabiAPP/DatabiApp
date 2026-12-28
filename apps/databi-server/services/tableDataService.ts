@@ -40,6 +40,7 @@ import { IMPORTED_AT_FIELD } from '../utils/importDateMetadata.js';
 import {
   buildAnyMissingRequiredParameterCondition,
   buildMissingRequiredParameterCondition,
+  buildMissingRequiredParameterExpr,
   getMissingRequiredParameterNames,
   REQUIRED_PARAMETER_PROVIDER,
 } from '../utils/requiredParameterUtils.js';
@@ -126,6 +127,7 @@ export async function getDataTableExportTarget(
 export interface RequiredParameterCompleteness {
   requiredParameterNames: string[];
   incompleteRowCount: number;
+  missingRequiredParameterCounts?: Record<string, number>;
 }
 
 export interface TableDataResponse extends IPaginatedResponse<Record<string, unknown>> {
@@ -208,6 +210,7 @@ export function buildSearchFilter(
       // Cada palabra debe aparecer en el mismo campo; así se toleran espacios
       // repetidos o diferencias de separación en nombres compuestos.
       const textTokens = searchTrimmed.split(/\s+/).filter(Boolean);
+      if (textTokens.length === 0) continue;
       const textConditions = textTokens.map(token => ({
         [param.name]: { $regex: escapeRegex(token), $options: 'i' },
       }));
@@ -515,19 +518,39 @@ export async function getTableData(
   const incompleteCondition = isQuickBooks
     ? buildAnyMissingRequiredParameterCondition(requiredParameterNames)
     : undefined;
-  const incompleteCountPipeline: PipelineStage.FacetPipelineStage[] = incompleteCondition
-    ? [
-        { $match: { $and: [itemFilter, incompleteCondition] } },
-        ...(baseCurrencyPlan?.enforcesSingleCurrencyFilter ? baseCurrencyPlan.stages : []),
-        ...itemStages,
-        { $count: 'total' },
-      ]
-    : [];
+  const incompleteGroupStage: PipelineStage.FacetPipelineStage | null =
+    incompleteCondition
+      ? {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            ...Object.fromEntries(
+              requiredParameterNames.map((name, index) => [
+                `param_${index}`,
+                {
+                  $sum: {
+                    $cond: [buildMissingRequiredParameterExpr(name), 1, 0],
+                  },
+                },
+              ])
+            ),
+          },
+        }
+      : null;
+  const incompleteCountPipeline: PipelineStage.FacetPipelineStage[] =
+    incompleteCondition && incompleteGroupStage
+      ? [
+          { $match: { $and: [itemFilter, incompleteCondition] } },
+          ...(baseCurrencyPlan?.enforcesSingleCurrencyFilter ? baseCurrencyPlan.stages : []),
+          ...itemStages,
+          incompleteGroupStage,
+        ]
+      : [];
 
   // El cálculo ocurre en MongoDB antes de filtrar, ordenar y paginar.
   let data: Record<string, unknown>[];
   let countRows: { total: number }[];
-  let incompleteCountRows: { total: number }[];
+  let incompleteCountRows: Array<{ total: number } & Record<string, number>>;
   if (itemStages.length) {
     const sharedEnd = dataPipeline.indexOf(itemStages[0]) + itemStages.length;
     // Las reglas que modifican la referencia deben evaluarse antes del lookup de su rama.
@@ -546,7 +569,7 @@ export async function getTableData(
     const [result] = await executeItemReferenceAggregate<{
       data: Record<string, unknown>[];
       count: { total: number }[];
-      incomplete?: { total: number }[];
+      incomplete?: Array<{ total: number } & Record<string, number>>;
     }>(DynModel, [
       ...shared,
       { $facet: {
@@ -582,12 +605,25 @@ export async function getTableData(
         ? executeItemReferenceAggregate<{ total: number }>(DynModel, countPipeline, lang)
         : Promise.resolve([{ total: familyCount }]),
       incompleteCountPipeline.length > 0
-        ? executeItemReferenceAggregate<{ total: number }>(DynModel, incompleteCountPipeline, lang)
-        : Promise.resolve([] as { total: number }[]),
+        ? executeItemReferenceAggregate<{ total: number } & Record<string, number>>(
+            DynModel,
+            incompleteCountPipeline,
+            lang
+          )
+        : Promise.resolve([] as Array<{ total: number } & Record<string, number>>),
     ]);
   }
   const totalItems = countRows[0]?.total ?? 0;
-  const incompleteRowCount = incompleteCountRows[0]?.total ?? 0;
+  const incompleteRow = incompleteCountRows[0];
+  const incompleteRowCount = incompleteRow?.total ?? 0;
+  const missingRequiredParameterCounts = isQuickBooks
+    ? Object.fromEntries(
+        requiredParameterNames.map((name, index) => [
+          name,
+          incompleteRow?.[`param_${index}`] ?? 0,
+        ])
+      )
+    : undefined;
   if (hierarchyPageOrder) {
     const order = hierarchyPageOrder;
     data.sort((a, b) => (order.get(String(a._id)) ?? order.size) -
@@ -682,6 +718,7 @@ export async function getTableData(
           requiredParameterStatus: {
             requiredParameterNames,
             incompleteRowCount,
+            missingRequiredParameterCounts,
           },
         }
       : {}),

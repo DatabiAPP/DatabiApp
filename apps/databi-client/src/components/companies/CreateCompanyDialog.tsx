@@ -5,6 +5,8 @@ import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
 import { Building2 } from 'lucide-react';
 import { ApiError } from '@/api/apiClient';
 import { addCompany } from '@/api/companyService';
+import { useAppSelector } from '@/hooks/useStore';
+import { selectCurrentCompanyId } from '@/store/authSlice';
 import ModalFooter from '@/components/appModals/ModalFooter';
 import {
   Dialog,
@@ -33,6 +35,7 @@ interface Props {
 export default function CreateCompanyDialog({ open, onOpenChange, onCreated }: Props) {
   const locale = getLocaleTexts();
   const text = locale.pages.companyManagement;
+  const activeCompanyId = useAppSelector(selectCurrentCompanyId);
   const [business, setBusiness] = useState<CompanyBusinessProfileValues>(EMPTY_COMPANY_BUSINESS_PROFILE);
   const [fieldErrors, setFieldErrors] = useState<CompanyBusinessProfileFieldErrors>({});
   const [validationAttempted, setValidationAttempted] = useState(false);
@@ -76,7 +79,11 @@ export default function CreateCompanyDialog({ open, onOpenChange, onCreated }: P
 
     setSaving(true);
     try {
-      const company = await addCompany({ name: businessProfile.name, business: businessProfile });
+      const company = await addCompany({
+        name: businessProfile.name,
+        business: businessProfile,
+        ...(activeCompanyId ? { activeCompanyId } : {}),
+      });
       await onCreated(company);
       setBusiness(EMPTY_COMPANY_BUSINESS_PROFILE);
       setFieldErrors({});

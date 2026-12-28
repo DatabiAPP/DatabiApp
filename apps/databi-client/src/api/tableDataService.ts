@@ -146,6 +146,8 @@ export async function updateDataViewerParameterBatch(
     applyToAll?: boolean;
     excludedIds?: string[];
     search?: string;
+    incompleteOnly?: boolean;
+    missingRequiredParameter?: string;
   }
 ): Promise<DataViewerParameterBatchUpdateResult> {
   const payload: Record<string, unknown> = { value };
@@ -153,6 +155,10 @@ export async function updateDataViewerParameterBatch(
     payload.applyToAll = true;
     if (options.excludedIds?.length) payload.excludedIds = options.excludedIds;
     if (options.search?.trim()) payload.search = options.search.trim();
+    if (options.incompleteOnly) payload.incompleteOnly = true;
+    if (options.missingRequiredParameter) {
+      payload.missingRequiredParameter = options.missingRequiredParameter;
+    }
   } else {
     payload.recordIds = recordIds;
   }

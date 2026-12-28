@@ -3,7 +3,12 @@ import { getServerTexts } from '../../i18n/index.js';
 import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getReportDynamicModel } from '../reportModelUtils.js';
-import { activeAnalysisMatch, queryItemDocumentActivity, getLatestItemActivity } from '../noSalesReportUtils.js';
+import {
+  activeAnalysisMatch,
+  queryItemDocumentActivity,
+  getLatestItemActivity,
+  loadItemReferenceLookup,
+} from '../noSalesReportUtils.js';
 import { buildEnabledItemTypeFilter } from '../../services/itemTypeReadService.js';
 
 export interface ItemsWithoutSalesFilters extends Record<string, unknown> {
@@ -70,6 +75,7 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
       context.tenantConnection,
       itemTable
     );
+    const itemLookup = await loadItemReferenceLookup(context);
     const [items, invoiceActivity, receiptActivity, purchaseActivity] = await Promise.all([
       itemModel
         .aggregate<ItemsWithoutSalesRow & { itemId: string }>([
@@ -87,9 +93,9 @@ const itemsWithoutSalesReportStrategy: ReportStrategy<
           { $sort: { code: 1 } },
         ])
         .exec(),
-      queryItemDocumentActivity(context, 'Invoice', 'InvoiceLineItem', 'InvoiceId', startDate, endExclusive, true),
-      queryItemDocumentActivity(context, 'SalesReceipt', 'SalesReceiptLineItem', 'SalesReceiptId', startDate, endExclusive, true),
-      queryItemDocumentActivity(context, 'Bill', 'BillLineItem', 'BillId', startDate, endExclusive, false),
+      queryItemDocumentActivity(context, 'Invoice', 'InvoiceLineItem', 'InvoiceId', startDate, endExclusive, true, itemLookup),
+      queryItemDocumentActivity(context, 'SalesReceipt', 'SalesReceiptLineItem', 'SalesReceiptId', startDate, endExclusive, true, itemLookup),
+      queryItemDocumentActivity(context, 'Bill', 'BillLineItem', 'BillId', startDate, endExclusive, false, itemLookup),
     ]);
 
     const sales = getLatestItemActivity([...invoiceActivity, ...receiptActivity]);

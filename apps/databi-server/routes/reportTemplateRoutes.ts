@@ -16,8 +16,8 @@ router.get('/snapshots', validateRequest(reportTemplateSchemas.listSnapshots), r
 router.get('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'read', resolveReportTemplateCompany), controller.getSnapshot);
 router.get('/snapshots/:id/download', validateRequest(reportTemplateSchemas.downloadSnapshot), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.downloadSnapshot);
 router.delete('/snapshots/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_snapshot', 'delete', resolveReportTemplateCompany), controller.deleteSnapshot);
-router.post('/snapshots/bulk-download', validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.bulkDownloadSnapshots);
-router.post('/snapshots/bulk-email', validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.emailSnapshots);
+router.post('/snapshots/bulk-download', exportLimiter, validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.bulkDownloadSnapshots);
+router.post('/snapshots/bulk-email', exportLimiter, validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'download', resolveReportTemplateCompany), controller.emailSnapshots);
 router.post('/snapshots/bulk-delete', validateRequest(reportTemplateSchemas.bulkSnapshots), requireCompanyPermission('report_snapshot', 'delete', resolveReportTemplateCompany), controller.bulkDeleteSnapshots);
 router.post(
   '/snapshots',
@@ -34,7 +34,18 @@ router.post(
 );
 router.get('/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_template', 'read', resolveReportTemplateCompany), controller.getTemplate);
 router.put('/:id', validateRequest(reportTemplateSchemas.update), requireCompanyPermission('report_template', 'update', resolveReportTemplateCompany), controller.updateTemplate);
-router.delete('/:id', validateRequest(reportTemplateSchemas.byId), requireCompanyPermission('report_template', 'delete', resolveReportTemplateCompany), controller.deleteTemplate);
+router.delete(
+  '/:id',
+  validateRequest(reportTemplateSchemas.byId),
+  requireAllCompanyPermissions(
+    [
+      { resource: 'report_template', action: 'delete' },
+      { resource: 'report_snapshot', action: 'delete' },
+    ],
+    resolveReportTemplateCompany
+  ),
+  controller.deleteTemplate
+);
 router.post(
   '/:templateId/snapshots',
   exportLimiter,

@@ -1,20 +1,9 @@
 'use client';
 
-import { TIMING } from '@/config/timing';
-
-export async function withMinDelay<T>(
-  promise: Promise<T>,
-  minMs = TIMING.MIN_ACTION_DELAY_MS
-): Promise<T> {
-  const start = Date.now();
-  try {
-    const result = await promise;
-    const elapsed = Date.now() - start;
-    if (elapsed < minMs) await new Promise((r) => setTimeout(r, minMs - elapsed));
-    return result;
-  } catch (err) {
-    const elapsed = Date.now() - start;
-    if (elapsed < minMs) await new Promise((r) => setTimeout(r, minMs - elapsed));
-    throw err;
-  }
+/**
+ * Pass-through kept temporarily for compatibility.
+ * Artificial post-response sleeps were removed per the Frontend Performance and Fluidity spec (F-15).
+ */
+export async function withMinDelay<T>(promise: Promise<T>): Promise<T> {
+  return promise;
 }

@@ -19,6 +19,7 @@ const businessProfile = z.object({
 const companyProfile = z.object({
   name: textSchema(200),
   business: businessProfile,
+  activeCompanyId: objectIdSchema.optional(),
 });
 
 export const currency = z.enum(['CRC', 'USD', 'EUR']);

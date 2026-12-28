@@ -12,6 +12,7 @@ import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { runWithCompanyLogs } from './logService.js';
 import { AppError } from '../utils/appError.js';
+import { bumpCompanyReportDataRevision } from '../reports/reportExecutionCache.js';
 import { sourceHomeCurrencySchemas } from '../schemas/sourceHomeCurrency.js';
 import { getCompanyCurrencyForSource } from '../reports/currency.js';
 
@@ -214,6 +215,7 @@ export async function saveCompanyAdvancedSettings(
       { $unset: { [lockField]: '' }, ...(changed ? { $inc: { advancedSettingsRevision: 1 } } : {}) },
       { session }
     );
+    if (changed) await bumpCompanyReportDataRevision(companyId, session);
     if (changes.length) addEvent({
       companyId,
       category: 'companies',
@@ -334,6 +336,7 @@ export async function saveSourceHomeCurrency(
       { $unset: { [lockField]: '' }, ...(changed ? { $inc: { advancedSettingsRevision: 1 } } : {}) },
       { session }
     );
+    if (changed) await bumpCompanyReportDataRevision(companyId, session);
     return { currency: parsed.data.currency, baseCurrency: settings.baseCurrency, revision: revision + (changed ? 1 : 0), detected: false };
   });
 }

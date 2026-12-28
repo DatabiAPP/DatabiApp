@@ -17,9 +17,10 @@ const { Company } = await import('../models/companyModel.js');
 const { User } = await import('../models/userModel.js');
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const VirtualParamModel = (await import('../models/virtualParamModel.js')).default;
-const { AuthorizationAssignment, AuthorizationRole, PlatformAdmin } = await import(
+const { AuthorizationAssignment, AuthorizationPolicy, AuthorizationRole } = await import(
   '../models/authorizationModels.js'
 );
+const { Organization } = await import('../models/organizationModel.js');
 const { getLogModels } = await import(
   '../models/logEventModel.js'
 );
@@ -33,7 +34,7 @@ const {
   withCompanyLogAfterCommit,
 } = await import('../services/logService.js');
 const { runLogRetention } = await import('../services/logRetentionService.js');
-const { decryptLogName } = await import('../utils/encryptationUtils.js');
+const { decryptLogName, encryptLogName } = await import('../utils/encryptationUtils.js');
 const { confirmLogRestore, getLogChanges, getLogDetail, getLogPage, getLogViewedRow, updateLogRetention } = await import(
   '../services/logQueryService.js'
 );
@@ -709,16 +710,13 @@ test('only a confirmed membership restore creates a linked history event', async
   const oldRole = 'logger-restore-employee';
   const newRole = 'logger-restore-analyst';
   const adminRole = 'logger-restore-admin';
+  const restoreOrg = await Organization.create({ name: 'Restore Org', ownerUserId: actor._id });
+  await Company.updateOne({ _id: company._id }, { $set: { organizationId: restoreOrg._id } }).exec();
   await AuthorizationRole.create([
-    { key: oldRole, name: 'Logger restore employee', hierarchyLevel: 1 },
-    { key: newRole, name: 'Logger restore analyst', hierarchyLevel: 2 },
-    { key: adminRole, name: 'Logger restore admin', hierarchyLevel: 3 },
+    { key: oldRole, name: 'Logger restore employee', hierarchyLevel: 1, organizationId: restoreOrg._id },
+    { key: newRole, name: 'Logger restore analyst', hierarchyLevel: 2, organizationId: restoreOrg._id },
+    { key: adminRole, name: 'Logger restore admin', hierarchyLevel: 3, organizationId: restoreOrg._id },
   ]);
-  await PlatformAdmin.create({
-    userId: actor._id,
-    capabilities: ['memberships:manage:any_company'],
-    createdBy: actor._id,
-  });
   await AuthorizationAssignment.create({
     userId: target._id,
     companyId: company._id,
@@ -1952,9 +1950,9 @@ test('report queries and file exports record outcomes with report labels and sou
     visibleColumns: ['customer', 'amount'],
     requestId: 'report-export-audit-test',
   };
-  const failed = reportExportLog({ ...input, result: 'failure' });
-  const succeeded = reportExportLog({ ...input, result: 'success' });
-  const query = reportQueryLog({ ...input, result: 'success' });
+  const failed = reportExportLog({ ...input, filters: { ...input.filters, page: 10, pageSize: 50 }, result: 'failure' });
+  const succeeded = reportExportLog({ ...input, filters: { ...input.filters, page: 10, pageSize: 50 }, result: 'success' });
+  const query = reportQueryLog({ ...input, filters: { ...input.filters, page: 10, pageSize: 50 }, result: 'success' });
 
   assert.deepEqual(
     [failed.category, failed.actionCode, failed.result, failed.context?.dataSource?.id],
@@ -1968,6 +1966,9 @@ test('report queries and file exports record outcomes with report labels and sou
   assert.equal(succeeded.entity?.label, reportName);
   assert.equal(succeeded.context?.report?.label, reportName);
   assert.deepEqual(succeeded.changes?.map(change => change.field), ['filters', 'visibleColumns']);
+  assert.deepEqual(failed.changes?.[0]?.after, { customer: 'Sensitive Customer' });
+  assert.deepEqual(succeeded.changes?.[0]?.after, { customer: 'Sensitive Customer' });
+  assert.deepEqual(query.changes?.[0]?.after, { customer: 'Sensitive Customer' });
   assert.equal(query.actionCode, 'report.query.executed');
   assert.equal(query.entity?.label, reportName);
   assert.equal(query.context?.report?.label, reportName);
@@ -1980,6 +1981,8 @@ test('advanced activity encrypts sensitive report filters and exposes them only 
     customerName: 'Sensitive Customer Name',
     password: 'password-sentinel',
     apiToken: 'token-sentinel',
+    page: 10,
+    pageSize: 50,
   };
   await recordCompanyLog({
     ...reportQueryLog({
@@ -2108,6 +2111,7 @@ test('advanced activity encrypts sensitive report filters and exposes them only 
   const storedFilters = persisted?.changes.find(change => change.field === 'filters')?.after;
   assert.equal(typeof storedFilters, 'string');
   assert.match(String(storedFilters), /^log:v1:/);
+  assert.deepEqual(JSON.parse(decryptLogName(String(storedFilters))), { customerName: 'Sensitive Customer Name' });
   assert.equal(JSON.stringify(persisted).includes('Sensitive Customer Name'), false);
   assert.equal(JSON.stringify(persisted).includes('password-sentinel'), false);
   assert.equal(JSON.stringify(persisted).includes('token-sentinel'), false);
@@ -2603,9 +2607,6 @@ test('every allowed log entity type has an explicit Spanish label in server i18n
 
 test('custom company roles log create, diffed update, and delete while skipping no-op updates and 409 deletes', async () => {
   const authService = await import('../services/authorizationService.js');
-  const { getCompanyAuthorizationPolicyModel } = await import('../models/authorizationModels.js');
-  const roleCompany = await Company.create({ name: 'Role Audit Company' });
-  const roleCompanyId = String(roleCompany._id);
   const roleAdmin = await User.create({
     name: 'Role Audit Admin',
     email: 'role-audit-admin@example.test',
@@ -2615,20 +2616,21 @@ test('custom company roles log create, diffed update, and delete while skipping 
     companyIds: [],
   });
   const roleAdminId = String(roleAdmin._id);
+  const roleOrg = await Organization.create({ name: 'Role Audit Org', ownerUserId: roleAdmin._id });
+  const roleCompany = await Company.create({ name: 'Role Audit Company', organizationId: roleOrg._id });
+  const roleCompanyId = String(roleCompany._id);
   const roleMember = await User.create({
     name: 'Role Audit Member',
     email: 'role-audit-member@example.test',
     passwordHash: 'test-hash',
     provider: 'local',
     emailVerified: true,
+    organizationId: roleOrg._id,
     companyIds: [],
   });
-  const rolePolicyModel = getCompanyAuthorizationPolicyModel(
-    mongoose.connection.useDb(defaultTenantDbName(roleCompanyId), { useCache: true })
-  );
-  await rolePolicyModel.create({
-    _id: 'current',
-    companyId: roleCompanyId,
+  await authService.seedOrganizationRoles(roleOrg._id as Types.ObjectId);
+  await AuthorizationPolicy.create({
+    organizationId: roleOrg._id,
     revision: 1,
     updatedAt: new Date(),
     updatedBy: roleAdminId,
@@ -2833,4 +2835,211 @@ test('getLogPage marks data_record.detail_viewed as unavailable when row is miss
   assert.equal(byId.get('view-deleted-row'), false);
   assert.equal(byId.get('view-purged-row'), false);
   assert.equal(byId.get('view-legacy-plain-id'), false);
+});
+
+test('audits A1 org-wide policy/delete fan-out, category_renamed, data_record single-row batch, and redacted data_source config', async context => {
+  const authorization = await import('../services/authorizationService.js');
+  const { renameVirtualParameterCategory, updateDataViewerParameterBatch } = await import(
+    '../services/virtualParamService.js'
+  );
+  const { dataSourceConfigurationLog } = await import('../services/dataSourceActivityService.js');
+
+  const owner = await User.create({
+    name: 'Audit Fanout Owner',
+    email: 'audit-fanout-owner@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const org = await Organization.create({ name: 'Audit Fanout Org', ownerUserId: owner._id });
+  const [compA, compB] = await Company.create([
+    { name: 'Fanout Company A', organizationId: org._id },
+    { name: 'Fanout Company B', organizationId: org._id },
+  ]);
+  await Company.updateOne({ _id: compA._id }, { $set: { dataDbName: defaultTenantDbName(String(compA._id)) } }).exec();
+  await Company.updateOne({ _id: compB._id }, { $set: { dataDbName: defaultTenantDbName(String(compB._id)) } }).exec();
+  await User.updateOne({ _id: owner._id }, { $set: { organizationId: org._id } }).exec();
+  await AuthorizationAssignment.create([
+    { userId: owner._id, companyId: compA._id, roleKey: 'admin', actorId: owner._id },
+    { userId: owner._id, companyId: compB._id, roleKey: 'admin', actorId: owner._id },
+  ]);
+
+  const dbA = await ExternalDb.create({
+    name: 'Fanout Source A',
+    companyId: compA._id,
+    endpointUrl: 'https://example.test/fanout-a',
+    typeOfOrigin: 'quickbooks_desktop',
+    tables: [
+      {
+        name: 'Customer',
+        params: [
+          { name: 'Id', type: 'string', isKey: true },
+          { name: 'Name', type: 'string' },
+        ],
+      },
+    ],
+  });
+  const tenantConnA = getTenantConnection(defaultTenantDbName(String(compA._id)));
+  await tenantConnA.asPromise();
+  const dataModelA = DynamicModelRegistry.getInstance().getDynamicModel(
+    tenantConnA,
+    DynamicModelRegistry.getInstance().getCollectionName('Customer', String(dbA._id)),
+    dbA.tables[0].params
+  );
+  await dataModelA.create({ Id: 'ROW-100', Name: 'Cliente Cien' });
+
+  const categoryParam = await createVirtualParam(
+    {
+      externalDbId: String(dbA._id),
+      tableName: 'Customer',
+      name: 'segment',
+      parameterType: 'category',
+      categories: ['VIP', 'Standard'],
+      populationMethod: 'manual',
+    },
+    undefined,
+    { actorId: String(owner._id) }
+  );
+
+  context.after(async () => {
+    await ExternalDb.deleteOne({ _id: dbA._id }).exec();
+    if (await Company.exists({ _id: compA._id })) {
+      await companyService.deleteCompany(String(compA._id), String(owner._id));
+    }
+    if (await Company.exists({ _id: compB._id })) {
+      await companyService.deleteCompany(String(compB._id), String(owner._id));
+    }
+  });
+
+  // 1. A1: updatePolicy emits authorization.policy.updated to BOTH compA and compB; 0-op emits none
+  const policyA = await authorization.getPolicyResponse(String(compA._id));
+  await authorization.updatePolicy(String(owner._id), String(compA._id), policyA.revision, policyA.grants);
+  const { models: modelsA } = await getCompanyLogModels(String(compA._id));
+  const { models: modelsB } = await getCompanyLogModels(String(compB._id));
+  assert.equal(
+    await modelsA.LogEvent.countDocuments({ actionCode: 'authorization.policy.updated' }).exec(),
+    0
+  );
+
+  const policyAfter = await authorization.updatePolicy(String(owner._id), String(compA._id), policyA.revision, [
+    ...policyA.grants,
+    { roleKey: 'analyst', resourceKey: 'report', actionKey: 'export' },
+  ]);
+  assert.ok(policyAfter.revision > policyA.revision);
+  await waitForLogEventCount({ actionCode: 'authorization.policy.updated' }, 1, modelsA.LogEvent);
+  await waitForLogEventCount({ actionCode: 'authorization.policy.updated' }, 1, modelsB.LogEvent);
+
+  // 2. renameVirtualParameterCategory emits virtual_parameter.category_renamed with category + context.dataSource
+  await renameVirtualParameterCategory(
+    String(categoryParam._id),
+    { oldValue: 'VIP', newValue: 'Enterprise', expectedRevision: Number((categoryParam as { revision?: number }).revision ?? 0) },
+    'es',
+    { actorId: String(owner._id) }
+  );
+  await waitForLogEventCount({ actionCode: 'virtual_parameter.category_renamed' }, 1, modelsA.LogEvent);
+  const renameEvent = await modelsA.LogEvent.findOne({ actionCode: 'virtual_parameter.category_renamed' })
+    .lean()
+    .exec();
+  assert.ok(renameEvent);
+  assert.equal(String((renameEvent.context as { dataSource?: { id?: string } })?.dataSource?.id), String(dbA._id));
+  assert.ok((renameEvent.changes as Array<{ field?: string }>)?.some(c => c.field === 'category'));
+
+  // 3. Single-row updateDataViewerParameterBatch logs under data_record entity cleanly inside tenant tx
+  await updateDataViewerParameterBatch(
+    String(dbA._id),
+    'Customer',
+    String(categoryParam._id),
+    { recordIds: ['ROW-100'], value: 'Enterprise' },
+    'es',
+    { actorId: String(owner._id) }
+  );
+  await waitForLogEventCount({ actionCode: 'data_record.updated', category: 'data' }, 1, modelsA.LogEvent);
+  const rowUpdateEvent = await modelsA.LogEvent.findOne({
+    actionCode: 'data_record.updated',
+    category: 'data',
+  })
+    .lean()
+    .exec();
+  assert.equal((rowUpdateEvent?.entity as { type?: string })?.type, 'data_record');
+
+  // 4. Redacted endpointUrl & auth in dataSourceConfigurationLog persist without exposing secret values
+  const dsConfigPayload = dataSourceConfigurationLog({
+    externalDbId: String(dbA._id),
+    externalDbName: 'Fanout Source A',
+    companyId: String(compA._id),
+    executedBy: String(owner._id),
+    changedFields: ['endpointUrl', 'auth', 'homeCurrency'],
+    changes: [
+      { field: 'endpointUrl', before: 'https://old.secret/db', after: 'https://new.secret/db' },
+      { field: 'auth', before: { user: 'a' }, after: { user: 'b', pass: 'secret' } },
+      { field: 'homeCurrency', before: 'CRC', after: 'USD' },
+    ],
+  });
+  assert.ok(dsConfigPayload);
+  await recordCompanyLog(dsConfigPayload);
+  const dsLog = await modelsA.LogEvent.findOne({ actionCode: 'data_source.configuration.updated' }).lean().exec();
+  assert.ok(dsLog);
+  const endpointChange = (dsLog.changes as Array<{ field?: string; before?: unknown; after?: unknown }>).find(
+    c => c.field === 'endpointUrl'
+  );
+  assert.equal(endpointChange?.before, undefined);
+  assert.equal(endpointChange?.after, true);
+
+  // 5. A1: deleting compB fans out company.deleted into surviving sibling compA
+  await companyService.deleteCompany(String(compB._id), String(owner._id));
+  await waitForLogEventCount({ actionCode: 'company.deleted', 'entity.id': String(compB._id) }, 1, modelsA.LogEvent);
+});
+
+test('log persistence and legacy projection never expose page or pageSize in report filters', async () => {
+  const companyId = String(company._id);
+  const directEventId = 'report-filters-omit-pagination-write';
+  await recordCompanyLog({
+    eventId: directEventId,
+    companyId,
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'report', id: 'invoices', label: 'Facturas' },
+    changes: [
+      { id: 'filters', field: 'filters', after: { currency: 'CRC', page: 10, pageSize: 50 } },
+    ],
+  });
+  const persistedDirect = await tenantModels.LogEvent.findOne({ eventId: directEventId }).lean().exec();
+  const storedDirectFilters = persistedDirect?.changes.find(change => change.field === 'filters')?.after;
+  assert.deepEqual(JSON.parse(decryptLogName(String(storedDirectFilters))), { currency: 'CRC' });
+
+  const legacyEventId = 'report-filters-omit-pagination-legacy-read';
+  await tenantModels.LogEvent.create({
+    eventId: legacyEventId,
+    companyId,
+    occurredAt: new Date(),
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'report', id: 'invoices', label: encryptLogName('Facturas') },
+    changeCount: 1,
+    fields: ['filters'],
+    changes: [
+      {
+        index: 0,
+        id: 'filters',
+        field: 'filters',
+        after: encryptLogName(JSON.stringify({ currency: 'USD', page: 10, pageSize: 50 })),
+      },
+    ],
+  });
+  const legacyDetail = await getLogDetail({
+    companyId,
+    id: legacyEventId,
+    visibleCategories: ['advanced_activity'],
+    canReadChanges: true,
+    canReadAdvancedActivity: true,
+    canReadResourceNames: true,
+    canReadTraces: false,
+    canRestore: false,
+  });
+  assert.deepEqual(legacyDetail.changes?.[0]?.after, { currency: 'USD' });
 });

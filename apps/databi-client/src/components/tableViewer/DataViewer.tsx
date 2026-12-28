@@ -1,12 +1,10 @@
 'use client';
 
 import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 import { DataPagination } from '@/components/dataPagination';
 import DataTable, { type DataTableLayouts } from './DataTable';
 import { useColumnSizing } from './DataViewerContext';
 import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -16,8 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
-import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
+import { ParameterFieldControl } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import { normalizeTypedParameterValue } from '@/utils/parameterValue';
 
@@ -48,6 +45,8 @@ type DataViewerProps = Omit<ComponentProps<typeof DataTable>, 'columnLayoutCache
     busy: boolean;
     loading: boolean;
     editingRowKey?: string | null;
+    externalDbId?: string;
+    tableName?: string;
     labels: {
       parameter: string;
       parameterPlaceholder: string;
@@ -77,6 +76,17 @@ export default function DataViewer({
   const populationAvailable = Boolean(population && !population.loading && population.parameters.length);
   const selectedParameter = population?.parameters.find(
     (parameter) => parameter.id === population.selectedParameterId
+  );
+  const editableParameter = useMemo(
+    () =>
+      selectedParameter
+        ? {
+            ...selectedParameter,
+            externalDbId: population?.externalDbId,
+            tableName: population?.tableName,
+          }
+        : undefined,
+    [population?.externalDbId, population?.tableName, selectedParameter]
   );
   const parameterSelectId = useId();
   const valueControlId = useId();
@@ -129,48 +139,15 @@ export default function DataViewer({
                 placeholder={population.labels.valuePlaceholder}
                 disabled
               />
-            ) : selectedParameterType === 'boolean' || selectedParameterType === 'bool' ? (
-              <Select
-                value={bulkValue === true ? 'true' : bulkValue === false ? 'false' : '__empty__'}
-                onValueChange={(val) =>
-                  setBulkValue(val === '__empty__' ? undefined : val === 'true')
-                }
-                disabled={population.busy}
-              >
-                <SelectTrigger id={valueControlId} className="h-9 min-w-48">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__empty__">-</SelectItem>
-                  <SelectItem value="true">{boolLabels.true}</SelectItem>
-                  <SelectItem value="false">{boolLabels.false}</SelectItem>
-                </SelectContent>
-              </Select>
-            ) : selectedParameterType === 'date' ? (
-              <DatePicker
-                id={valueControlId}
-                value={typeof bulkValue === 'string' ? bulkValue : ''}
-                onChange={(iso) => setBulkValue(iso || undefined)}
-                clearable
-                disabled={population.busy}
-              />
-            ) : selectedParameterType === 'geolocation' ? (
-              <GeoParamEditor
-                value={bulkValue}
-                onChange={(districtId) => setBulkValue(districtId)}
-                disabled={population.busy}
-              />
             ) : (
-              <ParamValueEditor
-                vp={{
-                  id: selectedParameter.id,
-                  name: selectedParameter.name,
-                  parameterType: selectedParameter.parameterType,
-                  categories: selectedParameter.categories,
-                  discreteCount: selectedParameter.discreteCount,
-                } as VirtualParam}
+              <ParameterFieldControl
+                id={valueControlId}
+                parameter={selectedParameter}
                 value={bulkValue}
                 onChange={setBulkValue}
+                externalDbId={population.externalDbId}
+                tableName={population.tableName}
+                boolLabels={boolLabels}
                 disabled={population.busy}
               />
             )}
@@ -189,7 +166,7 @@ export default function DataViewer({
       )}
       {stateContent ?? (
         <div
-          className="min-h-0 min-w-0 flex-1 overflow-auto"
+          className="min-h-0 min-w-0 flex-1 overflow-auto [contain:layout_style]"
           onScroll={incremental && onLoadMore ? (event) => {
             const target = event.currentTarget;
             if (
@@ -209,11 +186,11 @@ export default function DataViewer({
             onColumnLayoutCacheChange={setColumnLayoutCache}
             fitColumnWidths={columnSizing?.fitted ?? tableProps.fitColumnWidths}
             stickyActionColumn={columnSizing?.stickyActionColumn ?? tableProps.stickyActionColumn}
-            rowKeyField={populationAvailable ? population?.rowKeyField : undefined}
-            selectedRowKeys={populationAvailable ? population?.selectedRowKeys : undefined}
-            onRowSelectionChange={populationAvailable ? population?.onRowSelectionChange : undefined}
-            onSelectAllRows={populationAvailable ? population?.onSelectAllRows : undefined}
-            editableParameter={selectedParameter}
+            rowKeyField={populationAvailable ? population?.rowKeyField : tableProps.rowKeyField}
+            selectedRowKeys={populationAvailable ? population?.selectedRowKeys : tableProps.selectedRowKeys}
+            onRowSelectionChange={populationAvailable ? population?.onRowSelectionChange : tableProps.onRowSelectionChange}
+            onSelectAllRows={populationAvailable ? population?.onSelectAllRows : tableProps.onSelectAllRows}
+            editableParameter={editableParameter}
             editableRowValues={populationAvailable ? population?.editableRowValues : undefined}
             onEditableValueCommit={populationAvailable ? population?.onCellCommit : undefined}
             editingRowKey={populationAvailable ? population?.editingRowKey : undefined}

@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchBlob } from './apiClient';
+import { downloadBlobAsFile } from '@/lib/downloadFile';
 import { getLocaleTexts } from '@/i18n';
 import type {
   ClientReportsResponse,
@@ -223,6 +224,32 @@ export function exportInvoiceReport(
     signal,
     body: JSON.stringify(request),
   });
+}
+
+/** Descarga desde el servidor un reporte en Excel, PDF o CSV, validando report:export. */
+export async function downloadReportFile(
+  report: ReportDefinition,
+  request: ReportRequest,
+  format: 'csv' | 'xlsx' | 'pdf',
+  visibleColumns?: string[],
+  sections?: ReportSnapshotExportSection[],
+  numberFormat?: ReportNumberFormat,
+  amountScale?: ReportAmountScale,
+  fileName?: string
+): Promise<void> {
+  const endpoint = report.endpoint.replace(/\/run$/, '/export-file');
+  const blob = await apiFetchBlob(endpoint, {
+    method: 'POST',
+    body: JSON.stringify({
+      ...request,
+      format,
+      visibleColumns,
+      sections,
+      numberFormat,
+      amountScale,
+    }),
+  });
+  downloadBlobAsFile(blob, fileName ?? `${report.name}.${format}`);
 }
 
 /** Abre el HTML de impresion y espera su carga; libera el Blob y limita el sondeo. */

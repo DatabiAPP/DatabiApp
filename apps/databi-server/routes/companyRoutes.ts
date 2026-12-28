@@ -7,10 +7,8 @@ import { companySchemas } from '../schemas/company.js';
 import { companyRequiredParameterSchemas } from '../schemas/companyRequiredParameters.js';
 import { companyAdvancedSettingsSaveSchema } from '../schemas/companyAdvancedSettings.js';
 import {
-  requireCompanyAdminOrPlatformCapability,
   requireAnyCompanyPermission,
   requireCompanyPermission,
-  requirePlatformCapability,
   resolveCompanyPath,
 } from '../middlewares/authorization.js';
 
@@ -30,26 +28,15 @@ router.put(
 );
 
 router.get(
-  '/required-parameters/companies',
-  requirePlatformCapability('company_required_parameters:manage'),
-  companyRequiredParameterController.listCompanies
-);
-router.get(
   '/:id/required-parameters',
   validateRequest(companyRequiredParameterSchemas.list),
-  requireCompanyAdminOrPlatformCapability(
-    'company_required_parameters:manage',
-    resolveCompanyPath
-  ),
+  requireCompanyPermission('company_settings', 'manage', resolveCompanyPath),
   companyRequiredParameterController.list
 );
 router.put(
   '/:id/required-parameters/:tableName',
   validateRequest(companyRequiredParameterSchemas.save),
-  requireCompanyAdminOrPlatformCapability(
-    'company_required_parameters:manage',
-    resolveCompanyPath
-  ),
+  requireCompanyPermission('company_settings', 'manage', resolveCompanyPath),
   companyRequiredParameterController.save
 );
 
@@ -61,7 +48,7 @@ router.get(
   requireCompanyPermission('company_settings', 'read', resolveCompanyPath),
   companyController.getCompanyById
 );
-router.post('/', requirePlatformCapability('companies:create'), validateRequest(companySchemas.create), companyController.createCompany);
+router.post('/', validateRequest(companySchemas.create), companyController.createCompany);
 router.put('/:id', validateRequest(companySchemas.update), requireCompanyPermission('company_settings', 'update', resolveCompanyPath), companyController.updateCompany);
 router.put(
   '/:id/profile',
@@ -87,6 +74,9 @@ router.get(
     [
       { resource: 'report', action: 'read' },
       { resource: 'data_viewer', action: 'read' },
+      { resource: 'data_source', action: 'read' },
+      { resource: 'virtual_parameter', action: 'read' },
+      { resource: 'log', action: 'read_resource_names' },
     ],
     resolveCompanyPath
   ),

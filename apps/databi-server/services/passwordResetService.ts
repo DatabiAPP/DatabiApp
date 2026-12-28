@@ -130,10 +130,11 @@ export async function changePassword(
     });
   }
 
-  void recordUserActivity({
+  await recordUserActivity({
     targetUserId: userId,
     actor: { type: 'user', id: userId },
     actionCode: 'auth.password.changed',
+    resourceLabel: user.name || user.email,
   });
 
   try {
@@ -187,9 +188,10 @@ export async function resetPassword(token: unknown, password: unknown, lang?: st
   );
   if (!updated) return invalid();
 
-  void recordUserActivity({
+  await recordUserActivity({
     targetUserId: String(user._id),
     actionCode: 'auth.password.reset',
+    resourceLabel: user.name || user.email,
   });
 
   try {

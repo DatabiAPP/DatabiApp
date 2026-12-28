@@ -9,17 +9,6 @@ import {
   type IGeoAncestry,
 } from '@/api/geoService';
 import { getLocaleTexts } from '@/i18n';
-import { TIMING } from '@/config/timing';
-
-/**
- * Aplica un delay mínimo para UX (evitar flickering de spinner)
- */
-async function applyMinDelay(startTime: number, minMs = TIMING.MIN_ACTION_DELAY_MS / 2) {
-  const elapsed = Date.now() - startTime;
-  if (elapsed < minMs) {
-    await new Promise((r) => setTimeout(r, minMs - elapsed));
-  }
-}
 
 interface GeoState {
   provincias: IProvincia[];
@@ -59,48 +48,54 @@ const initialState: GeoState = {
 export const fetchProvinciasList = createAsyncThunk(
   'geo/fetchProvinciasList',
   async (_, { rejectWithValue }) => {
-    const startTime = Date.now();
     try {
-      const data = await getProvinciasList();
-      await applyMinDelay(startTime);
-      return data;
+      return await getProvinciasList();
     } catch {
-      await applyMinDelay(startTime);
       const t = getLocaleTexts();
       return rejectWithValue(t.pages?.register?.errors?.geoConnectionError);
     }
+  },
+  {
+    condition: (_, { getState }) => {
+      const { geo } = getState() as RootState;
+      return !geo.loadingProvincias && geo.provincias.length === 0;
+    },
   }
 );
 
 export const fetchCantonsByProvincia = createAsyncThunk(
   'geo/fetchCantonsByProvincia',
   async (idProvincia: number, { rejectWithValue }) => {
-    const startTime = Date.now();
     try {
-      const data = await getCantonsByProvincia(idProvincia);
-      await applyMinDelay(startTime);
-      return data;
+      return await getCantonsByProvincia(idProvincia);
     } catch {
-      await applyMinDelay(startTime);
       const t = getLocaleTexts();
       return rejectWithValue(t.pages?.register?.errors?.geoConnectionError);
     }
+  },
+  {
+    condition: (idProvincia, { getState }) => {
+      const { geo } = getState() as RootState;
+      return !geo.cantonsByProvincia[idProvincia];
+    },
   }
 );
 
 export const fetchDistritosByCanton = createAsyncThunk(
   'geo/fetchDistritosByCanton',
   async (idCanton: number, { rejectWithValue }) => {
-    const startTime = Date.now();
     try {
-      const data = await getDistritosByCanton(idCanton);
-      await applyMinDelay(startTime);
-      return data;
+      return await getDistritosByCanton(idCanton);
     } catch {
-      await applyMinDelay(startTime);
       const t = getLocaleTexts();
       return rejectWithValue(t.pages?.register?.errors?.geoConnectionError);
     }
+  },
+  {
+    condition: (idCanton, { getState }) => {
+      const { geo } = getState() as RootState;
+      return !geo.distritosByCanton[idCanton];
+    },
   }
 );
 
@@ -109,13 +104,22 @@ export const fetchDistritoAncestry = createAsyncThunk<
   { idDistrito: number; ancestry: IGeoAncestry | null },
   number,
   { state: RootState }
->('geo/fetchDistritoAncestry', async (idDistrito, { getState }) => {
-  const cached = getState().geo.distritoAncestry[idDistrito];
-  if (cached) return { idDistrito, ancestry: cached };
+>(
+  'geo/fetchDistritoAncestry',
+  async (idDistrito, { getState }) => {
+    const cached = getState().geo.distritoAncestry[idDistrito];
+    if (cached) return { idDistrito, ancestry: cached };
 
-  const ancestry = await getDistritoAncestry(idDistrito);
-  return { idDistrito, ancestry };
-});
+    const ancestry = await getDistritoAncestry(idDistrito);
+    return { idDistrito, ancestry };
+  },
+  {
+    condition: (idDistrito, { getState }) => {
+      const { geo } = getState() as RootState;
+      return !geo.distritoAncestry[idDistrito] && !geo.loadingAncestryFor[idDistrito];
+    },
+  }
+);
 
 const geoSlice = createSlice({
   name: 'geo',

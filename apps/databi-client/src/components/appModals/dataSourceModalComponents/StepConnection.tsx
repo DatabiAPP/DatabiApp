@@ -142,6 +142,8 @@ const StepConnection = ({
           value={dataSourceName}
           onChange={(e) => onDataSourceNameChange(e.target.value)}
           className={nameError || externalNameError ? 'border-error-hint' : ''}
+          readOnly={readOnly}
+          disabled={readOnly}
         />
         {(nameError || externalNameError) && (
           <p className="hint-error-text">{nameError ?? externalNameError}</p>

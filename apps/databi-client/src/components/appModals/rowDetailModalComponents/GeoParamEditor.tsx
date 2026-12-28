@@ -23,6 +23,7 @@ interface Props {
    * para que el padre pueda reflejarlo de inmediato (ej. en "Información General") sin
    * esperar a que el backend vuelva a resolverlo. */
   onResolvedChange?: (ancestry: IGeoAncestry | undefined) => void;
+  compact?: boolean;
   disabled?: boolean;
   error?: string;
 }
@@ -45,7 +46,7 @@ function isGeoAncestry(value: unknown): value is IGeoAncestry {
  * Si el valor ya viene resuelto (forma habitual hoy), se usa directo sin llamadas;
  * si viene como código/texto legado, se resuelve con `useResolvedGeoLocation`.
  */
-export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, error }: Props) {
+export function GeoParamEditor({ value, onChange, onResolvedChange, compact = false, disabled, error }: Props) {
   const locale = getLocaleTexts();
   const ui = locale.pages.dataViewer.editParams;
 
@@ -108,9 +109,11 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
     [canton, distritosByCanton]
   );
 
+  const selectSize = compact ? 'xs' : 'default';
+
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className={compact ? 'grid grid-cols-3 gap-1' : 'grid grid-cols-1 sm:grid-cols-3 gap-2'}>
         <SelectOptions
           options={provinceMap}
           value={province ? Number(province) : undefined}
@@ -122,6 +125,7 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
             onResolvedChange?.(undefined);
           }}
           disabled={disabled}
+          size={selectSize}
           placeholder={ui.provincePlaceholder}
         />
         <SelectOptions
@@ -134,6 +138,7 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
             onResolvedChange?.(undefined);
           }}
           disabled={disabled || !province}
+          size={selectSize}
           placeholder={ui.cantonPlaceholder}
         />
         <SelectOptions
@@ -163,6 +168,7 @@ export function GeoParamEditor({ value, onChange, onResolvedChange, disabled, er
             }
           }}
           disabled={disabled || !canton}
+          size={selectSize}
           placeholder={ui.districtPlaceholder}
         />
       </div>

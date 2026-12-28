@@ -1,31 +1,27 @@
 import { Router } from 'express';
 import * as controller from '../controllers/authorizationController.js';
 import { requireAuth } from '../middlewares/requireAuth.js';
-import { requirePlatformCapability } from '../middlewares/authorization.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { authorizationSchemas } from '../schemas/authorization.js';
 
 const router = Router();
 
 router.use(requireAuth);
-router.get('/platform-capabilities', controller.getPlatformCapabilities);
+router.get('/capabilities', validateRequest(authorizationSchemas.capabilities), controller.getCapabilities);
 router.get('/permissions', validateRequest(authorizationSchemas.companyId), controller.getCompanyPermissions);
 
 router.get(
   '/policy',
-  requirePlatformCapability('memberships:manage:any_company'),
   validateRequest(authorizationSchemas.companyId),
   controller.getPolicy
 );
 router.put(
   '/policy',
-  requirePlatformCapability('memberships:manage:any_company'),
   validateRequest(authorizationSchemas.updatePolicy),
   controller.updatePolicy
 );
 router.post(
   '/policy/:revision/restore',
-  requirePlatformCapability('memberships:manage:any_company'),
   validateRequest(authorizationSchemas.restorePolicy),
   controller.restorePolicy
 );
@@ -54,31 +50,26 @@ router.delete(
 
 router.get(
   '/users',
-  requirePlatformCapability('users:manage'),
   validateRequest(authorizationSchemas.users),
   controller.listUsers
 );
 router.get(
   '/users/:userId/memberships',
-  requirePlatformCapability('users:manage'),
   validateRequest(authorizationSchemas.managedUser),
   controller.listUserMembershipOptions
 );
 router.post(
-  '/users',
-  requirePlatformCapability('users:manage'),
-  validateRequest(authorizationSchemas.createUser),
-  controller.createUser
-);
-router.post(
   '/company-users',
-  requirePlatformCapability('users:manage'),
   validateRequest(authorizationSchemas.createCompanyUser),
   controller.createCompanyUser
 );
 router.delete(
+  '/invitations/:invitationId',
+  validateRequest(authorizationSchemas.revokeInvitation),
+  controller.revokeInvitation
+);
+router.delete(
   '/users/:userId',
-  requirePlatformCapability('users:manage'),
   validateRequest(authorizationSchemas.managedUser),
   controller.deleteUser
 );

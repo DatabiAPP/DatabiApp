@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { OverflowTooltipSpan } from '@/components/ui/overflow-tooltip';
 
 export function TruncatedTooltipText({
   text,
@@ -12,26 +12,14 @@ export function TruncatedTooltipText({
   text: string;
   className?: string;
 }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
-
   return (
-    <Tooltip
-      open={open}
-      onOpenChange={(nextOpen) => {
-        const el = ref.current;
-        setOpen(Boolean(nextOpen && el && el.scrollWidth > el.clientWidth + 1));
-      }}
+    <OverflowTooltipSpan
+      tooltipContent={text}
+      className={`block min-w-0 truncate ${className}`}
+      contentClassName="max-w-xs"
     >
-      <TooltipTrigger asChild>
-        <span ref={ref} className={`block min-w-0 truncate ${className}`}>
-          {text}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-xs whitespace-normal break-words">
-        {text}
-      </TooltipContent>
-    </Tooltip>
+      {text}
+    </OverflowTooltipSpan>
   );
 }
 
@@ -74,6 +62,7 @@ interface ExpandableListItemProps {
   onExpandedChange?: (expanded: boolean) => void;
   withBackground?: boolean;
   iconStatus?: IconStatus;
+  footerContent?: ReactNode;
   children?: ReactNode;
 }
 
@@ -94,6 +83,7 @@ export const ExpandableListItem = ({
   onExpandedChange,
   withBackground = true,
   iconStatus,
+  footerContent,
   children,
 }: ExpandableListItemProps) => {
   const [hasExpanded, setHasExpanded] = useState(expanded);
@@ -214,6 +204,7 @@ export const ExpandableListItem = ({
           </div>
         </div>
       </CollapsibleContent>
+      {footerContent}
     </Collapsible>
   );
 };

@@ -61,50 +61,53 @@ export function ParameterFilters({
           className="w-full"
         />
       </div>
-      <div className="hidden min-w-0 flex-col gap-1.5 lg:col-span-2 lg:row-start-2 lg:flex xl:col-span-1 xl:col-start-2 xl:row-start-1">
-        <Label>{pageParameters.filterByCategory}</Label>
-        <div className="grid grid-cols-3 gap-3 xl:grid-cols-[repeat(3,180px)]">
-          <div className="min-w-0">
-            <FilterSelect
-              value={filters.externalDbName || ''}
-              options={filterOptions.externalDbName ?? []}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, externalDbName: value }));
-                setCurrentPage(1);
-              }}
-              label={pageParameters.filterBySource}
-              allLabel={pageParameters.allSourceNames}
-              disabled={isDisabled}
-            />
-          </div>
-          <div className="min-w-0">
-            <FilterSelect
-              value={filters.tableName || ''}
-              options={filterOptions.tableName ?? []}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, tableName: value }));
-                setCurrentPage(1);
-              }}
-              label={pageParameters.filterByTable}
-              allLabel={pageParameters.allTables}
-              optionLabels={tableOptionLabels}
-              disabled={isDisabled}
-            />
-          </div>
-          <div className="min-w-0">
-            <FilterSelect
-              value={filters.status || ''}
-              options={filterOptions.status ?? []}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, status: value }));
-                setCurrentPage(1);
-              }}
-              label={pageParameters.filterByStatus}
-              allLabel={pageParameters.allStatuses}
-              optionLabels={pageParameters.status}
-              disabled={isDisabled}
-            />
-          </div>
+      <div className="hidden min-w-0 lg:col-span-2 lg:row-start-2 lg:grid lg:grid-cols-3 lg:gap-3 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:grid-cols-[repeat(3,180px)]">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="parameter-filter-source">{pageParameters.filterBySource}</Label>
+          <FilterSelect
+            id="parameter-filter-source"
+            value={filters.externalDbName || ''}
+            options={filterOptions.externalDbName ?? []}
+            onChange={(value) => {
+              setFilters((prev) => ({ ...prev, externalDbName: value }));
+              setCurrentPage(1);
+            }}
+            label={pageParameters.filterBySource}
+            allLabel={pageParameters.allSourceNames}
+            disabled={isDisabled}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="parameter-filter-table">{pageParameters.filterByTable}</Label>
+          <FilterSelect
+            id="parameter-filter-table"
+            value={filters.tableName || ''}
+            options={filterOptions.tableName ?? []}
+            onChange={(value) => {
+              setFilters((prev) => ({ ...prev, tableName: value }));
+              setCurrentPage(1);
+            }}
+            label={pageParameters.filterByTable}
+            allLabel={pageParameters.allTables}
+            optionLabels={tableOptionLabels}
+            disabled={isDisabled}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="parameter-filter-status">{pageParameters.filterByStatus}</Label>
+          <FilterSelect
+            id="parameter-filter-status"
+            value={filters.status || ''}
+            options={filterOptions.status ?? []}
+            onChange={(value) => {
+              setFilters((prev) => ({ ...prev, status: value }));
+              setCurrentPage(1);
+            }}
+            label={pageParameters.filterByStatus}
+            allLabel={pageParameters.allStatuses}
+            optionLabels={pageParameters.status}
+            disabled={isDisabled}
+          />
         </div>
       </div>
 

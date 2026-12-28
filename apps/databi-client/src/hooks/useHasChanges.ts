@@ -1,14 +1,14 @@
 'use client';
 
-import { useMemo, useRef, useCallback } from 'react';
+import { useMemo, useRef, useCallback, useState } from 'react';
 
 function areValuesEqual(left: unknown, right: unknown, seen = new WeakMap<object, object>()): boolean {
   if (Object.is(left, right)) return true;
   if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
     return false;
   }
-  if (left instanceof Date && right instanceof Date) {
-    return left.getTime() === right.getTime();
+  if (left instanceof Date || right instanceof Date) {
+    return left instanceof Date && right instanceof Date && left.getTime() === right.getTime();
   }
   if (seen.get(left) === right) return true;
   seen.set(left, right);
@@ -53,9 +53,11 @@ export interface UseHasChangesResult<T> {
 
 export function useHasChanges<T>(currentState: T): UseHasChangesResult<T> {
   const originalRef = useRef<T | undefined>(undefined);
+  const [originalVersion, setOriginalVersion] = useState(0);
 
   const setOriginal = useCallback((value: T) => {
     originalRef.current = structuredClone(value);
+    setOriginalVersion((version) => version + 1);
   }, []);
 
   const getOriginal = useCallback(() => {
@@ -64,12 +66,14 @@ export function useHasChanges<T>(currentState: T): UseHasChangesResult<T> {
 
   const resetOriginal = useCallback(() => {
     originalRef.current = undefined;
+    setOriginalVersion((version) => version + 1);
   }, []);
 
   const hasChanges = useMemo(() => {
+    void originalVersion;
     if (originalRef.current === undefined) return false;
     return !areValuesEqual(currentState, originalRef.current);
-  }, [currentState]);
+  }, [currentState, originalVersion]);
 
   return {
     hasChanges,

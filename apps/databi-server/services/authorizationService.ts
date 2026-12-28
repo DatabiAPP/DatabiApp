@@ -1226,6 +1226,132 @@ export async function listAccountMemberships(userId: string): Promise<AccountMem
     .sort((left, right) => left.companyName.localeCompare(right.companyName));
 }
 
+const UNORGED_USER_FILTER = {
+  $or: [{ organizationId: { $exists: false } }, { organizationId: null }],
+};
+
+/**
+ * Resolves all user IDs linked to an organization's empresas via active assignments OR
+ * un-orged legacy records (AuthorizationAssignmentAudit / User.companyIds) while keeping
+ * users assigned to a foreign Organization strictly isolated.
+ */
+async function resolveScopedOrganizationUserIds(
+  orgCompanyIds: Types.ObjectId[],
+  filterUserIds?: (string | Types.ObjectId)[],
+  session?: ClientSession
+): Promise<string[]> {
+  if (orgCompanyIds.length === 0 || (filterUserIds && filterUserIds.length === 0)) return [];
+  const activeFilter: Record<string, unknown> = { companyId: { $in: orgCompanyIds } };
+  const auditFilter: Record<string, unknown> = { companyId: { $in: orgCompanyIds } };
+  if (filterUserIds) {
+    activeFilter.userId = { $in: filterUserIds };
+    auditFilter.targetUserId = { $in: filterUserIds };
+  }
+
+  let assignments: { userId: Types.ObjectId }[];
+  let auditedIds: Types.ObjectId[];
+  if (session) {
+    assignments = await AuthorizationAssignment.find(activeFilter)
+      .select('userId')
+      .session(session)
+      .lean<{ userId: Types.ObjectId }[]>()
+      .exec();
+    auditedIds = (await AuthorizationAssignmentAudit.distinct('targetUserId', auditFilter)
+      .session(session)
+      .exec()) as Types.ObjectId[];
+  } else {
+    [assignments, auditedIds] = await Promise.all([
+      AuthorizationAssignment.find(activeFilter)
+        .select('userId')
+        .lean<{ userId: Types.ObjectId }[]>()
+        .exec(),
+      AuthorizationAssignmentAudit.distinct('targetUserId', auditFilter).exec() as Promise<Types.ObjectId[]>,
+    ]);
+  }
+
+  const activeUserIds = [...new Set(assignments.map(a => String(a.userId)))];
+  const activeUserIdSet = new Set(activeUserIds);
+  const legacyOr: Record<string, unknown>[] = [{ companyIds: { $in: orgCompanyIds } }];
+  if (auditedIds.length > 0) legacyOr.push({ _id: { $in: auditedIds } });
+
+  const legacyUsers = await User.find({
+    ...(filterUserIds ? { _id: { $in: filterUserIds } } : {}),
+    $and: [UNORGED_USER_FILTER, { $or: legacyOr }],
+  })
+    .select('_id')
+    .session(session ?? null)
+    .lean<{ _id: Types.ObjectId }[]>()
+    .exec();
+
+  const legacyCandidateIds = legacyUsers
+    .map(u => String(u._id))
+    .filter(id => !activeUserIdSet.has(id));
+  if (legacyCandidateIds.length === 0) return activeUserIds;
+
+  const foreignAssignedUserIds = (await AuthorizationAssignment.distinct('userId', {
+    userId: { $in: legacyCandidateIds },
+    companyId: { $nin: orgCompanyIds },
+  })
+    .session(session ?? null)
+    .exec()) as Types.ObjectId[];
+  const foreignSet = new Set(foreignAssignedUserIds.map(String));
+  const safeLegacyIds = legacyCandidateIds.filter(id => !foreignSet.has(id));
+
+  return [...new Set([...activeUserIds, ...safeLegacyIds])];
+}
+
+/**
+ * Persists a user's owning Compañía (`User.organizationId`) when unset and no active
+ * membership ties them to another Compañía, so revoking their last empresa never drops
+ * them from Compañía membership lists or prevents re-assignment.
+ */
+export async function ensureUsersOrganizationIfExclusive(
+  userIds: (string | Types.ObjectId)[],
+  organizationId: string,
+  orgCompanyIds: Types.ObjectId[],
+  session: ClientSession
+): Promise<void> {
+  if (userIds.length === 0) return;
+  const unorgedUsers = await User.find({ _id: { $in: userIds }, ...UNORGED_USER_FILTER })
+    .select('_id')
+    .session(session)
+    .lean<{ _id: Types.ObjectId }[]>()
+    .exec();
+  if (unorgedUsers.length === 0) return;
+
+  const candidateIds = unorgedUsers.map(u => u._id);
+  const [externalAssignments, foreignOwnedOrgs] = await Promise.all([
+    AuthorizationAssignment.find({
+      userId: { $in: candidateIds },
+      ...(orgCompanyIds.length > 0 ? { companyId: { $nin: orgCompanyIds } } : {}),
+    })
+      .select('userId')
+      .session(session)
+      .lean<{ userId: Types.ObjectId }[]>()
+      .exec(),
+    Organization.find({
+      ownerUserId: { $in: candidateIds },
+      _id: { $ne: new Types.ObjectId(organizationId) },
+    })
+      .select('ownerUserId')
+      .session(session)
+      .lean<{ ownerUserId: Types.ObjectId }[]>()
+      .exec(),
+  ]);
+  const externalSet = new Set([
+    ...externalAssignments.map(a => String(a.userId)),
+    ...foreignOwnedOrgs.map(o => String(o.ownerUserId)),
+  ]);
+  const claimableIds = candidateIds.filter(id => !externalSet.has(String(id)));
+  if (claimableIds.length === 0) return;
+
+  await User.updateMany(
+    { _id: { $in: claimableIds }, ...UNORGED_USER_FILTER },
+    { $set: { organizationId: new Types.ObjectId(organizationId) } },
+    { session }
+  ).exec();
+}
+
 export async function resolveManagedUsersScope(
   actorId: string,
   companyId?: string,
@@ -1257,13 +1383,7 @@ export async function resolveManagedUsersScope(
     const visibleCompanyIds = orgCompanies
       .filter(c => fullOrgSet.has(String(c.organizationId ?? '')) || actorCompanySet.has(String(c._id)))
       .map(c => String(c._id));
-    const assignments = orgObjectIds.length
-      ? await AuthorizationAssignment.find({ companyId: { $in: orgObjectIds } })
-          .select('userId')
-          .lean()
-          .exec()
-      : [];
-    const assignedUserIds = [...new Set(assignments.map(a => String(a.userId)))];
+    const assignedUserIds = await resolveScopedOrganizationUserIds(orgObjectIds);
     return {
       organizationId: manageOrgIds[0],
       organizationIds: manageOrgIds,
@@ -1301,13 +1421,7 @@ export async function resolveManagedUsersScope(
       .exec();
     visibleCompanyIds = actorAssignments.map(a => String(a.companyId));
   }
-  const assignments = orgObjectIds.length
-    ? await AuthorizationAssignment.find({ companyId: { $in: orgObjectIds } })
-        .select('userId')
-        .lean()
-        .exec()
-    : [];
-  const assignedUserIds = [...new Set(assignments.map(a => String(a.userId)))];
+  const assignedUserIds = await resolveScopedOrganizationUserIds(orgObjectIds);
   return { organizationId, companyIds, visibleCompanyIds, assignedUserIds };
 }
 
@@ -1362,6 +1476,9 @@ export async function canActorReachCompanyAction(
   companyId: string,
   action: 'assign' | 'update' | 'delete' | 'create'
 ): Promise<boolean> {
+  if (!Types.ObjectId.isValid(companyId) || !Types.ObjectId.isValid(organizationId)) return false;
+  const companyInOrg = await Company.exists({ _id: companyId, organizationId });
+  if (!companyInOrg) return false;
   if (await isOrganizationOwner(actorId, organizationId)) return true;
   const [hasDirect, canManageOther, canManageUsers] = await Promise.all([
     hasCompanyPermission(actorId, companyId, 'company_membership', action),
@@ -1434,9 +1551,10 @@ export async function listUserMembershipOptions(
 
   const orgIds = orgCompanyDocs.map(c => c._id);
   const targetOrgId = targetUser.organizationId ? String(targetUser.organizationId) : undefined;
+  const inDirectOrg = targetOrgId !== undefined && allowedOrgIds.has(targetOrgId);
   const belongsToOrg =
-    (targetOrgId !== undefined && allowedOrgIds.has(targetOrgId)) ||
-    Boolean(orgIds.length && (await AuthorizationAssignment.exists({ userId, companyId: { $in: orgIds } })));
+    inDirectOrg ||
+    (await resolveScopedOrganizationUserIds(orgIds, [userId])).includes(userId);
   assertOrThrow(belongsToOrg, 404, t.AUTHORIZATION_USER_NOT_FOUND);
 
   const [actorAssignments, targetAssignments, roles, orgPolicies, ownedOrgs] = await Promise.all([
@@ -2103,25 +2221,17 @@ async function writeCompanyAssignments(
         .session(session)
         .lean()
         .exec();
-      const assignedInOrg = orgCompanyIds.length
-        ? await AuthorizationAssignment.find({
-            userId: { $in: ids },
-            companyId: { $in: orgCompanyIds },
-          })
-            .select('userId')
-            .session(session)
-            .lean()
-            .exec()
-        : [];
+      const scopedOrgUserIds = await resolveScopedOrganizationUserIds(orgCompanyIds, ids, session);
       const allowedTargetIds = new Set([
         ...orgUsers.map(u => String(u._id)),
-        ...assignedInOrg.map(a => String(a.userId)),
+        ...scopedOrgUserIds,
       ]);
       assertOrThrow(
         ids.every(id => allowedTargetIds.has(id)),
         404,
         t.AUTHORIZATION_USER_NOT_FOUND
       );
+      await ensureUsersOrganizationIfExclusive(ids, organizationId, orgCompanyIds, session);
     }
 
     // Sole hard safety invariant (Q4): every empresa must keep >= 1 Administrador.
@@ -2223,11 +2333,24 @@ export async function removeCompanyAssignment(
     }
     await bumpOrganizationAuthzRevision(organizationId, session);
     const targetUserDoc = await User.findById(userId)
-      .select('name email')
+      .select('name email organizationId')
       .session(session)
-      .lean<{ name?: string; email?: string } | null>()
+      .lean<{ name?: string; email?: string; organizationId?: Types.ObjectId } | null>()
       .exec();
     const targetUserLabel = targetUserDoc?.name?.trim() || targetUserDoc?.email?.trim();
+    if (!targetUserDoc?.organizationId) {
+      const orgCompanyDocs = await Company.find({ organizationId })
+        .select('_id')
+        .session(session)
+        .lean<{ _id: Types.ObjectId }[]>()
+        .exec();
+      await ensureUsersOrganizationIfExclusive(
+        [userId],
+        organizationId,
+        orgCompanyDocs.map(c => c._id),
+        session
+      );
+    }
     await AuthorizationAssignment.deleteOne({ userId, companyId }, { session }).exec();
     await AuthorizationAssignmentAudit.create(
       [
@@ -2362,9 +2485,44 @@ export async function deleteManagedUser(
     const hasExternalAssignment = assignedCompanies.some(
       c => !c.organizationId || !allowedOrgIds.has(String(c.organizationId))
     );
+    let legacyOrgId: string | undefined;
+    if (targetOrgId === undefined && assignments.length === 0) {
+      const allowedCompanies = await Company.find({ organizationId: { $in: [...allowedOrgIds] } })
+        .select('_id organizationId')
+        .session(session)
+        .lean<{ _id: Types.ObjectId; organizationId?: Types.ObjectId }[]>()
+        .exec();
+      const allowedCompanyIds = allowedCompanies.map(c => c._id);
+      const legacyMemberIds = await resolveScopedOrganizationUserIds(allowedCompanyIds, [userId], session);
+      if (legacyMemberIds.includes(userId)) {
+        if (scopedOrgId) {
+          legacyOrgId = scopedOrgId;
+        } else if (allowedOrgIds.size === 1) {
+          legacyOrgId = [...allowedOrgIds][0];
+        } else {
+          const matchedAudit = await AuthorizationAssignmentAudit.findOne({
+            targetUserId: userId,
+            companyId: { $in: allowedCompanyIds },
+          })
+            .sort({ createdAt: -1 })
+            .select('companyId')
+            .session(session)
+            .lean<{ companyId: Types.ObjectId } | null>()
+            .exec();
+          const targetLegacyCompanyIds = new Set(
+            (((target as unknown as { companyIds?: Types.ObjectId[] }).companyIds) ?? []).map(String)
+          );
+          const matchedCompany = matchedAudit
+            ? allowedCompanies.find(c => String(c._id) === String(matchedAudit.companyId))
+            : allowedCompanies.find(c => targetLegacyCompanyIds.has(String(c._id)));
+          legacyOrgId = matchedCompany?.organizationId ? String(matchedCompany.organizationId) : undefined;
+        }
+      }
+    }
     const belongsToAllowedOrg =
       (targetOrgId !== undefined && allowedOrgIds.has(targetOrgId)) ||
-      (assignedCompanies.length > 0 && !hasExternalAssignment);
+      (assignedCompanies.length > 0 && !hasExternalAssignment) ||
+      legacyOrgId !== undefined;
     const foreignPrimaryOrg = targetOrgId !== undefined && !allowedOrgIds.has(targetOrgId);
     assertOrThrow(
       belongsToAllowedOrg && !hasExternalAssignment && !foreignPrimaryOrg,
@@ -2385,7 +2543,7 @@ export async function deleteManagedUser(
         );
       }
     } else {
-      const zeroAssignmentOrgId = scopedOrgId ?? targetOrgId;
+      const zeroAssignmentOrgId = scopedOrgId ?? targetOrgId ?? legacyOrgId;
       assertOrThrow(Boolean(zeroAssignmentOrgId), 403, t.ERR_COMPANY_ACCESS_DENIED);
       const [owner, canManageOther, canDirectDelete] = await Promise.all([
         isOrganizationOwner(actorId, zeroAssignmentOrgId!),
@@ -2410,6 +2568,7 @@ export async function deleteManagedUser(
     const affectedOrgIds = new Set<string>([
       ...(targetOrgId ? [targetOrgId] : []),
       ...(scopedOrgId ? [scopedOrgId] : []),
+      ...(legacyOrgId ? [legacyOrgId] : []),
       ...assignedCompanies.map(c => String(c.organizationId ?? '')).filter(Boolean),
     ]);
     for (const orgId of affectedOrgIds) {
@@ -2442,8 +2601,9 @@ export async function deleteManagedUser(
     assertOrThrow(deleted, 404, t.AUTHORIZATION_USER_NOT_FOUND);
     const logCompanyIds = new Set<string>(companyIds.map(String));
     if (scopedCompanyId) logCompanyIds.add(scopedCompanyId);
-    if (logCompanyIds.size === 0 && (scopedOrgId ?? targetOrgId)) {
-      const orgCompanies = await Company.find({ organizationId: scopedOrgId ?? targetOrgId })
+    const fallbackLogOrgId = scopedOrgId ?? targetOrgId ?? legacyOrgId;
+    if (logCompanyIds.size === 0 && fallbackLogOrgId) {
+      const orgCompanies = await Company.find({ organizationId: fallbackLogOrgId })
         .select('_id')
         .session(session)
         .lean()
@@ -2494,6 +2654,17 @@ export async function assignInitialCompanyAdmin(
     }
     await seedOrganizationRoles(organizationId, session);
     await ensureOrganizationPolicy(organizationId, session);
+    const orgCompanyDocs = await Company.find({ organizationId })
+      .select('_id')
+      .session(session)
+      .lean<{ _id: Types.ObjectId }[]>()
+      .exec();
+    await ensureUsersOrganizationIfExclusive(
+      [actorId],
+      organizationId,
+      orgCompanyDocs.map(c => c._id),
+      session
+    );
     const role = await AuthorizationRole.findOne({ organizationId, key: 'admin', active: true })
       .session(session)
       .lean()
@@ -2540,6 +2711,17 @@ export async function assignInitialCompanyAdmin(
     }
     await seedOrganizationRoles(organizationId, txSession);
     await ensureOrganizationPolicy(organizationId, txSession);
+    const orgCompanyDocs = await Company.find({ organizationId })
+      .select('_id')
+      .session(txSession)
+      .lean<{ _id: Types.ObjectId }[]>()
+      .exec();
+    await ensureUsersOrganizationIfExclusive(
+      [actorId],
+      organizationId,
+      orgCompanyDocs.map(c => c._id),
+      txSession
+    );
     const role = await AuthorizationRole.findOne({ organizationId, key: 'admin', active: true })
       .session(txSession)
       .lean()

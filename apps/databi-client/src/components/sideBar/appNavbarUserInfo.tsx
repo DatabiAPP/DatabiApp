@@ -9,7 +9,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -21,8 +20,8 @@ import {
 import { navbarSchema } from '@/config/navbarSchema';
 import { logout } from '@/api/authService';
 import { clearStoredCurrentCompanyId } from '@/lib/utils';
-import { useAppSelector } from '@/hooks/useStore';
-import { selectCurrentUser } from '@/store/authSlice';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { clearSession, selectCurrentUser } from '@/store/authSlice';
 
 const UserAvatar = ({ user }: { user: User }) => (
   <Avatar className="h-8 w-8 rounded-lg">
@@ -49,6 +48,7 @@ export function AppNavbarUserInfo({
 }) {
   const { isMobile } = useSidebar();
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const configItems = navbarSchema.userMenu;
   const sessionUser = useAppSelector(selectCurrentUser);
   const displayUser = sessionUser
@@ -66,6 +66,7 @@ export function AppNavbarUserInfo({
       } catch {
         /* ignorar */
       }
+      dispatch(clearSession());
       clearStoredCurrentCompanyId();
       router.push('/login');
     } else if (href) {
@@ -94,11 +95,10 @@ export function AppNavbarUserInfo({
             align="end"
             sideOffset={4}
           >
-            <DropdownMenuSeparator />
-
             <DropdownMenuGroup>
               {(configItems ?? []).map((item, i) => {
-                const localeItem = localeItems[i];
+                const localeItem =
+                  localeItems.find((entry) => entry.key === item.key) ?? localeItems[i];
                 if (!localeItem) return null;
 
                 return (

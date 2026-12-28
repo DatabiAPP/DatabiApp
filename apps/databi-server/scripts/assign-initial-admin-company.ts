@@ -48,8 +48,8 @@ async function main() {
       return;
     }
 
-    await ensureCompanyOrganization(companyId);
     await assignInitialCompanyAdmin(String(user._id), companyId);
+    await ensureCompanyOrganization(companyId);
     console.log(`Asignación inicial de Administrador aplicada al usuario ${String(user._id)}.`);
   } finally {
     await mongoose.disconnect();

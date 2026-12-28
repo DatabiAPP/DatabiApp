@@ -6,6 +6,7 @@ import * as authorizationService from '../services/authorizationService.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type companySchemas } from '../schemas/company.js';
 import { attachAuthzRevisionHeader } from '../utils/authzRevisionHeader.js';
+import { attachReportRevisionHeader } from '../reports/reportExecutionCache.js';
 
 // Los datos llegan validados y con la forma exacta del esquema (schemas/company.ts); cada handler
 // arma explícitamente lo que se escribe en MongoDB, sin pasar el body tal cual.
@@ -82,7 +83,10 @@ export const removeBusinessFromCompany = asyncHandler(async (req: Request, res: 
 export const getExternalDbsForCompany = asyncHandler(async (req: Request, res: Response) => {
   getValidated<typeof companySchemas.byCompanyId>(req);
   const userId = getRequestSession(req).user.id;
-  res.json(await companyService.getExternalDbSourcesForCompany(getAuthorizedCompanyId(res), userId));
+  const companyId = getAuthorizedCompanyId(res);
+  const sources = await companyService.getExternalDbSourcesForCompany(companyId, userId);
+  await attachReportRevisionHeader(res, companyId);
+  res.json(sources);
 });
 
 export const getBusinessesForCompany = asyncHandler(async (req: Request, res: Response) => {

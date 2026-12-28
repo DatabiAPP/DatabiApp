@@ -82,6 +82,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   } | null>(null);
   const lastLimitRef = useRef(limit);
   const tableScope = externalDbId && tableName ? `${externalDbId}:${tableName}` : '';
+  const activeScopeRef = useRef(tableScope);
 
   // Resetear a página 1 cuando cambia el límite (resize de ventana)
   useEffect(() => {
@@ -207,6 +208,13 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   useEffect(() => {
     if (!externalDbId || !tableName || limit <= 0) return;
 
+    if (activeScopeRef.current !== tableScope) {
+      activeScopeRef.current = tableScope;
+      if (page !== initialPageRef.current || searchQuery !== initialSearchQueryRef.current) {
+        return;
+      }
+    }
+
     dispatch(
       loadTableData({
         externalDbId,
@@ -224,6 +232,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     dispatch,
     externalDbId,
     tableName,
+    tableScope,
     page,
     limit,
     searchQuery,

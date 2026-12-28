@@ -1,7 +1,7 @@
 import { configureStore, createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
-import dataSourceReducer from './dataSourceSlice';
+import dataSourceReducer, { invalidateDataSources } from './dataSourceSlice';
 import mappingsReducer from './mappingsSlice';
-import tableViewerReducer from './tableViewerSlice';
+import tableViewerReducer, { invalidateAllTableData } from './tableViewerSlice';
 import geoReducer from './geoSlice';
 import authReducer, {
   clearSelectedCompany,
@@ -9,14 +9,20 @@ import authReducer, {
   restoreSession,
   selectCurrentCompanyId,
   setSelectedCompany,
+  setSession,
 } from './authSlice';
 import authzReducer, {
   markAuthzInvalidated,
   recordObservedAuthzRevision,
 } from './authzSlice';
-import parameterReducer from './parameterSlice';
+import parameterReducer, { invalidateParameters } from './parameterSlice';
 import countryReducer from './countrySlice';
 import { clearScopedCache } from '@/api/scopedCache';
+import { clearParamSuggestionsCache } from '@/hooks/useParamSuggestions';
+import {
+  clearReportDataRevisions,
+  setReportDataRevisionObserver,
+} from '@/api/reportDataObserver';
 import {
   broadcastAuthzRevision,
   invalidateAuthzScopedCaches,
@@ -27,7 +33,7 @@ import {
 
 const scopedCacheMiddleware = createListenerMiddleware();
 scopedCacheMiddleware.startListening({
-  matcher: isAnyOf(clearSession, restoreSession, clearSelectedCompany, setSelectedCompany),
+  matcher: isAnyOf(clearSession, setSession, restoreSession, clearSelectedCompany, setSelectedCompany),
   effect: (action, listenerApi) => {
     if (setSelectedCompany.match(action)) {
       const prevState = listenerApi.getOriginalState() as { auth?: { selectedCompanyId?: string | null } };
@@ -36,6 +42,10 @@ scopedCacheMiddleware.startListening({
       }
     }
     clearScopedCache();
+    clearParamSuggestionsCache();
+    if (clearSession.match(action) || setSession.match(action)) {
+      clearReportDataRevisions();
+    }
   },
 });
 
@@ -68,6 +78,13 @@ setAuthzRevisionObserver(({ organizationId, revision, fromBroadcast }) => {
   if (!fromBroadcast) {
     broadcastAuthzRevision({ organizationId, revision });
   }
+});
+setReportDataRevisionObserver(({ companyId }) => {
+  if (companyId !== selectCurrentCompanyId(store.getState())) return;
+  clearParamSuggestionsCache();
+  store.dispatch(invalidateAllTableData());
+  store.dispatch(invalidateParameters());
+  store.dispatch(invalidateDataSources());
 });
 
 export type RootState = ReturnType<typeof store.getState>;

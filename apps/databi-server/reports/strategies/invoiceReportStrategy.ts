@@ -16,8 +16,7 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
-  loadCustomerConsolidationMap,
-  loadCustomerHierarchy,
+  loadCustomerMetadata,
   loadReportLogicalRules,
   normalizeCustomerLookup,
   queryReportAvailableYears,
@@ -115,62 +114,60 @@ const invoiceReportStrategy: ReportStrategy<InvoiceReportFilters, CurrencyInvoic
       context.companySettings,
       String(context.externalDb._id)
     );
-    const [customerConsolidation, hierarchy] = await Promise.all([
-      loadCustomerConsolidationMap(context.externalDb, context.tenantConnection),
-      loadCustomerHierarchy(context.externalDb, context.tenantConnection),
+    const [{ consolidation: customerConsolidation, hierarchy }, data] = await Promise.all([
+      loadCustomerMetadata(context.externalDb, context.tenantConnection, context),
+      invoiceModel
+        .aggregate<CurrencyInvoiceReportRow>([
+          { $match: match },
+          ...buildQuickBooksHomeCurrencyFields(
+            'Invoice',
+            { subtotal: subtotalExpression, iva: taxExpression, total: totalExpression },
+            context.lang,
+            undefined,
+            {},
+            companyCurrency
+          ).map(fields => ({ $addFields: fields })),
+          ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
+          {
+            $group: {
+              _id: {
+                customerId: '$CustomerId',
+                customerName: `$${billingSourceFields.customer}`,
+                currency: '$_reportCurrency',
+              },
+              subtotal: {
+                $sum: subtotalExpression,
+              },
+              iva: {
+                $sum: taxExpression,
+              },
+              total: { $sum: totalExpression },
+              ...buildHomeCurrencyGroupFields(['subtotal', 'iva', 'total']),
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              customerName: {
+                $ifNull: ['$_id.customerName', getServerTexts(context.lang).REPORT_NO_CUSTOMER],
+              },
+              customerId: { $ifNull: ['$_id.customerId', null] },
+              currency: '$_id.currency',
+              subtotal: {
+                $convert: { input: '$subtotal', to: 'double', onError: null, onNull: null },
+              },
+              iva: { $convert: { input: '$iva', to: 'double', onError: null, onNull: null } },
+              total: { $convert: { input: '$total', to: 'double', onError: null, onNull: null } },
+              _homeCurrency: buildHomeCurrencyProjection(
+                ['subtotal', 'iva', 'total'],
+                companyCurrency?.settings.baseCurrency
+              ),
+            },
+          },
+          { $sort: { customerName: 1 } },
+        ])
+        .exec(),
     ]);
-
-    const data = await invoiceModel
-      .aggregate<CurrencyInvoiceReportRow>([
-        { $match: match },
-        ...buildQuickBooksHomeCurrencyFields(
-          'Invoice',
-          { subtotal: subtotalExpression, iva: taxExpression, total: totalExpression },
-          context.lang,
-          undefined,
-          {},
-          companyCurrency
-        ).map(fields => ({ $addFields: fields })),
-        ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
-        {
-          $group: {
-            _id: {
-              customerId: '$CustomerId',
-              customerName: `$${billingSourceFields.customer}`,
-              currency: '$_reportCurrency',
-            },
-            subtotal: {
-              $sum: subtotalExpression,
-            },
-            iva: {
-              $sum: taxExpression,
-            },
-            total: { $sum: totalExpression },
-            ...buildHomeCurrencyGroupFields(['subtotal', 'iva', 'total']),
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            customerName: {
-              $ifNull: ['$_id.customerName', getServerTexts(context.lang).REPORT_NO_CUSTOMER],
-            },
-            customerId: { $ifNull: ['$_id.customerId', null] },
-            currency: '$_id.currency',
-            subtotal: {
-              $convert: { input: '$subtotal', to: 'double', onError: null, onNull: null },
-            },
-            iva: { $convert: { input: '$iva', to: 'double', onError: null, onNull: null } },
-            total: { $convert: { input: '$total', to: 'double', onError: null, onNull: null } },
-            _homeCurrency: buildHomeCurrencyProjection(
-              ['subtotal', 'iva', 'total'],
-              companyCurrency?.settings.baseCurrency
-            ),
-          },
-        },
-        { $sort: { customerName: 1 } },
-      ])
-      .exec();
 
     const rows = data.map(row => ({
       ...row,

@@ -13,8 +13,7 @@ import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import { getCompanyCurrencyForSource } from '../currency.js';
 import {
   getReportDynamicModel,
-  loadCustomerConsolidationMap,
-  loadCustomerHierarchy,
+  loadCustomerMetadata,
   loadReportLogicalRules,
   normalizeCustomerLookup,
   queryReportAvailableYears,
@@ -225,10 +224,6 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
     const rulesByTable = (await loadReportLogicalRules([context.externalDb], tableNames)).get(
       String(context.externalDb._id)
     )!;
-    const customerConsolidation = await loadCustomerConsolidationMap(
-      context.externalDb,
-      context.tenantConnection
-    );
     const noCustomer = t.REPORT_NO_CUSTOMER;
     const companyCurrency = getCompanyCurrencyForSource(
       context.companySettings,
@@ -312,49 +307,51 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       ? { $ifNull: [`$${paymentCurrencyField}`, '$CurrencyId'] }
       : { $literal: null };
 
-    const [billingResults, paymentRows] = await Promise.all([
-      Promise.all(
-        billingOperands.map(async operand => ({
-          ...operand,
-          rows: await queryBillingDocument(operand.tableName, operand.fieldName),
-        }))
-      ),
-      paymentModel
-        .aggregate<CustomerAmountRow>([
-          { $match: { [paymentDateField]: { $gte: startDate, $lt: endExclusive } } },
-          ...buildQuickBooksHomeCurrencyFields(
-            paymentTable.name,
-            { paymentsReceived: paymentAmount },
-            context.lang,
-            paymentCurrency,
-            {},
-            companyCurrency
-          ).map(fields => ({ $addFields: fields })),
-          ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
-          {
-            $group: {
-              _id: {
-                customerId: paymentCustomerId,
-                customer: paymentCustomerName,
-                ...(!consolidate
-                  ? { unidentifiedDocumentId: unidentifiedDocumentId(paymentCustomerId) }
-                  : {}),
+    const [{ consolidation: customerConsolidation, hierarchy }, billingResults, paymentRows] =
+      await Promise.all([
+        loadCustomerMetadata(context.externalDb, context.tenantConnection, context),
+        Promise.all(
+          billingOperands.map(async operand => ({
+            ...operand,
+            rows: await queryBillingDocument(operand.tableName, operand.fieldName),
+          }))
+        ),
+        paymentModel
+          .aggregate<CustomerAmountRow>([
+            { $match: { [paymentDateField]: { $gte: startDate, $lt: endExclusive } } },
+            ...buildQuickBooksHomeCurrencyFields(
+              paymentTable.name,
+              { paymentsReceived: paymentAmount },
+              context.lang,
+              paymentCurrency,
+              {},
+              companyCurrency
+            ).map(fields => ({ $addFields: fields })),
+            ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
+            {
+              $group: {
+                _id: {
+                  customerId: paymentCustomerId,
+                  customer: paymentCustomerName,
+                  ...(!consolidate
+                    ? { unidentifiedDocumentId: unidentifiedDocumentId(paymentCustomerId) }
+                    : {}),
+                },
+                ...buildHomeCurrencyGroupFields(['paymentsReceived']),
               },
-              ...buildHomeCurrencyGroupFields(['paymentsReceived']),
             },
-          },
-          {
-            $project: {
-              _id: 0,
-              customerId: { $ifNull: ['$_id.customerId', null] },
-              customer: '$_id.customer',
-              ...(!consolidate ? { unidentifiedDocumentId: '$_id.unidentifiedDocumentId' } : {}),
-              _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived'], baseCurrency),
+            {
+              $project: {
+                _id: 0,
+                customerId: { $ifNull: ['$_id.customerId', null] },
+                customer: '$_id.customer',
+                ...(!consolidate ? { unidentifiedDocumentId: '$_id.unidentifiedDocumentId' } : {}),
+                _homeCurrency: buildHomeCurrencyProjection(['paymentsReceived'], baseCurrency),
+              },
             },
-          },
-        ])
-        .exec(),
-    ]);
+          ])
+          .exec(),
+      ]);
 
     const buckets = new Map<string, CustomerBucket>();
     for (const term of billingTerms) {
@@ -396,7 +393,6 @@ const billingPaymentsByCustomerReportStrategy: ReportStrategy<
       addCustomerRow(buckets, row, 'paymentRows', customerConsolidation, consolidate, strictIdentity, paymentTable.name);
     }
 
-    const hierarchy = await loadCustomerHierarchy(context.externalDb, context.tenantConnection);
     const data = [...buckets.values()]
       .sort((left, right) => hierarchy.compare(left.customerId, right.customerId) ||
         left.customer.localeCompare(right.customer))

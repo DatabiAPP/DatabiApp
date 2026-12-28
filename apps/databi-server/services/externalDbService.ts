@@ -27,6 +27,7 @@ import { syncSingleDB } from '../externalDbHelpers/externalDbGenericMaster.js';
 import { getTenantConnection } from '../utils/tenantConnection.js';
 import { createSyncRun } from './syncRunService.js';
 import { dataSourceConfigurationLog } from './dataSourceActivityService.js';
+import { bumpCompanyReportDataRevision } from '../reports/reportExecutionCache.js';
 import { serializeExternalDb } from '../utils/externalDbResponse.js';
 import { decrypt } from '../utils/encryptationUtils.js';
 import type { externalDbSchemas, tableSchema } from '../schemas/externalDb.js';
@@ -142,6 +143,7 @@ export const createExternalDb = async (
       { $addToSet: { externalDbs: created._id } },
       { session: activeSession }
     );
+    await bumpCompanyReportDataRevision(String(configuration.companyId), activeSession);
     emit({
       companyId: String(configuration.companyId),
       category: 'data_sources',
@@ -201,6 +203,9 @@ export const updateExternalDb = async (
       ).exec();
     }
     if (changedFields.length > 0) {
+      if (updated.companyId) {
+        await bumpCompanyReportDataRevision(String(updated.companyId), session);
+      }
       const event = dataSourceConfigurationLog({
         externalDbId: String(updated._id),
         externalDbName: updated.name,
@@ -251,6 +256,9 @@ export const deleteExternalDb = async (id: string, actorId?: string) => {
       ).exec();
     }
     await ExternalDb.deleteOne({ _id: current._id }, { session }).exec();
+    if (current.companyId) {
+      await bumpCompanyReportDataRevision(String(current.companyId), session);
+    }
     addEvent({
       companyId: String(current.companyId),
       category: 'data_sources',
@@ -335,6 +343,9 @@ async function withTableAudit(
           field: 'configuration',
           ...(before ? { before } : {}), ...(after ? { after } : {}),
         });
+      }
+      if (changes.length > 0 && updated.companyId) {
+        await bumpCompanyReportDataRevision(String(updated.companyId), session);
       }
       return { updated, changes };
     }

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as tableDataController from '../controllers/tableDataController.js';
+import { exportLimiter } from '../middlewares/rateLimiters.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { tableDataSchemas } from '../schemas/tableData.js';
 import {
@@ -44,6 +45,7 @@ router.get(
 // GET /table-data/:externalDbId/:tableName/parameter-template
 router.get(
   '/:externalDbId/:tableName/parameter-template',
+  exportLimiter,
   validateRequest(tableDataSchemas.parameterTemplate),
   requireAllCompanyPermissions(
     [
@@ -67,11 +69,13 @@ router.get(
 // GET /table-data/:externalDbId/:tableName/all-params-template
 router.get(
   '/:externalDbId/:tableName/all-params-template',
+  exportLimiter,
   validateRequest(tableDataSchemas.table),
   requireAllCompanyPermissions(
     [
       { resource: 'data_viewer', action: 'download' },
       { resource: 'data_viewer', action: 'read' },
+      { resource: 'virtual_parameter', action: 'read' },
     ],
     resolveExternalDbCompany
   ),

@@ -31,6 +31,7 @@
 | Access, users, roles, and permissions UI homogenization | [Plan](../2026-12-25-users-roles-permissions-ui-homogenization/plan.md) | [Requirements](../2026-12-25-users-roles-permissions-ui-homogenization/requerimientos.md) | [Validation](../2026-12-25-users-roles-permissions-ui-homogenization/validacion.md) |
 | Frontend performance and fluidity | [Plan](../2026-12-25-frontend-performance-and-fluidity/plan.md) | [Requirements](../2026-12-25-frontend-performance-and-fluidity/requerimientos.md) | [Validation](../2026-12-25-frontend-performance-and-fluidity/validacion.md) |
 | RBAC, facade, and audit governance | [Plan](../2026-12-27-rbac-facade-and-audit-governance/plan.md) | [Requirements](../2026-12-27-rbac-facade-and-audit-governance/requerimientos.md) | [Validation](../2026-12-27-rbac-facade-and-audit-governance/validacion.md) |
+| Report execution performance and scalability | [Plan](../2026-12-27-report-execution-performance-and-scalability/plan.md) | [Requirements](../2026-12-27-report-execution-performance-and-scalability/requerimientos.md) | [Validation](../2026-12-27-report-execution-performance-and-scalability/validacion.md) |
 
 ## Reglas transversales obligatorias
 

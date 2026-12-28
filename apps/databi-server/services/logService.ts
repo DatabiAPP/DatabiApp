@@ -15,7 +15,11 @@ import { getTenantConnection, defaultTenantDbName } from '../utils/tenantConnect
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { logger } from '../utils/logger.js';
-import { isResourceNameLabel, redactTraceLine } from '../utils/logSafety.js';
+import {
+  isResourceNameLabel,
+  omitPaginationFromReportFilters,
+  redactTraceLine,
+} from '../utils/logSafety.js';
 import { encryptLogName } from '../utils/encryptationUtils.js';
 
 const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -228,6 +232,15 @@ function sanitizeCompanyLogInput(input: CompanyLogInput): SanitizedCompanyLogInp
     .slice(0, MAX_CHANGES)
     .filter(change =>
       (change.entity?.type ? ALLOWED_FIELDS[change.entity.type] : allowedFields)?.has(change.field)
+    )
+    .map(change =>
+      change.field !== 'filters'
+        ? change
+        : {
+            ...change,
+            ...('before' in change ? { before: omitPaginationFromReportFilters(change.before) } : {}),
+            ...('after' in change ? { after: omitPaginationFromReportFilters(change.after) } : {}),
+          }
     )
     .filter(hasLogChange)
     .map(change => ((change.entity?.type ?? entity.type) === 'company_profile' &&

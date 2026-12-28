@@ -1,6 +1,7 @@
 'use client';
 import { Database, DatabaseZap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
@@ -27,6 +28,7 @@ const DataSourceModal = React.lazy(() => import('@/components/appModals/DataSour
 const ITEMS_PER_PAGE = 50;
 
 export default function DataSourcesPage() {
+  const searchParams = useSearchParams();
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const dataSourcesLoading = useAppSelector((state) => state.dataSources.loading);
   const error = useAppSelector((state) => state.dataSources.error);
@@ -121,11 +123,18 @@ export default function DataSourcesPage() {
   };
 
   useEffect(() => {
-    if (!dataSourcesLoadedAt || !selectedCompanyId) return;
+    setIsModalOpen(false);
+    setSelectedDataSourceId(undefined);
+    setInitialSyncRunId(undefined);
+    setIsDeleteConfirmOpen(false);
+    setToDeleteId(undefined);
+  }, [selectedCompanyId]);
 
-    const url = new URL(window.location.href);
-    const dataSourceId = url.searchParams.get('dataSourceId');
-    const syncRunId = url.searchParams.get('syncRunId');
+  useEffect(() => {
+    if (!dataSourcesLoadedAt || !selectedCompanyId || (!canRead && !canUpdate && !canSync)) return;
+
+    const dataSourceId = searchParams.get('dataSourceId');
+    const syncRunId = searchParams.get('syncRunId');
     if (!dataSourceId || !dataSources.some(source => source.id === dataSourceId)) return;
 
     setModalMode(DataSourceModalMode.Edit);
@@ -133,6 +142,7 @@ export default function DataSourcesPage() {
     setInitialSyncRunId(syncRunId ?? undefined);
     setIsModalOpen(true);
 
+    const url = new URL(window.location.href);
     url.searchParams.delete('dataSourceId');
     url.searchParams.delete('syncRunId');
     window.history.replaceState(
@@ -140,7 +150,7 @@ export default function DataSourcesPage() {
       '',
       `${url.pathname}${url.search}${url.hash}`
     );
-  }, [dataSources, dataSourcesLoadedAt, selectedCompanyId]);
+  }, [canRead, canSync, canUpdate, dataSources, dataSourcesLoadedAt, searchParams, selectedCompanyId]);
 
   const handleDeleteClick = (dataSourceId: string) => {
     if (!canDelete) return;

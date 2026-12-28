@@ -666,10 +666,7 @@ export const es = {
         searchLabel: 'Buscar parámetros',
         searchPlaceholder: 'Buscar parámetro…',
         noSearchResults: 'No se encontraron parámetros.',
-        selectedSummary: (selected: number, total: number) =>
-          selected === 0
-            ? `Sin obligatorios (${total} disponibles)`
-            : `${selected} de ${total} obligatorios`,
+        selectedSummaryTooltip: 'Parámetros obligatorios seleccionados',
         staleParameters:
           'Hay parámetros guardados que ya no están disponibles en el catálogo. Retíralos para guardar esta tabla.',
         removeStaleParameter: 'Quitar parámetro',
@@ -1531,6 +1528,12 @@ export const es = {
       reportFileDeleteTitle: 'Eliminar archivo de reporte',
       reportFileBulkDeleteDescription: (count: number) =>
         `¿Está seguro de que desea eliminar los ${count} archivos de reportes seleccionados? Esta acción no se puede deshacer.`,
+      templateSelect: 'Seleccionar plantilla',
+      templateSelectAll: 'Seleccionar todas',
+      templateBulkActions: 'Acciones para plantillas seleccionadas',
+      templateBulkDeleteDescription: (count: number) =>
+        `¿Está seguro de que desea eliminar las ${count} plantillas seleccionadas? Esta acción no se puede deshacer.`,
+      templateSelectedCount: (count: number) => `${count} seleccionadas`,
       reportFileSelectedCount: (count: number) => `${count} seleccionados`,
       reportFileEmailRecipient: (email: string) => `Enviar a ${email}`,
       reportFilesBulkDownloaded: 'Archivos seleccionados descargados',
@@ -1616,9 +1619,7 @@ export const es = {
         `En ${table} hay ${count} ${count === 1 ? 'registro' : 'registros'} con al menos un parámetro obligatorio pendiente.`,
       reviewIncompleteRows: 'Ver registros pendientes',
       incompleteRequiredParametersTitle: 'Parámetros obligatorios pendientes',
-      incompleteRequiredParametersCount: (count: number) =>
-        count === 1 ? '1 obligatorio pendiente' : `${count} obligatorios pendientes`,
-      incompleteRequiredParametersHint: 'Edita el registro para completar estos parámetros.',
+      incompleteRequiredParametersCountTooltip: 'Cantidad de parámetros obligatorios pendientes',
       incompleteRequiredParametersReadOnlyHint:
         'Este registro está incompleto. Solicita a un usuario con permisos que complete los parámetros pendientes.',
       noSelection: 'Selecciona una base de datos y tabla para ver sus datos',

@@ -83,9 +83,9 @@ function createAbortError(reason?: unknown): Error {
 export function getScopedCached<T>(
   key: string,
   fetcher: (signal: AbortSignal) => Promise<T>,
-  options: { signal?: AbortSignal; ttlMs?: number } = {}
+  options: { signal?: AbortSignal; ttlMs?: number; namespace?: string; maxEntries?: number } = {}
 ): Promise<T> {
-  const { signal, ttlMs = DEFAULT_TTL_MS } = options;
+  const { signal, ttlMs = DEFAULT_TTL_MS, namespace, maxEntries } = options;
 
   if (signal?.aborted) {
     return Promise.reject(createAbortError(signal.reason));
@@ -93,6 +93,11 @@ export function getScopedCached<T>(
 
   const cached = valueCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
+    // Promote hit to most-recently-used position for bounded namespaces.
+    if (namespace && maxEntries) {
+      valueCache.delete(key);
+      valueCache.set(key, cached);
+    }
     return Promise.resolve(cached.value as T);
   }
   if (cached) {
@@ -121,6 +126,17 @@ export function getScopedCached<T>(
         if (inFlight.get(key) === created) {
           inFlight.delete(key);
           if (ttlMs > 0) {
+            if (namespace && maxEntries && maxEntries > 0) {
+              valueCache.delete(key);
+              const matchingKeys: string[] = [];
+              for (const existingKey of valueCache.keys()) {
+                if (existingKey.startsWith(namespace)) matchingKeys.push(existingKey);
+              }
+              const excess = matchingKeys.length - (maxEntries - 1);
+              for (let i = 0; i < excess; i += 1) {
+                valueCache.delete(matchingKeys[i]!);
+              }
+            }
             valueCache.set(key, { value, expiresAt: Date.now() + ttlMs });
             notifyCacheListeners(key);
           }

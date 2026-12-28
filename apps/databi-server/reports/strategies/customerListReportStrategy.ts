@@ -3,7 +3,8 @@ import { assertOrThrow } from '../../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../../i18n/index.js';
 import { resolveOriginKey } from '../../utils/modelUtils.js';
 import { buildReportSummary } from '../reportSummary.js';
-import { getReportDynamicModel, loadCustomerHierarchy } from '../reportModelUtils.js';
+import { getReportDynamicModel } from '../reportModelUtils.js';
+import { buildCustomerHierarchy } from '../../utils/customerHierarchy.js';
 import { normalizeCurrency } from '../currency.js';
 import { GeoDataCache } from '../../utils/geoDataCache.js';
 import type { IGeoRef } from '@ikxvxn/databi-sharedtypes';
@@ -232,6 +233,8 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         $project: {
           _id: 0,
           Id: { $ifNull: ['$Id', null] },
+          ParentId: { $ifNull: ['$ParentId', null] },
+          Sublevel: { $ifNull: ['$Sublevel', null] },
           Name: { $ifNull: ['$Name', null] },
           FullName: { $ifNull: ['$FullName', null] },
           IsActive: { $ifNull: ['$IsActive', null] },
@@ -254,16 +257,10 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
       });
       pipeline.push({ $set: { available: { $subtract: ['$creditLimit', '$balance'] } } });
 
-      if (groupBy) {
-        pipeline.push({ $sort: { groupValue: 1, FullName: 1, Name: 1 } });
-      } else {
-        pipeline.push({ $sort: { FullName: 1, Name: 1 } });
-      }
-
       const detailRows = await model
         .aggregate<CustomerListReportRow>(pipeline as unknown as mongoose.PipelineStage[])
         .exec();
-      const hierarchy = await loadCustomerHierarchy(context.externalDb, context.tenantConnection);
+      const hierarchy = buildCustomerHierarchy(detailRows);
       const geoCache = GeoDataCache.getInstance();
       if (detailRows.some(row => row.location)) await geoCache.ensureLoaded();
       const geoGroupPart =
@@ -297,7 +294,7 @@ const customerListReportStrategy: ReportStrategy<CustomerListReportFilters, Cust
         hierarchy.compare(left.Id, right.Id) ||
         (geoGroupPart ? left.currency.localeCompare(right.currency) : 0)
       );
-      const hierarchicalRows = detailRows.map(row => ({
+      const hierarchicalRows = detailRows.map(({ ParentId: _parentId, ...row }) => ({
         ...row, customerHierarchy: hierarchy.label(row.Id, context.lang),
         ...hierarchy.fields(row.Id, String(context.externalDb._id)),
       }));

@@ -53,7 +53,10 @@ function Tabs({ value, onValueChange, className, children, ...props }: TabsProps
     }
   }, []);
 
-  const getTriggerValues = useCallback(() => [...orderRef.current], []);
+  const getTriggerValues = useCallback(
+    () => orderRef.current.filter((key) => !triggersRef.current.get(key)?.disabled),
+    []
+  );
 
   const focusTrigger = useCallback((key: string) => {
     triggersRef.current.get(key)?.focus();
@@ -123,9 +126,16 @@ function TabsTrigger({ value, disabled, className, onKeyDown, children, ...props
     }
   };
 
+  const refCallback = useCallback(
+    (element: HTMLButtonElement | null) => {
+      registerTrigger(value, element);
+    },
+    [registerTrigger, value]
+  );
+
   return (
     <button
-      ref={element => registerTrigger(value, element)}
+      ref={refCallback}
       type="button"
       data-slot="tabs-trigger"
       data-state={active ? 'active' : 'inactive'}

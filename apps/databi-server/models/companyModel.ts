@@ -53,6 +53,7 @@ const CompanySchema = new Schema({
   dataDbName: { type: String, index: true },
   authorizationRevision: { type: Number, default: 0 },
   advancedSettingsRevision: { type: Number, default: 0, select: false },
+  reportDataRevision: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
 });
 

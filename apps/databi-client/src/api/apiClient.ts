@@ -8,6 +8,10 @@ import {
   notifyAuthzForbidden,
   notifyAuthzRevisionHeader,
 } from './authzObserver';
+import {
+  REPORT_DATA_REVISION_HEADER,
+  notifyReportDataRevisionHeader,
+} from './reportDataObserver';
 
 const DEFAULT_API_TIMEOUT_MS = 15_000;
 
@@ -50,6 +54,7 @@ function buildRequestHeaders(endpoint: string, customHeaders?: HeadersInit): Hea
 
 function observeResponseMetadata(res: Response, endpoint: string): void {
   notifyAuthzRevisionHeader(res.headers?.get?.(AUTHZ_REVISION_HEADER) ?? null);
+  notifyReportDataRevisionHeader(res.headers?.get?.(REPORT_DATA_REVISION_HEADER) ?? null);
   if (res.status === 403 && !endpoint.startsWith(AUTH_PATH)) {
     notifyAuthzForbidden();
   }

@@ -15,6 +15,7 @@ import type {
 } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
+import { bumpCompanyReportDataRevision } from '../reports/reportExecutionCache.js';
 import ExternalDb from '../models/externalDbModel.js';
 import {
   SyncRun,
@@ -571,6 +572,7 @@ export async function recordInsertedRows(input: {
       ...(insertedRows > 0 ? { incrementInsertedRows: insertedRows } : {}),
       ...(input.updatedRows ? { incrementUpdatedRows: input.updatedRows } : {}),
     });
+    await bumpCompanyReportDataRevision(input.companyId);
   }
 }
 
@@ -611,6 +613,7 @@ export async function finalizeSyncRun(
   );
   stopSyncRunHeartbeat(runId);
   await refreshSummary(runId);
+  await bumpCompanyReportDataRevision(companyId);
   const finalRun = await SyncRun.findById(run._id).exec();
   assertOrThrow(finalRun, 500, getServerTexts().ERR_SYNC_RUN_NOT_FOUND);
   return toSummary(finalRun);
@@ -635,6 +638,7 @@ export async function failSyncRun(
     'failed'
   );
   stopSyncRunHeartbeat(runId);
+  await bumpCompanyReportDataRevision(companyId);
 }
 
 export async function getSyncRunDetail(

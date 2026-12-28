@@ -18,6 +18,7 @@ await mongoose.connect(replicaSet.getUri(), { dbName: 'authorization' });
 
 const {
   AuthorizationAssignment,
+  AuthorizationAssignmentAudit,
   AuthorizationPolicy,
   AuthorizationRole,
 } = await import('../models/authorizationModels.js');
@@ -2837,4 +2838,108 @@ test('enforces RBAC hardening (VULN-01..07,09, A1, A4, A6) and Organization auth
     else process.env.CRON_SECRET = prevCronSecret;
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test('removing a user from an empresa retains legacy and previously-revoked Compañía members while preserving cross-org isolation', async context => {
+  const [ownerMain, ownerForeign, legacyAssigned, preRevokedAuditUser, preRevokedCompanyIdsUser, foreignAuditedUser] =
+    await User.create([
+      { name: 'Legacy Retention Owner', email: 'retention-owner@example.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+      { name: 'Retention Foreign Owner', email: 'retention-foreign-owner@example.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+      { name: 'Legacy Assigned Member', email: 'legacy-assigned@example.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+      { name: 'Previously Revoked Audit Member', email: 'prerevoked-audit@example.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+      { name: 'Previously Revoked Legacy CompanyIds', email: 'prerevoked-cids@example.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+      { name: 'Foreign Audited Outsider', email: 'foreign-audited@example.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+    ]);
+
+  const orgMain = await Organization.create({ name: 'Retention Main Org', ownerUserId: ownerMain._id });
+  const orgForeign = await Organization.create({ name: 'Retention Foreign Org', ownerUserId: ownerForeign._id });
+  await authorization.seedOrganizationRoles(orgMain._id as mongoose.Types.ObjectId);
+  await authorization.seedOrganizationRoles(orgForeign._id as mongoose.Types.ObjectId);
+  await User.updateOne({ _id: ownerMain._id }, { $set: { organizationId: orgMain._id } }).exec();
+  await User.updateMany(
+    { _id: { $in: [ownerForeign._id, foreignAuditedUser._id] } },
+    { $set: { organizationId: orgForeign._id } }
+  ).exec();
+
+  const [compMain, compForeign] = await Company.create([
+    { name: 'Retention Empresa Main', organizationId: orgMain._id },
+    { name: 'Retention Empresa Foreign', organizationId: orgForeign._id },
+  ]);
+  await User.updateOne({ _id: preRevokedCompanyIdsUser._id }, { $set: { companyIds: [compMain._id] } }).exec();
+
+  context.after(async () => {
+    await companyService.deleteCompany(String(compMain._id), String(ownerMain._id));
+    await companyService.deleteCompany(String(compForeign._id), String(ownerForeign._id));
+    await User.deleteMany({
+      _id: {
+        $in: [
+          ownerMain._id,
+          ownerForeign._id,
+          legacyAssigned._id,
+          preRevokedAuditUser._id,
+          preRevokedCompanyIdsUser._id,
+          foreignAuditedUser._id,
+        ],
+      },
+    });
+    await Organization.deleteMany({ _id: { $in: [orgMain._id, orgForeign._id] } });
+  });
+
+  await AuthorizationAssignment.create([
+    { userId: ownerMain._id, companyId: compMain._id, roleKey: 'admin', actorId: ownerMain._id },
+    { userId: ownerForeign._id, companyId: compForeign._id, roleKey: 'admin', actorId: ownerForeign._id },
+    { userId: legacyAssigned._id, companyId: compMain._id, roleKey: 'employee', actorId: ownerMain._id },
+    { userId: foreignAuditedUser._id, companyId: compForeign._id, roleKey: 'employee', actorId: ownerForeign._id },
+  ]);
+  await AuthorizationAssignmentAudit.create([
+    { actorId: ownerMain._id, targetUserId: preRevokedAuditUser._id, companyId: compMain._id, action: 'revoke', oldRoleKey: 'analyst' },
+    { actorId: ownerMain._id, targetUserId: foreignAuditedUser._id, companyId: compMain._id, action: 'revoke', oldRoleKey: 'employee' },
+  ]);
+
+  // 1. Removing the only empresa assignment from an un-orged legacy user keeps them in Compañía & persists organizationId
+  await authorization.removeCompanyAssignment(String(ownerMain._id), String(compMain._id), String(legacyAssigned._id));
+  assert.equal(await AuthorizationAssignment.exists({ userId: legacyAssigned._id, companyId: compMain._id }), null);
+  const refreshedLegacy = await User.findById(legacyAssigned._id).select('organizationId').lean().exec();
+  assert.equal(String(refreshedLegacy?.organizationId), String(orgMain._id));
+
+  const scopeAfterRemove = await authorization.resolveManagedUsersScope(String(ownerMain._id), String(compMain._id));
+  const companyUsers = await userService.listManagedUsers(undefined, 1, 20, undefined, scopeAfterRemove);
+  const companyEmails = companyUsers.data.map(u => u.email);
+  assert.ok(companyEmails.includes('legacy-assigned@example.test'), 'Removed legacy user stays in Miembros de compañía');
+  assert.ok(companyEmails.includes('prerevoked-audit@example.test'), 'Pre-revoked un-orged user recovers via audit');
+  assert.ok(companyEmails.includes('prerevoked-cids@example.test'), 'Pre-revoked un-orged user recovers via legacy companyIds');
+  assert.ok(!companyEmails.includes('foreign-audited@example.test'), 'Foreign org user stays strictly isolated');
+
+  // 2. All three retained/recovered users appear under excludeCompanyId ("Desde compañía") & membership options
+  const excludedIds = await authorization.getExcludedUserIdsForCompany(String(compMain._id));
+  const addable = await userService.listManagedUsers(undefined, 1, 20, undefined, scopeAfterRemove, excludedIds);
+  const addableEmails = addable.data.map(u => u.email);
+  assert.ok(addableEmails.includes('legacy-assigned@example.test'));
+  assert.ok(addableEmails.includes('prerevoked-audit@example.test'));
+  assert.ok(addableEmails.includes('prerevoked-cids@example.test'));
+  assert.ok(!addableEmails.includes('foreign-audited@example.test'));
+
+  const optionsRevokedAudit = await authorization.listUserMembershipOptions(
+    String(ownerMain._id),
+    String(preRevokedAuditUser._id),
+    undefined,
+    String(compMain._id)
+  );
+  assert.equal(optionsRevokedAudit[0]?.canAdd, true);
+  await assert.rejects(
+    authorization.listUserMembershipOptions(String(ownerMain._id), String(foreignAuditedUser._id), undefined, String(compMain._id)),
+    (err: { status?: number }) => err.status === 404
+  );
+
+  // 3. Re-assigning previously removed legacy users succeeds & deleting unassigned legacy user from Compañía works
+  await authorization.assignCompanyUsers(
+    String(ownerMain._id),
+    String(compMain._id),
+    [String(legacyAssigned._id), String(preRevokedAuditUser._id)],
+    'analyst'
+  );
+  assert.equal(await AuthorizationAssignment.countDocuments({ companyId: compMain._id, roleKey: 'analyst' }), 2);
+
+  await authorization.deleteManagedUser(String(ownerMain._id), String(preRevokedCompanyIdsUser._id), undefined, String(compMain._id));
+  assert.equal(await User.exists({ _id: preRevokedCompanyIdsUser._id }), null);
 });

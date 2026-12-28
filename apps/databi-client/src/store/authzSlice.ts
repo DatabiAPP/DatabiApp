@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import { clearSelectedCompany, clearSession, restoreSession } from './authSlice';
+import { clearSelectedCompany, clearSession, restoreSession, setSession } from './authSlice';
 
 interface AuthzState {
   revisionsByOrg: Record<string, number>;
@@ -41,6 +41,7 @@ const authzSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(clearSession, () => initialState)
+      .addCase(setSession, () => initialState)
       .addCase(restoreSession, () => initialState)
       .addCase(clearSelectedCompany, (state) => {
         state.activeOrgId = null;

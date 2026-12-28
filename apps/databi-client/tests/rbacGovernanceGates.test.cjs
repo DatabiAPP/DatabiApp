@@ -306,3 +306,99 @@ test('ConfigurationCenter shows dataSources card when actor holds data_source:re
   render(React.createElement(ConfigurationCenterPage));
   assert.ok(await screen.findByRole('link', { name: /fuentes de datos/i }));
 });
+
+test('Report execution perf: pageSize 200, parallel ordered continuation without comparison, deferred snapshots, and scoped cache reuse', async t => {
+  clearScopedCache();
+  const reportDataObserver = require('../src/api/reportDataObserver');
+  reportDataObserver.clearReportDataRevisions();
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = { user: { id: 'perf-user', companyIds: ['company-a'] }, expiresAt: 'session-perf', provider: 'local' };
+  state.dataSources = {
+    items: [{ id: 'source-1', name: 'Fuente 1', companyId: 'company-a', typeOfOrigin: 1, tables: [] }],
+    loading: false,
+  };
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    permissions: [
+      { resource: 'report', action: 'read' },
+      { resource: 'report', action: 'run' },
+      { resource: 'report_file', action: 'read' },
+    ],
+  }));
+  t.mock.method(reportServices, 'fetchReports', async () => ({
+    reports: [{
+      key: 'customer-list',
+      name: 'Clientes',
+      endpoint: '/reports/customer-list/run',
+      filters: [],
+      columns: [{ key: 'name', label: 'Cliente', type: 'string' }],
+      parameters: [],
+    }],
+  }));
+  t.mock.method(viewPreferences, 'getViewPreference', async () => ({ hiddenColumnKeys: [] }));
+  const snapshotSpy = t.mock.method(reportServices, 'fetchReportSnapshots', async () => []);
+
+  const requests = [];
+  const runReport = async (_report, request) => {
+    requests.push(request);
+    const page = request.page ?? 1;
+    if (page === 1) {
+      return {
+        data: [{ name: 'Fila 1' }],
+        summary: null,
+        pagination: { page: 1, pageSize: request.pageSize ?? 200, totalItems: 4, totalPages: 4 },
+      };
+    }
+    // Resolve page 4 before page 2 to verify deterministic slot ordering.
+    await new Promise(resolve => setTimeout(resolve, page === 4 ? 1 : (5 - page) * 10));
+    return {
+      data: [{ name: `Fila ${page}` }],
+      summary: null,
+      pagination: { page, pageSize: request.pageSize ?? 200, totalItems: 4, totalPages: 4 },
+    };
+  };
+
+  const first = render(React.createElement(ReportViewer, {
+    labels: reportText,
+    reportAliases: {},
+    commonLabels: {
+      ...locale.common,
+      boolTrue: locale.pages.dataViewer.boolTrue,
+      boolFalse: locale.pages.dataViewer.boolFalse,
+    },
+    icon: Users,
+    idPrefix: 'report-perf-test',
+    createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport,
+  }));
+
+  await screen.findByText('Fila 4');
+  assert.equal(requests.length, 4);
+  assert.equal(requests[0].pageSize, 200);
+  for (const continuation of requests.slice(1)) {
+    assert.equal(continuation.comparison, undefined);
+    assert.equal(continuation.pageSize, 200);
+  }
+  assert.equal(snapshotSpy.mock.calls.length, 0);
+  const bodyRows = first.container.querySelectorAll('tbody tr');
+  const renderedNames = Array.from(bodyRows).map(row => row.textContent?.trim());
+  assert.deepEqual(renderedNames.slice(0, 4), ['Fila 1', 'Fila 2', 'Fila 3', 'Fila 4']);
+
+  // Revisiting with identical scope serves instantaneously from bounded report-result cache.
+  first.unmount();
+  render(React.createElement(ReportViewer, {
+    labels: reportText,
+    reportAliases: {},
+    commonLabels: {
+      ...locale.common,
+      boolTrue: locale.pages.dataViewer.boolTrue,
+      boolFalse: locale.pages.dataViewer.boolFalse,
+    },
+    icon: Users,
+    idPrefix: 'report-perf-test',
+    createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
+    runReport,
+  }));
+  await screen.findByText('Fila 4');
+  assert.equal(requests.length, 4);
+});

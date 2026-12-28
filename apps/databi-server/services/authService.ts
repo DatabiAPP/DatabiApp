@@ -156,7 +156,9 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
     user.googleId = googleId;
     user.provider = 'google';
     if (picture) user.avatarUrl = picture;
-    await user.save();
+  }
+  if (payload.email_verified === true && user.emailVerified !== true) {
+    user.emailVerified = true;
   }
 
   // Actualizar último login
@@ -164,8 +166,20 @@ export async function handleGoogleCallback(code: string): Promise<LoginResponse>
   user.loginTries = 0;
   await user.save();
 
-  return { ok: true, session: await buildSession(user) };
+  const session = await buildSession(user);
+  await recordUserActivity({
+    targetUserId: String(user._id),
+    actor: { type: 'user', id: String(user._id) },
+    actionCode: 'auth.login.succeeded',
+    result: 'success',
+    resourceLabel: user.name || user.email,
+  });
+  return { ok: true, session };
 }
+
+// Hash bcrypt válido usado cuando el usuario no existe o no tiene contraseña local,
+// evitando un oráculo de temporización al enumerar correos.
+const DUMMY_PASSWORD_HASH = '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
 // ─── Login local ─────────────────────────────────────────────────────────────
 
@@ -174,8 +188,12 @@ export async function loginWithPassword(payload: LocalLoginPayload): Promise<Log
   const { email, password } = payload;
 
   const user = await User.findOne({ email });
-  assertOrThrow(user, 401, t.AUTH_INVALID_CREDENTIALS);
+  if (!user) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+    assertOrThrow(false, 401, t.AUTH_INVALID_CREDENTIALS);
+  }
   if (!user.passwordHash) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
     await recordUserActivity({
       targetUserId: String(user._id),
       actionCode: 'auth.login.failed',

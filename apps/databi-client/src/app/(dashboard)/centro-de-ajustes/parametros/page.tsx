@@ -56,7 +56,7 @@ export default function ParametrosPage() {
   const accessDenied = permissionsReady && !canRead;
   const permissionsError = permissionsStatus === 'error';
 
-  useParameterDataSync();
+  useParameterDataSync({ enabled: canRead });
 
   // Mapa externalDbId → nombre para las cards
   const dataSourceNames = useMemo(
@@ -116,7 +116,6 @@ export default function ParametrosPage() {
     filterOptions,
     searchQuery,
     setSearchQuery,
-    setCurrentPage: setFilterPage,
     filteredData,
     resetFilters,
   } = useFilteredData(
@@ -199,7 +198,7 @@ export default function ParametrosPage() {
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             setFilters={setFilters}
-            setCurrentPage={setFilterPage}
+            setCurrentPage={setCurrentPage}
             showFilters={showFilters}
             setShowFilters={setShowFilters}
             hasActiveFilters={hasActiveFilters}
@@ -220,7 +219,7 @@ export default function ParametrosPage() {
                 filters={filters}
                 filterOptions={filterOptions}
                 setFilters={setFilters}
-                setCurrentPage={setFilterPage}
+                setCurrentPage={setCurrentPage}
                 isDisabled={isDisabled}
                 pageParameters={page}
                 tableOptionLabels={tableOptionLabels}
@@ -260,6 +259,7 @@ export default function ParametrosPage() {
           currentPage={groupPage}
           totalPages={totalPages}
           onPageChange={setCurrentPage}
+          disabled={isDisabled}
           ariaLabel={common.ariaLabels.goToPage}
           previousText={common.previous}
           nextText={common.next}

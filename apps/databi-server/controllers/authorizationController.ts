@@ -52,8 +52,9 @@ export const getPolicy = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
   const actor = actorId(req, res);
-  await attachAuthzRevisionHeader(res, { companyId: query.companyId });
-  res.json(await authorizationService.getPolicyResponse(query.companyId, actor, res.locals?.lang));
+  const policy = await authorizationService.getPolicyResponse(query.companyId, actor, res.locals?.lang);
+  await attachAuthzRevisionHeader(res, { userId: actor, companyId: query.companyId });
+  res.json(policy);
 });
 
 export const updatePolicy = asyncHandler(async (req, res) => {

@@ -484,6 +484,9 @@ export default function UsuariosPage() {
           )
         );
       }
+      if (showCompanyTab) {
+        setAccountsRefreshKey(key => key + 1);
+      }
       try {
         await loadAssignments();
       } catch {
@@ -1267,6 +1270,9 @@ export default function UsuariosPage() {
             onAdded={addedCount => {
               setAddFromCompanyOpen(false);
               toast.success(text.addUsersSuccess(addedCount));
+              if (showCompanyTab) {
+                setAccountsRefreshKey(key => key + 1);
+              }
               void loadAssignments().catch(() => undefined);
             }}
           />

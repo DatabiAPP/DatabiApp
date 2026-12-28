@@ -17,8 +17,8 @@ export function useCountries(options?: { enabled?: boolean }) {
   const error = useAppSelector(selectCountriesError);
 
   useEffect(() => {
-    if (enabled && !loaded && !loading) void dispatch(fetchCountries());
-  }, [dispatch, enabled, loaded, loading]);
+    if (enabled && !loaded && !loading && !error) void dispatch(fetchCountries());
+  }, [dispatch, enabled, error, loaded, loading]);
 
   return { countries, loading, loaded, error };
 }

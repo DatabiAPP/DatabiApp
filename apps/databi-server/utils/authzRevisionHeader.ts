@@ -3,6 +3,7 @@ import { type ClientSession, Types } from 'mongoose';
 import { Organization } from '../models/organizationModel.js';
 import { Company } from '../models/companyModel.js';
 import { User } from '../models/userModel.js';
+import { AuthorizationAssignment } from '../models/authorizationModels.js';
 
 export const AUTHZ_REVISION_HEADER = 'X-Databi-Authz-Rev';
 
@@ -71,6 +72,24 @@ export async function resolveOrganizationRevisionByCompanyId(
   return resolveOrganizationRevisionByOrgId(String(company.organizationId));
 }
 
+async function canActorReadCompanyRevision(
+  userId: string,
+  companyId: string,
+  organizationId: string
+): Promise<boolean> {
+  if (!Types.ObjectId.isValid(userId)) return false;
+  const [hasAssignment, isOwner, user] = await Promise.all([
+    AuthorizationAssignment.exists({ userId, companyId }),
+    Organization.exists({ _id: organizationId, ownerUserId: userId }),
+    User.findById(userId).select('organizationId').lean<{ organizationId?: Types.ObjectId } | null>().exec(),
+  ]);
+  if (hasAssignment || isOwner) return true;
+  if (user?.organizationId && String(user.organizationId) === organizationId) return true;
+  const orgCompanyIds = await Company.distinct('_id', { organizationId }).exec();
+  if (orgCompanyIds.length === 0) return false;
+  return Boolean(await AuthorizationAssignment.exists({ userId, companyId: { $in: orgCompanyIds } }));
+}
+
 export async function resolveOrganizationRevisionForActor(input: {
   userId?: string;
   companyId?: string;
@@ -79,8 +98,17 @@ export async function resolveOrganizationRevisionForActor(input: {
   if (input.organizationId) {
     return resolveOrganizationRevisionByOrgId(input.organizationId);
   }
-  if (input.companyId) {
-    return resolveOrganizationRevisionByCompanyId(input.companyId);
+  if (input.companyId && Types.ObjectId.isValid(input.companyId)) {
+    const company = await Company.findById(input.companyId)
+      .select('organizationId')
+      .lean<{ organizationId?: Types.ObjectId } | null>()
+      .exec();
+    if (company?.organizationId) {
+      const companyOrgId = String(company.organizationId);
+      if (!input.userId || (await canActorReadCompanyRevision(input.userId, input.companyId, companyOrgId))) {
+        return resolveOrganizationRevisionByOrgId(companyOrgId);
+      }
+    }
   }
   if (input.userId && Types.ObjectId.isValid(input.userId)) {
     const user = await User.findById(input.userId)

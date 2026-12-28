@@ -243,8 +243,10 @@ export function ActivityLogDetail({
       const extraFilters = Object.fromEntries(
         Object.entries(rawFilters).filter(
           ([key]) =>
-            !HANDLED_REPORT_SUMMARY_FILTER_KEYS.has(key) ||
-            (key === 'filterBy' && hasDroppedFilterBy)
+            key !== 'page' &&
+            key !== 'pageSize' &&
+            (!HANDLED_REPORT_SUMMARY_FILTER_KEYS.has(key) ||
+              (key === 'filterBy' && hasDroppedFilterBy))
         )
       );
       const extraFields = Object.keys(extraFilters).length

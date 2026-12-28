@@ -77,6 +77,7 @@ import { recordCompanyLog, runWithCompanyLogs, withCompanyLog } from './logServi
 import type { CompanyLogInput } from './logService.js';
 import { withCompanyLogAfterCommit } from './logService.js';
 import { isResourceNameLabel } from '../utils/logSafety.js';
+import { bumpCompanyReportDataRevision } from '../reports/reportExecutionCache.js';
 
 const TEMPLATE_ROW_LIMIT = 500000;
 const CONSOLIDATED_CUSTOMER_PARAM = 'consolidatedCustomer';
@@ -174,20 +175,27 @@ async function withVirtualParamAudit<T extends Pick<VirtualParam, 'id' | 'extern
   mutate: (session: mongoose.ClientSession) => Promise<T>,
   changes: (result: T) => LogChange[]
 ): Promise<T> {
-  if (context.suppressLog) return runWithCompanyLogs(mutate);
   const externalDb = await ExternalDb.findById(externalDbId)
     .select('companyId name')
     .lean<{ companyId?: unknown; name?: string } | null>()
     .exec();
+  if (context.suppressLog) {
+    const result = await runWithCompanyLogs(mutate);
+    if (externalDb?.companyId) {
+      await bumpCompanyReportDataRevision(String(externalDb.companyId));
+    }
+    return result;
+  }
   assertOrThrow(externalDb?.companyId, 500, getServerTexts().ERR_COMPANY_NOT_FOUND);
+  const companyId = String(externalDb.companyId);
   const actor: LogActor = context.actorId
     ? { type: 'user', id: context.actorId }
     : { type: 'system' };
-  return withCompanyLogAfterCommit(result => {
+  const result = await withCompanyLogAfterCommit(result => {
     const changesForResult = changes(result);
     if (!changesForResult.length) return null;
     return {
-      companyId: String(externalDb.companyId),
+      companyId,
       category: 'parameters',
       actionCode: `virtual_parameter.${action}`,
       result: 'success',
@@ -205,6 +213,8 @@ async function withVirtualParamAudit<T extends Pick<VirtualParam, 'id' | 'extern
       changes: changesForResult,
     };
   }, mutate);
+  await bumpCompanyReportDataRevision(companyId);
+  return result;
 }
 
 function getDefaultParamsWithCustomerConsolidation(
@@ -1108,6 +1118,7 @@ export const renameVirtualParameterCategory = async (
     for (const change of tenantChanges) {
       change.registry.removeModel(change.tenantConn, change.collectionName);
     }
+    await bumpCompanyReportDataRevision(String(sourceExternalDb.companyId));
     return result!;
   } catch (error) {
     for (const change of tenantChanges.reverse()) {
@@ -1472,6 +1483,7 @@ async function processExcelUpload(
           session => applyImportedParameterValues(dataModel, session, prepared),
           changes => [...changes, ...rejectedChanges]
         );
+        await bumpCompanyReportDataRevision(String(externalDb.companyId));
       } finally {
         registry.removeModel(tenantConn, collectionName);
       }
@@ -1891,6 +1903,9 @@ async function processAllParamsUploadInternal(
       session => applyImportedParameterValues(dataModel, session, prepared),
       changes => [...changes, ...rejectedChanges]
     );
+    if (prepared.changes.length > 0) {
+      await bumpCompanyReportDataRevision(String(externalDb.companyId));
+    }
     return result;
   } catch (error: unknown) {
     if (error && typeof error === 'object') {
@@ -2203,6 +2218,7 @@ export const updateRowParamValues = async (
     },
     changes => changes
   );
+  await bumpCompanyReportDataRevision(companyId);
 
   const calculatedFields = getCalculatedLogicalRules(
     externalDb.typeOfOrigin,
@@ -2500,7 +2516,8 @@ export const updateDataViewerParameterBatch = async (
           .lean()
           .exec() as Record<string, unknown> | null;
         assertOrThrow(previous, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
-        if (!isDeepStrictEqual(previous[parameter.name], nextValue)) {
+        const previousNormalized = previous[parameter.name] ?? null;
+        if (!isDeepStrictEqual(previousNormalized, nextValue)) {
           const resourceName = displayNameField ? recordName(previous[displayNameField]) : undefined;
           changes.push({
             rowKey,
@@ -2540,6 +2557,9 @@ export const updateDataViewerParameterBatch = async (
   registry.removeModel(tenantConn, collectionName);
 
   const updatedCount = changesByRow.result.length;
+  if (updatedCount > 0) {
+    await bumpCompanyReportDataRevision(companyId);
+  }
   return {
     status: 'updated' as const,
     parameterId,

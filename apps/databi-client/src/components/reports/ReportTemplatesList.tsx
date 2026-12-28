@@ -359,7 +359,7 @@ export default function ReportTemplatesList({
         filters={
           selectable ? (
             <SelectionActionButtons
-              selectAllLabel={reportTexts.reportFileSelectAll}
+              selectAllLabel={reportTexts.templateSelectAll}
               clearLabel={locale.common.clearSelection}
               selectAllDisabled={visibleTemplates.length === 0 || allSelected}
               clearDisabled={selectedTemplates.length === 0}
@@ -372,8 +372,8 @@ export default function ReportTemplatesList({
           selectable ? (
             <SelectionBulkBar
               open={bulkEnabled}
-              selectedLabel={reportTexts.reportFileSelectedCount(selectedTemplates.length)}
-              ariaLabel={reportTexts.reportFileBulkActions}
+              selectedLabel={reportTexts.templateSelectedCount(selectedTemplates.length)}
+              ariaLabel={reportTexts.templateBulkActions}
               isMobile={isMobile}
               actions={[
                 {
@@ -396,7 +396,7 @@ export default function ReportTemplatesList({
               selectable ? (
                 <StatItem
                   icon={ListChecks}
-                  iconTooltip={reportTexts.reportFileSelectedCount(selectedTemplates.length)}
+                  iconTooltip={reportTexts.templateSelectedCount(selectedTemplates.length)}
                 >
                   {visibleTemplates.length > 0
                     ? `${selectedTemplates.length} / ${visibleTemplates.length}`
@@ -409,19 +409,6 @@ export default function ReportTemplatesList({
           />
         }
       >
-        {error && (
-          <div
-            role="alert"
-            className={`flex flex-col items-center gap-3 p-4 ${templates.length === 0 ? 'min-h-0 flex-1 justify-center' : 'shrink-0'}`}
-          >
-            <TableState icon={<AlertCircle />} text={error} className="h-auto" />
-            {onRetry && (
-              <Button variant="outline" onClick={onRetry}>
-                {labels.templateRetry}
-              </Button>
-            )}
-          </div>
-        )}
         {loading && templates.length === 0 ? (
           <div role="status" aria-busy="true" className="flex min-h-0 flex-1">
             <TableState
@@ -430,39 +417,56 @@ export default function ReportTemplatesList({
               className="min-h-0 flex-1"
             />
           </div>
-        ) : error && templates.length === 0 ? null : visibleTemplates.length === 0 ? (
-          <TableState
-            icon={templates.length === 0 ? <Files /> : <SearchX />}
-            text={templates.length === 0 ? labels.noTemplates : labels.noMatchingTemplates}
-            className="min-h-0 flex-1"
-          />
         ) : (
-          <div className="flex flex-col gap-2 pb-1">
-            {visibleTemplates.map((template) => (
-              <TemplateRow
-                key={template.id}
-                id={`${idPrefix}-template-${template.id}`}
-                template={template}
-                reportName={getReportName(template.reportKey)}
-                dataSourceName={getDataSourceName?.(template.externalDbId)}
-                canDelete={canDelete}
-                canLoad={canLoadTemplate ? canLoadTemplate(template) : true}
-                selectable={selectable}
-                selected={selectedIds.has(template.id)}
-                selectionMode={selectionMode}
-                selectAriaLabel={`${reportTexts.reportFileSelect}: ${template.name}`}
-                expanded={expandedTemplateId === template.id}
-                isMobile={isMobile}
-                summary={expandedTemplateId === template.id ? renderSummary(template) : null}
-                labels={labels}
-                onSelectedChange={toggleSelected}
-                onExpandedChange={handleExpandedChange}
-                onLoadAction={handleLoadAction}
-                onConfirmLoad={onLoad}
-                onDelete={onDelete}
+          <>
+            {error && (
+              <div
+                role="alert"
+                className={`flex flex-col items-center gap-3 p-4 ${templates.length === 0 ? 'min-h-0 flex-1 justify-center' : 'shrink-0'}`}
+              >
+                <TableState icon={<AlertCircle />} text={error} className="h-auto" />
+                {onRetry && (
+                  <Button variant="outline" onClick={onRetry}>
+                    {labels.templateRetry}
+                  </Button>
+                )}
+              </div>
+            )}
+            {error && templates.length === 0 ? null : visibleTemplates.length === 0 ? (
+              <TableState
+                icon={templates.length === 0 ? <Files /> : <SearchX />}
+                text={templates.length === 0 ? labels.noTemplates : labels.noMatchingTemplates}
+                className="min-h-0 flex-1"
               />
-            ))}
-          </div>
+            ) : (
+              <div className="flex flex-col gap-2 pb-1">
+                {visibleTemplates.map((template) => (
+                  <TemplateRow
+                    key={template.id}
+                    id={`${idPrefix}-template-${template.id}`}
+                    template={template}
+                    reportName={getReportName(template.reportKey)}
+                    dataSourceName={getDataSourceName?.(template.externalDbId)}
+                    canDelete={canDelete}
+                    canLoad={canLoadTemplate ? canLoadTemplate(template) : true}
+                    selectable={selectable}
+                    selected={selectedIds.has(template.id)}
+                    selectionMode={selectionMode}
+                    selectAriaLabel={`${reportTexts.templateSelect}: ${template.name}`}
+                    expanded={expandedTemplateId === template.id}
+                    isMobile={isMobile}
+                    summary={expandedTemplateId === template.id ? renderSummary(template) : null}
+                    labels={labels}
+                    onSelectedChange={toggleSelected}
+                    onExpandedChange={handleExpandedChange}
+                    onLoadAction={handleLoadAction}
+                    onConfirmLoad={onLoad}
+                    onDelete={onDelete}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </SearchableListModalContent>
       <ConfirmModal
@@ -472,7 +476,7 @@ export default function ReportTemplatesList({
         }}
         intent={ConfirmModalIntent.Delete}
         title={labels.deleteTemplate}
-        description={reportTexts.reportFileBulkDeleteDescription(selectedTemplates.length)}
+        description={reportTexts.templateBulkDeleteDescription(selectedTemplates.length)}
         confirmText={locale.common.delete}
         onConfirm={handleBulkDeleteConfirm}
       />

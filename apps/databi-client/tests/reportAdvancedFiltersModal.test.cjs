@@ -964,6 +964,10 @@ test('snapshot polling never overlaps slow requests and is cancelled on unmount'
     createValidator: () => ({ validate: () => ({ success: true, fieldErrors: {} }) }),
     runReport: async () => ({ data: [] }), reportAliases: {},
   })));
+  fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
+  const reportFilesItem = view.getByRole('menuitem', { name: texts.viewGeneratedReports });
+  await waitFor(() => assert.equal(reportFilesItem.hasAttribute('data-disabled'), false));
+  fireEvent.click(reportFilesItem);
   await waitFor(() => assert.equal(timers.size, 1));
   const [timer, callback] = [...timers][0];
   timers.delete(timer);

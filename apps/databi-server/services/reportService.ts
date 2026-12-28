@@ -22,10 +22,16 @@ import {
   withComparisonPeriod,
 } from '../reports/reportComparison.js';
 import type {
+  ReportContext,
   ReportExecutionResult,
   ServerReportDefinition,
   ServerReportParameterDefinition,
 } from '../reports/reportTypes.js';
+import {
+  buildReportCacheKey,
+  getReportExecutionCache,
+  resolveCompanyReportDataRevision,
+} from '../reports/reportExecutionCache.js';
 import type { ClientReportsResponse, IExternalDb } from '@ikxvxn/databi-sharedtypes';
 import { AuthorizationAssignment } from '../models/authorizationModels.js';
 import VirtualParamModel from '../models/virtualParamModel.js';
@@ -57,7 +63,26 @@ async function enrichReportCatalog(
     : reports;
 }
 
-async function resolveAuthorizedExternalDb(externalDbId: string, userId: string, lang?: string) {
+export interface ReportContextMeta {
+  companyId: string;
+  reportDataRevision: number;
+}
+
+export interface ReportServiceOptions {
+  authorizedCompanyId?: string;
+  onContextResolved?: (meta: ReportContextMeta) => void;
+}
+
+export interface ExecuteReportOptions extends ReportServiceOptions {
+  paginate?: boolean;
+}
+
+async function resolveAuthorizedExternalDb(
+  externalDbId: string,
+  userId: string,
+  lang?: string,
+  authorizedCompanyId?: string
+) {
   const t = getServerTexts(lang);
   assertOrThrow(Types.ObjectId.isValid(externalDbId), 400, t.ERR_EXTERNAL_DB_ID_INVALID);
 
@@ -66,12 +91,16 @@ async function resolveAuthorizedExternalDb(externalDbId: string, userId: string,
   assertOrThrow(externalDb.companyId, 500, t.ERR_EXTERNAL_DB_COMPANY_MISMATCH);
 
   const companyId = String(externalDb.companyId);
-  const assignment = await AuthorizationAssignment.exists({ userId, companyId });
-  assertOrThrow(
-    assignment,
-    403,
-    t.ERR_COMPANY_ACCESS_DENIED
-  );
+  if (authorizedCompanyId !== undefined) {
+    assertOrThrow(companyId === authorizedCompanyId, 403, t.ERR_COMPANY_ACCESS_DENIED);
+  } else {
+    const assignment = await AuthorizationAssignment.exists({ userId, companyId });
+    assertOrThrow(
+      assignment,
+      403,
+      t.ERR_COMPANY_ACCESS_DENIED
+    );
+  }
 
   return externalDb;
 }
@@ -80,18 +109,33 @@ async function resolveAuthorizedExternalDb(externalDbId: string, userId: string,
 export async function getAvailableReports(
   externalDbId?: string,
   userId?: string,
-  lang?: string
+  lang?: string,
+  options?: ReportServiceOptions
 ): Promise<ClientReportsResponse> {
   if (!externalDbId) return { reports: getReportCatalog() };
 
   assertOrThrow(userId, 401, getServerTexts(lang).AUTH_INVALID_TOKEN);
-  const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
-  const companyExternalDbs = (await ExternalDb.find({
-    companyId: externalDb.companyId,
-  })
-    .select('typeOfOrigin tables')
-    .lean()
-    .exec()) as unknown as Array<Pick<IExternalDb, 'typeOfOrigin' | 'tables'>>;
+  const externalDb = await resolveAuthorizedExternalDb(
+    externalDbId,
+    userId,
+    lang,
+    options?.authorizedCompanyId
+  );
+  const companyId = String(externalDb.companyId);
+  const [companyExternalDbs, reportDataRevision] = await Promise.all([
+    ExternalDb.find({
+      companyId: externalDb.companyId,
+    })
+      .select('typeOfOrigin tables')
+      .lean()
+      .exec() as unknown as Promise<Array<Pick<IExternalDb, 'typeOfOrigin' | 'tables'>>>,
+    options?.onContextResolved
+      ? resolveCompanyReportDataRevision(companyId)
+      : Promise.resolve(null),
+  ]);
+  if (options?.onContextResolved && reportDataRevision !== null) {
+    options.onContextResolved({ companyId, reportDataRevision });
+  }
   const tableNames = new Set(
     companyExternalDbs
       .filter(source => source.typeOfOrigin === externalDb.typeOfOrigin)
@@ -108,38 +152,94 @@ export async function getAvailableReports(
   };
 }
 
-async function resolveReportContext(externalDbId: string, userId: string, lang?: string) {
+export type ResolvedReportStrategy = ReturnType<typeof getReportStrategy>;
+
+async function resolveReportContext(
+  externalDbId: string,
+  userId: string,
+  lang?: string,
+  options?: ReportServiceOptions & { reportKey?: string }
+): Promise<{ context: ReportContext; strategy?: ResolvedReportStrategy }> {
   const t = getServerTexts(lang);
-  const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
+  const externalDb = await resolveAuthorizedExternalDb(
+    externalDbId,
+    userId,
+    lang,
+    options?.authorizedCompanyId
+  );
+  const strategy = options?.reportKey
+    ? getReportStrategy(options.reportKey, externalDb.typeOfOrigin, lang)
+    : undefined;
+  const sourceScope = strategy?.sourceScope ?? 'singleSource';
 
   const companyId = String(externalDb.companyId);
   const [company, externalDbs, effectiveSettings] = await Promise.all([
-    Company.findById(companyId).select('dataDbName').lean().exec(),
-    ExternalDb.find({ companyId }).lean().exec(),
+    Company.findById(companyId)
+      .select('dataDbName reportDataRevision')
+      .lean<{ dataDbName?: string; reportDataRevision?: number } | null>()
+      .exec(),
+    sourceScope === 'companyOriginSources'
+      ? (ExternalDb.find({ companyId }).lean().exec() as Promise<IExternalDb[]>)
+      : Promise.resolve([externalDb]),
     getEffectiveCompanyAdvancedSettings(companyId),
   ]);
   assertOrThrow(company, 404, t.ERR_COMPANY_NOT_FOUND);
   assertOrThrow(company.dataDbName, 500, t.ERR_COMPANY_NO_TENANT_DB);
 
+  const reportDataRevision = company.reportDataRevision ?? 0;
+  options?.onContextResolved?.({ companyId, reportDataRevision });
+
   return {
-    companyId,
-    externalDb,
-    externalDbs: (externalDbs as IExternalDb[]).filter(
-      source => source.typeOfOrigin === externalDb.typeOfOrigin
-    ),
-    tenantConnection: getTenantConnection(company.dataDbName),
-    ...(effectiveSettings.configured ? { companySettings: effectiveSettings.settings } : {}),
-    lang,
+    strategy,
+    context: {
+      companyId,
+      reportDataRevision,
+      externalDb,
+      externalDbs: externalDbs.filter(
+        source => source.typeOfOrigin === externalDb.typeOfOrigin
+      ),
+      tenantConnection: getTenantConnection(company.dataDbName),
+      ...(effectiveSettings.configured ? { companySettings: effectiveSettings.settings } : {}),
+      lang,
+    },
   };
+}
+
+async function executeStrategyCached(
+  strategy: ResolvedReportStrategy,
+  reportKey: string,
+  validatedFilters: Record<string, unknown>,
+  context: ReportContext
+): Promise<ReportExecutionResult> {
+  const cacheKey = buildReportCacheKey({
+    companyId: context.companyId,
+    reportDataRevision: context.reportDataRevision ?? 0,
+    reportKey,
+    externalDbId: String(context.externalDb._id),
+    filters: validatedFilters,
+    companySettings: context.companySettings,
+    lang: context.lang,
+  });
+  return getReportExecutionCache().getOrCompute(
+    cacheKey,
+    () => strategy.execute(validatedFilters, context),
+    { companyId: context.companyId }
+  );
 }
 
 export async function getAuthorizedReportDefinition(
   reportKey: string,
   externalDbId: string,
   userId: string,
-  lang?: string
+  lang?: string,
+  options?: ReportServiceOptions
 ) {
-  const externalDb = await resolveAuthorizedExternalDb(externalDbId, userId, lang);
+  const externalDb = await resolveAuthorizedExternalDb(
+    externalDbId,
+    userId,
+    lang,
+    options?.authorizedCompanyId
+  );
   const definition = getReportStrategy(reportKey, externalDb.typeOfOrigin, lang).definition;
   return (await enrichReportCatalog([definition], externalDb, lang))[0] ?? definition;
 }
@@ -150,14 +250,18 @@ export async function getReportComparisonOptions(
   externalDbId: string,
   userId: string,
   filters: Record<string, unknown>,
-  lang?: string
+  lang?: string,
+  options?: ReportServiceOptions
 ): Promise<NonNullable<ReportExecutionResult['comparisonOptions']>> {
-  const context = await resolveReportContext(externalDbId, userId, lang);
-  const strategy = getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
-  strategy.validateFilters(filters, lang);
+  const { context, strategy } = await resolveReportContext(externalDbId, userId, lang, {
+    ...options,
+    reportKey,
+  });
+  const resolvedStrategy = strategy ?? getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
+  resolvedStrategy.validateFilters(filters, lang);
   return {
     currentYear: new Date().getUTCFullYear(),
-    availableYears: await getAvailableReportComparisonYears(strategy, filters, context),
+    availableYears: await getAvailableReportComparisonYears(resolvedStrategy, filters, context),
   };
 }
 
@@ -168,21 +272,24 @@ export async function executeReport(
   userId: string,
   filters: Record<string, unknown>,
   lang?: string,
-  options: { paginate?: boolean } = {}
+  options: ExecuteReportOptions = {}
 ): Promise<ReportExecutionResult> {
-  const context = await resolveReportContext(externalDbId, userId, lang);
-  const strategy = getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
-  const validatedFilters = strategy.validateFilters(filters, lang);
+  const { context, strategy } = await resolveReportContext(externalDbId, userId, lang, {
+    ...options,
+    reportKey,
+  });
+  const resolvedStrategy = strategy ?? getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
+  const validatedFilters = resolvedStrategy.validateFilters(filters, lang);
 
-  const result = await strategy.execute(validatedFilters, context);
+  const result = await executeStrategyCached(resolvedStrategy, reportKey, validatedFilters, context);
   const queriedResult = applyReportQuery(
     result,
     filters,
-    strategy.definition,
+    resolvedStrategy.definition,
     getServerTexts(lang).REPORT_TOTAL_GENERAL,
     options
   );
-  if (!isReportComparisonRequested(filters, strategy.definition)) return queriedResult;
+  if (!isReportComparisonRequested(filters, resolvedStrategy.definition)) return queriedResult;
 
   const currentComparisonResult =
     options.paginate === false
@@ -190,7 +297,7 @@ export async function executeReport(
       : applyReportQuery(
           result,
           filters,
-          strategy.definition,
+          resolvedStrategy.definition,
           getServerTexts(lang).REPORT_TOTAL_GENERAL,
           { paginate: false }
         );
@@ -198,7 +305,7 @@ export async function executeReport(
   const comparisonEligible =
     hasDateRange(filters) &&
     isCurrentYearDateRange(filters, lang) &&
-    (strategy.definition.columns ?? []).some(column =>
+    (resolvedStrategy.definition.columns ?? []).some(column =>
       ['number', 'numeric', 'decimal', 'integer'].includes(column.type?.toLowerCase() ?? '')
     );
 
@@ -209,8 +316,8 @@ export async function executeReport(
       { period: ReturnType<typeof getComparisonPeriod>; result: typeof queriedResult }
     >();
     const candidateYears =
-      strategy.getAvailableComparisonYears && !filters.search
-        ? await strategy.getAvailableComparisonYears(filters, context)
+      resolvedStrategy.getAvailableComparisonYears && !filters.search
+        ? await resolvedStrategy.getAvailableComparisonYears(filters, context)
         : null;
     for (let offset = -1; offset >= -10; offset -= 1) {
       const period = getComparisonPeriod(filters, offset, lang);
@@ -222,14 +329,16 @@ export async function executeReport(
       }
       const yearFilters = withComparisonPeriod(filters, period);
       delete yearFilters.comparison;
-      const yearResult = await strategy.execute(
-        strategy.validateFilters(yearFilters, lang),
+      const yearResult = await executeStrategyCached(
+        resolvedStrategy,
+        reportKey,
+        resolvedStrategy.validateFilters(yearFilters, lang),
         context
       );
       const queriedYear = applyReportQuery(
         yearResult,
         yearFilters,
-        strategy.definition,
+        resolvedStrategy.definition,
         getServerTexts(lang).REPORT_TOTAL_GENERAL,
         { paginate: false }
       );
@@ -263,21 +372,26 @@ export async function executeReport(
               const previousFilters = withComparisonPeriod(filters, selected.period);
               delete previousFilters.comparison;
               previousResult = applyReportQuery(
-                await strategy.execute(strategy.validateFilters(previousFilters, lang), context),
+                await executeStrategyCached(
+                  resolvedStrategy,
+                  reportKey,
+                  resolvedStrategy.validateFilters(previousFilters, lang),
+                  context
+                ),
                 previousFilters,
-                strategy.definition,
+                resolvedStrategy.definition,
                 getServerTexts(lang).REPORT_TOTAL_GENERAL,
                 { paginate: false }
               );
             }
-            const result = buildComparisonResult(
+            const comparison = buildComparisonResult(
               currentComparisonResult.data as Record<string, unknown>[],
               previousResult.data as Record<string, unknown>[],
-              strategy.definition,
+              resolvedStrategy.definition,
               getServerTexts(lang).REPORT_TOTAL_GENERAL,
               { current: currentPeriod, previous: selected.period }
             );
-            return result ? [{ year, result }] : [];
+            return comparison ? [{ year, result: comparison }] : [];
           })
         )
       ).flat();
@@ -307,19 +421,24 @@ export async function executeReport(
     );
     const previousFilters = withComparisonPeriod(filters, previousPeriod);
     delete previousFilters.comparison;
-    const previousValidatedFilters = strategy.validateFilters(previousFilters, lang);
-    const previousResult = await strategy.execute(previousValidatedFilters, context);
+    const previousValidatedFilters = resolvedStrategy.validateFilters(previousFilters, lang);
+    const previousResult = await executeStrategyCached(
+      resolvedStrategy,
+      reportKey,
+      previousValidatedFilters,
+      context
+    );
     const previousComparisonResult = applyReportQuery(
       previousResult,
       previousFilters,
-      strategy.definition,
+      resolvedStrategy.definition,
       getServerTexts(lang).REPORT_TOTAL_GENERAL,
       { paginate: false }
     );
     const comparison = buildComparisonResult(
       currentComparisonResult.data as Record<string, unknown>[],
       previousComparisonResult.data as Record<string, unknown>[],
-      strategy.definition,
+      resolvedStrategy.definition,
       getServerTexts(lang).REPORT_TOTAL_GENERAL,
       { current: getCurrentPeriod(filters, lang), previous: previousPeriod }
     );

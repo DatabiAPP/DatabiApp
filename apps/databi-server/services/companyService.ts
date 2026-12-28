@@ -308,6 +308,14 @@ export const deleteCompany = async (id: string, actorId: string, lang?: string) 
           oldRoleKey: assignment.roleKey,
         }));
       }
+      if (orgId) {
+        await authorizationService.ensureUsersOrganizationIfExclusive(
+          assignments.map(a => a.userId),
+          String(orgId),
+          [company._id as Types.ObjectId, ...siblingCompanies.map(c => c._id)],
+          session
+        );
+      }
       await AuthorizationAssignment.deleteMany({ companyId: id }, { session }).exec();
     }
     if (orgId) {

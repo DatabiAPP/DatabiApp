@@ -7,11 +7,13 @@ import { fetchParameters } from '@/store/parameterSlice';
 
 const RETRY_INTERVAL_MS = 10_000;
 
-export function useParameterDataSync() {
+export function useParameterDataSync(options?: { enabled?: boolean }) {
+  const enabled = options?.enabled ?? true;
   const dispatch = useAppDispatch();
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
+  const invalidationEpoch = useAppSelector((state) => state.parameter.invalidationEpoch);
   const externalDbIdsKey = useAppSelector((state) => {
-    if (!selectedCompanyId || state.dataSources.loadedCompanyId !== selectedCompanyId) {
+    if (!enabled || !selectedCompanyId || state.dataSources.loadedCompanyId !== selectedCompanyId) {
       return '';
     }
     return state.dataSources.items
@@ -21,7 +23,7 @@ export function useParameterDataSync() {
   });
 
   useEffect(() => {
-    if (!selectedCompanyId || !externalDbIdsKey) {
+    if (!enabled || !selectedCompanyId || !externalDbIdsKey) {
       return;
     }
 
@@ -53,5 +55,5 @@ export function useParameterDataSync() {
       if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
       window.removeEventListener('online', retryNow);
     };
-  }, [dispatch, externalDbIdsKey, selectedCompanyId]);
+  }, [dispatch, enabled, externalDbIdsKey, invalidationEpoch, selectedCompanyId]);
 }

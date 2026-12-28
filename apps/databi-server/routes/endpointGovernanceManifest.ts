@@ -102,7 +102,7 @@ export const ENDPOINT_GOVERNANCE_MANIFEST: readonly EndpointGovernanceEntry[] = 
   { method: 'POST', path: '/external-dbs/:id/sync-runs/:runId/tables/:tableName/retry', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:sync') }, audit: { kind: 'logged', actions: ['data_source.sync.completed', 'data_source.sync.partially_completed', 'data_source.sync.failed'] } },
   { method: 'GET', path: '/external-dbs/:id/activity-history', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:read') }, audit: { kind: 'readOnly' } },
   { method: 'GET', path: '/external-dbs/:id/home-currency', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:read') }, audit: { kind: 'readOnly' } },
-  { method: 'PUT', path: '/external-dbs/:id/home-currency', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:update') }, audit: { kind: 'logged', actions: ['company_advanced_settings.updated'] } },
+  { method: 'PUT', path: '/external-dbs/:id/home-currency', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:update') }, audit: { kind: 'logged', actions: ['data_source.configuration.updated'] } },
   { method: 'GET', path: '/external-dbs/:id', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:read') }, audit: { kind: 'readOnly' } },
   { method: 'POST', path: '/external-dbs', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:create') }, audit: { kind: 'logged', actions: ['data_source.created'] } },
   { method: 'POST', path: '/external-dbs/full', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_source:create') }, audit: { kind: 'logged', actions: ['data_source.created'] } },
@@ -115,12 +115,12 @@ export const ENDPOINT_GOVERNANCE_MANIFEST: readonly EndpointGovernanceEntry[] = 
 
   // ─── /table-data ────────────────────────────────────────────────────────────
   { method: 'POST', path: '/table-data/:externalDbId/:tableName/:rowKey/consulted', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'logged', actions: ['data_record.detail_viewed'] } },
-  { method: 'GET', path: '/table-data/:externalDbId/:tableName', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'logged', actions: ['data_record.read'] } },
+  { method: 'GET', path: '/table-data/:externalDbId/:tableName', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'readOnly' } },
   { method: 'GET', path: '/table-data/:externalDbId/:tableName/schema', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'readOnly' } },
   { method: 'GET', path: '/table-data/:externalDbId/:tableName/columns', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'readOnly' } },
   { method: 'GET', path: '/table-data/:externalDbId/:tableName/parameter-template', authz: { kind: 'permissions', mode: 'allOf', permissions: perms('data_viewer:download', 'data_viewer:read', 'virtual_parameter:read') }, audit: { kind: 'logged', actions: ['data_record.exported'] } },
   { method: 'GET', path: '/table-data/:externalDbId/:tableName/full-schema', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'readOnly' } },
-  { method: 'GET', path: '/table-data/:externalDbId/:tableName/all-params-template', authz: { kind: 'permissions', mode: 'allOf', permissions: perms('data_viewer:download', 'data_viewer:read') }, audit: { kind: 'logged', actions: ['data_record.exported'] } },
+  { method: 'GET', path: '/table-data/:externalDbId/:tableName/all-params-template', authz: { kind: 'permissions', mode: 'allOf', permissions: perms('data_viewer:download', 'data_viewer:read', 'virtual_parameter:read') }, audit: { kind: 'logged', actions: ['data_record.exported'] } },
   { method: 'GET', path: '/table-data/:externalDbId/:tableName/:paramName/missing-count', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'readOnly' } },
   { method: 'GET', path: '/table-data/:externalDbId/:tableName/:paramName/suggestions', authz: { kind: 'permissions', mode: 'one', permissions: perms('data_viewer:read') }, audit: { kind: 'readOnly' } },
   { method: 'PATCH', path: '/table-data/:externalDbId/:tableName/:rowKey/params', authz: { kind: 'permissions', mode: 'allOf', permissions: perms('data_viewer:update', 'virtual_parameter:update') }, audit: { kind: 'logged', actions: ['data_record.updated'] } },
@@ -158,7 +158,7 @@ export const ENDPOINT_GOVERNANCE_MANIFEST: readonly EndpointGovernanceEntry[] = 
     { method: 'POST', path: `${base}/snapshots`, authz: { kind: 'permissions', mode: 'allOf', permissions: perms('report:run', 'report_snapshot:create') }, audit: { kind: 'logged', actions: ['report_snapshot.created', 'report_snapshot.completed', 'report_snapshot.failed', 'report.export.completed', 'report.export.failed'] } },
     { method: 'GET', path: `${base}/:id`, authz: { kind: 'permissions', mode: 'one', permissions: perms('report_template:read') }, audit: { kind: 'readOnly' } },
     { method: 'PUT', path: `${base}/:id`, authz: { kind: 'permissions', mode: 'one', permissions: perms('report_template:update') }, audit: { kind: 'logged', actions: ['report_template.updated'] } },
-    { method: 'DELETE', path: `${base}/:id`, authz: { kind: 'permissions', mode: 'one', permissions: perms('report_template:delete') }, audit: { kind: 'logged', actions: ['report_template.deleted'] } },
+    { method: 'DELETE', path: `${base}/:id`, authz: { kind: 'permissions', mode: 'allOf', permissions: perms('report_template:delete', 'report_snapshot:delete') }, audit: { kind: 'logged', actions: ['report_template.deleted', 'report_snapshot.deleted'] } },
     { method: 'POST', path: `${base}/:templateId/snapshots`, authz: { kind: 'permissions', mode: 'allOf', permissions: perms('report:run', 'report_snapshot:create') }, audit: { kind: 'logged', actions: ['report_snapshot.created', 'report_snapshot.completed', 'report_snapshot.failed', 'report.export.completed', 'report.export.failed'] } },
   ]),
 

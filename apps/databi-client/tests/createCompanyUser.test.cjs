@@ -297,8 +297,10 @@ test('required parameters show only eligible tables, with independent bulk selec
 
   render(React.createElement(CompanyRequiredParametersTab, { companyId: 'company-a' }));
   const customer = within(await screen.findByRole('region', { name: 'Cliente' }));
-  await customer.findByText(/obligatorios/i);
+  await customer.findByLabelText(/obligatorios/i);
+  assert.ok(customer.getByText('0 / 21'));
   const items = within(screen.getByRole('region', { name: 'Artículos' }));
+  assert.ok(items.getByText('1 / 9'));
   assert.equal(screen.getAllByRole('region').length, 2);
   assert.equal(screen.queryByRole('combobox'), null);
   fireEvent.click(customer.getByRole('button', { name: /Cliente/i }));
@@ -692,10 +694,13 @@ test('row details list pending parameters and direct editors to edit the record,
   assert.ok(dialog.getAllByText('27/11/2026').length >= 1);
   const pendingCard = dialog.getByText(labels.incompleteRequiredParametersTitle).closest('.expandable-list-item');
   assert.ok(pendingCard);
-  assert.equal(within(pendingCard).queryByText('Tipo de Identificación del Cliente'), null);
+  assert.ok(within(pendingCard).getByLabelText(labels.incompleteRequiredParametersCountTooltip));
+  assert.ok(within(pendingCard).getByText('1'));
+  assert.ok(!within(pendingCard).queryByText(/1\s+obligatorio/i));
+  assert.ok(!within(pendingCard).queryByText('Tipo de Identificación del Cliente'));
   fireEvent.click(within(pendingCard).getByRole('button', { name: 'Expandir' }));
   assert.ok(within(pendingCard).getByText('Tipo de Identificación del Cliente').closest('li'));
-  assert.ok(within(pendingCard).getByText(labels.incompleteRequiredParametersHint));
+  assert.ok(!within(pendingCard).queryByText(/Edita el registro para/i));
   const editButton = dialog.getByRole('button', { name: labels.editButton });
   assert.equal(editButton.querySelector('svg'), null);
   assert.equal(dialog.queryByText(/plantilla/i), null);
@@ -703,6 +708,26 @@ test('row details list pending parameters and direct editors to edit the record,
   const saveButton = dialog.getByRole('button', { name: labels.editParams.saveButton });
   assert.equal(saveButton.disabled, true);
   assert.ok(dialog.getByRole('button', { name: locale.common.cancel }));
+
+  cleanup();
+  render(React.createElement(RowDetailModal, {
+    open: true,
+    onOpenChange: () => {},
+    row: { importedAt: '2026-11-27T12:00:00.000Z', missingRequiredParameters: ['personalIdType', 'country'] },
+    rowKey: 'customer-2',
+    columns: [],
+    virtualParams: [],
+    externalDbId: 'source-1',
+    sourceKey: TypeOfOriginEnum.quickbooks_desktop,
+    tableName: 'Customer',
+    canEditRows: false,
+  }));
+  const readOnlyDialog = within(screen.getByRole('dialog'));
+  const readOnlyPendingCard = readOnlyDialog.getByText(labels.incompleteRequiredParametersTitle).closest('.expandable-list-item');
+  assert.ok(within(readOnlyPendingCard).getByLabelText(labels.incompleteRequiredParametersCountTooltip));
+  assert.ok(within(readOnlyPendingCard).getByText('2'));
+  fireEvent.click(within(readOnlyPendingCard).getByRole('button', { name: 'Expandir' }));
+  assert.ok(within(readOnlyPendingCard).getByText(labels.incompleteRequiredParametersReadOnlyHint));
 });
 
 test('row details with country and client type parameters open without a render loop', async () => {
@@ -2939,4 +2964,120 @@ test('Phase 7 UI: frame-1 filters, Tipo filter, read-only Administrador, and Man
   const modal = within(await screen.findByRole('dialog'));
   assert.ok(await modal.findByText(text.noCompaniesLinkedYet));
   assert.ok(modal.getByText(text.noAvailableUserCompanies));
+});
+
+test('Phase 9: removing a member from Tab 1 refreshes Tab 2, retains them in Compañía, and allows re-adding from Desde compañía', async t => {
+  state.auth.selectedCompanyId = 'company-a';
+  state.auth.session = {
+    user: { id: 'operator', name: 'Admin User', email: 'admin@example.com', companyIds: ['company-a'] },
+    expiresAt: 'phase9-remove-retain',
+    provider: 'local',
+  };
+  let assignedToCompanyA = true;
+  t.mock.method(authorization, 'getAccountCapabilities', async () => ({
+    isOrganizationOwner: false,
+    canCreateCompany: false,
+    canManageRoles: false,
+    canManageUsers: true,
+    canManageOtherCompanies: false,
+  }));
+  t.mock.method(authorization, 'getCompanyPermissions', async companyId => ({
+    companyId,
+    roleKey: 'admin',
+    permissions: [
+      { resource: 'company_membership', action: 'read' },
+      { resource: 'company_membership', action: 'assign' },
+      { resource: 'company_membership', action: 'update' },
+      { resource: 'company_membership', action: 'delete' },
+    ],
+  }));
+  t.mock.method(authorization, 'getCompanyRoles', async () => [
+    { key: 'admin', name: 'Administrador', hierarchyLevel: 4 },
+    { key: 'analyst', name: 'Analista', hierarchyLevel: 1 },
+  ]);
+  t.mock.method(authorization, 'getCompanyAssignments', async () => [
+    {
+      userId: 'operator',
+      companyId: 'company-a',
+      roleKey: 'admin',
+      name: 'Admin User',
+      email: 'admin@example.com',
+      emailVerified: true,
+      memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+    },
+    ...(assignedToCompanyA
+      ? [{
+          userId: 'retained-user',
+          companyId: 'company-a',
+          roleKey: 'analyst',
+          name: 'Retained User',
+          email: 'retained@example.com',
+          emailVerified: true,
+          memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'analyst' }],
+        }]
+      : []),
+  ]);
+  t.mock.method(authorization, 'getManagedUsersPage', async (_page, _limit, _signal, filters = {}) => {
+    const excluded = filters.excludeCompanyId === 'company-a';
+    const companyUsers = [
+      {
+        id: 'operator',
+        name: 'Admin User',
+        email: 'admin@example.com',
+        emailVerified: true,
+        memberships: [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'admin' }],
+      },
+      ...(!excluded || !assignedToCompanyA
+        ? [{
+            id: 'retained-user',
+            name: 'Retained User',
+            email: 'retained@example.com',
+            emailVerified: true,
+            memberships: assignedToCompanyA
+              ? [{ companyId: 'company-a', companyName: 'Company A', roleKey: 'analyst' }]
+              : [],
+          }]
+        : []),
+    ];
+    const data = excluded
+      ? companyUsers.filter(u => u.id !== 'operator' && (!assignedToCompanyA || u.id !== 'retained-user'))
+      : companyUsers;
+    return { data, pagination: { page: 1, totalItems: data.length, totalPages: 1 } };
+  });
+  const remove = t.mock.method(authorization, 'removeCompanyAssignment', async () => {
+    assignedToCompanyA = false;
+  });
+  const assign = t.mock.method(authorization, 'assignCompanyUsers', async () => {
+    assignedToCompanyA = true;
+    return [{ userId: 'retained-user', companyId: 'company-a', roleKey: 'analyst' }];
+  });
+  t.mock.method(companies, 'getCompanies', async ([id]) => [{ id, name: 'Company A' }]);
+  t.mock.method(toast, 'success', () => undefined);
+
+  render(React.createElement(Page));
+  await screen.findByText('Retained User');
+
+  // Remove from Tab 1 active empresa
+  fireEvent.click(screen.getByRole('button', { name: `${text.removeAssignment}: Retained User` }));
+  const confirm = within(await screen.findByRole('dialog'));
+  fireEvent.click(confirm.getByRole('button', { name: text.removeAssignment }));
+  await waitFor(() => assert.equal(remove.mock.callCount(), 1));
+  await waitFor(() => assert.equal(screen.queryByText('Retained User'), null));
+
+  // Verify user remains visible in Tab 2 Compañía
+  fireEvent.click(screen.getByRole('tab', { name: text.systemAccountsTab }));
+  assert.ok(await screen.findByText('Retained User'));
+
+  // Switch back to Tab 1 and re-add from Más acciones -> Usuarios -> Agregar usuario a empresa -> Desde compañía
+  fireEvent.click(screen.getByRole('tab', { name: text.companyMembersTab }));
+  openMenuTrigger(screen.getByRole('button', { name: locale.common.moreActions }));
+  fireEvent.click(await screen.findByText(text.addUserToCompany));
+  fireEvent.click(await screen.findByRole('menuitem', { name: text.fromCompany }));
+
+  const picker = within(await screen.findByRole('dialog'));
+  const retainedRow = await picker.findByRole('row', { name: /Retained User/ });
+  fireEvent.click(within(retainedRow).getByRole('checkbox'));
+  fireEvent.click(picker.getByRole('button', { name: locale.common.add }));
+  await waitFor(() => assert.equal(assign.mock.callCount(), 1));
+  assert.ok(await screen.findByText('Retained User'));
 });

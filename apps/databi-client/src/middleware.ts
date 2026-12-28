@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from 'next/server';
  */
 
 const PUBLIC_EXACT = ['/login'];
-const PUBLIC_PREFIXES = ['/auth', '/api', '/backend'];
+const PUBLIC_PREFIXES = ['/auth'];
 // Debe ser distinto de la cookie HttpOnly del backend. En localhost las
 // cookies comparten host aunque frontend y backend usen puertos distintos.
 const SESSION_MARKER_COOKIE_NAME =
@@ -40,8 +40,8 @@ function buildCsp(nonce: string): string {
     "img-src 'self' blob: data:",
     "font-src 'self'",
     `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
-    // La vista previa de un PDF de reporte se muestra en un <iframe> con una URL blob: creada por la
-    // propia app; ningún otro origen puede embeberse.
+    // La vista previa de un PDF de reporte usa el worker local /pdf.worker.min.mjs y URLs blob:.
+    "worker-src 'self' blob:",
     "frame-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -98,5 +98,5 @@ export const config = {
    * - archivos de la carpeta public (svg, png, ico…)
    * - la ruta de comprobación de Azure Static Web Apps
    */
-  matcher: ['/((?!\\.swa/health\\.html$|_next/static|_next/image|favicon.ico|backend(?:/|$)|api(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)'],
+  matcher: ['/((?!\\.swa/health\\.html$|_next/static|_next/image|favicon.ico|backend(?:/|$)|api(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|webp|ico|mjs)$).*)'],
 };

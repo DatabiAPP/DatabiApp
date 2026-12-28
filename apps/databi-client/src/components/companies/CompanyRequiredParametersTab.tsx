@@ -25,6 +25,7 @@ import { ColumnSelectionChecklist } from '@/components/columnVisibility/ColumnSe
 import { ExpandableListItem } from '@/components/expandableListItem';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
 import { SubseccionTitleGroup } from '@/components/seccionTitleGroups';
+import { StatItem } from '@/components/statItem';
 
 const provider = TypeOfOriginEnum.quickbooks_desktop;
 export const configurableRequiredTables = (defaultTablesByExternalDb[provider] ?? [])
@@ -221,11 +222,17 @@ function RequiredParameterTable({
         icon={<Table2 className="size-4 shrink-0 text-[var(--databi-primary)]" aria-hidden="true" />}
         title={<h3 id={headingId} className="text-sm font-semibold text-foreground">{tableLabel}</h3>}
         description={
-          loading ? (
-            <Skeleton className="mt-1 h-3 w-40" aria-hidden="true" />
-          ) : (
-            <span>{text.selectedSummary(activeSelectedNames.length, options.length)}</span>
-          )
+          <StatItem
+            inline
+            icon={SlidersHorizontal}
+            iconTooltip={text.selectedSummaryTooltip}
+          >
+            {loading ? (
+              <Skeleton className="my-0.5 h-3 w-12" aria-hidden="true" />
+            ) : (
+              `${activeSelectedNames.length} / ${options.length}`
+            )}
+          </StatItem>
         }
       >
         <div className="grid min-w-0 gap-3">

@@ -11,7 +11,18 @@ interface Options {
 }
 
 const MAX_SUGGESTIONS_CACHE_ENTRIES = 100;
-const paramSuggestionsCache = new Map<string, string[]>();
+const PARAM_SUGGESTIONS_TTL_MS = 60_000;
+const paramSuggestionsCache = new Map<string, { values: string[]; cachedAt: number }>();
+
+function getFreshCachedSuggestions(cacheKey: string): string[] | undefined {
+  const entry = paramSuggestionsCache.get(cacheKey);
+  if (!entry) return undefined;
+  if (Date.now() - entry.cachedAt > PARAM_SUGGESTIONS_TTL_MS) {
+    paramSuggestionsCache.delete(cacheKey);
+    return undefined;
+  }
+  return entry.values;
+}
 
 function buildSuggestionsCacheKey(
   externalDbId: string,
@@ -31,7 +42,7 @@ export async function preloadParamSuggestions(
   signal?: AbortSignal
 ): Promise<string[]> {
   const cacheKey = buildSuggestionsCacheKey(externalDbId, tableName, paramName, search);
-  const cached = paramSuggestionsCache.get(cacheKey);
+  const cached = getFreshCachedSuggestions(cacheKey);
   if (cached) return cached;
 
   const values = await fetchParamSuggestions(
@@ -46,7 +57,7 @@ export async function preloadParamSuggestions(
     const oldestKey = paramSuggestionsCache.keys().next().value;
     if (oldestKey !== undefined) paramSuggestionsCache.delete(oldestKey);
   }
-  paramSuggestionsCache.set(cacheKey, values);
+  paramSuggestionsCache.set(cacheKey, { values, cachedAt: Date.now() });
   return values;
 }
 
@@ -69,7 +80,7 @@ export function useParamSuggestions({
       : '';
   const initialCached =
     (trimmedSearch === '' && preloadedSuggestions ? preloadedSuggestions : undefined) ??
-    (cacheKey ? paramSuggestionsCache.get(cacheKey) : undefined);
+    (cacheKey ? getFreshCachedSuggestions(cacheKey) : undefined);
 
   const [suggestions, setSuggestions] = useState<string[]>(initialCached ?? []);
   const [loading, setLoading] = useState(false);
@@ -90,7 +101,7 @@ export function useParamSuggestions({
       return;
     }
 
-    const cached = paramSuggestionsCache.get(cacheKey);
+    const cached = getFreshCachedSuggestions(cacheKey);
     if (cached) {
       setSuggestions(cached);
       setLoading(false);

@@ -1212,6 +1212,8 @@ test('all auditable report filter keys have Spanish labels and comparison render
               startDate: '09-04-2026',
               endDate: '09-10-2026',
               currency: 'ALL',
+              page: 10,
+              pageSize: 50,
               comparison: { enabled: true, years: [2024, 2025] },
               hiddenColumnKeys: ['current_subtotal', 'changePercent_iva_2023'],
               ranking: { mode: 'top', key: 'previous_subtotal_2023', count: 5 },
@@ -1241,6 +1243,7 @@ test('all auditable report filter keys have Spanish labels and comparison render
   assert.equal(within(dialog).queryByText(locale.pages.clientReports.savedHiddenColumns), null);
   assert.equal(within(dialog).queryByText(/comparison\s*·/i), null);
   assert.equal(within(dialog).queryByText(/previous_subtotal_2023|current_subtotal|changePercent_iva_2023|change_total_2023|comparisonLabel/), null);
+  assert.equal(within(dialog).queryByText(/^(page|pageSize)$/), null);
 });
 
 test('invitation revocation, emailed exports, companyType, dataSource, itemTypes, module, reportKey, and deleted-source aliases localize in logs', async context => {

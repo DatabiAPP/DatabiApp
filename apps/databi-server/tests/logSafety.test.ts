@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import type { Request, Response } from 'express';
-import { redactUrl } from '../utils/logSafety.js';
+import { omitPaginationFromReportFilters, redactUrl } from '../utils/logSafety.js';
 import { requestLogging } from '../middlewares/requestLogging.js';
 import { logger } from '../utils/logger.js';
 
@@ -56,4 +56,13 @@ test('successful navigation requests do not emit HTTP logs, while failures remai
   finish(500);
   assert.equal(log.mock.callCount(), 1);
   assert.equal(log.mock.calls[0].arguments[0].level, 'error');
+});
+
+test('omitPaginationFromReportFilters removes page and pageSize without mutating or dropping real filters', () => {
+  const input = { currency: 'CRC', search: 'acme', page: 10, pageSize: 50 };
+  const cleaned = omitPaginationFromReportFilters(input);
+  assert.deepEqual(cleaned, { currency: 'CRC', search: 'acme' });
+  assert.equal(input.page, 10);
+  assert.equal(input.pageSize, 50);
+  assert.deepEqual(omitPaginationFromReportFilters({ page: 2, pageSize: 25 }), {});
 });

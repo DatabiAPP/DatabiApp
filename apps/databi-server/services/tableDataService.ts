@@ -210,6 +210,7 @@ export function buildSearchFilter(
       // Cada palabra debe aparecer en el mismo campo; así se toleran espacios
       // repetidos o diferencias de separación en nombres compuestos.
       const textTokens = searchTrimmed.split(/\s+/).filter(Boolean);
+      if (textTokens.length === 0) continue;
       const textConditions = textTokens.map(token => ({
         [param.name]: { $regex: escapeRegex(token), $options: 'i' },
       }));

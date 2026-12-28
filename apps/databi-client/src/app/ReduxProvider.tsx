@@ -6,6 +6,7 @@ import React, { useEffect } from 'react';
 import { useInitialSessionSync } from '@/hooks/useInitialSessionSync';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initAuthzBroadcastListener } from '@/api/authzObserver';
+import { initReportDataBroadcastListener } from '@/api/reportDataObserver';
 
 /**
  * Componente que sincroniza la sesión inicial.
@@ -13,7 +14,14 @@ import { initAuthzBroadcastListener } from '@/api/authzObserver';
  */
 function SessionInitializer({ children }: { children: React.ReactNode }) {
   useInitialSessionSync();
-  useEffect(() => initAuthzBroadcastListener(), []);
+  useEffect(() => {
+    const stopAuthz = initAuthzBroadcastListener();
+    const stopReportData = initReportDataBroadcastListener();
+    return () => {
+      stopAuthz();
+      stopReportData();
+    };
+  }, []);
   return <>{children}</>;
 }
 

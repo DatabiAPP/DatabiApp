@@ -24,6 +24,7 @@ import { serializeExternalDb } from '../utils/externalDbResponse.js';
 import { getSourceHomeCurrency, saveSourceHomeCurrency } from '../services/companyAdvancedSettingsService.js';
 import type { sourceHomeCurrencySchemas } from '../schemas/sourceHomeCurrency.js';
 import { AppError } from '../utils/appError.js';
+import { attachReportRevisionHeader } from '../reports/reportExecutionCache.js';
 
 // Los datos llegan validados (schemas/externalDb.ts) y cada handler arma explícitamente lo que se
 // escribe en MongoDB: el body nunca se pasa tal cual a una consulta o actualización.
@@ -38,9 +39,12 @@ export const putHomeCurrency = asyncHandler(async (req: Request, res: Response) 
   const { params, body } = getValidated<typeof sourceHomeCurrencySchemas.save>(req);
   res.set('Cache-Control', 'no-store');
   try {
-    res.json(await saveSourceHomeCurrency(
-      getAuthorizedCompanyId(res), params.id, body, res.locals.lang, getRequestSession(req).user.id
-    ));
+    const companyId = getAuthorizedCompanyId(res);
+    const updated = await saveSourceHomeCurrency(
+      companyId, params.id, body, res.locals.lang, getRequestSession(req).user.id
+    );
+    await attachReportRevisionHeader(res, companyId);
+    res.json(updated);
   } catch (error) {
     if (error instanceof AppError && error.code === 'COMPANY_ADVANCED_SETTINGS_STALE') {
       res.status(error.status).json({ error: error.message, code: error.code });
@@ -73,6 +77,7 @@ export const createExternalDb = asyncHandler(async (req: Request, res: Response)
     }),
     companyId,
   }, requestedBy);
+  await attachReportRevisionHeader(res, companyId);
   res.status(201).json(serializeExternalDb(created));
 });
 
@@ -97,6 +102,7 @@ export const createExternalDbWithTables = asyncHandler(async (req: Request, res:
     companyId,
     requestedBy
   );
+  await attachReportRevisionHeader(res, companyId);
   res.status(201).json(created);
 });
 
@@ -140,6 +146,7 @@ export const runManualTableOverwriteSync = asyncHandler(async (req: Request, res
     body.tables,
     requestedBy
   );
+  await attachReportRevisionHeader(res, companyId);
   res.json({ ok: true, ...result });
 });
 
@@ -226,6 +233,7 @@ export const updateExternalDb = asyncHandler(async (req: Request, res: Response)
     }),
     getRequestSession(req).user.id
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(updated);
 });
 
@@ -237,6 +245,7 @@ export const deleteExternalDb = asyncHandler(async (req: Request, res: Response)
     params.id,
     getRequestSession(req).user.id
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
 
   result.queued
     ? res.status(202).json({ queued: true, message: t.ERR_DELETION_QUEUED })
@@ -250,6 +259,7 @@ export const addTableToExternalDb = asyncHandler(async (req: Request, res: Respo
     { ...pickDefined(body), name: body.name },
     undefined, getRequestSession(req).user.id
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(serializeExternalDb(updated));
 });
 
@@ -262,6 +272,7 @@ export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Re
     pickDefined(body),
     getRequestSession(req).user.id
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
 
   res.json(serializeExternalDb(updated));
 });
@@ -269,6 +280,7 @@ export const updateTableToExternalDb = asyncHandler(async (req: Request, res: Re
 export const removeTableFromExternalDb = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.removeTable>(req);
   const updated = await externalDbService.removeTableFromExternalDb(params.externalDbId, params.tableName, getRequestSession(req).user.id);
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(serializeExternalDb(updated));
 });
 
@@ -285,6 +297,7 @@ export const upsertTablesBatch = asyncHandler(async (req: Request, res: Response
     body.tables.map(table => ({ ...pickDefined(table), name: table.name })),
     getRequestSession(req).user.id
   );
+  await attachReportRevisionHeader(res, getAuthorizedCompanyId(res));
   res.json(updated === null ? null : serializeExternalDb(updated));
 });
 

@@ -916,9 +916,15 @@ export function RowDetailModal({
                           {pageTexts.incompleteRequiredParametersTitle}
                         </h3>
                       }
-                      description={pageTexts.incompleteRequiredParametersCount(
-                        missingRequiredParameterNames.length
-                      )}
+                      description={
+                        <StatItem
+                          inline
+                          icon={Sliders}
+                          iconTooltip={pageTexts.incompleteRequiredParametersCountTooltip}
+                        >
+                          {missingRequiredParameterNames.length}
+                        </StatItem>
+                      }
                     >
                       <div className="grid gap-3">
                         <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
@@ -932,11 +938,11 @@ export function RowDetailModal({
                             </li>
                           ))}
                         </ul>
-                        <p className="text-xs text-muted-foreground">
-                          {canEditRows
-                            ? pageTexts.incompleteRequiredParametersHint
-                            : pageTexts.incompleteRequiredParametersReadOnlyHint}
-                        </p>
+                        {!canEditRows && (
+                          <p className="text-xs text-muted-foreground">
+                            {pageTexts.incompleteRequiredParametersReadOnlyHint}
+                          </p>
+                        )}
                       </div>
                     </ExpandableListItem>
                   </div>

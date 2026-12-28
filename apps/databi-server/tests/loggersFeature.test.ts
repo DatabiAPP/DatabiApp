@@ -34,7 +34,7 @@ const {
   withCompanyLogAfterCommit,
 } = await import('../services/logService.js');
 const { runLogRetention } = await import('../services/logRetentionService.js');
-const { decryptLogName } = await import('../utils/encryptationUtils.js');
+const { decryptLogName, encryptLogName } = await import('../utils/encryptationUtils.js');
 const { confirmLogRestore, getLogChanges, getLogDetail, getLogPage, getLogViewedRow, updateLogRetention } = await import(
   '../services/logQueryService.js'
 );
@@ -1950,9 +1950,9 @@ test('report queries and file exports record outcomes with report labels and sou
     visibleColumns: ['customer', 'amount'],
     requestId: 'report-export-audit-test',
   };
-  const failed = reportExportLog({ ...input, result: 'failure' });
-  const succeeded = reportExportLog({ ...input, result: 'success' });
-  const query = reportQueryLog({ ...input, result: 'success' });
+  const failed = reportExportLog({ ...input, filters: { ...input.filters, page: 10, pageSize: 50 }, result: 'failure' });
+  const succeeded = reportExportLog({ ...input, filters: { ...input.filters, page: 10, pageSize: 50 }, result: 'success' });
+  const query = reportQueryLog({ ...input, filters: { ...input.filters, page: 10, pageSize: 50 }, result: 'success' });
 
   assert.deepEqual(
     [failed.category, failed.actionCode, failed.result, failed.context?.dataSource?.id],
@@ -1966,6 +1966,9 @@ test('report queries and file exports record outcomes with report labels and sou
   assert.equal(succeeded.entity?.label, reportName);
   assert.equal(succeeded.context?.report?.label, reportName);
   assert.deepEqual(succeeded.changes?.map(change => change.field), ['filters', 'visibleColumns']);
+  assert.deepEqual(failed.changes?.[0]?.after, { customer: 'Sensitive Customer' });
+  assert.deepEqual(succeeded.changes?.[0]?.after, { customer: 'Sensitive Customer' });
+  assert.deepEqual(query.changes?.[0]?.after, { customer: 'Sensitive Customer' });
   assert.equal(query.actionCode, 'report.query.executed');
   assert.equal(query.entity?.label, reportName);
   assert.equal(query.context?.report?.label, reportName);
@@ -1978,6 +1981,8 @@ test('advanced activity encrypts sensitive report filters and exposes them only 
     customerName: 'Sensitive Customer Name',
     password: 'password-sentinel',
     apiToken: 'token-sentinel',
+    page: 10,
+    pageSize: 50,
   };
   await recordCompanyLog({
     ...reportQueryLog({
@@ -2106,6 +2111,7 @@ test('advanced activity encrypts sensitive report filters and exposes them only 
   const storedFilters = persisted?.changes.find(change => change.field === 'filters')?.after;
   assert.equal(typeof storedFilters, 'string');
   assert.match(String(storedFilters), /^log:v1:/);
+  assert.deepEqual(JSON.parse(decryptLogName(String(storedFilters))), { customerName: 'Sensitive Customer Name' });
   assert.equal(JSON.stringify(persisted).includes('Sensitive Customer Name'), false);
   assert.equal(JSON.stringify(persisted).includes('password-sentinel'), false);
   assert.equal(JSON.stringify(persisted).includes('token-sentinel'), false);
@@ -2983,4 +2989,57 @@ test('audits A1 org-wide policy/delete fan-out, category_renamed, data_record si
   // 5. A1: deleting compB fans out company.deleted into surviving sibling compA
   await companyService.deleteCompany(String(compB._id), String(owner._id));
   await waitForLogEventCount({ actionCode: 'company.deleted', 'entity.id': String(compB._id) }, 1, modelsA.LogEvent);
+});
+
+test('log persistence and legacy projection never expose page or pageSize in report filters', async () => {
+  const companyId = String(company._id);
+  const directEventId = 'report-filters-omit-pagination-write';
+  await recordCompanyLog({
+    eventId: directEventId,
+    companyId,
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'report', id: 'invoices', label: 'Facturas' },
+    changes: [
+      { id: 'filters', field: 'filters', after: { currency: 'CRC', page: 10, pageSize: 50 } },
+    ],
+  });
+  const persistedDirect = await tenantModels.LogEvent.findOne({ eventId: directEventId }).lean().exec();
+  const storedDirectFilters = persistedDirect?.changes.find(change => change.field === 'filters')?.after;
+  assert.deepEqual(JSON.parse(decryptLogName(String(storedDirectFilters))), { currency: 'CRC' });
+
+  const legacyEventId = 'report-filters-omit-pagination-legacy-read';
+  await tenantModels.LogEvent.create({
+    eventId: legacyEventId,
+    companyId,
+    occurredAt: new Date(),
+    category: 'advanced_activity',
+    actionCode: 'report.query.executed',
+    result: 'success',
+    actor: { type: 'user', id: String(actor._id) },
+    entity: { type: 'report', id: 'invoices', label: encryptLogName('Facturas') },
+    changeCount: 1,
+    fields: ['filters'],
+    changes: [
+      {
+        index: 0,
+        id: 'filters',
+        field: 'filters',
+        after: encryptLogName(JSON.stringify({ currency: 'USD', page: 10, pageSize: 50 })),
+      },
+    ],
+  });
+  const legacyDetail = await getLogDetail({
+    companyId,
+    id: legacyEventId,
+    visibleCategories: ['advanced_activity'],
+    canReadChanges: true,
+    canReadAdvancedActivity: true,
+    canReadResourceNames: true,
+    canReadTraces: false,
+    canRestore: false,
+  });
+  assert.deepEqual(legacyDetail.changes?.[0]?.after, { currency: 'USD' });
 });

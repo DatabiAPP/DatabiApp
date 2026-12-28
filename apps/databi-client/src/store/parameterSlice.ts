@@ -7,6 +7,7 @@ import {
   clearSession,
   restoreSession,
   setSelectedCompany,
+  setSession,
 } from './authSlice';
 
 const PARAMETER_TTL_MS = 120_000;
@@ -19,6 +20,8 @@ interface ParameterState {
   loadedExternalDbIds: string[];
   loadedTablesByKey: Record<string, true>;
   selectedCompanyId: string | null;
+  activeRequestId: string | null;
+  invalidationEpoch: number;
 }
 
 const initialState: ParameterState = {
@@ -29,6 +32,8 @@ const initialState: ParameterState = {
   loadedExternalDbIds: [],
   loadedTablesByKey: {},
   selectedCompanyId: null,
+  activeRequestId: null,
+  invalidationEpoch: 0,
 };
 export const fetchParameters = createAsyncThunk(
   'parameter/fetchAll',
@@ -91,16 +96,25 @@ const parameterSlice = createSlice({
       state.items = [...remaining, ...items];
       state.loadedTablesByKey[`${externalDbId}:${tableName}`] = true;
     },
+    invalidateParameters(state) {
+      state.loadedAt = null;
+      state.loadedExternalDbIds = [];
+      state.loadedTablesByKey = {};
+      state.invalidationEpoch += 1;
+    },
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchParameters.pending, (state) => {
+      .addCase(fetchParameters.pending, (state, action) => {
         // Revalidación en segundo plano: no ocultar datos ya cargados.
         state.loading = state.items.length === 0;
         state.error = null;
+        state.activeRequestId = action.meta.requestId;
       })
       .addCase(fetchParameters.fulfilled, (state, action) => {
+        if (state.activeRequestId !== action.meta.requestId) return;
         state.loading = false;
+        state.activeRequestId = null;
         state.items = action.payload;
         state.loadedAt = Date.now();
         state.loadedExternalDbIds = action.meta.arg;
@@ -109,10 +123,13 @@ const parameterSlice = createSlice({
         }
       })
       .addCase(fetchParameters.rejected, (state, action) => {
+        if (state.activeRequestId !== action.meta.requestId) return;
         state.loading = false;
+        state.activeRequestId = null;
         state.error = action.payload as string;
       })
       .addCase(clearSession, () => initialState)
+      .addCase(setSession, () => initialState)
       .addCase(restoreSession, (_state, action) => ({
         ...initialState,
         selectedCompanyId: action.payload.selectedCompanyId,
@@ -130,8 +147,13 @@ const parameterSlice = createSlice({
   },
 });
 
-export const { addParameter, updateParameter, removeParameter, upsertTableParameters } =
-  parameterSlice.actions;
+export const {
+  addParameter,
+  updateParameter,
+  removeParameter,
+  upsertTableParameters,
+  invalidateParameters,
+} = parameterSlice.actions;
 
 const EMPTY_PARAMETERS: VirtualParam[] = [];
 

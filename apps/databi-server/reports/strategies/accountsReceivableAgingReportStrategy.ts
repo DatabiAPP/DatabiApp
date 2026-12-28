@@ -4,8 +4,7 @@ import type { ReportStrategy } from '../reportTypes.js';
 import { parseReportDate, validateDateRangeFilters } from '../dateUtils.js';
 import {
   getReportDynamicModel,
-  loadCustomerConsolidationMap,
-  loadCustomerHierarchy,
+  loadCustomerMetadata,
   normalizeCustomerLookup,
   resolveCustomerConsolidation,
 } from '../reportModelUtils.js';
@@ -107,10 +106,6 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
       context.companySettings,
       String(context.externalDb._id)
     );
-    const customerConsolidation = await loadCustomerConsolidationMap(
-      context.externalDb,
-      context.tenantConnection
-    );
     const startDate = parseReportDate(filters.startDate, 'startDate', context.lang);
     const endDate = parseReportDate(filters.endDate, 'endDate', context.lang);
     const endExclusive = new Date(endDate);
@@ -119,65 +114,66 @@ const accountsReceivableAgingReportStrategy: ReportStrategy<
     const numberExpression = (field: string) => ({
       $convert: { input: `$${field}`, to: 'double', onError: 0, onNull: 0 },
     });
-    const rawInvoices = await model
-      .aggregate<RawInvoice>([
-        {
-          $match: {
-            TxnDate: { $gte: startDate, $lt: endExclusive },
-            IsPaid: false,
-            BalanceRemaining: { $gt: 0 },
-          },
-        },
-        ...buildQuickBooksHomeCurrencyFields(
-          'Invoice',
+    const [{ consolidation: customerConsolidation, hierarchy }, rawInvoices] = await Promise.all([
+      loadCustomerMetadata(context.externalDb, context.tenantConnection, context),
+      model
+        .aggregate<RawInvoice>([
           {
-            totalAmount: recoverQuickBooksAmountInput('TotalAmount'),
-            totalBalance: recoverQuickBooksAmountInput('BalanceRemaining'),
-          },
-          context.lang,
-          undefined,
-          { totalBalance: 'BalanceRemainingInHomeCurrency' },
-          companyCurrency
-        ).map(fields => ({ $addFields: fields })),
-        ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
-        {
-          $addFields: {
-            _home_totalPayments: {
-              // AppliedAmount mezcla pagos y creditos: su equivalente exige las aplicaciones y sus tasas.
-              $cond: [
-                { $eq: ['$_reportCurrency', companyCurrency?.settings.baseCurrency ?? 'CRC'] },
-                recoverQuickBooksAmountInput('AppliedAmount'),
-                null,
-              ],
-            },
-            _homeFailure_totalPayments: {
-              $cond: [{ $eq: ['$_reportCurrency', companyCurrency?.settings.baseCurrency ?? 'CRC'] }, 1, 2],
+            $match: {
+              TxnDate: { $gte: startDate, $lt: endExclusive },
+              IsPaid: false,
+              BalanceRemaining: { $gt: 0 },
             },
           },
-        },
-        {
-          $project: {
-            _id: 0,
-            _homeCurrency: buildHomeCurrencyRowProjection(
-              ['totalAmount', 'totalPayments', 'totalBalance'],
-              companyCurrency?.settings.baseCurrency
-            ),
-            date: '$TxnDate',
-            number: { $ifNull: ['$RefNumber', 'Sin número'] },
-            customerId: { $ifNull: ['$CustomerId', null] },
-            customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
-            currency: '$_reportCurrency',
-            dueDate: { $ifNull: ['$DueDate', null] },
-            amount: { $add: [numberExpression('Subtotal'), numberExpression('SalesTaxTotal')] },
-            payments: numberExpression('AppliedAmount'),
-            balance: numberExpression('BalanceRemaining'),
+          ...buildQuickBooksHomeCurrencyFields(
+            'Invoice',
+            {
+              totalAmount: recoverQuickBooksAmountInput('TotalAmount'),
+              totalBalance: recoverQuickBooksAmountInput('BalanceRemaining'),
+            },
+            context.lang,
+            undefined,
+            { totalBalance: 'BalanceRemainingInHomeCurrency' },
+            companyCurrency
+          ).map(fields => ({ $addFields: fields })),
+          ...(companyCurrency ? [{ $match: { _reportCurrencyAllowed: true } }] : []),
+          {
+            $addFields: {
+              _home_totalPayments: {
+                // AppliedAmount mezcla pagos y creditos: su equivalente exige las aplicaciones y sus tasas.
+                $cond: [
+                  { $eq: ['$_reportCurrency', companyCurrency?.settings.baseCurrency ?? 'CRC'] },
+                  recoverQuickBooksAmountInput('AppliedAmount'),
+                  null,
+                ],
+              },
+              _homeFailure_totalPayments: {
+                $cond: [{ $eq: ['$_reportCurrency', companyCurrency?.settings.baseCurrency ?? 'CRC'] }, 1, 2],
+              },
+            },
           },
-        },
-        { $sort: { customer: 1, date: 1, number: 1 } },
-      ])
-      .exec();
-
-    const hierarchy = await loadCustomerHierarchy(context.externalDb, context.tenantConnection);
+          {
+            $project: {
+              _id: 0,
+              _homeCurrency: buildHomeCurrencyRowProjection(
+                ['totalAmount', 'totalPayments', 'totalBalance'],
+                companyCurrency?.settings.baseCurrency
+              ),
+              date: '$TxnDate',
+              number: { $ifNull: ['$RefNumber', 'Sin número'] },
+              customerId: { $ifNull: ['$CustomerId', null] },
+              customer: { $ifNull: ['$CustomerName', 'Sin cliente'] },
+              currency: '$_reportCurrency',
+              dueDate: { $ifNull: ['$DueDate', null] },
+              amount: { $add: [numberExpression('Subtotal'), numberExpression('SalesTaxTotal')] },
+              payments: numberExpression('AppliedAmount'),
+              balance: numberExpression('BalanceRemaining'),
+            },
+          },
+          { $sort: { customer: 1, date: 1, number: 1 } },
+        ])
+        .exec(),
+    ]);
     const customers = new Map<string, { row: AccountsReceivableAgingRow; customerId: string | null }>();
     for (const invoice of rawInvoices) {
       const currency = normalizeCurrency(invoice.currency, context.lang);

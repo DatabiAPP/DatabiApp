@@ -96,7 +96,7 @@ function PdfCanvasViewer({
       .then(async (pdfjs) => {
         if (cancelled) return;
         pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
-        const loadingTask = pdfjs.getDocument({ data });
+        const loadingTask = pdfjs.getDocument({ data: data.slice() });
         activeTask = loadingTask;
         const loaded = await loadingTask.promise;
         if (cancelled) {
@@ -350,7 +350,12 @@ export default function ReportFilePreviewDialog({
   const snapshotFormat = snapshot?.format;
 
   useEffect(() => {
-    if (!snapshotId || downloadDisabled) return;
+    if (!snapshotId || downloadDisabled) {
+      setContent(null);
+      setFailure(null);
+      setActiveSheet(0);
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     setContent(null);

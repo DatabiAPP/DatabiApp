@@ -41,10 +41,10 @@ export function useGeoData({ province, canton, skipInitialFetch = false }: UseGe
 
   // Cargar provincias al montar el componente (solo si no están en caché)
   useEffect(() => {
-    if (!skipInitialFetch && provincias.length === 0 && !loadingProvincias) {
+    if (!skipInitialFetch && provincias.length === 0 && !loadingProvincias && errorPointer !== 1) {
       void dispatch(fetchProvinciasList());
     }
-  }, [dispatch, loadingProvincias, provincias.length, skipInitialFetch]);
+  }, [dispatch, errorPointer, loadingProvincias, provincias.length, skipInitialFetch]);
 
   // Retry periódico si provincias fallaron (errorPointer === 1)
   useEffect(() => {

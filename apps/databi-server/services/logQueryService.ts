@@ -40,7 +40,11 @@ import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 import { decryptLogName } from '../utils/encryptationUtils.js';
 import { getAliasForColumnName } from '../utils/fileUtils.js';
-import { isResourceNameLabel } from '../utils/logSafety.js';
+import {
+  isResourceNameLabel,
+  omitPaginationFromReportFilters,
+  redactTraceLine,
+} from '../utils/logSafety.js';
 import { resolveOriginKey } from '../utils/modelUtils.js';
 import { getTableData, getTableSchema } from './tableDataService.js';
 import { getExternalDbOrThrow } from './externalDbService.js';
@@ -49,7 +53,6 @@ import {
   getItemReferenceReadStages,
   getItemTypeReadFilter,
 } from './itemTypeReadService.js';
-import { redactTraceLine } from '../utils/logSafety.js';
 import { resolveTenantModel } from './virtualParamService.js';
 import {
   addDays,
@@ -661,16 +664,17 @@ async function projectResourceValues(
       ? { ...change, label: decryptLogName(change.label) }
       : change;
     const names = change.field === 'roleKey' ? roleNames : change.field === 'externalDbId' ? sourceNames : undefined;
-    const decodeReportValue = (value: unknown) => {
+    const decodeReportValue = (field: string, value: unknown) => {
       if (typeof value !== 'string') throw new TypeError('Encrypted report audit value must be a string');
       const decrypted = decryptLogName(value);
-      return JSON.parse(decrypted) as unknown;
+      const parsed = JSON.parse(decrypted) as unknown;
+      return field === 'filters' ? omitPaginationFromReportFilters(parsed) : parsed;
     };
     const decodedChange = ['filters', 'visibleColumns'].includes(change.field)
       ? {
           ...projectedChange,
-          ...('before' in change ? { before: decodeReportValue(change.before) } : {}),
-          ...('after' in change ? { after: decodeReportValue(change.after) } : {}),
+          ...('before' in change ? { before: decodeReportValue(change.field, change.before) } : {}),
+          ...('after' in change ? { after: decodeReportValue(change.field, change.after) } : {}),
         }
       : projectedChange;
     const localizeParamNameValue = (value: unknown) => {
@@ -1700,6 +1704,13 @@ export async function confirmLogRestore(input: LogRestoreRequest & {
 
   const userId = String(preview.targetUserId);
   assertOrThrow(!(await models.LogEvent.exists({ companyId: input.companyId, relatedEventId: input.eventId })), 409, getServerTexts(input.lang).ERR_LOG_RESTORE_ALREADY_APPLIED);
+  const claimedPreview = await models.LogRestorePreview.findOneAndDelete({
+    previewId: input.previewId,
+    companyId: input.companyId,
+    actorId: input.actorId,
+    expiresAt: { $gt: new Date() },
+  }).lean().exec();
+  assertOrThrow(claimedPreview, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_PREVIEW_EXPIRED);
   if (preview.operation === 'assign') {
     assertOrThrow(preview.expectedRoleKey, 409, getServerTexts(input.lang).ERR_LOG_RESTORE_UNAVAILABLE);
     await removeCompanyAssignment(input.actorId, input.companyId, userId, input.lang, preview.expectedRoleKey, input.eventId);
@@ -1720,7 +1731,6 @@ export async function confirmLogRestore(input: LogRestoreRequest & {
     await assignCompanyUsers(input.actorId, input.companyId, [userId], preview.oldRoleKey, input.lang, input.eventId);
   }
 
-  await models.LogRestorePreview.deleteOne({ previewId: input.previewId }).exec();
   return {
     eventId: input.eventId,
     mode: input.mode,

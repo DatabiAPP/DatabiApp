@@ -34,6 +34,13 @@ import {
   notifyAuthzRevisionHeader,
   parseAuthzRevisionHeader,
 } from '../src/api/authzObserver';
+import {
+  clearReportDataRevisions,
+  getObservedReportRevision,
+  initReportDataBroadcastListener,
+  notifyReportDataRevisionHeader,
+  parseReportDataRevisionHeader,
+} from '../src/api/reportDataObserver';
 import { configureStore } from '@reduxjs/toolkit';
 import { store } from '../src/store/store';
 import { clearSession, setSelectedCompany } from '../src/store/authSlice';
@@ -391,4 +398,67 @@ test('isMissingParameterValue detects blank required values while treating valid
   assert.equal(isMissingParameterValue(0), false);
   assert.equal(isMissingParameterValue(false), false);
   assert.equal(isMissingParameterValue({ districtId: 10101 }), false);
+});
+
+test('scopedCache enforces bounded LRU eviction per namespace', async () => {
+  clearScopedCache();
+  await getScopedCached('report-result:1', async () => 'r1', { namespace: 'report-result:', maxEntries: 2, ttlMs: 60_000 });
+  await getScopedCached('report-result:2', async () => 'r2', { namespace: 'report-result:', maxEntries: 2, ttlMs: 60_000 });
+  // Access entry 1 to promote it to MRU so entry 2 becomes oldest.
+  await getScopedCached('report-result:1', async () => 'r1-new', { namespace: 'report-result:', maxEntries: 2, ttlMs: 60_000 });
+  await getScopedCached('other:1', async () => 'keep-me', { ttlMs: 60_000 });
+  await getScopedCached('report-result:3', async () => 'r3', { namespace: 'report-result:', maxEntries: 2, ttlMs: 60_000 });
+
+  assert.equal(peekScopedCached('report-result:2'), undefined);
+  assert.equal(peekScopedCached('report-result:1'), 'r1');
+  assert.equal(peekScopedCached('report-result:3'), 'r3');
+  assert.equal(peekScopedCached('other:1'), 'keep-me');
+});
+
+test('reportDataObserver invalidates report caches on X-Databi-Report-Rev advance and cross-tab broadcast', async () => {
+  clearScopedCache();
+  clearReportDataRevisions();
+
+  assert.deepEqual(parseReportDataRevisionHeader('comp-1:0'), { companyId: 'comp-1', revision: 0 });
+  assert.deepEqual(parseReportDataRevisionHeader('comp-1:5'), { companyId: 'comp-1', revision: 5 });
+  assert.equal(parseReportDataRevisionHeader('bad-header'), null);
+  assert.equal(parseReportDataRevisionHeader('comp-1:-1'), null);
+
+  await getScopedCached('report-result:a', async () => 'v1', { ttlMs: 60_000 });
+  await getScopedCached('reports-catalog:a', async () => 'c1', { ttlMs: 60_000 });
+  await getScopedCached('unrelated:a', async () => 'u1', { ttlMs: 60_000 });
+
+  // First observation seeds revision without wiping already-fetched entries.
+  notifyReportDataRevisionHeader('comp-1:2');
+  assert.equal(getObservedReportRevision('comp-1'), 2);
+  assert.equal(peekScopedCached('report-result:a'), 'v1');
+
+  // Same or lower revision leaves cache intact.
+  notifyReportDataRevisionHeader('comp-1:2');
+  notifyReportDataRevisionHeader('comp-1:1');
+  assert.equal(getObservedReportRevision('comp-1'), 2);
+  assert.equal(peekScopedCached('report-result:a'), 'v1');
+
+  // Higher revision invalidates report-result: and reports-catalog: only.
+  notifyReportDataRevisionHeader('comp-1:3');
+  assert.equal(getObservedReportRevision('comp-1'), 3);
+  assert.equal(peekScopedCached('report-result:a'), undefined);
+  assert.equal(peekScopedCached('reports-catalog:a'), undefined);
+  assert.equal(peekScopedCached('unrelated:a'), 'u1');
+
+  // BroadcastChannel message from sibling tab also invalidates.
+  if (typeof BroadcastChannel !== 'undefined') {
+    await getScopedCached('report-result:b', async () => 'v2', { ttlMs: 60_000 });
+    const stop = initReportDataBroadcastListener();
+    try {
+      const sender = new BroadcastChannel('databi:report-data');
+      sender.postMessage({ companyId: 'comp-1', revision: 4 });
+      sender.close();
+      await new Promise(resolve => setTimeout(resolve, 25));
+      assert.equal(getObservedReportRevision('comp-1'), 4);
+      assert.equal(peekScopedCached('report-result:b'), undefined);
+    } finally {
+      stop();
+    }
+  }
 });

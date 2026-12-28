@@ -4,7 +4,7 @@ import { fetchTableData, fetchTableSchema } from '@/api/tableDataService';
 import type { IParam, IPaginationInfo, ITableDataRequest } from '@ikxvxn/databi-sharedtypes';
 import { stableSerializeQuery } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
-import { clearSession, restoreSession, setSelectedCompany, clearSelectedCompany } from './authSlice';
+import { clearSession, restoreSession, setSelectedCompany, clearSelectedCompany, setSession } from './authSlice';
 import type { IImportDateFilter, RequiredParameterStatus } from '@/types/tableViewer';
 
 export type { IPaginationInfo };
@@ -320,6 +320,14 @@ const tableViewerSlice = createSlice({
       state.cacheInvalidationEpoch += 1;
       updateLoading(state);
     },
+    invalidateAllTableData(state) {
+      state.tableCache = {};
+      state.schemaCache = {};
+      state.pendingData = {};
+      state.pendingSchemas = {};
+      state.cacheInvalidationEpoch += 1;
+      updateLoading(state);
+    },
     updateCachedRow(
       state,
       action: PayloadAction<{
@@ -468,6 +476,7 @@ const tableViewerSlice = createSlice({
         state.error = action.payload ?? getLocaleTexts().common.errors.unknown;
       })
       .addCase(clearSession, () => initialState)
+      .addCase(setSession, () => initialState)
       .addCase(restoreSession, (_state, action) => ({
         ...initialState,
         selectedCompanyId: action.payload.selectedCompanyId,
@@ -497,6 +506,7 @@ export const {
   invalidateCache,
   invalidateSearchCache,
   invalidateTableData,
+  invalidateAllTableData,
   invalidateTableNameCache,
   updateCachedRow,
   updateCachedRows,

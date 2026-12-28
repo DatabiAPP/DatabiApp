@@ -162,3 +162,4 @@ Enforced (or tracked) in `.agents/skills/databi-app-guide/scripts/audit-ui-invar
 - [Data Viewer parameter population](../2026-12-22-data-viewer-parameter-population/requerimientos.md) — `ColumnPopulationModal` lazy click-to-edit & filter/cache inheritance (`F-46`).
 - [Activity logs](../2026-11-28-Loggers/requerimientos.md) — `registros-de-actividad` & `ActivityChangeValue`.
 - [Reports](../2026-11-28-Reportes/requerimientos.md) — `ReportViewer`, exporters, and preview dialog.
+- [Report execution performance and scalability](../2026-12-27-report-execution-performance-and-scalability/requerimientos.md) — bounded server/client report execution caching (`X-Databi-Report-Rev`), parallel `pageSize: 200` continuation, deferred snapshots, and tenant indexing (Packages 1A–1C).

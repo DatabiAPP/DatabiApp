@@ -11,6 +11,7 @@ import {
   clearSelectedCompany,
   clearSession,
   restoreSession,
+  setSession,
   selectCurrentCompanyId,
   setSelectedCompany,
 } from './authSlice';
@@ -162,6 +163,9 @@ const dataSourceSlice = createSlice({
       const id = action.payload as string;
       state.items = state.items.filter((ds) => ds.id !== id);
     },
+    invalidateDataSources(state) {
+      state.loadedAt = null;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -196,6 +200,7 @@ const dataSourceSlice = createSlice({
         state.activeRequestStartedAt = undefined;
       })
       .addCase(clearSession, () => initialDataSourceState)
+      .addCase(setSession, () => initialDataSourceState)
       .addCase(restoreSession, (state, action) => {
         if (
           action.payload.selectedCompanyId &&
@@ -219,7 +224,11 @@ const dataSourceSlice = createSlice({
   },
 });
 
-export const { addDataSource, updateDataSource, setActiveDataSourceModal } =
-  dataSourceSlice.actions;
+export const {
+  addDataSource,
+  updateDataSource,
+  setActiveDataSourceModal,
+  invalidateDataSources,
+} = dataSourceSlice.actions;
 export default dataSourceSlice.reducer;
 export const { removeDataSource } = dataSourceSlice.actions;

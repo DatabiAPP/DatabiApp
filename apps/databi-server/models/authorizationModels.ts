@@ -73,6 +73,7 @@ const AuthorizationAssignmentAuditSchema = new Schema<IAuthorizationAssignmentAu
   createdAt: { type: Date, default: Date.now, required: true },
 });
 AuthorizationAssignmentAuditSchema.index({ companyId: 1, createdAt: -1 });
+AuthorizationAssignmentAuditSchema.index({ companyId: 1, targetUserId: 1 });
 export interface AuthorizationGrantRecord {
   roleKey: string;
   resourceKey: string;

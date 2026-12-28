@@ -104,6 +104,10 @@ import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPrefer
 import { ApiError } from '@/api/apiClient';
 import { getScopedCached } from '@/api/scopedCache';
 import {
+  REPORT_RESULT_CACHE_PREFIX,
+  getObservedReportRevision,
+} from '@/api/reportDataObserver';
+import {
   fetchReports,
   fetchReportComparisonYears,
   downloadReportFile,
@@ -437,7 +441,7 @@ function ReportViewerContent({
       requestedSnapshots.current.clear();
       setSnapshots([]);
     }
-    if (!templateScope || !permissionsReady || !canReadSnapshots) {
+    if (!templateScope || !permissionsReady || !canReadSnapshots || !isReportFilesOpen) {
       setSnapshotsLoading(false);
       return;
     }
@@ -580,6 +584,7 @@ function ReportViewerContent({
     isCurrentYearDateRange(toDisplayDate(startDate), toDisplayDate(endDate))
       ? { comparison: { enabled: true, years: comparisonYears } }
       : {}),
+    pageSize: 200,
   });
   const reportRequest = useMemo(
     () => JSON.parse(requestSignature) as ReportRequest,
@@ -1155,29 +1160,70 @@ function ReportViewerContent({
     clearError();
 
     const requestedYears = reportRequest.comparison?.years ?? [];
-    (async () => {
-      const firstResponse = await runReport(selectedReport, reportRequest, controller.signal);
-      let combinedRows = firstResponse.data;
-      const pagination = firstResponse.pagination;
-      if (pagination && pagination.totalPages > pagination.page && !controller.signal.aborted) {
-        const extraRows = [...combinedRows];
-        for (
-          let nextPage = pagination.page + 1;
-          nextPage <= pagination.totalPages && !controller.signal.aborted;
-          nextPage += 1
-        ) {
-          const nextResponse = await runReport(
-            selectedReport,
-            { ...reportRequest, page: nextPage, pageSize: pagination.pageSize },
-            controller.signal
-          );
-          if (controller.signal.aborted) break;
-          extraRows.push(...nextResponse.data);
+    const continuationRequest: ReportRequest = { ...reportRequest };
+    delete continuationRequest.comparison;
+    const resultCacheKey = `${REPORT_RESULT_CACHE_PREFIX}${JSON.stringify([
+      userId ?? '',
+      sessionExpiresAt ?? '',
+      companyId ?? '',
+      getObservedReportRevision(companyId),
+      selectedSourceId,
+      selectedReportKey,
+      sourceSchemaKey,
+      requestSignature,
+      datePresetRefreshKey,
+    ])}`;
+    const REPORT_PAGE_CONCURRENCY = 4;
+
+    getScopedCached(
+      resultCacheKey,
+      async (signal) => {
+        const firstResponse = await runReport(selectedReport, reportRequest, signal);
+        let combinedRows = firstResponse.data;
+        const pagination = firstResponse.pagination;
+        if (pagination && pagination.totalPages > pagination.page && !signal.aborted) {
+          const pageSlots: Array<typeof firstResponse.data | undefined> = [];
+          pageSlots[0] = firstResponse.data;
+          const remainingPages: number[] = [];
+          for (let nextPage = pagination.page + 1; nextPage <= pagination.totalPages; nextPage += 1) {
+            remainingPages.push(nextPage);
+          }
+          for (
+            let batchStart = 0;
+            batchStart < remainingPages.length && !signal.aborted;
+            batchStart += REPORT_PAGE_CONCURRENCY
+          ) {
+            const batch = remainingPages.slice(batchStart, batchStart + REPORT_PAGE_CONCURRENCY);
+            const batchResponses = await Promise.all(
+              batch.map((pageNumber) =>
+                runReport(
+                  selectedReport,
+                  { ...continuationRequest, page: pageNumber, pageSize: pagination.pageSize },
+                  signal
+                )
+              )
+            );
+            if (signal.aborted) break;
+            for (let offset = 0; offset < batch.length; offset += 1) {
+              pageSlots[batch[offset]! - pagination.page] = batchResponses[offset]!.data;
+            }
+          }
+          combinedRows = pageSlots.flatMap((pageRows) => pageRows ?? []);
         }
-        combinedRows = extraRows;
+        if (signal.aborted) {
+          const abortError = new Error('The operation was aborted.');
+          abortError.name = 'AbortError';
+          throw abortError;
+        }
+        return { response: firstResponse, rows: combinedRows };
+      },
+      {
+        signal: controller.signal,
+        ttlMs: 60_000,
+        namespace: REPORT_RESULT_CACHE_PREFIX,
+        maxEntries: 12,
       }
-      return { response: firstResponse, rows: combinedRows };
-    })()
+    )
       .then(({ response, rows }) => {
         if (!cancelled) {
           const responseComparisonYears = response.comparisonOptions?.availableYears ?? [];
@@ -1238,6 +1284,12 @@ function ReportViewerContent({
     runReport,
     reportQueryKey,
     reportRequest,
+    requestSignature,
+    selectedSourceId,
+    sourceSchemaKey,
+    companyId,
+    userId,
+    sessionExpiresAt,
     validation,
     permissionsReady,
     canRunReports,

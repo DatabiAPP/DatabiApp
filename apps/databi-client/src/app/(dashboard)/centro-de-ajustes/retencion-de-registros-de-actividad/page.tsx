@@ -5,7 +5,9 @@ import { ScrollText } from 'lucide-react';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Button } from '@/components/ui/button';
-import { LoadingState } from '@/components/ui/loading-state';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Skeleton, SkeletonTransition } from '@/components/ui/skeleton';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { useScopedQuery } from '@/hooks/useScopedQuery';
 import { getLocaleTexts } from '@/i18n';
@@ -91,57 +93,75 @@ function LogRetentionContent({ permissions }: { permissions: ReturnType<typeof u
       ? text.detailReductionWarning
       : text.eventReductionWarning;
 
+  const showFormChrome =
+    permissionStatus === 'loading' ||
+    (permissionStatus === 'ready' && Boolean(companyId) && canRead && query.status !== 'error');
+  const inputsLoading = permissionStatus === 'loading' || !(settings && draft);
+
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup title={text.title} description={text.description} Icon={ScrollText} />
-      {permissionStatus === 'loading' ? <LoadingState label={text.loading} /> : null}
       {permissionStatus === 'error' ? <p role="alert" className="text-sm text-destructive">{text.loadError}</p> : null}
       {permissionStatus === 'ready' && !companyId ? <p role="alert" className="text-sm text-destructive">{text.companyRequired}</p> : null}
       {permissionStatus === 'ready' && companyId && !canRead ? <p role="alert" className="text-sm text-destructive">{text.accessDenied}</p> : null}
       {query.status === 'error' && permissionStatus !== 'error' ? <p role="alert" className="text-sm text-destructive">{text.loadError}</p> : null}
-      {settings && draft ? (
-        <form className="max-w-2xl space-y-5 rounded-md border p-4" onSubmit={event => { event.preventDefault(); void save(); }}>
-          <p className="text-sm text-muted-foreground">{text.defaults}</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label htmlFor="log-detail-days" className="text-sm font-medium">{text.detailDays}</label>
-              <input
-                id="log-detail-days"
-                type="number"
-                min={1}
-                max={365}
-                required
-                value={draft.detailDays}
-                disabled={!canConfigure}
-                onChange={event => setDraft({ ...draft, detailDays: Number(event.target.value) })}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
-              />
-              <p className="text-xs text-muted-foreground">1–365</p>
+      {showFormChrome ? (
+        <Card className="relative flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden p-4">
+          <form className="flex min-h-0 flex-1 flex-col gap-5" onSubmit={event => { event.preventDefault(); void save(); }}>
+            <p className="text-sm text-muted-foreground">{text.defaults}</p>
+            <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="log-detail-days">{text.detailDays}</Label>
+                <SkeletonTransition
+                  loading={inputsLoading}
+                  skeleton={<Skeleton className="h-9 w-full" aria-hidden="true" />}
+                >
+                  <input
+                    id="log-detail-days"
+                    type="number"
+                    min={1}
+                    max={365}
+                    required
+                    value={draft?.detailDays ?? 1}
+                    disabled={!canConfigure}
+                    onChange={event => { if (draft) setDraft({ ...draft, detailDays: Number(event.target.value) }); }}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+                  />
+                </SkeletonTransition>
+                <p className="text-xs text-muted-foreground">1–365</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="log-event-months">{text.eventMonths}</Label>
+                <SkeletonTransition
+                  loading={inputsLoading}
+                  skeleton={<Skeleton className="h-9 w-full" aria-hidden="true" />}
+                >
+                  <input
+                    id="log-event-months"
+                    type="number"
+                    min={1}
+                    max={24}
+                    required
+                    value={draft?.eventMonths ?? 1}
+                    disabled={!canConfigure}
+                    onChange={event => { if (draft) setDraft({ ...draft, eventMonths: Number(event.target.value) }); }}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+                  />
+                </SkeletonTransition>
+                <p className="text-xs text-muted-foreground">1–24</p>
+              </div>
             </div>
-            <div className="space-y-2">
-              <label htmlFor="log-event-months" className="text-sm font-medium">{text.eventMonths}</label>
-              <input
-                id="log-event-months"
-                type="number"
-                min={1}
-                max={24}
-                required
-                value={draft.eventMonths}
-                disabled={!canConfigure}
-                onChange={event => setDraft({ ...draft, eventMonths: Number(event.target.value) })}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
-              />
-              <p className="text-xs text-muted-foreground">1–24</p>
-            </div>
-          </div>
-          {saveError ? <p role="alert" className="text-sm text-destructive">{text.saveError}</p> : null}
-          {saved ? <p role="status" className="text-sm text-muted-foreground">{text.saved}</p> : null}
-          {canConfigure ? (
-            <Button type="submit" disabled={saving || (settings.detailDays === draft.detailDays && settings.eventMonths === draft.eventMonths)}>
-              {saving ? text.saving : text.save}
-            </Button>
-          ) : null}
-        </form>
+            {saveError ? <p role="alert" className="text-sm text-destructive">{text.saveError}</p> : null}
+            {saved ? <p role="status" className="text-sm text-muted-foreground">{text.saved}</p> : null}
+            {canConfigure && settings && draft ? (
+              <div className="mt-auto flex justify-end border-t pt-4">
+                <Button type="submit" disabled={saving || (settings.detailDays === draft.detailDays && settings.eventMonths === draft.eventMonths)}>
+                  {saving ? text.saving : text.save}
+                </Button>
+              </div>
+            ) : null}
+          </form>
+        </Card>
       ) : null}
       <ConfirmModal
         open={confirmOpen}

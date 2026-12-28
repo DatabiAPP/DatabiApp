@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { SearchX } from 'lucide-react';
 import { SearchInput } from '@/components/searchInput';
 import { SelectionActionButtons } from '@/components/selectionActionButtons';
 import { TableState } from '@/components/tableState';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export type SelectionOption = { value: string; label: string };
@@ -84,6 +85,7 @@ export function ColumnSelectionChecklist({
   noSearchResultsLabel,
   clearSearchLabel,
 }: ColumnSelectionChecklistProps) {
+  const searchId = useId();
   const [searchQuery, setSearchQuery] = useState('');
   const selectedValueSet = new Set(selectedValues);
   const allSelected = options.length > 0 && options.every(option => selectedValueSet.has(option.value));
@@ -95,16 +97,20 @@ export function ColumnSelectionChecklist({
 
   return (
     <div className={fillHeight ? 'flex min-h-0 flex-1 flex-col gap-2' : 'space-y-2'}>
-      <div className="flex min-w-0 shrink-0 items-center gap-2">
-        <SearchInput
-          value={searchQuery}
-          onChange={setSearchQuery}
-          placeholder={searchPlaceholder}
-          ariaLabel={searchLabel}
-          clearAriaLabel={clearSearchLabel}
-          disabled={disabled || loading}
-          className="min-w-0 flex-1"
-        />
+      <div className="flex min-w-0 shrink-0 items-end gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Label htmlFor={searchId}>{searchLabel}</Label>
+          <SearchInput
+            id={searchId}
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={searchPlaceholder}
+            ariaLabel={searchLabel}
+            clearAriaLabel={clearSearchLabel}
+            disabled={disabled || loading}
+            className="min-w-0 flex-1"
+          />
+        </div>
         <SelectionActionButtons
           selectAllLabel={selectAllLabel}
           clearLabel={clearLabel}

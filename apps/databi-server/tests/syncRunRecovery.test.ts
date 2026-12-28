@@ -235,3 +235,69 @@ test('sync row snapshots expose inserted rows and row-change counters', async t 
   assert.equal(auditCount, 1);
   createdRunId = undefined;
 });
+
+test('getSyncRunDetail and prepareTableRetry enforce externalDbId scoping (VULN-08)', async context => {
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const previousTenantUri = process.env.TENANT_CLUSTER_URI;
+  process.env.TENANT_CLUSTER_URI = mongo.getUri();
+  await mongoose.connect(mongo.getUri(), { dbName: 'sync_run_scope_test' });
+
+  const company = await Company.create({ name: 'Sync scope test company' });
+  const sourceA = await ExternalDb.create({
+    name: 'Source A',
+    companyId: company._id,
+    endpointUrl: 'https://example.test/source-a',
+    tables: [{ name: 'Customer', params: [{ name: 'Id', type: 'string', isKey: true }] }],
+  });
+  const sourceB = await ExternalDb.create({
+    name: 'Source B',
+    companyId: company._id,
+    endpointUrl: 'https://example.test/source-b',
+    tables: [{ name: 'Customer', params: [{ name: 'Id', type: 'string', isKey: true }] }],
+  });
+  const companyId = String(company._id);
+  const sourceAId = String(sourceA._id);
+  const sourceBId = String(sourceB._id);
+
+  const run = await createSyncRun({
+    companyId,
+    externalDbId: sourceAId,
+    trigger: 'manual_table',
+    tableNames: ['Customer'],
+  });
+  const runId = String(run.id);
+  const attempt = await startTableAttempt(runId, companyId, 'Customer');
+  assert.ok(attempt > 0);
+  await updateTableProgress({
+    runId,
+    companyId,
+    tableName: 'Customer',
+    attempt,
+    status: 'failed',
+    errorMessage: 'Transient source failure',
+  });
+  await failSyncRun(runId, companyId, 'Transient source failure');
+
+  context.after(async () => {
+    await SyncRun.deleteMany({ _id: run.id }).exec();
+    await ExternalDb.deleteMany({ _id: { $in: [sourceA._id, sourceB._id] } }).exec();
+    await Company.deleteOne({ _id: company._id }).exec();
+    await MultiDbManager.getInstance().closeAll();
+    await mongoose.disconnect();
+    await mongo.stop();
+    if (previousTenantUri === undefined) delete process.env.TENANT_CLUSTER_URI;
+    else process.env.TENANT_CLUSTER_URI = previousTenantUri;
+  });
+
+  await assert.rejects(
+    getSyncRunDetail(runId, companyId, sourceBId),
+    (error: { status?: number }) => error.status === 404
+  );
+  await assert.rejects(
+    prepareTableRetry(runId, companyId, 'Customer', sourceBId),
+    (error: { status?: number }) => error.status === 404
+  );
+
+  const matched = await getSyncRunDetail(runId, companyId, sourceAId);
+  assert.equal(String(matched.externalDbId), sourceAId);
+});

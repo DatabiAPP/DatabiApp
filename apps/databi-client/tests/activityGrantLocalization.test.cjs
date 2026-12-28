@@ -48,7 +48,7 @@ test('permission changes localize additions and removals and preserve unrecogniz
   const action = 'authorization.policy.updated';
   assert.deepEqual(localizeAuthorizationGrantChange(action, {
     id: '1', field: 'grant', after: 'admin:log:read_retention',
-  }, locale), { resourceKey: 'log', resource: 'Registros de actividad', role: 'Admin', before: undefined, after: 'Leer retención' });
+  }, locale), { resourceKey: 'log', resource: 'Registros de actividad', role: 'Administrador', before: undefined, after: 'Ver retención' });
   assert.deepEqual(localizeAuthorizationGrantChange(action, {
     id: '2', field: 'grant', before: 'employee:report_template:delete',
   }, locale), { resourceKey: 'report_template', resource: 'Plantillas de reportes', role: 'Empleado', before: 'Eliminar', after: undefined });
@@ -108,13 +108,13 @@ test('the activity detail groups added and removed permissions by resource and p
   const logSection = within(dialog).getByRole('heading', { name: 'Registros de actividad' }).closest('section');
   const reportSection = within(dialog).getByRole('heading', { name: 'Plantillas de reportes' }).closest('section');
   assert.equal(within(dialog).getAllByRole('heading', { name: 'Registros de actividad' }).length, 1);
-  const retentionItems = within(logSection).getAllByText('Leer retención');
+  const retentionItems = within(logSection).getAllByText('Ver retención');
   const added = retentionItems[0].closest('li');
   const removed = retentionItems[1].closest('li');
-  const role = within(dialog).getByRole('img', { name: 'Rol: Admin, Empleado' });
+  const role = within(dialog).getByRole('img', { name: 'Rol: Administrador, Empleado' });
   const actor = within(dialog).getByRole('img', { name: `${locale.pages.activityRecords.actor}: ${locale.pages.activityRecords.system}` });
   assert.equal(actor.nextElementSibling, role);
-  assert.equal(within(dialog).queryByText(/· Admin/), null);
+  assert.equal(within(dialog).queryByText(/· Administrador/), null);
   assert.ok(within(added).getByRole('img', { name: locale.pages.activityRecords.permissionGranted }));
   assert.ok(within(removed).getByRole('img', { name: locale.pages.activityRecords.permissionRevoked }));
   assert.equal(within(logSection).getAllByRole('img', { name: locale.pages.activityRecords.permissionGranted }).length, 2);

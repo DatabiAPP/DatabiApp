@@ -3,10 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
-import { selectCurrentUser, setSelectedCompany, setSession } from '@/store/authSlice';
+import { selectCurrentUser, setSelectedCompany, setSession, upsertCompanies } from '@/store/authSlice';
 import { getSession } from '@/api/authService';
 import { getCompanies } from '@/api/companyService';
-import { getPlatformCapabilities } from '@/api/authorizationService';
+import { getAccountCapabilities } from '@/api/authorizationService';
 import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
 import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
 import { Button } from '@/components/ui/button';
@@ -36,10 +36,10 @@ export default function BusinessSelectorForm() {
   useEffect(() => {
     const controller = new AbortController();
     setCapabilitiesLoaded(false);
-    getPlatformCapabilities(controller.signal)
-      .then(({ capabilities }) => {
+    getAccountCapabilities(undefined, controller.signal)
+      .then((capabilities) => {
         if (!controller.signal.aborted) {
-          setCanCreateCompany(capabilities.includes('companies:create'));
+          setCanCreateCompany(capabilities.canCreateCompany);
           setCapabilitiesLoaded(true);
         }
       })
@@ -76,6 +76,13 @@ export default function BusinessSelectorForm() {
     try {
       const data = await getCompanies(user.companyIds);
       setCompanies(data);
+      dispatch(
+        upsertCompanies(
+          data
+            .map((company) => ({ id: getEntityId(company), name: company.name }))
+            .filter((company) => Boolean(company.id))
+        )
+      );
       if (data.length === 0 && canCreateCompany) setShowCreateCompanyForm(true);
       if (data.length === 1) setSelectedId(getEntityId(data[0]));
     } catch (err: unknown) {
@@ -107,6 +114,7 @@ export default function BusinessSelectorForm() {
       ...current.filter(company => getEntityId(company) !== createdId),
       { id: createdId, name: created.name },
     ]);
+    dispatch(upsertCompanies([{ id: createdId, name: created.name }]));
     setSelectedId(createdId);
     saveCurrentCompanyId(createdId);
     dispatch(setSelectedCompany(createdId));

@@ -7,7 +7,13 @@ import { TypeOfOriginEnum } from '@ikxvxn/databi-sharedtypes';
 import { getLocaleTexts } from '@/i18n';
 import { formatOrigin } from '@/utils/formatOrigin';
 import { toEnumValue, toEnumKey, getStoredCurrentCompanyId } from '@/lib/utils';
-import { selectCurrentCompanyId } from './authSlice';
+import {
+  clearSelectedCompany,
+  clearSession,
+  restoreSession,
+  selectCurrentCompanyId,
+  setSelectedCompany,
+} from './authSlice';
 
 export const DATA_SOURCE_TTL_MS = 60_000;
 const ACTIVE_REQUEST_TIMEOUT_MS = 30_000;
@@ -123,20 +129,22 @@ export const fetchDataSources = createAsyncThunk<
   }
 );
 
+const initialDataSourceState = {
+  items: [] as DataSourceListItem[],
+  loading: false,
+  error: null as string | null,
+  loadedAt: null as number | null,
+  loadedCompanyId: null as string | null,
+  activeRequestId: null as string | null,
+  activeRequestCompanyId: null as string | null,
+  activeRequestStartedAt: undefined as number | undefined,
+  activeModalDataSourceId: null as string | null,
+};
+
 // Slice
 const dataSourceSlice = createSlice({
   name: 'dataSources',
-  initialState: {
-    items: [] as DataSourceListItem[],
-    loading: false,
-    error: null as string | null,
-    loadedAt: null as number | null,
-    loadedCompanyId: null as string | null,
-    activeRequestId: null as string | null,
-    activeRequestCompanyId: null as string | null,
-    activeRequestStartedAt: undefined as number | undefined,
-    activeModalDataSourceId: null as string | null,
-  },
+  initialState: initialDataSourceState,
   reducers: {
     setActiveDataSourceModal(state, action: PayloadAction<string | null>) {
       state.activeModalDataSourceId = action.payload;
@@ -186,6 +194,27 @@ const dataSourceSlice = createSlice({
         state.activeRequestId = null;
         state.activeRequestCompanyId = null;
         state.activeRequestStartedAt = undefined;
+      })
+      .addCase(clearSession, () => initialDataSourceState)
+      .addCase(restoreSession, (state, action) => {
+        if (
+          action.payload.selectedCompanyId &&
+          state.loadedCompanyId === action.payload.selectedCompanyId
+        ) {
+          return;
+        }
+        return initialDataSourceState;
+      })
+      .addCase(clearSelectedCompany, () => initialDataSourceState)
+      .addCase(setSelectedCompany, (state, action) => {
+        if (
+          state.loadedCompanyId === action.payload ||
+          state.activeRequestCompanyId === action.payload ||
+          (state.loadedCompanyId === null && state.activeRequestCompanyId === null && state.items.length === 0)
+        ) {
+          return;
+        }
+        return initialDataSourceState;
       });
   },
 });

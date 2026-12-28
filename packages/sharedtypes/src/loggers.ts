@@ -104,6 +104,7 @@ export const LOG_ACTION_CODES = [
   'managed_user.deleted',
   'managed_user.invited',
   'managed_user.invitation.accepted',
+  'managed_user.invitation.revoked',
   'managed_user.email.verified',
   'report.export.completed',
   'report.export.failed',
@@ -116,9 +117,11 @@ export const LOG_ACTION_CODES = [
   'report_snapshot.failed',
   'report_snapshot.downloaded',
   'report_snapshot.previewed',
+  'report_snapshot.emailed',
   'report_snapshot.deleted',
   'virtual_parameter.created',
   'virtual_parameter.updated',
+  'virtual_parameter.category_renamed',
   'virtual_parameter.deleted',
 ] as const;
 

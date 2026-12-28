@@ -112,7 +112,6 @@ export function ExampleSearchableListModal({
         title={title}
         icon={Files}
         description={contextDescription}
-        hideSearchLabel
         search={{
           id: 'example-list-search',
           value: search,

@@ -293,7 +293,7 @@ export function RequiredParametersSectionBody({
   const [expandedTable, setExpandedTable] = useState<string | null>(null);
 
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-3 [&>[data-slot=subsection-title]]:mb-2">
       <SubseccionTitleGroup
         title={text.title}
         Icon={SlidersHorizontal}

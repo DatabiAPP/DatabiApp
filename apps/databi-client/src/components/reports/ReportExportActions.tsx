@@ -52,7 +52,7 @@ export default function ReportExportActions({
       const exportSections = await loadSections();
       const options = { fileName, sections: exportSections };
       if (format === 'excel') {
-        exportReportToExcel({ ...options, fileName: `${fileName}.xlsx` });
+        await exportReportToExcel({ ...options, fileName: `${fileName}.xlsx` });
       } else {
         await exportReportToPdf({ ...options, fileName: `${fileName}.pdf` });
       }

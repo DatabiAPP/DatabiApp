@@ -1,7 +1,9 @@
+import http from 'node:http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import express from 'express';
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 process.env.ENCRYPTION_KEY ??= '00'.repeat(32);
 process.env.ENCRYPTION_IV ??= '00'.repeat(16);
@@ -11,12 +13,16 @@ const { Company } = await import('../models/companyModel.js');
 const CompanyRequiredParameter = (await import('../models/companyRequiredParameterModel.js')).default;
 const VirtualParam = (await import('../models/virtualParamModel.js')).default;
 const { getTableData } = await import('../services/tableDataService.js');
+const { getTableData: getTableDataController } = await import('../controllers/tableDataController.js');
+const { validateRequest } = await import('../middlewares/validateRequest.js');
+const { tableDataSchemas } = await import('../schemas/tableData.js');
+const { updateDataViewerParameterBatch, updateRowParamValues } = await import('../services/virtualParamService.js');
 const { getTenantConnection } = await import('../utils/tenantConnection.js');
 const DynamicModelRegistry = (await import('../utils/dynamicModelRegistry.js')).default;
 const { MultiDbManager } = await import('../utils/multiDbManager.js');
 
 test('table data reports global incompleteness and composes required-parameter and import-date filters', async (t) => {
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const tenantDbName = 'tenant_required_parameters_viewer';
   const previousTenantUri = process.env.TENANT_CLUSTER_URI;
   const previousEncryptionKey = process.env.ENCRYPTION_KEY;
@@ -175,6 +181,68 @@ test('table data reports global incompleteness and composes required-parameter a
       'alias',
       'personalId',
     ]);
+    assert.deepEqual(incompletePage.requiredParameterStatus?.missingRequiredParameterCounts, {
+      alias: 2,
+      personalId: 2,
+    });
+
+    await t.test('applyToAll parameter batch honors missingRequiredParameter and incompleteOnly filters', async () => {
+      const aliasParam = await VirtualParam.create({
+        externalDbId,
+        tableName: 'Customer',
+        name: 'alias',
+        parameterType: 'text',
+        populationMethod: 'excel',
+      });
+      const collection = tenantConnection.db!.collection(collectionName);
+      // Only rows 1 & 2 are missing 'alias'; row 5 already has alias='Client' (missing personalId only).
+      const byParam = await updateDataViewerParameterBatch(
+        externalDbId,
+        'Customer',
+        String(aliasParam._id),
+        {
+          applyToAll: true,
+          missingRequiredParameter: 'alias',
+          value: 'Bulk Alias',
+        }
+      );
+      assert.equal(byParam.updatedCount, 2);
+      const doc1 = await collection.findOne({ Id: '1' });
+      const doc2 = await collection.findOne({ Id: '2' });
+      const doc5 = await collection.findOne({ Id: '5' });
+      assert.equal(doc1?.alias, 'Bulk Alias');
+      assert.equal(doc2?.alias, 'Bulk Alias');
+      assert.equal(doc5?.alias, 'Client');
+
+      // Row 2 and Row 5 are still missing personalId (row 1 is now complete!)
+      const postByParam = await getTableData({ externalDbId, tableName: 'Customer', limit: 10 });
+      assert.equal(postByParam.requiredParameterStatus?.incompleteRowCount, 2);
+      assert.deepEqual(postByParam.requiredParameterStatus?.missingRequiredParameterCounts, {
+        alias: 0,
+        personalId: 2,
+      });
+
+      const byIncompleteOnly = await updateDataViewerParameterBatch(
+        externalDbId,
+        'Customer',
+        String(aliasParam._id),
+        {
+          applyToAll: true,
+          incompleteOnly: true,
+          value: 'Incomplete Only Alias',
+        }
+      );
+      assert.equal(byIncompleteOnly.updatedCount, 2);
+      assert.equal((await collection.findOne({ Id: '2' }))?.alias, 'Incomplete Only Alias');
+      assert.equal((await collection.findOne({ Id: '5' }))?.alias, 'Incomplete Only Alias');
+      assert.equal((await collection.findOne({ Id: '3' }))?.alias, 'Client');
+
+      // Restore original fixture docs & clean virtual param before subsequent tests
+      await collection.updateOne({ Id: '1' }, { $unset: { alias: '' } });
+      await collection.updateOne({ Id: '2' }, { $set: { alias: ' \t ' } });
+      await collection.updateOne({ Id: '5' }, { $set: { alias: 'Client' } });
+      await VirtualParam.deleteOne({ _id: aliasParam._id });
+    });
 
     const missingPersonalIdToday = await getTableData({
       externalDbId,
@@ -194,6 +262,45 @@ test('table data reports global incompleteness and composes required-parameter a
     );
     assert.equal(missingPersonalIdToday.data[0].Name, 'Incomplete blank values');
     assert.equal(missingPersonalIdToday.requiredParameterStatus?.incompleteRowCount, 3);
+
+    // HTTP controller must disable caching and return decremented counts immediately after filling empty required params
+    const personalIdParam = await VirtualParam.create({
+      externalDbId,
+      tableName: 'Customer',
+      name: 'personalId',
+      parameterType: 'text',
+      populationMethod: 'excel',
+    });
+    const miniApp = express();
+    miniApp.get(
+      '/table-data/:externalDbId/:tableName',
+      validateRequest(tableDataSchemas.list),
+      getTableDataController
+    );
+    const miniServer = http.createServer(miniApp);
+    await new Promise<void>(resolve => miniServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = miniServer.address() as { port: number };
+      const initialHttp = await fetch(`http://127.0.0.1:${port}/table-data/${externalDbId}/Customer`);
+      assert.equal(initialHttp.status, 200);
+      assert.equal(initialHttp.headers.get('cache-control'), 'no-store');
+      const initialJson = (await initialHttp.json()) as Awaited<ReturnType<typeof getTableData>>;
+      assert.equal(initialJson.requiredParameterStatus?.incompleteRowCount, 3);
+      assert.equal(initialJson.requiredParameterStatus?.missingRequiredParameterCounts?.personalId, 2);
+
+      await updateRowParamValues(externalDbId, 'Customer', '5', { personalId: 'ID-5' });
+      const afterHttp = await fetch(`http://127.0.0.1:${port}/table-data/${externalDbId}/Customer`);
+      assert.equal(afterHttp.status, 200);
+      assert.equal(afterHttp.headers.get('cache-control'), 'no-store');
+      const afterJson = (await afterHttp.json()) as Awaited<ReturnType<typeof getTableData>>;
+      assert.equal(afterJson.requiredParameterStatus?.incompleteRowCount, 2);
+      assert.equal(afterJson.requiredParameterStatus?.missingRequiredParameterCounts?.personalId, 1);
+
+      await tenantConnection.db!.collection(collectionName).updateOne({ Id: '5' }, { $set: { personalId: null } });
+    } finally {
+      await VirtualParam.deleteOne({ _id: personalIdParam._id });
+      await new Promise<void>(resolve => miniServer.close(() => resolve()));
+    }
 
     await VirtualParam.create({
       externalDbId,

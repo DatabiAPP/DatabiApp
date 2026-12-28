@@ -34,12 +34,14 @@ export interface UseTableViewerOptions {
   tableName: string;
   sourceKey?: string | number;
   initialPage?: number;
+  initialSearchQuery?: string;
   limit?: number;
   importDate?: IImportDateFilter;
   incompleteOnly?: boolean;
   missingRequiredParameter?: string;
   customerTree?: boolean;
   incremental?: boolean;
+  isolated?: boolean;
 }
 
 const getSchemaKey = (dbId: string, tableName: string) => `${dbId}:${tableName}`;
@@ -52,12 +54,14 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     tableName,
     sourceKey,
     initialPage = 1,
+    initialSearchQuery = '',
     limit = DEFAULT_PAGE_SIZE,
     importDate,
     incompleteOnly = false,
     missingRequiredParameter,
     customerTree,
     incremental = false,
+    isolated = false,
   } = options;
 
   const dispatch = useAppDispatch();
@@ -65,8 +69,12 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
 
   // Estado local para página actual y búsqueda
   const [page, setPage] = useState(initialPage);
-  const [searchQuery, setSearchQuery] = useState('');
-  const searchQueryRef = useRef(searchQuery);
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
+  const searchQueryRef = useRef(initialSearchQuery);
+  const initialPageRef = useRef(initialPage);
+  const initialSearchQueryRef = useRef(initialSearchQuery);
+  initialPageRef.current = initialPage;
+  initialSearchQueryRef.current = initialSearchQuery;
   const lastPaginationRef = useRef<IPaginationInfo | null>(null);
   const lastTableDataRef = useRef<{
     scope: string;
@@ -84,22 +92,39 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   }, [limit]);
 
   // Datos cacheados actuales
-  const cacheKey = getTableCacheKey({
-    externalDbId,
-    tableName,
-    page,
-    limit,
-    search: searchQuery || undefined,
-    importDate,
-    incompleteOnly: incompleteOnly || undefined,
-    missingRequiredParameter,
-    customerTree,
-  });
+  const cacheKey = useMemo(
+    () =>
+      getTableCacheKey({
+        externalDbId,
+        tableName,
+        page,
+        limit,
+        search: searchQuery || undefined,
+        importDate,
+        incompleteOnly: incompleteOnly || undefined,
+        missingRequiredParameter,
+        customerTree,
+      }),
+    [
+      customerTree,
+      externalDbId,
+      importDate,
+      incompleteOnly,
+      limit,
+      missingRequiredParameter,
+      page,
+      searchQuery,
+      tableName,
+    ]
+  );
   const schemaKey = getSchemaKey(externalDbId, tableName);
   const loading = useAppSelector((state) => Boolean(
     state.tableViewer.pendingData[cacheKey] || state.tableViewer.pendingSchemas[schemaKey]
   ));
   const tableData = useAppSelector((state) => state.tableViewer.tableCache[cacheKey] ?? null);
+  const cacheInvalidationEpoch = useAppSelector(
+    (state) => state.tableViewer.cacheInvalidationEpoch ?? 0
+  );
   const incrementalPageKeys = useMemo(() => {
     if (!incremental) return [];
     return Array.from({ length: page }, (_, index) => index + 1).map(pageNumber => {
@@ -150,9 +175,11 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
       ? lastTableDataRef.current.data
       : null;
 
-  if (tableData && tableScope) {
-    lastTableDataRef.current = { scope: tableScope, data: tableData.data };
-  }
+  useEffect(() => {
+    if (tableData && tableScope) {
+      lastTableDataRef.current = { scope: tableScope, data: tableData.data };
+    }
+  }, [tableData, tableScope]);
 
   const effectiveLoading = loading || (hasSelection && !error && !hasTableData);
 
@@ -163,13 +190,17 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   useEffect(() => {
     if (!externalDbId || !tableName) return;
 
-    dispatch(setCurrentTable({ dbId: externalDbId, tableName }));
+    if (!isolated) {
+      dispatch(setCurrentTable({ dbId: externalDbId, tableName }));
+    }
     dispatch(loadTableSchema({ externalDbId, tableName }));
 
     return () => {
-      dispatch(clearCurrentTable());
+      if (!isolated) {
+        dispatch(clearCurrentTable());
+      }
     };
-  }, [dispatch, externalDbId, tableName]);
+  }, [dispatch, externalDbId, isolated, tableName]);
 
   // Cargar datos cuando cambia la página o búsqueda
   // Esperar a que limit > 0 (useDynamicPageSize inicia en 0 antes de medir el contenedor)
@@ -200,16 +231,17 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     incompleteOnly,
     missingRequiredParameter,
     customerTree,
+    cacheInvalidationEpoch,
   ]);
 
   // Resetear página cuando cambia la tabla
   useEffect(() => {
-    setPage(initialPage);
-    setSearchQuery('');
-    searchQueryRef.current = '';
+    setPage(initialPageRef.current);
+    setSearchQuery(initialSearchQueryRef.current);
+    searchQueryRef.current = initialSearchQueryRef.current;
     lastPaginationRef.current = null;
     lastTableDataRef.current = null;
-  }, [externalDbId, tableName, initialPage]);
+  }, [externalDbId, tableName]);
 
   // Columnas derivadas del schema
   const columns: TableColumn[] = useMemo(() => {
@@ -257,10 +289,11 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   // Datos de paginación - mantener últimos valores conocidos durante carga
   const currentPagination = tableData?.pagination ?? null;
 
-  // Actualizar ref cuando llegan datos reales
-  if (currentPagination) {
-    lastPaginationRef.current = currentPagination;
-  }
+  useEffect(() => {
+    if (currentPagination) {
+      lastPaginationRef.current = currentPagination;
+    }
+  }, [currentPagination]);
 
   // Usar paginación actual, o la última conocida como fallback estable
   const pagination: IPaginationInfo = currentPagination ??

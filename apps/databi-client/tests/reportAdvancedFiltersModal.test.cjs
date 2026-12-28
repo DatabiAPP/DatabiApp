@@ -86,13 +86,17 @@ const filterParameters = [
   { key: 'amount', name: 'Amount', type: 'number', tableName: 'test' },
 ];
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); require('../src/api/scopedCache').clearScopedCache(); });
 
 function mockReportViewerCompany(context, getSources, permissionKeys, dataSourcesState = { loading: false }) {
   const authorization = require('../src/api/authorizationService');
+  require('../src/api/scopedCache').clearScopedCache();
   const storeHooks = require('../src/hooks/useStore');
   const { selectNormalizedDataSources } = require('../src/store/dataSourceSlice');
   const companyId = 'company-a';
+  if (!dataSourcesState.loading && dataSourcesState.loadedCompanyId === undefined) {
+    dataSourcesState.loadedCompanyId = companyId;
+  }
   const state = {
     auth: { session: { expiresAt: '2026-12-01', user: { id: 'user-a', companyIds: [companyId] } } },
     dataSources: dataSourcesState,
@@ -203,6 +207,7 @@ test('report viewer automatically selects the first source and report and ignore
     { id: 'source-b', name: 'Fuente B', typeOfOrigin: 0, tables: [] },
   ];
   sourceState.loading = false;
+  sourceState.loadedCompanyId = 'company-a';
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
   await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 1));
   assert.equal(fetchCatalog.mock.calls[0].arguments[0], 'source-a');
@@ -237,24 +242,20 @@ test('report viewer automatically selects the first source and report and ignore
   fireEvent.keyDown(view.getByRole('combobox', { name: texts.selectSource }), { key: 'ArrowDown' });
   fireEvent.click(await view.findByRole('option', { name: 'Fuente B' }));
   await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 3));
-  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
-  const replacementCatalog = deferredResult();
-  catalogs.push(replacementCatalog);
+  assert.equal(view.queryByRole('combobox', { name: texts.selectReport }), null);
   sources = [sources[0]];
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
-  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 4));
-  assert.equal(fetchCatalog.mock.calls[2].arguments[1].aborted, true);
+  await waitFor(() => assert.equal(fetchCatalog.mock.calls[2].arguments[1].aborted, true));
+  assert.equal(fetchCatalog.mock.callCount(), 3);
   assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente A');
-  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
-  await act(async () => replacementCatalog.resolve({ reports: [report('other')] }));
-  await waitFor(() => assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'other'));
-  await act(async () => obsoleteCatalog.resolve({ reports: [report('second')] }));
-  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'other');
+  await waitFor(() => assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'first'));
+  await act(async () => obsoleteCatalog.resolve({ reports: [report('other')] }));
+  assert.equal(view.getByRole('combobox', { name: texts.selectReport }).textContent, 'first');
   const emptyCatalog = deferredResult();
   catalogs.push(emptyCatalog);
-  sources = sources.map(source => ({ ...source, tables: [] }));
+  sources = sources.map(source => ({ ...source, tables: [{ name: 'Vendor', params: [] }] }));
   view.rerender(React.cloneElement(element, {}, React.cloneElement(element.props.children)));
-  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 5));
+  await waitFor(() => assert.equal(fetchCatalog.mock.callCount(), 4));
   assert.equal(view.getByRole('combobox', { name: texts.selectSource }).textContent, 'Fuente A');
   await act(async () => emptyCatalog.resolve({ reports: [] }));
   assert.equal(view.getByRole('combobox', { name: texts.selectReport }).disabled, true);
@@ -606,6 +607,7 @@ test('source revalidation keeps the report and filter modal stable and local vis
   assert.ok(view.container.querySelector('.report-print-meta').textContent.includes(texts.amountScaleLegend.millions));
   fireEvent.keyDown(view.getByRole('menuitemradio', { name: texts.amountScales.millions }), { key: 'ArrowLeft' });
   fireEvent.keyDown(view.getByRole('menuitem', { name: texts.amountScale }), { key: 'ArrowLeft' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.export }), { key: 'ArrowRight' });
   fireEvent.click(view.getByRole('menuitem', { name: texts.printReport }));
   await waitFor(() => assert.equal(printReport.mock.calls.length, 2));
   assert.equal(printReport.mock.calls[1].arguments[5], 'millions');
@@ -981,34 +983,40 @@ test('preview opens the downloaded PDF and XLSX and aborts a preview closed duri
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Cliente', 'Saldo'], ['Ana', 125]]), 'Clientes');
   const excel = new Blob([XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })]);
+  const pdf = new Blob(['%PDF-test'], { type: 'application/pdf' });
   const pending = deferredResult();
   let signal;
-  context.mock.method(services, 'downloadReportSnapshot', async (id, requestSignal) => {
+  const downloadModes = [];
+  context.mock.method(services, 'downloadReportSnapshot', async (id, requestSignal, mode) => {
     signal = requestSignal;
+    downloadModes.push({ id, mode });
     if (id === 'pending') return pending.promise;
-    return id === 'pdf' ? new Blob(['%PDF-test'], { type: 'application/pdf' }) : excel;
+    return id === 'pdf' ? pdf : excel;
   });
-  const createUrl = context.mock.method(URL, 'createObjectURL', () => 'blob:http://localhost/report');
-  const revokeUrl = context.mock.method(URL, 'revokeObjectURL', () => {});
   const previewLabels = {
     title: texts.reportFilePreviewTitle, loading: texts.reportFilePreviewLoading,
     error: texts.reportFilePreviewError, empty: texts.reportFilePreviewEmpty,
     truncated: texts.reportFilePreviewTruncated, download: texts.reportFileDownload, close: texts.reportFilePreviewClose,
   };
-  const element = (snapshot) => React.createElement(Preview, {
+  const element = (snapshot) => React.createElement(TooltipProvider, null, React.createElement(Preview, {
     snapshot, labels: previewLabels, onDownload() {}, onClose() {},
-  });
+  }));
   const view = render(element({ id: 'pdf', format: 'pdf', reportName: 'PDF' }));
-  await waitFor(() => assert.ok(view.getByTitle('PDF').getAttribute('src').startsWith('blob:')));
+  assert.ok(view.getByRole('dialog', { name: 'PDF' }));
+  await waitFor(() => assert.equal(downloadModes.length, 1));
+  assert.deepEqual(downloadModes[0], { id: 'pdf', mode: 'preview' });
   view.rerender(element({ id: 'xlsx', format: 'xlsx', reportName: 'Excel' }));
   await waitFor(() => assert.ok(view.getByText('Ana')));
   assert.ok(view.getByText('125'));
-  assert.equal(revokeUrl.mock.callCount(), 1);
   view.rerender(element({ id: 'pending', format: 'pdf', reportName: 'Pendiente' }));
   view.rerender(element(null));
   assert.equal(signal.aborted, true);
-  await act(async () => pending.resolve(new Blob(['%PDF-late'])));
-  assert.equal(createUrl.mock.callCount(), 1);
+  await act(async () => pending.resolve(pdf));
+  assert.deepEqual(downloadModes, [
+    { id: 'pdf', mode: 'preview' },
+    { id: 'xlsx', mode: 'preview' },
+    { id: 'pending', mode: 'preview' },
+  ]);
   assert.equal(view.queryByRole('dialog'), null);
 });
 
@@ -1601,11 +1609,11 @@ test('year and column visibility share a checklist with right-aligned actions an
     'comparison years checklist should allow up to five columns at xl'
   );
   const yearSearch = view.getByRole('textbox', {
-    name: texts.selectionSearchLabel,
+    name: texts.comparisonYearsSelect,
   });
   assert.equal(yearSearch.placeholder, 'Buscar año');
-  const yearControlsRow = yearSearch.parentElement.parentElement;
-  assert.ok(yearControlsRow.className.includes('items-center'));
+  const yearControlsRow = yearSearch.parentElement.parentElement.parentElement;
+  assert.ok(yearControlsRow.className.includes('items-end'));
   assert.ok(yearControlsRow.contains(selectAllButtons[0]));
   assert.ok(yearControlsRow.contains(clearButtons[0]));
   fireEvent.change(yearSearch, { target: { value: String(currentYear - 2) } });
@@ -1635,7 +1643,7 @@ test('year and column visibility share a checklist with right-aligned actions an
   assert.ok(columnChecklist.className.includes('lg:grid-cols-3'));
   const columnSearch = view.getByRole('textbox', { name: texts.selectionSearchLabel });
   assert.equal(columnSearch.placeholder, 'Buscar columna');
-  const columnControlsRow = columnSearch.parentElement.parentElement;
+  const columnControlsRow = columnSearch.parentElement.parentElement.parentElement;
   assert.ok(columnControlsRow.contains(columnSelectAll));
   assert.ok(columnControlsRow.contains(columnClear));
   fireEvent.change(columnSearch, { target: { value: 'AMOUNT' } });
@@ -1709,7 +1717,7 @@ test('sections follow filtering, grouping, ranking, pivoting and visibility orde
   );
   assert.ok(view.getByText(texts.columnVisibilityDescription));
   const expandedContent = view.baseElement.querySelector('.expandable-list-content .border-t');
-  assert.ok(expandedContent.classList.contains('pb-1.5'));
+  assert.ok(expandedContent.classList.contains('pb-4'));
   assert.ok(expandedContent.classList.contains('pt-3'));
   for (const trigger of sectionTriggers) {
     assert.ok(trigger.querySelector('.rounded-full'));
@@ -1949,13 +1957,10 @@ test('template preview localizes generated fields, omits unsupported dates and l
       assert.ok(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }))
     );
     expandSection(view, template.name);
-    await waitFor(() => assert.ok(view.getByText('1. Ruta (\u2191)')));
-    assert.equal(view.queryByText(texts.savedDateRange), null);
-    fireEvent.click(view.getByRole('button', { name: `${texts.loadTemplate}: ${template.name}` }));
     const preview = view.getByRole('dialog');
-    assert.ok(within(preview).getAllByRole('heading', { name: texts.loadTemplate }).length);
-    assert.equal(view.queryByText(locale.common.confirmModal.actionTitle), null);
+    await waitFor(() => assert.ok(within(preview).getByText('1. Ruta (\u2191)')));
     assert.equal(within(preview).queryByText(texts.savedDateRange), null);
+    assert.equal(view.queryByText(locale.common.confirmModal.actionTitle), null);
     fireEvent.click(within(preview).getByRole('button', { name: texts.confirmLoadTemplate }));
     await waitFor(() => assert.ok(requests.length));
     assert.deepEqual(requests[0].filters, {});

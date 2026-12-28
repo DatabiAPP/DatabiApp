@@ -1,8 +1,5 @@
 import { type Request, type Response, type NextFunction } from 'express';
-import {
-  AUTHORIZATION_CATALOG,
-  requirePlatformCapability as checkPlatformCapability,
-} from '../services/authorizationService.js';
+import { AUTHORIZATION_CATALOG } from '../services/authorizationService.js';
 import {
   companyAuthorizationFacade,
   type CompanyAuthorizationReference,
@@ -10,10 +7,9 @@ import {
 } from '../services/companyAuthorizationFacade.js';
 import { getServerTexts } from '../i18n/index.js';
 import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
+import { AUTHZ_REVISION_HEADER } from '../utils/authzRevisionHeader.js';
 import { getValidated } from './validateRequest.js';
 import type { virtualParamSchemas } from '../schemas/virtualParam.js';
-import type { PlatformCapability } from '../models/authorizationModels.js';
-import { authorizeCompanyAdminOrPlatformCapability } from '../services/companyRequiredParameterService.js';
 
 type AuthorizationResource = keyof typeof AUTHORIZATION_CATALOG;
 type AuthorizationAction = (typeof AUTHORIZATION_CATALOG)[AuthorizationResource][number];
@@ -29,18 +25,23 @@ export type AuthorizationTargetResolver = (
 ) => Promise<CompanyAuthorizationTarget | null>;
 
 async function authorizeCompanyRequest(
-  req: Request,
+  _req: Request,
   res: Response,
   target: CompanyAuthorizationTarget,
   requirement: Parameters<typeof companyAuthorizationFacade.authorize>[0]['requirement'],
   actorId: string
 ) {
-  return companyAuthorizationFacade.authorize({
+  const authorized = await companyAuthorizationFacade.authorize({
     actorId,
     target,
     requirement,
     lang: res.locals?.lang,
   });
+  if (authorized.authzRevision) {
+    res.setHeader(AUTHZ_REVISION_HEADER, authorized.authzRevision);
+    res.locals.authzRevision = authorized.authzRevision;
+  }
+  return authorized;
 }
 
 const value = (input: unknown) =>
@@ -103,6 +104,13 @@ export const resolveExternalDbCompany: AuthorizationTargetResolver = async req =
   ].filter((id): id is string => id !== undefined);
   const references = externalDbIds.map(id => ({ kind: 'externalDb' as const, id }));
   return ownedResourcesTarget(references, requestedCompanyId(req));
+};
+
+export const resolveViewPreferenceCompany: AuthorizationTargetResolver = async req => {
+  const externalDbId = value(req.params.externalDbId);
+  return externalDbId
+    ? { kind: 'ownedResources', references: [{ kind: 'externalDb', id: externalDbId }] }
+    : null;
 };
 
 export const resolveVirtualParamCompany: AuthorizationTargetResolver = async req => {
@@ -180,27 +188,6 @@ export function requireCompanyPermission(
   });
 }
 
-export function requireCompanyAdminOrPlatformCapability(
-  capability: PlatformCapability,
-  resolveTarget: AuthorizationTargetResolver
-) {
-  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const session = req.authSession;
-    const t = getServerTexts(res.locals?.lang);
-    assertOrThrow(session, 401, t.AUTH_SESSION_REQUIRED);
-    const target = await resolveTarget(req);
-    assertOrThrow(target?.kind === 'company', 400, t.AUTHORIZATION_INVALID_INPUT);
-
-    res.locals.authorizedCompany = await authorizeCompanyAdminOrPlatformCapability(
-      session.user.id,
-      target.companyId,
-      capability,
-      res.locals?.lang
-    );
-    next();
-  });
-}
-
 export function requireAnyCompanyPermission(
   permissions: CompanyPermission[],
   resolveTarget: AuthorizationTargetResolver
@@ -243,15 +230,6 @@ export function requireAllCompanyPermissions(
       },
       session.user.id
     );
-    next();
-  });
-}
-
-export function requirePlatformCapability(capability: PlatformCapability) {
-  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const session = req.authSession;
-    assertOrThrow(session, 401, getServerTexts(res.locals?.lang).AUTH_SESSION_REQUIRED);
-    await checkPlatformCapability(session.user.id, capability, res.locals?.lang);
     next();
   });
 }

@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { Database, Info, ListChecks, SquarePen, Table2 } from 'lucide-react';
+import { Database, FilterX, Info, ListChecks, SquarePen, Table2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { CUSTOMER_COUNTRY_PARAM } from '@ikxvxn/databi-sharedtypes';
 import {
   Dialog,
   DialogContent,
@@ -11,13 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ActionButton } from '@/components/ui/action-button';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import { ActivityResourceLabel } from '@/components/logActivity/ActivityResourceLabel';
 import { ReportControls, ReportControlsToggle } from '@/components/reports/ReportControls';
 import { StatItem } from '@/components/statItem';
 import ModalFooter from '@/components/appModals/ModalFooter';
 import { SearchInput } from '@/components/searchInput';
-import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -28,17 +28,17 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
-import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
+import { ParameterFieldControl } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
 import { useTableViewer } from '@/hooks/useTableViewer';
-import { useAppDispatch } from '@/hooks/useStore';
-import { updateCachedRow } from '@/store/tableViewerSlice';
+import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
+import { fetchCountries, selectCountries } from '@/store/countrySlice';
+import { invalidateTableData } from '@/store/tableViewerSlice';
 import { updateDataViewerParameterBatch } from '@/api/tableDataService';
 import { getLocaleTexts } from '@/i18n';
 import { normalizeTypedParameterValue } from '@/utils/parameterValue';
-import type { TableColumn } from '@/types/tableViewer';
+import type { RequiredParameterStatus, TableColumn } from '@/types/tableViewer';
 
 const ITEMS_PER_PAGE = 50;
 
@@ -57,20 +57,34 @@ interface ColumnPopulationModalProps {
   externalDbId: string;
   tableName: string;
   sourceKey?: number;
+  pageSize?: number;
+  initialPage?: number;
+  initialSearchQuery?: string;
+  initialIncompleteOnly?: boolean;
+  initialMissingRequiredParameter?: string;
+  initialParameterId?: string;
   parameters: PopulationParameterOption[];
   visibleColumns: TableColumn[];
   paramsLoading: boolean;
   dataSourceName: string;
   tableDisplayName: string;
+  requiredParameterStatus?: RequiredParameterStatus;
 }
 
 function ColumnPopulationModalBody({
   externalDbId,
   tableName,
   sourceKey,
+  pageSize = ITEMS_PER_PAGE,
+  initialPage = 1,
+  initialSearchQuery = '',
+  initialIncompleteOnly = false,
+  initialMissingRequiredParameter = '',
+  initialParameterId = '',
   parameters,
   visibleColumns,
   paramsLoading,
+  requiredParameterStatus: initialRequiredParameterStatus,
   controlsHidden,
   onClose,
 }: Omit<ColumnPopulationModalProps, 'open' | 'onOpenChange' | 'dataSourceName' | 'tableDisplayName'> & {
@@ -83,9 +97,17 @@ function ColumnPopulationModalBody({
   const common = locale.common;
   const parameterSelectId = useId();
   const bulkValueId = useId();
+  const searchInputId = useId();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [selectedParameterId, setSelectedParameterId] = useState('');
+  const [searchInput, setSearchInput] = useState(initialSearchQuery);
+  const [incompleteOnly, setIncompleteOnly] = useState(initialIncompleteOnly);
+  const [missingRequiredParameter, setMissingRequiredParameter] = useState(
+    initialMissingRequiredParameter
+  );
+  const [lastRequiredStatus, setLastRequiredStatus] = useState<RequiredParameterStatus | undefined>(
+    initialRequiredParameterStatus
+  );
+  const [selectedParameterId, setSelectedParameterId] = useState(initialParameterId);
   const [bulkValue, setBulkValue] = useState<unknown>(undefined);
   const [selectionMode, setSelectionMode] = useState<'include' | 'exclude'>('include');
   const [includedIds, setIncludedIds] = useState<Set<string>>(new Set());
@@ -97,8 +119,56 @@ function ColumnPopulationModalBody({
     externalDbId,
     tableName,
     sourceKey,
-    limit: ITEMS_PER_PAGE,
+    initialPage,
+    initialSearchQuery,
+    limit: pageSize,
+    incompleteOnly: incompleteOnly || undefined,
+    missingRequiredParameter: missingRequiredParameter || undefined,
+    isolated: true,
   });
+
+  useEffect(() => {
+    const nextStatus = viewerResult.requiredParameterStatus;
+    if (!nextStatus) return;
+    setLastRequiredStatus((prev) =>
+      prev && JSON.stringify(prev) === JSON.stringify(nextStatus) ? prev : nextStatus
+    );
+  }, [viewerResult.requiredParameterStatus]);
+
+  const requiredParameterStatus =
+    viewerResult.requiredParameterStatus ?? lastRequiredStatus ?? initialRequiredParameterStatus;
+  const requiredParameterNames = useMemo(
+    () => requiredParameterStatus?.requiredParameterNames ?? [],
+    [requiredParameterStatus?.requiredParameterNames]
+  );
+  const missingRequiredParameterCounts = useMemo(
+    () => requiredParameterStatus?.missingRequiredParameterCounts ?? {},
+    [requiredParameterStatus?.missingRequiredParameterCounts]
+  );
+
+  useEffect(() => {
+    if (
+      missingRequiredParameter &&
+      (!requiredParameterNames.includes(missingRequiredParameter) ||
+        (requiredParameterStatus?.missingRequiredParameterCounts !== undefined &&
+          (requiredParameterStatus.missingRequiredParameterCounts[missingRequiredParameter] ?? 0) === 0))
+    ) {
+      setMissingRequiredParameter('');
+      viewerResult.goToPage(1);
+    }
+    if (incompleteOnly && requiredParameterNames.length === 0) {
+      setIncompleteOnly(false);
+      viewerResult.goToPage(1);
+    }
+  }, [
+    incompleteOnly,
+    missingRequiredParameter,
+    requiredParameterNames,
+    requiredParameterStatus?.missingRequiredParameterCounts,
+    viewerResult,
+  ]);
+
+  const hasFilters = Boolean(searchInput.trim());
 
   const applySearch = viewerResult.search;
 
@@ -134,7 +204,17 @@ function ColumnPopulationModalBody({
     [parameters, selectedParameterId]
   );
 
-  const selectedParameterType = selectedParameter?.parameterType.toLowerCase() ?? '';
+  const isCountryParameter =
+    selectedParameter?.name.trim().toLowerCase() === CUSTOMER_COUNTRY_PARAM.toLowerCase();
+  const countries = useAppSelector(selectCountries);
+  useEffect(() => {
+    if (isCountryParameter) void dispatch(fetchCountries());
+  }, [dispatch, isCountryParameter]);
+  const countryNamesByCode = useMemo(
+    () => new Map(countries.map((country) => [country.code, country.name])),
+    [countries]
+  );
+
   const baseColumns = visibleColumns.length > 0 ? visibleColumns : viewerResult.columns;
 
   // Mueve la columna del parámetro seleccionado al final para fijarla a la derecha.
@@ -142,15 +222,23 @@ function ColumnPopulationModalBody({
     if (!selectedParameter) return baseColumns;
     const existing = baseColumns.find((column) => column.key === selectedParameter.name);
     const others = baseColumns.filter((column) => column.key !== selectedParameter.name);
-    return [
-      ...others,
-      existing ?? {
-        key: selectedParameter.name,
-        label: selectedParameter.label ?? selectedParameter.name,
-        type: selectedParameter.parameterType,
-      },
-    ];
-  }, [baseColumns, selectedParameter]);
+    const targetColumn: TableColumn = existing ?? {
+      key: selectedParameter.name,
+      label: selectedParameter.label ?? selectedParameter.name,
+      type: selectedParameter.parameterType,
+    };
+    const resolvedTarget: TableColumn = isCountryParameter
+      ? {
+          ...targetColumn,
+          render: (value) => {
+            if (value === null || value === undefined || value === '') return '-';
+            const code = String(value);
+            return countryNamesByCode.get(code) ?? code;
+          },
+        }
+      : targetColumn;
+    return [...others, resolvedTarget];
+  }, [baseColumns, countryNamesByCode, isCountryParameter, selectedParameter]);
 
   const visibleSelectedRowKeys = useMemo(() => {
     if (!viewerResult.keyField) return new Set<string>();
@@ -210,7 +298,6 @@ function ColumnPopulationModalBody({
     if (!selectedParameter || !viewerResult.keyField || !hasPendingChanges) return;
     setBusy(true);
     try {
-      const keyField = viewerResult.keyField;
       const normalizedBulkValue = hasBulkValue
         ? normalizeTypedParameterValue(bulkValue, selectedParameter.parameterType)
         : null;
@@ -233,11 +320,12 @@ function ColumnPopulationModalBody({
             applyToAll: true,
             excludedIds: [...excludedIds],
             search: viewerResult.searchQuery || undefined,
+            incompleteOnly: incompleteOnly || undefined,
+            missingRequiredParameter: missingRequiredParameter || undefined,
             recordValues:
               Object.keys(normalizedOverrides).length > 0 ? normalizedOverrides : undefined,
           }
         );
-        viewerResult.refresh();
       } else {
         const bulkTargetKeys = hasBulkValue
           ? [...includedIds].filter((rowKey) => !(rowKey in normalizedOverrides))
@@ -256,22 +344,9 @@ function ColumnPopulationModalBody({
               Object.keys(normalizedOverrides).length > 0 ? normalizedOverrides : undefined,
           }
         );
-        for (const rowKey of allTargetIds) {
-          const finalValue = Object.prototype.hasOwnProperty.call(normalizedOverrides, rowKey)
-            ? normalizedOverrides[rowKey]
-            : normalizedBulkValue;
-          dispatch(
-            updateCachedRow({
-              dbId: externalDbId,
-              tableName,
-              keyField,
-              rowKey,
-              values: { [selectedParameter.name]: finalValue },
-            })
-          );
-        }
       }
 
+      dispatch(invalidateTableData({ dbId: externalDbId, tableName }));
       toast.success(pageTexts.population.savedSuccess);
       onClose();
     } catch (error) {
@@ -287,6 +362,8 @@ function ColumnPopulationModalBody({
     hasBulkValue,
     hasPendingChanges,
     includedIds,
+    incompleteOnly,
+    missingRequiredParameter,
     onClose,
     overrideEntries,
     pageTexts.errors.loadError,
@@ -296,6 +373,125 @@ function ColumnPopulationModalBody({
     tableName,
     viewerResult,
   ]);
+
+  const handlePopulationParameterChange = useCallback(
+    (parameterId: string) => {
+      setSelectedParameterId(parameterId);
+      setBulkValue(undefined);
+      clearSelection();
+    },
+    [clearSelection]
+  );
+
+  const handleRowSelectionChange = useCallback(
+    (rowKey: string, selected: boolean) => {
+      if (selectionMode === 'exclude') {
+        setExcludedIds((current) => {
+          const next = new Set(current);
+          if (selected) next.delete(rowKey);
+          else next.add(rowKey);
+          return next;
+        });
+      } else {
+        setIncludedIds((current) => {
+          const next = new Set(current);
+          if (selected) next.add(rowKey);
+          else next.delete(rowKey);
+          return next;
+        });
+      }
+      if (!selected) {
+        setRowOverrides((current) => {
+          if (!(rowKey in current)) return current;
+          const next = { ...current };
+          delete next[rowKey];
+          return next;
+        });
+      }
+    },
+    [selectionMode]
+  );
+
+  const handleSelectAllRows = useCallback(
+    (selected: boolean) => {
+      if (selected) {
+        setSelectionMode('exclude');
+        setExcludedIds(new Set());
+        setIncludedIds(new Set());
+      } else {
+        clearSelection();
+      }
+    },
+    [clearSelection]
+  );
+
+  const populationConfig = useMemo(
+    () =>
+      viewerResult.keyField
+        ? {
+            parameters,
+            loading: paramsLoading,
+            selectedParameterId,
+            onParameterChange: handlePopulationParameterChange,
+            rowKeyField: viewerResult.keyField,
+            selectedRowKeys: visibleSelectedRowKeys,
+            onRowSelectionChange: handleRowSelectionChange,
+            onSelectAllRows: handleSelectAllRows,
+            onCellCommit: handleRowOverride,
+            editableRowValues: rowOverrides,
+            hideToolbar: true,
+            busy,
+            externalDbId,
+            tableName,
+            labels: {
+              parameter: pageTexts.population.parameter,
+              parameterPlaceholder: pageTexts.population.parameterPlaceholder,
+              applyValue: pageTexts.population.applyValue,
+              applying: pageTexts.population.applying,
+              loading: pageTexts.population.loading,
+              selected: pageTexts.population.selected,
+              valuePlaceholder: pageTexts.population.valuePlaceholder,
+            },
+          }
+        : undefined,
+    [
+      busy,
+      externalDbId,
+      handlePopulationParameterChange,
+      handleRowOverride,
+      handleRowSelectionChange,
+      handleSelectAllRows,
+      pageTexts.population,
+      parameters,
+      paramsLoading,
+      rowOverrides,
+      selectedParameterId,
+      tableName,
+      viewerResult.keyField,
+      visibleSelectedRowKeys,
+    ]
+  );
+
+  const paginationConfig = useMemo(
+    () => ({
+      currentPage: viewerResult.page,
+      totalPages: viewerResult.totalPages,
+      onPageChange: viewerResult.goToPage,
+      ariaLabel: pageTexts.pagination.ariaLabel,
+      previousText: common.previous,
+      nextText: common.next,
+      goToPageText: common.ariaLabels.goToPage,
+    }),
+    [
+      common.ariaLabels.goToPage,
+      common.next,
+      common.previous,
+      pageTexts.pagination.ariaLabel,
+      viewerResult.goToPage,
+      viewerResult.page,
+      viewerResult.totalPages,
+    ]
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -307,18 +503,47 @@ function ColumnPopulationModalBody({
         hideText={locale.pages.clientReports.hideControls}
       >
         <div className="flex flex-col gap-4 pb-1">
-          <div className="flex shrink-0 flex-col gap-2">
+          <div className="flex shrink-0 flex-col">
             <SubseccionTitleGroup title={pageTexts.selectFilters} ordinal={1} balancedSpacing />
-            <SearchInput
-              value={searchInput}
-              onChange={setSearchInput}
-              placeholder={pageTexts.population.searchPlaceholder}
-              ariaLabel={common.search}
-              clearAriaLabel={common.ariaLabels.clearSearch}
-            />
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <div className="flex h-5 items-center">
+                  <Label htmlFor={searchInputId}>{common.search}</Label>
+                </div>
+                <SearchInput
+                  id={searchInputId}
+                  value={searchInput}
+                  onChange={setSearchInput}
+                  placeholder={pageTexts.population.searchPlaceholder}
+                  ariaLabel={common.search}
+                  clearAriaLabel={common.ariaLabels.clearSearch}
+                />
+              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ActionButton
+                    type="button"
+                    variant="outline"
+                    color="danger"
+                    icon={<FilterX />}
+                    disabled={!hasFilters || busy}
+                    onClick={() => {
+                      setSearchInput('');
+                      applySearch('');
+                      clearSelection();
+                      viewerResult.goToPage(1);
+                    }}
+                    aria-label={locale.pages.authorizationAdmin.clearFilters}
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {locale.pages.authorizationAdmin.clearFilters}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
 
-          <div className="flex shrink-0 flex-col gap-2">
+          <div className="flex shrink-0 flex-col border-t border-border pt-3">
             <SubseccionTitleGroup title={pageTexts.population.stepTwoTitle} ordinal={2} balancedSpacing />
 
             <div className="grid shrink-0 gap-3 sm:grid-cols-2">
@@ -342,11 +567,20 @@ function ColumnPopulationModalBody({
                     <SelectItem value="__none__">
                       {pageTexts.population.parameterPlaceholder}
                     </SelectItem>
-                    {parameters.map((parameter) => (
-                      <SelectItem key={parameter.id} value={parameter.id}>
-                        {parameter.label ?? parameter.name}
-                      </SelectItem>
-                    ))}
+                    {parameters.map((parameter) => {
+                      const pendingCount = requiredParameterNames.includes(parameter.name)
+                        ? (missingRequiredParameterCounts[parameter.name] ?? 0)
+                        : 0;
+                      return (
+                        <SelectItem
+                          key={parameter.id}
+                          value={parameter.id}
+                          trailing={pendingCount > 0 ? pendingCount : undefined}
+                        >
+                          {parameter.label ?? parameter.name}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               </div>
@@ -377,49 +611,15 @@ function ColumnPopulationModalBody({
                     placeholder={pageTexts.population.valuePlaceholder}
                     disabled
                   />
-                ) : selectedParameterType === 'boolean' || selectedParameterType === 'bool' ? (
-                  <Select
-                    value={bulkValue === true ? 'true' : bulkValue === false ? 'false' : '__empty__'}
-                    onValueChange={(val) =>
-                      setBulkValue(val === '__empty__' ? undefined : val === 'true')
-                    }
-                    disabled={busy}
-                  >
-                    <SelectTrigger id={bulkValueId} className="h-9 w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__empty__">-</SelectItem>
-                      <SelectItem value="true">{pageTexts.boolTrue}</SelectItem>
-                      <SelectItem value="false">{pageTexts.boolFalse}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                ) : selectedParameterType === 'date' ? (
-                  <DatePicker
-                    id={bulkValueId}
-                    value={typeof bulkValue === 'string' ? bulkValue : ''}
-                    onChange={(iso) => setBulkValue(iso || undefined)}
-                    clearable
-                    disabled={busy}
-                    className="w-full"
-                  />
-                ) : selectedParameterType === 'geolocation' ? (
-                  <GeoParamEditor
-                    value={bulkValue}
-                    onChange={(districtId) => setBulkValue(districtId)}
-                    disabled={busy}
-                  />
                 ) : (
-                  <ParamValueEditor
-                    vp={{
-                      id: selectedParameter.id,
-                      name: selectedParameter.name,
-                      parameterType: selectedParameter.parameterType,
-                      categories: selectedParameter.categories,
-                      discreteCount: selectedParameter.discreteCount,
-                    } as VirtualParam}
+                  <ParameterFieldControl
+                    id={bulkValueId}
+                    parameter={selectedParameter}
                     value={bulkValue}
                     onChange={setBulkValue}
+                    externalDbId={externalDbId}
+                    tableName={tableName}
+                    boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
                     disabled={busy}
                   />
                 )}
@@ -445,78 +645,8 @@ function ColumnPopulationModalBody({
         boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
         layoutKey={`population-modal:${externalDbId}:${tableName}`}
         fitColumnWidths={false}
-        population={
-          viewerResult.keyField
-            ? {
-                parameters,
-                loading: paramsLoading,
-                selectedParameterId,
-                onParameterChange: (parameterId) => {
-                  setSelectedParameterId(parameterId);
-                  setBulkValue(undefined);
-                  clearSelection();
-                },
-                rowKeyField: viewerResult.keyField,
-                selectedRowKeys: visibleSelectedRowKeys,
-                onRowSelectionChange: (rowKey, selected) => {
-                  if (selectionMode === 'exclude') {
-                    setExcludedIds((current) => {
-                      const next = new Set(current);
-                      if (selected) next.delete(rowKey);
-                      else next.add(rowKey);
-                      return next;
-                    });
-                  } else {
-                    setIncludedIds((current) => {
-                      const next = new Set(current);
-                      if (selected) next.add(rowKey);
-                      else next.delete(rowKey);
-                      return next;
-                    });
-                  }
-                  if (!selected) {
-                    setRowOverrides((current) => {
-                      if (!(rowKey in current)) return current;
-                      const next = { ...current };
-                      delete next[rowKey];
-                      return next;
-                    });
-                  }
-                },
-                onSelectAllRows: (selected) => {
-                  if (selected) {
-                    setSelectionMode('exclude');
-                    setExcludedIds(new Set());
-                    setIncludedIds(new Set());
-                  } else {
-                    clearSelection();
-                  }
-                },
-                onCellCommit: handleRowOverride,
-                editableRowValues: rowOverrides,
-                hideToolbar: true,
-                busy,
-                labels: {
-                  parameter: pageTexts.population.parameter,
-                  parameterPlaceholder: pageTexts.population.parameterPlaceholder,
-                  applyValue: pageTexts.population.applyValue,
-                  applying: pageTexts.population.applying,
-                  loading: pageTexts.population.loading,
-                  selected: pageTexts.population.selected,
-                  valuePlaceholder: pageTexts.population.valuePlaceholder,
-                },
-              }
-            : undefined
-        }
-        pagination={{
-          currentPage: viewerResult.page,
-          totalPages: viewerResult.totalPages,
-          onPageChange: viewerResult.goToPage,
-          ariaLabel: pageTexts.pagination.ariaLabel,
-          previousText: common.previous,
-          nextText: common.next,
-          goToPageText: common.ariaLabels.goToPage,
-        }}
+        population={populationConfig}
+        pagination={paginationConfig}
       />
 
       <ModalFooter
@@ -545,11 +675,18 @@ export function ColumnPopulationModal({
   externalDbId,
   tableName,
   sourceKey,
+  pageSize = ITEMS_PER_PAGE,
+  initialPage = 1,
+  initialSearchQuery = '',
+  initialIncompleteOnly = false,
+  initialMissingRequiredParameter = '',
+  initialParameterId = '',
   parameters,
   visibleColumns,
   paramsLoading,
   dataSourceName,
   tableDisplayName,
+  requiredParameterStatus,
 }: ColumnPopulationModalProps) {
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
@@ -606,9 +743,16 @@ export function ColumnPopulationModal({
               externalDbId={externalDbId}
               tableName={tableName}
               sourceKey={sourceKey}
+              pageSize={pageSize}
+              initialPage={initialPage}
+              initialSearchQuery={initialSearchQuery}
+              initialIncompleteOnly={initialIncompleteOnly}
+              initialMissingRequiredParameter={initialMissingRequiredParameter}
+              initialParameterId={initialParameterId}
               parameters={parameters}
               visibleColumns={visibleColumns}
               paramsLoading={paramsLoading}
+              requiredParameterStatus={requiredParameterStatus}
               controlsHidden={controlsHidden}
               onClose={() => onOpenChange(false)}
             />

@@ -29,8 +29,9 @@ export interface ResolvedGeoLocation {
  */
 export function useResolvedGeoLocation(value: unknown): ResolvedGeoLocation {
   const dispatch = useAppDispatch();
-  // Garantiza que la lista de provincias esté cargada (idempotente/cacheado en el store).
-  useGeoData({ province: '', canton: '' });
+  const hasValueToResolve = value !== undefined && value !== null && String(value).trim() !== '';
+  // Garantiza que la lista de provincias esté cargada cuando exista un valor por resolver.
+  useGeoData({ province: '', canton: '', skipInitialFetch: !hasValueToResolve });
 
   const numericValue = typeof value === 'number' ? value : undefined;
   const rawLabel = typeof value === 'string' && value.trim() !== '' ? value : undefined;

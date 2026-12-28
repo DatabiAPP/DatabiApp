@@ -516,7 +516,7 @@ export async function processSnapshot(snapshotId: string, lang?: string) {
     snapshotLog(snapshot, snapshot.status, String(snapshot.requestedBy)),
     session => snapshot.save({ session })
   );
-  recordCommittedCompanyLog(snapshotExportLog(savedSnapshot));
+  await recordCommittedCompanyLog(snapshotExportLog(savedSnapshot));
   return savedSnapshot;
 }
 
@@ -722,7 +722,7 @@ export async function bulkDownloadSnapshots(
     getServerTexts(lang).REPORT_SNAPSHOT_NO_DOWNLOADABLE_FILES
   );
   for (const item of collected.files) {
-    recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'downloaded', actorId));
+    await recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'downloaded', actorId));
   }
   const archive = createZipArchive([
     ...collected.files.map(file => ({ name: file.name, content: file.content })),
@@ -788,7 +788,7 @@ export async function emailSnapshots(
     attachments: collected.files.map(file => ({ filename: file.name, content: file.content })),
   });
   for (const item of collected.files) {
-    recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'emailed', actorId));
+    await recordCommittedCompanyLog(snapshotAccessLog(item.snapshot, 'emailed', actorId));
   }
   return collected.result;
 }

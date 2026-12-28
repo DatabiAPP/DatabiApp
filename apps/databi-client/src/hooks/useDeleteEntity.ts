@@ -2,7 +2,6 @@
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import { withMinDelay } from '@/hooks/useMinDelay';
 
 export type DeleteEntityStatus = 'idle' | 'deleting' | 'done' | 'error';
 
@@ -44,7 +43,7 @@ export function useDeleteEntity<T>({
       setStatus('deleting');
 
       try {
-        await withMinDelay(deleteFn(id));
+        await deleteFn(id);
         setStatus('done');
         toast.success(messages.success, { duration: 3000 });
       } catch {

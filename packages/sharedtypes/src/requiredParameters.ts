@@ -19,6 +19,7 @@ export interface UpdateCompanyRequiredParametersPayload {
 export interface TableRequiredParameterStatus {
   requiredParameterNames: string[];
   incompleteRowCount: number;
+  missingRequiredParameterCounts?: Record<string, number>;
 }
 
 export interface RequiredParameterRowMetadata {

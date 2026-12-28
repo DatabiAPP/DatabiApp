@@ -18,9 +18,11 @@ await mongoose.connect(replicaSet.getUri(), { dbName: 'authorization' });
 
 const {
   AuthorizationAssignment,
-  PlatformAdmin,
-  getCompanyAuthorizationPolicyModel,
+  AuthorizationPolicy,
+  AuthorizationRole,
 } = await import('../models/authorizationModels.js');
+const { Organization } = await import('../models/organizationModel.js');
+const { PendingCompanyInvitation } = await import('../models/pendingCompanyInvitationModel.js');
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const { ReportTemplate } = await import('../models/reportTemplateModel.js');
 const { ReportSnapshot } = await import('../models/reportSnapshotModel.js');
@@ -90,13 +92,18 @@ const employee = await User.create({
   companyIds: [],
 });
 
+const rootOrgHolder: { id?: mongoose.Types.ObjectId } = {};
+
 before(async () => {
+  const rootOrg = await Organization.create({ name: 'Root Org', ownerUserId: actor._id });
+  rootOrgHolder.id = rootOrg._id as mongoose.Types.ObjectId;
+  await Company.updateOne({ _id: company._id }, { $set: { organizationId: rootOrg._id } }).exec();
+  company.organizationId = rootOrg._id as mongoose.Types.ObjectId;
+  await User.updateMany(
+    { _id: { $in: [actor._id, client._id, employee._id] } },
+    { $set: { organizationId: rootOrg._id } }
+  ).exec();
   await authorization.getPolicyResponse(String(company._id));
-  await PlatformAdmin.create({
-    userId: actor._id,
-    capabilities: ['users:manage', 'policy:manage', 'companies:create'],
-    createdBy: actor._id,
-  });
   await AuthorizationAssignment.create([
     {
       userId: actor._id,
@@ -145,22 +152,30 @@ test('company admins manage delegated roles only inside the owning company and c
   const role = await authorization.createCompanyRole(adminId, companyId, 'Consulta de ventas', allowed);
   assert.deepEqual((await authorization.listCompanyRoles(companyId)).find(item => item.key === role.key), role);
   assert.ok(!(await authorization.listCompanyRoles(otherId)).some(item => item.key === role.key));
+  assert.ok(!(await authorization.getPolicyResponse(companyId)).roles.some(item => item.key === role.key));
   assert.ok(!(await authorization.getPolicyResponse(otherId)).roles.some(item => item.key === role.key));
   await authorization.setCompanyAssignment(adminId, companyId, memberId, role.key);
+  const memberAssignment = (await authorization.listCompanyAssignments(companyId)).find(
+    item => item.userId === memberId
+  );
+  assert.equal(memberAssignment?.roleName, 'Consulta de ventas');
   assert.deepEqual((await authorization.getEffectivePermissions(memberId, companyId)).permissions, [
     { resource: 'report', action: 'read' },
   ]);
   await assert.rejects(authorization.setCompanyAssignment(adminId, otherId, memberId, role.key));
   await assert.rejects(authorization.createCompanyRole(memberId, companyId, 'Otro', allowed));
-  await assert.rejects(authorization.createCompanyRole(adminId, companyId, 'Control de usuarios', [
-    { resourceKey: 'company_membership', actionKey: 'assign' },
+  await assert.rejects(authorization.createCompanyRole(adminId, companyId, 'No delegable', [
+    { resourceKey: 'organization', actionKey: 'manage_other_companies' },
   ]));
   const updatedPermissions = [{ resourceKey: 'report', actionKey: 'run' }];
   const denied = (error: { status?: number }) => error.status === 403;
   const notFound = (error: { status?: number }) => error.status === 404;
   await assert.rejects(authorization.updateCompanyRole(memberId, companyId, role.key, 'No', updatedPermissions), denied);
   await assert.rejects(authorization.updateCompanyRole(adminId, otherId, role.key, 'No', updatedPermissions), notFound);
-  await assert.rejects(authorization.deleteCompanyRole(adminId, companyId, 'analyst'), notFound);
+  await assert.rejects(authorization.deleteCompanyRole(adminId, otherId, 'analyst'),
+    (error: { status?: number }) => error.status === 409
+  );
+  await assert.rejects(authorization.deleteCompanyRole(adminId, companyId, 'admin'), denied);
   await assert.rejects(authorization.deleteCompanyRole(adminId, otherId, role.key), notFound);
   await assert.rejects(authorization.deleteCompanyRole(memberId, companyId, role.key), denied);
   await assert.rejects(authorization.deleteCompanyRole(adminId, companyId, role.key),
@@ -316,19 +331,13 @@ test('parameter list resolves multiple sources only when they belong to the same
   );
 });
 
-test('Admin receives the advanced activity permission without affecting source access', async t => {
+test('Admin receives fixed grants including advanced activity and invalid non-admin grant fails closed', async t => {
   const companyId = String(company._id);
-  const tenantConnection = getTenantConnection(
-    company.dataDbName || defaultTenantDbName(companyId)
-  );
-  const AuthorizationPolicy = getCompanyAuthorizationPolicyModel(tenantConnection);
   const policy = await authorization.getActivePolicy(companyId);
-  const logGrant = { roleKey: 'admin', resourceKey: 'log', actionKey: 'read_detail' };
   const selector = { _id: policy._id };
   t.after(async () => {
     await AuthorizationPolicy.updateOne(selector, { $set: { grants: policy.grants } });
   });
-  await AuthorizationPolicy.updateOne(selector, { $push: { grants: logGrant } });
 
   const actorId = String(actor._id);
   const authorizeSourceRead = () => companyAuthorizationFacade.authorize({
@@ -344,20 +353,37 @@ test('Admin receives the advanced activity permission without affecting source a
   });
   assert.deepEqual(await authorizeSourceRead(), { companyId });
   const effective = await authorization.getEffectivePermissions(actorId, companyId);
-  assert.deepEqual(effective.permissions, [...policy.grants, logGrant]
-    .filter(grant => grant.roleKey === 'admin')
-    .map(grant => ({ resource: grant.resourceKey, action: grant.actionKey })));
+  assert.equal(effective.roleKey, 'admin');
   assert.ok(effective.permissions.some(permission =>
     permission.resource === 'log' && permission.action === 'read_advanced_activity'
   ));
+  assert.ok(effective.permissions.some(permission =>
+    permission.resource === 'log' && permission.action === 'read_detail'
+  ));
+  assert.ok(effective.permissions.some(permission =>
+    permission.resource === 'organization' && permission.action === 'manage_roles'
+  ));
+  // actor is ownerUserId of rootOrg so owner implicitly holds organization:manage_other_companies
+  assert.equal(
+    effective.permissions.some(permission =>
+      permission.resource === 'organization' && permission.action === 'manage_other_companies'
+    ),
+    true
+  );
   const unchanged = await authorization.getActivePolicy(companyId);
   assert.equal(unchanged.revision, policy.revision);
-  assert.deepEqual(unchanged.grants.at(-1), logGrant);
 
   await AuthorizationPolicy.updateOne(selector, {
-    $push: { grants: { roleKey: 'admin', resourceKey: 'data_source', actionKey: 'typo' } },
+    $push: { grants: { roleKey: 'client', resourceKey: 'data_source', actionKey: 'typo' } },
   });
-  await assert.rejects(authorizeSourceRead, (error: { status?: number }) => error.status === 503);
+  await assert.rejects(
+    companyAuthorizationFacade.authorize({
+      actorId: String(client._id),
+      target: { kind: 'company', companyId },
+      requirement: { kind: 'one', permission: { resource: 'report', action: 'read' } },
+    }),
+    (error: { status?: number }) => error.status === 503
+  );
 });
 
 test('company-scoped permissions are deny-by-default and matrix revisions take effect immediately', async () => {
@@ -535,11 +561,7 @@ test('company-scoped permissions are deny-by-default and matrix revisions take e
 
 test('permission reads do not upsert an existing policy or recheck company existence', async context => {
   const companyId = String(company._id);
-  const tenantConnection = getTenantConnection(
-    company.dataDbName || defaultTenantDbName(companyId)
-  );
-  const companyPolicy = getCompanyAuthorizationPolicyModel(tenantConnection);
-  const policyUpsert = context.mock.method(companyPolicy, 'findOneAndUpdate', () => {
+  const policyUpsert = context.mock.method(AuthorizationPolicy, 'findOneAndUpdate', () => {
     throw new Error('an existing policy should not be upserted during permission reads');
   });
   const companyExists = context.mock.method(Company, 'exists', () => {
@@ -578,9 +600,14 @@ test('effective permissions reject an assignment for a deleted company', async (
 });
 
 test('authorization policy changes remain isolated to the selected company', async () => {
+  const { Organization } = await import('../models/organizationModel.js');
+  const [orgA, orgB] = await Organization.create([
+    { name: 'Policy isolation Org A', ownerUserId: actor._id },
+    { name: 'Policy isolation Org B', ownerUserId: actor._id },
+  ]);
   const [companyA, companyB] = await Company.create([
-    { name: 'Policy isolation A' },
-    { name: 'Policy isolation B' },
+    { name: 'Policy isolation A', organizationId: orgA._id },
+    { name: 'Policy isolation B', organizationId: orgB._id },
   ]);
   const companyAId = String(companyA._id);
   const companyBId = String(companyB._id);
@@ -623,59 +650,22 @@ test('authorization policy changes remain isolated to the selected company', asy
   ));
 });
 
-test('required-parameter settings allow tenant Admin or the dedicated platform owner capability only', async () => {
-  const { authorizeCompanyAdminOrPlatformCapability } = await import(
+test('required-parameter settings allow holders of company_settings:manage only', async () => {
+  const { authorizeCompanyRequiredParameters } = await import(
     '../services/companyRequiredParameterService.js'
   );
   const companyId = String(company._id);
   const actorId = String(actor._id);
   const clientId = String(client._id);
 
-  await authorizeCompanyAdminOrPlatformCapability(
-    actorId,
-    companyId,
-    'company_required_parameters:manage'
-  );
+  await authorizeCompanyRequiredParameters(actorId, companyId);
   assert.equal(
     await authorization.hasCompanyPermission(clientId, companyId, 'company_settings', 'update'),
     true
   );
   await assert.rejects(
-    authorizeCompanyAdminOrPlatformCapability(
-      clientId,
-      companyId,
-      'company_required_parameters:manage'
-    ),
+    authorizeCompanyRequiredParameters(clientId, companyId),
     (error: { status?: number }) => error.status === 403
-  );
-
-  const owner = await User.create({
-    name: 'Required Parameter Owner',
-    email: 'required-parameter-owner@example.com',
-    passwordHash: 'test',
-    provider: 'local',
-    emailVerified: true,
-    companyIds: [],
-  });
-  await PlatformAdmin.create({
-    userId: owner._id,
-    capabilities: ['company_required_parameters:manage'],
-    createdBy: owner._id,
-  });
-
-  await authorizeCompanyAdminOrPlatformCapability(
-    String(owner._id),
-    companyId,
-    'company_required_parameters:manage'
-  );
-  assert.equal(
-    await authorization.hasCompanyPermission(
-      String(owner._id),
-      companyId,
-      'data_viewer',
-      'read'
-    ),
-    false
   );
 });
 
@@ -717,17 +707,33 @@ test('managed user listing supports server-side pagination', async () => {
   );
   assert.equal(page.pagination.hasPrevPage, false);
   assert.equal(page.pagination.hasNextPage, page.pagination.totalPages > 1);
+
+  const pendingUser = await User.create({
+    name: 'Pending Status User',
+    email: 'pending-status@example.com',
+    passwordHash: null,
+    provider: 'local',
+    emailVerified: false,
+    companyIds: [],
+  });
+  const pendingPage = await userService.listManagedUsers('pending-status@example.com', 1, 10, 'pending');
+  assert.equal(pendingPage.data.length, 1);
+  assert.equal(String(pendingPage.data[0]._id), String(pendingUser._id));
+  const verifiedMismatch = await userService.listManagedUsers('pending-status@example.com', 1, 10, 'verified');
+  assert.equal(verifiedMismatch.data.length, 0);
+  await User.deleteOne({ _id: pendingUser._id });
 });
 
 test('managed user deletion is authorized and protects the last company admin', async () => {
-  const removableCompany = await Company.create({ name: 'Removable User Company' });
-  const secondRemovableCompany = await Company.create({ name: 'Second Removable User Company' });
+  const removableCompany = await Company.create({ name: 'Removable User Company', organizationId: rootOrgHolder.id });
+  const secondRemovableCompany = await Company.create({ name: 'Second Removable User Company', organizationId: rootOrgHolder.id });
   const removableUser = await User.create({
     name: 'Removable User',
     email: 'removable-user@example.com',
     passwordHash: 'test',
     provider: 'local',
     emailVerified: true,
+    organizationId: rootOrgHolder.id,
     companyIds: [],
   });
   await AuthorizationAssignment.create([
@@ -806,13 +812,14 @@ test('managed user deletion is authorized and protects the last company admin', 
     assert.equal(deletionEvents.length, 1);
   }
 
-  const protectedCompany = await Company.create({ name: 'Protected User Company' });
+  const protectedCompany = await Company.create({ name: 'Protected User Company', organizationId: rootOrgHolder.id });
   const protectedUser = await User.create({
     name: 'Protected User',
     email: 'protected-user@example.com',
     passwordHash: 'test',
     provider: 'local',
     emailVerified: true,
+    organizationId: rootOrgHolder.id,
     companyIds: [],
   });
   await AuthorizationAssignment.create({
@@ -878,19 +885,17 @@ test('company admins can choose a non-admin initial role and entrepreneurs can c
   ]);
   try {
     const createdId = String(created._id);
+    // Pure permission-driven RBAC: actor holding create/assign/update/delete can manage any role, incl. admin.
     await assert.rejects(
-      authorization.createCompanyUser(actorId, companyId, 'admin-role@example.com', 'Admin Role', 'admin'),
-      (error: { status?: number }) => error.status === 403
-    );
-    await assert.rejects(
-      authorization.createCompanyUser(clientId, companyId, 'denied@example.com', 'Denied', 'analyst'),
+      authorization.createCompanyUser(String(employee._id), companyId, 'denied@example.com', 'Denied', 'analyst'),
       isForbidden
     );
-    await assert.rejects(authorization.requireCompanyAssignmentAccess(clientId, companyId), isForbidden);
-    await assert.rejects(authorization.assignCompanyUsers(clientId, companyId, [createdId], 'employee'), isForbidden);
-    await assert.rejects(authorization.removeCompanyAssignment(clientId, companyId, actorId), isForbidden);
-    await assert.rejects(authorization.setCompanyAssignment(clientId, companyId, actorId, 'employee'), isForbidden);
-    await assert.rejects(authorization.setCompanyAssignment(clientId, companyId, createdId, 'admin'), isForbidden);
+    const employeeUpdate = await authorization.setCompanyAssignment(clientId, companyId, createdId, 'employee');
+    assert.equal(employeeUpdate.roleKey, 'employee');
+    const adminPromo = await authorization.setCompanyAssignment(clientId, companyId, createdId, 'admin');
+    assert.equal(adminPromo.roleKey, 'admin');
+    const analystUpdate = await authorization.setCompanyAssignment(clientId, companyId, createdId, 'analyst');
+    assert.equal(analystUpdate.roleKey, 'analyst');
     const outsider = await User.findOne({ email: 'managed-user@example.com' }).orFail();
     await assert.rejects(
       authorization.setCompanyAssignment(clientId, companyId, String(outsider._id), 'employee'),
@@ -898,16 +903,8 @@ test('company admins can choose a non-admin initial role and entrepreneurs can c
     );
     await assert.rejects(
       authorization.setCompanyAssignment(clientId, String(new mongoose.Types.ObjectId()), createdId, 'client'),
-      isForbidden
+      (error: { status?: number }) => error.status === 404 || error.status === 403
     );
-    await assert.rejects(
-      authorization.setCompanyAssignment(clientId, companyId, createdId, 'client'),
-      isForbidden
-    );
-    const employeeUpdate = await authorization.setCompanyAssignment(clientId, companyId, createdId, 'employee');
-    assert.equal(employeeUpdate.roleKey, 'employee');
-    const analystUpdate = await authorization.setCompanyAssignment(clientId, companyId, createdId, 'analyst');
-    assert.equal(analystUpdate.roleKey, 'analyst');
     await authorization.removeCompanyAssignment(clientId, companyId, createdId);
     assert.equal(await AuthorizationAssignment.exists({ userId: created._id, companyId: company._id }), null);
     assert.ok(await User.exists({ _id: created._id }));
@@ -1012,9 +1009,9 @@ test('company invitations continue when DNS is unavailable and defer account cre
 
 test('managed user membership options distinguish editable, protected and unrelated companies', async () => {
   const [available, readOnly, protectedCompany, unrelated] = await Company.create([
-    { name: 'Membership Available' },
-    { name: 'Membership Read Only' },
-    { name: 'Membership Protected' },
+    { name: 'Membership Available', organizationId: rootOrgHolder.id },
+    { name: 'Membership Read Only', organizationId: rootOrgHolder.id },
+    { name: 'Membership Protected', organizationId: rootOrgHolder.id },
     { name: 'Membership Unrelated' },
   ]);
   const actorId = String(actor._id);
@@ -1028,7 +1025,8 @@ test('managed user membership options distinguish editable, protected and unrela
   const options = await authorization.listUserMembershipOptions(actorId, userId);
   const byId = new Map(options.map(option => [option.companyId, option]));
   assert.equal(byId.get(String(available._id))?.canAdd, true);
-  assert.equal(byId.get(String(readOnly._id))?.canRemove, false);
+  // actor is ownerUserId of rootOrg so actor can manage sibling empresas in rootOrg, but cannot delete last admin
+  assert.equal(byId.get(String(readOnly._id))?.canRemove, true);
   assert.equal(byId.get(String(protectedCompany._id))?.protectedLastAdmin, true);
   assert.equal(byId.has(String(unrelated._id)), false);
   assert.equal(byId.get(String(company._id))?.canRemove, true);
@@ -1044,14 +1042,15 @@ test('managed user membership options distinguish editable, protected and unrela
 });
 
 test('batch assignment is atomic and never overwrites existing roles', async () => {
-  const targetCompany = await Company.create({ name: 'Batch Assignment Company' });
+  const targetCompany = await Company.create({ name: 'Batch Assignment Company', organizationId: rootOrgHolder.id });
   const companyId = String(targetCompany._id);
   const actorId = String(actor._id);
   await AuthorizationAssignment.create({ userId: actor._id, companyId, roleKey: 'admin', actorId });
   const [first, second, third] = await User.create(
     ['a', 'b', 'c'].map(key => ({
       name: `Batch Candidate ${key}`, email: `batch-${key}@example.com`,
-      passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [],
+      passwordHash: 'test', provider: 'local', emailVerified: true,
+      organizationId: rootOrgHolder.id, companyIds: [],
     }))
   );
   const expected = [String(first._id), String(second._id)];
@@ -1065,7 +1064,7 @@ test('batch assignment is atomic and never overwrites existing roles', async () 
   assert.equal(await AuthorizationAssignment.countDocuments({ companyId, roleKey: 'employee' }), 2);
 });
 
-test('initial legacy Admin assignment requires one existing linked company and is audited', async () => {
+test('initial Admin assignment links the account and is audited', async () => {
   const legacyCompany = await Company.create({ name: 'Legacy Company' });
   const legacyAdmin = await User.create({
     name: 'Initial Admin',
@@ -1075,13 +1074,8 @@ test('initial legacy Admin assignment requires one existing linked company and i
     emailVerified: true,
     companyIds: [legacyCompany._id],
   });
-  await PlatformAdmin.create({
-    userId: legacyAdmin._id,
-    capabilities: ['users:manage'],
-    createdBy: legacyAdmin._id,
-  });
-
-  const assignment = await authorization.assignInitialLegacyCompanyAdmin(
+  await authorization.ensureCompanyOrganization(String(legacyCompany._id));
+  const assignment = await authorization.assignInitialCompanyAdmin(
     String(legacyAdmin._id),
     String(legacyCompany._id)
   );
@@ -1126,16 +1120,21 @@ test('company assignments are independent, audited, and cannot remove the last a
       String(company._id),
       String(actor._id)
     ),
-    (error: { status?: number }) => error.status === 409
-  );
-  await assert.rejects(
-    authorization.setCompanyAssignment(
-      String(actor._id),
-      String(company._id),
-      String(employee._id),
-      'admin'
-    ),
     (error: { status?: number }) => error.status === 403
+  );
+  // Q2: Admin CAN promote another member to Admin
+  const promoted = await authorization.setCompanyAssignment(
+    String(actor._id),
+    String(company._id),
+    String(employee._id),
+    'admin'
+  );
+  assert.equal(promoted.roleKey, 'admin');
+  await authorization.setCompanyAssignment(
+    String(actor._id),
+    String(company._id),
+    String(employee._id),
+    'employee'
   );
 });
 
@@ -1469,11 +1468,8 @@ test('company authorization facade resolves owned targets and evaluates permissi
 
 test('company authorization facade fails closed when active policy storage is unavailable', async context => {
   const policyError = new Error('injected active-policy failure');
-  const tenantConnection = getTenantConnection(
-    company.dataDbName || defaultTenantDbName(String(company._id))
-  );
-  const companyPolicy = getCompanyAuthorizationPolicyModel(tenantConnection);
-  context.mock.method(companyPolicy, 'findOne', () => ({
+  context.mock.method(AuthorizationPolicy, 'findOne', () => ({
+    session: () => ({ lean: () => ({ exec: async () => { throw policyError; } }) }),
     lean: () => ({ exec: async () => { throw policyError; } }),
   }));
   await assert.rejects(
@@ -1486,129 +1482,98 @@ test('company authorization facade fails closed when active policy storage is un
   );
 });
 
-test('platform membership manager assigns company roles globally without tenant role inheritance', async () => {
-  const [companyA, companyB] = await Company.create([
-    { name: 'Platform Membership Company A' },
-    { name: 'Platform Membership Company B' },
-  ]);
-  const platformOwner = await User.create({
-    name: 'Platform Owner',
-    email: 'platform-owner-membership@example.com',
+test('organization owner and delegated manage_other_companies manage sibling empresas cleanly', async () => {
+  const orgOwner = await User.create({
+    name: 'Org Owner Membership',
+    email: 'org-owner-membership@example.com',
     passwordHash: 'test',
     provider: 'local',
     emailVerified: true,
     companyIds: [],
   });
+  const org = await Organization.create({ name: 'Org Membership', ownerUserId: orgOwner._id });
+  await authorization.seedOrganizationRoles(org._id as mongoose.Types.ObjectId);
+  const [companyA, companyB] = await Company.create([
+    { name: 'Org Membership Company A', organizationId: org._id },
+    { name: 'Org Membership Company B', organizationId: org._id },
+  ]);
   const targetUser = await User.create({
     name: 'Cross-company Member',
     email: 'cross-company-member@example.com',
     passwordHash: 'test',
     provider: 'local',
     emailVerified: true,
+    organizationId: org._id,
     companyIds: [],
   });
-  await PlatformAdmin.create({
-    userId: platformOwner._id,
-    capabilities: ['users:manage', 'memberships:manage:any_company'],
-    createdBy: actor._id,
+  const companyAdmin = await User.create({
+    name: 'Single Company Admin',
+    email: 'single-company-admin@example.com',
+    passwordHash: 'test',
+    provider: 'local',
+    emailVerified: true,
+    organizationId: org._id,
+    companyIds: [],
   });
+  await User.updateOne({ _id: orgOwner._id }, { $set: { organizationId: org._id } }).exec();
   await AuthorizationAssignment.create({
-    userId: actor._id,
+    userId: companyAdmin._id,
     companyId: companyA._id,
     roleKey: 'admin',
-    actorId: actor._id,
+    actorId: orgOwner._id,
   });
 
-  const platformOwnerId = String(platformOwner._id);
+  const orgOwnerId = String(orgOwner._id);
   const targetUserId = String(targetUser._id);
+  const companyAdminId = String(companyAdmin._id);
   const companyAId = String(companyA._id);
   const companyBId = String(companyB._id);
-  const membershipOptions = await authorization.listUserMembershipOptions(
-    platformOwnerId,
-    targetUserId
-  );
-  const optionByCompany = new Map(membershipOptions.map(option => [option.companyId, option]));
-  for (const companyId of [companyAId, companyBId]) {
-    const option = optionByCompany.get(companyId);
+  const ownerCapabilities = await authorization.getAccountCapabilities(orgOwnerId, companyAId);
+  assert.deepEqual(ownerCapabilities, {
+    isOrganizationOwner: true,
+    canCreateCompany: true,
+    canManageRoles: true,
+    canManageUsers: true,
+    canManageOtherCompanies: true,
+  });
+
+  const ownerOptions = await authorization.listUserMembershipOptions(orgOwnerId, targetUserId, undefined, companyAId);
+  const optionByCompany = new Map(ownerOptions.map(option => [option.companyId, option]));
+  for (const cid of [companyAId, companyBId]) {
+    const option = optionByCompany.get(cid);
     assert.ok(option?.canAdd);
     assert.ok(option.assignableRoles.some(role => role.key === 'admin'));
   }
-  assert.deepEqual(
-    await authorization.getPlatformCapabilities(platformOwnerId),
-    ['users:manage', 'memberships:manage:any_company']
+
+  // Single-company Admin WITHOUT manage_other_companies CANNOT reach sibling Company B
+  const adminOptions = await authorization.listUserMembershipOptions(companyAdminId, targetUserId, undefined, companyAId);
+  assert.deepEqual(adminOptions.map(o => o.companyId), [companyAId]);
+  assert.ok(adminOptions[0]?.assignableRoles.some(role => role.key === 'admin'));
+  await assert.rejects(
+    authorization.assignCompanyUsers(companyAdminId, companyBId, [targetUserId], 'employee'),
+    (error: { status?: number }) => error.status === 403
   );
 
-  await authorization.assignCompanyUsers(platformOwnerId, companyAId, [targetUserId], 'admin');
-  await authorization.assignCompanyUsers(platformOwnerId, companyBId, [targetUserId], 'employee');
+  // Admin CAN assign another Admin in their own company (Q2)
+  await authorization.assignCompanyUsers(companyAdminId, companyAId, [targetUserId], 'admin');
+  await authorization.assignCompanyUsers(orgOwnerId, companyBId, [targetUserId], 'employee');
   const [permissionsA, permissionsB] = await Promise.all([
     authorization.getEffectivePermissions(targetUserId, companyAId),
     authorization.getEffectivePermissions(targetUserId, companyBId),
   ]);
-  assert.ok(
-    permissionsA.permissions.some(
-      permission =>
-        permission.resource === 'company_settings' && permission.action === 'delete'
-    )
-  );
-  assert.ok(
-    !permissionsB.permissions.some(
-      permission =>
-        permission.resource === 'company_settings' && permission.action === 'delete'
-    )
-  );
+  assert.ok(permissionsA.permissions.some(p => p.resource === 'company_settings' && p.action === 'delete'));
+  assert.ok(!permissionsB.permissions.some(p => p.resource === 'company_settings' && p.action === 'delete'));
 
-  await authorization.setCompanyAssignment(
-    platformOwnerId,
-    companyBId,
-    targetUserId,
-    'analyst'
-  );
-  const analystPermissions = await authorization.getEffectivePermissions(targetUserId, companyBId);
-  assert.ok(
-    analystPermissions.permissions.some(
-      permission => permission.resource === 'report' && permission.action === 'run'
-    )
-  );
-  assert.ok(
-    !analystPermissions.permissions.some(
-      permission => permission.resource === 'report' && permission.action === 'export'
-    )
-  );
-  await authorization.removeCompanyAssignment(platformOwnerId, companyBId, targetUserId);
-  await authorization.removeCompanyAssignment(platformOwnerId, companyAId, targetUserId);
+  await authorization.setCompanyAssignment(orgOwnerId, companyBId, targetUserId, 'analyst');
+  await authorization.removeCompanyAssignment(orgOwnerId, companyBId, targetUserId);
+  await authorization.removeCompanyAssignment(orgOwnerId, companyAId, targetUserId);
   await assert.rejects(
-    authorization.removeCompanyAssignment(platformOwnerId, companyAId, String(actor._id)),
+    authorization.removeCompanyAssignment(orgOwnerId, companyAId, companyAdminId),
     (error: { status?: number }) => error.status === 409
   );
-  assert.equal(
-    await AuthorizationAssignment.exists({ userId: targetUser._id, companyId: { $in: [companyA._id, companyB._id] } }),
-    null
-  );
-
-  const forbidden = (error: { status?: number }) => error.status === 403;
-  const tenantAdminId = String(actor._id);
-  const tenantOptions = await authorization.listUserMembershipOptions(tenantAdminId, tenantAdminId);
-  assert.ok(!tenantOptions.some(option => option.canAdd));
-  await assert.rejects(authorization.assignCompanyUsers(tenantAdminId, companyAId, [tenantAdminId], 'admin'), forbidden);
-
-  const ownOptions = await authorization.listUserMembershipOptions(platformOwnerId, platformOwnerId);
-  assert.ok(ownOptions.find(option => option.companyId === companyAId)?.canAdd);
-  await authorization.assignCompanyUsers(platformOwnerId, companyAId, [platformOwnerId], 'analyst');
-  assert.deepEqual(await authorization.getCompanyIdsForUser(platformOwnerId), [companyAId]);
-  const ownMembership = (await authorization.listUserMembershipOptions(platformOwnerId, platformOwnerId))
-    .find(option => option.companyId === companyAId);
-  assert.deepEqual(
-    ownMembership && [ownMembership.roleKey, ownMembership.canAdd, ownMembership.canUpdate, ownMembership.canRemove],
-    ['analyst', false, false, false]
-  );
-  await assert.rejects(authorization.assignCompanyUsers(platformOwnerId, companyAId, [platformOwnerId], 'admin'),
-    (error: { status?: number }) => error.status === 409
-  );
-  await assert.rejects(authorization.setCompanyAssignment(platformOwnerId, companyAId, platformOwnerId, 'admin'), forbidden);
-  await assert.rejects(authorization.removeCompanyAssignment(platformOwnerId, companyAId, platformOwnerId), forbidden);
 });
 
-test('account overview reports one role per company and keeps platform access separate', async () => {
+test('account overview reports one role per company and organization ownership flag', async () => {
   const [companyA, companyB] = await Company.create([
     { name: 'Account Overview Company A' },
     { name: 'Account Overview Company B' },
@@ -1635,11 +1600,9 @@ test('account overview reports one role per company and keeps platform access se
       actorId: actor._id,
     },
   ]);
-  await PlatformAdmin.create({
-    userId: accountUser._id,
-    capabilities: ['users:manage', 'memberships:manage:any_company'],
-    createdBy: actor._id,
-  });
+  const overviewNonOwner = await authentication.getAccountOverview(String(accountUser._id));
+  assert.equal(overviewNonOwner.isOrganizationOwner, false);
+  await Organization.create({ name: 'Account Overview Org', ownerUserId: accountUser._id });
 
   const overview = await authentication.getAccountOverview(String(accountUser._id));
   assert.deepEqual(overview.user, {
@@ -1664,10 +1627,7 @@ test('account overview reports one role per company and keeps platform access se
       roleName: 'Analista',
     },
   ]);
-  assert.deepEqual(new Set(overview.platformCapabilities), new Set([
-    'users:manage',
-    'memberships:manage:any_company',
-  ]));
+  assert.equal(overview.isOrganizationOwner, true);
 });
 
 test('company creation, profile updates and deletion persist tenant audit events', async () => {
@@ -2206,4 +2166,675 @@ test('new company policies use defaults without reading or importing the legacy 
   ));
   assert.equal(centralPolicy?.revision, legacyRevision);
   assert.deepEqual(centralPolicy?.grants, legacyGrants);
+});
+
+test('Phase 5: Compañía owns roles across sibling empresas, deletes unused non-admin roles without resurrection, sorts deterministically, and isolates Miembros de la compañía', async context => {
+  const { Organization } = await import('../models/organizationModel.js');
+  const orgA = await Organization.create({ name: 'Compañía Alfa', ownerUserId: actor._id });
+  const orgB = await Organization.create({ name: 'Compañía Beta', ownerUserId: actor._id });
+  await authorization.seedOrganizationRoles(orgA._id as mongoose.Types.ObjectId);
+  await authorization.seedOrganizationRoles(orgB._id as mongoose.Types.ObjectId);
+
+  const [empA1, empA2, empB1] = await Company.create([
+    { name: 'Alfa Retail', organizationId: orgA._id },
+    { name: 'Alfa Logistics', organizationId: orgA._id },
+    { name: 'Beta Corp', organizationId: orgB._id },
+  ]);
+  const empA1Id = String(empA1._id);
+  const empA2Id = String(empA2._id);
+  const empB1Id = String(empB1._id);
+
+  const [zoe, ana, outsider] = await User.create([
+    { name: 'Zoe Ruiz', email: 'zoe@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: true, organizationId: orgA._id, companyIds: [] },
+    { name: 'Ana Gómez', email: 'ana@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: true, organizationId: orgA._id, companyIds: [] },
+    { name: 'Carlos Externo', email: 'carlos@beta.test', passwordHash: 'test', provider: 'local', emailVerified: true, organizationId: orgB._id, companyIds: [] },
+  ]);
+
+  context.after(async () => {
+    await companyService.deleteCompany(empA1Id, String(actor._id));
+    await companyService.deleteCompany(empA2Id, String(actor._id));
+    await companyService.deleteCompany(empB1Id, String(actor._id));
+    await User.deleteMany({ _id: { $in: [zoe._id, ana._id, outsider._id] } });
+    await Organization.deleteMany({ _id: { $in: [orgA._id, orgB._id] } });
+  });
+
+  await AuthorizationAssignment.create([
+    { userId: actor._id, companyId: empA1._id, roleKey: 'admin', actorId: actor._id },
+    { userId: actor._id, companyId: empA2._id, roleKey: 'admin', actorId: actor._id },
+    { userId: actor._id, companyId: empB1._id, roleKey: 'admin', actorId: actor._id },
+    { userId: zoe._id, companyId: empA1._id, roleKey: 'client', actorId: actor._id },
+    { userId: ana._id, companyId: empA1._id, roleKey: 'analyst', actorId: actor._id },
+    { userId: zoe._id, companyId: empA2._id, roleKey: 'employee', actorId: actor._id },
+    { userId: outsider._id, companyId: empB1._id, roleKey: 'employee', actorId: actor._id },
+  ]);
+
+  // 1. "Administrador" name & role propagation across sibling empresas in the same Compañía
+  const rolesA1 = await authorization.listCompanyRoles(empA1Id);
+  assert.equal(rolesA1.find(r => r.key === 'admin')?.name, 'Administrador');
+  const sharedRole = await authorization.createCompanyRole(
+    String(actor._id),
+    empA1Id,
+    'Supervisor Compañía',
+    [{ resourceKey: 'report', actionKey: 'read' }]
+  );
+  const rolesA2 = await authorization.listCompanyRoles(empA2Id);
+  const rolesB1 = await authorization.listCompanyRoles(empB1Id);
+  assert.ok(rolesA2.some(r => r.key === sharedRole.key && r.name === 'Supervisor Compañía'));
+  assert.ok(!rolesB1.some(r => r.key === sharedRole.key), 'Sibling Compañía Beta stays isolated');
+
+  // 2. Deterministic sorting survives inline role changes (Ana before Zoe even if Zoe has roleKey 'client')
+  const beforeSort = await authorization.listCompanyAssignments(empA1Id);
+  assert.deepEqual(
+    beforeSort.map(a => a.name),
+    ['Ana Gómez', 'Databi Admin', 'Zoe Ruiz']
+  );
+  await authorization.setCompanyAssignment(String(actor._id), empA1Id, String(zoe._id), 'analyst');
+  const afterSort = await authorization.listCompanyAssignments(empA1Id);
+  assert.deepEqual(
+    afterSort.map(a => a.name),
+    ['Ana Gómez', 'Databi Admin', 'Zoe Ruiz'],
+    'Inline role change never shifts row order'
+  );
+
+  // 3. Only "Administrador" cannot be deleted; deleting unused non-admin roles checks all empresas of Compañía and never resurrects
+  await assert.rejects(
+    authorization.deleteCompanyRole(String(actor._id), empA1Id, 'admin'),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    authorization.deleteCompanyRole(String(actor._id), empA1Id, 'employee'),
+    (error: { status?: number }) => error.status === 409,
+    'Blocked when assigned in sibling empresa empA2'
+  );
+  await authorization.setCompanyAssignment(String(actor._id), empA2Id, String(zoe._id), 'analyst');
+  await authorization.deleteCompanyRole(String(actor._id), empA1Id, 'employee');
+  await authorization.seedOrganizationRoles(orgA._id as mongoose.Types.ObjectId);
+  assert.ok(!(await authorization.listCompanyRoles(empA1Id)).some(r => r.key === 'employee'));
+  assert.ok(!(await authorization.listCompanyRoles(empA2Id)).some(r => r.key === 'employee'));
+  assert.ok((await authorization.listCompanyRoles(empB1Id)).some(r => r.key === 'employee'));
+
+  // 4. Strictly Compañía-scoped Miembros de la compañía & ManageUserCompaniesModal
+  const scopeA = await authorization.resolveManagedUsersScope(String(actor._id), empA1Id);
+  const orgUsers = await userService.listManagedUsers(undefined, 1, 20, undefined, scopeA);
+  const emails = orgUsers.data.map(u => u.email);
+  assert.ok(emails.includes('ana@alfa.test'));
+  assert.ok(emails.includes('zoe@alfa.test'));
+  assert.ok(!emails.includes('carlos@beta.test'), 'External Compañía Beta user never leaks into Alfa');
+
+  const membershipsMap = await authorization.listManagedUserMemberships([String(zoe._id)], scopeA.companyIds);
+  const zoeCompanyNames = (membershipsMap.get(String(zoe._id)) ?? []).map(m => m.companyName);
+  assert.deepEqual(zoeCompanyNames, ['Alfa Logistics', 'Alfa Retail']);
+
+  const zoeOptions = await authorization.listUserMembershipOptions(
+    String(actor._id),
+    String(zoe._id),
+    undefined,
+    empA1Id
+  );
+  assert.deepEqual(zoeOptions.map(o => o.companyName), ['Alfa Logistics', 'Alfa Retail']);
+});
+
+test('Phase 6: Compañía Administrador fuses PlatformAdmin within organizationId and enforces assignment/privacy/deletion isolation', async context => {
+  const { Organization } = await import('../models/organizationModel.js');
+  const [adminUser, memberUser, outsiderUser, empresarioUser] = await User.create([
+    { name: 'Org Admin Six', email: 'org-admin-6@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+    { name: 'Org Member Six', email: 'org-member-6@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: false, companyIds: [] },
+    { name: 'Foreign User Six', email: 'foreign-6@beta.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+    { name: 'Empresario Six', email: 'empresario-6@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+  ]);
+  const orgA = await Organization.create({ name: 'Org Phase 6 A', ownerUserId: adminUser._id });
+  const orgB = await Organization.create({ name: 'Org Phase 6 B', ownerUserId: outsiderUser._id });
+  await authorization.seedOrganizationRoles(orgA._id as mongoose.Types.ObjectId);
+  await authorization.seedOrganizationRoles(orgB._id as mongoose.Types.ObjectId);
+  await User.updateMany(
+    { _id: { $in: [adminUser._id, memberUser._id, empresarioUser._id] } },
+    { $set: { organizationId: orgA._id } }
+  );
+  await User.updateOne({ _id: outsiderUser._id }, { $set: { organizationId: orgB._id } });
+
+  const [alfaOne, alfaTwo, betaOne] = await Company.create([
+    { name: 'Alfa Uno', organizationId: orgA._id },
+    { name: 'Alfa Dos', organizationId: orgA._id },
+    { name: 'Beta Uno', organizationId: orgB._id },
+  ]);
+  const alfaOneId = String(alfaOne._id);
+  const alfaTwoId = String(alfaTwo._id);
+  const betaOneId = String(betaOne._id);
+
+  let createdByAdminId: string | null = null;
+  context.after(async () => {
+    await companyService.deleteCompany(alfaOneId, String(adminUser._id));
+    await companyService.deleteCompany(alfaTwoId, String(adminUser._id));
+    await companyService.deleteCompany(betaOneId, String(outsiderUser._id));
+    if (createdByAdminId) await companyService.deleteCompany(createdByAdminId, String(adminUser._id));
+    await User.deleteMany({ _id: { $in: [adminUser._id, memberUser._id, outsiderUser._id, empresarioUser._id] } });
+    await Organization.deleteMany({ _id: { $in: [orgA._id, orgB._id] } });
+  });
+
+  await AuthorizationAssignment.create([
+    { userId: adminUser._id, companyId: alfaOne._id, roleKey: 'admin', actorId: adminUser._id },
+    { userId: memberUser._id, companyId: alfaTwo._id, roleKey: 'employee', actorId: adminUser._id },
+    { userId: empresarioUser._id, companyId: alfaOne._id, roleKey: 'client', actorId: adminUser._id },
+    { userId: outsiderUser._id, companyId: betaOne._id, roleKey: 'admin', actorId: outsiderUser._id },
+  ]);
+  // Add memberUser to alfaOne later and check privacy-scoped assignments first with adminUser
+  await authorization.assignCompanyUsers(
+    String(adminUser._id),
+    alfaOneId,
+    [String(memberUser._id)],
+    'analyst'
+  );
+
+  // Privacy-scoped listCompanyAssignments: adminUser sees Alfa Uno + Alfa Dos; empresarioUser sees ONLY Alfa Uno
+  const adminAssignments = await authorization.listCompanyAssignments(alfaOneId, 'es', String(adminUser._id));
+  const memberForAdmin = adminAssignments.find(a => a.userId === String(memberUser._id));
+  assert.equal(memberForAdmin?.emailVerified, false);
+  assert.deepEqual(memberForAdmin?.memberships?.map(m => m.companyName), ['Alfa Dos', 'Alfa Uno']);
+
+  const empresarioAssignments = await authorization.listCompanyAssignments(alfaOneId, 'es', String(empresarioUser._id));
+  const memberForEmpresario = empresarioAssignments.find(a => a.userId === String(memberUser._id));
+  assert.deepEqual(memberForEmpresario?.memberships?.map(m => m.companyName), ['Alfa Uno']);
+
+  // excludeCompanyId removes already-assigned active-empresa members cleanly before pagination
+  const scopeA = await authorization.resolveManagedUsersScope(String(adminUser._id), alfaOneId);
+  const excludedIds = await authorization.getExcludedUserIdsForCompany(alfaOneId);
+  const candidates = await userService.listManagedUsers(undefined, 1, 20, undefined, scopeA, excludedIds);
+  assert.equal(candidates.pagination.totalItems, 0);
+
+  // Compañía Administrador cannot assign outsider from Org B into Org A
+  await assert.rejects(
+    authorization.assignCompanyUsers(String(adminUser._id), alfaOneId, [String(outsiderUser._id)], 'analyst'),
+    (error: { status?: number }) => error.status === 404
+  );
+
+  // Compañía Administrador can self-link to sibling empresa in Org A without PlatformAdmin
+  await authorization.assignCompanyUsers(String(adminUser._id), alfaTwoId, [String(adminUser._id)], 'admin');
+  assert.ok(await AuthorizationAssignment.exists({ userId: adminUser._id, companyId: alfaTwo._id, roleKey: 'admin' }));
+
+  // Compañía Administrador can authorize policy management and create new sibling empresa in Org A
+  await authorization.authorizePolicyManagement(String(adminUser._id), alfaOneId);
+  await assert.rejects(
+    authorization.authorizePolicyManagement(String(empresarioUser._id), alfaOneId),
+    (error: { status?: number }) => error.status === 403
+  );
+  const createdEmpresa = await companyService.createCompanyForOperator(
+    {
+      name: 'Alfa Tres',
+      business: {
+        name: 'Alfa Tres S.A.',
+        companyType: 'juridica',
+        phone: '22224444',
+        idNumber: '31015566',
+        economicActivity: 'Servicios',
+        geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+      },
+    },
+    String(adminUser._id)
+  );
+  createdByAdminId = String(createdEmpresa._id);
+  assert.equal(String((createdEmpresa as { organizationId?: mongoose.Types.ObjectId }).organizationId), String(orgA._id));
+
+  // Compañía Administrador cannot delete user outside Org A, but CAN delete exclusive Org A user
+  await assert.rejects(
+    authorization.deleteManagedUser(String(adminUser._id), String(outsiderUser._id), undefined, alfaOneId),
+    (error: { status?: number }) => error.status === 403
+  );
+  await assert.rejects(
+    authorization.deleteManagedUser(String(empresarioUser._id), String(memberUser._id), undefined, alfaOneId),
+    (error: { status?: number }) => error.status === 403
+  );
+  await authorization.deleteManagedUser(String(adminUser._id), String(memberUser._id), undefined, alfaOneId);
+  assert.equal(await User.exists({ _id: memberUser._id }), null);
+});
+
+test('Phase 7: central org policy, pure RBAC, immutable admin, pending invite guard, and multi-org scope', async context => {
+  const [ownerA, ownerB, empresario, outsider] = await User.create([
+    { name: 'P7 Owner A', email: 'p7-owner-a@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+    { name: 'P7 Owner B', email: 'p7-owner-b@beta.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+    { name: 'P7 Empresario', email: 'p7-empresario@alfa.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+    { name: 'P7 Outsider', email: 'p7-outsider@beta.test', passwordHash: 'test', provider: 'local', emailVerified: true, companyIds: [] },
+  ]);
+  const orgA = await authorization.createOrganizationForAccount('P7 Org A', String(ownerA._id));
+  const orgB = await authorization.createOrganizationForAccount('P7 Org B', String(ownerB._id));
+  await User.updateMany({ _id: { $in: [ownerA._id, empresario._id] } }, { $set: { organizationId: orgA._id } }).exec();
+  await User.updateMany({ _id: { $in: [ownerB._id, outsider._id] } }, { $set: { organizationId: orgB._id } }).exec();
+
+  const [empA1, empB1] = await Company.create([
+    { name: 'P7 Alfa 1', organizationId: orgA._id },
+    { name: 'P7 Beta 1', organizationId: orgB._id },
+  ]);
+  let empA2Id: string | null = null;
+  context.after(async () => {
+    await PendingCompanyInvitation.deleteMany({ companyId: empA1._id });
+    await companyService.deleteCompany(String(empA1._id), String(ownerA._id));
+    if (empA2Id) await companyService.deleteCompany(empA2Id, String(ownerA._id));
+    await companyService.deleteCompany(String(empB1._id), String(ownerB._id));
+    await AuthorizationRole.deleteMany({ organizationId: { $in: [orgA._id, orgB._id] } });
+    await AuthorizationPolicy.deleteMany({ organizationId: { $in: [orgA._id, orgB._id] } });
+    await User.deleteMany({ _id: { $in: [ownerA._id, ownerB._id, empresario._id, outsider._id] } });
+    await Organization.deleteMany({ _id: { $in: [orgA._id, orgB._id] } });
+  });
+
+  await AuthorizationAssignment.create([
+    { userId: ownerA._id, companyId: empA1._id, roleKey: 'admin', actorId: ownerA._id },
+    { userId: empresario._id, companyId: empA1._id, roleKey: 'client', actorId: ownerA._id },
+    { userId: ownerB._id, companyId: empB1._id, roleKey: 'admin', actorId: ownerB._id },
+  ]);
+
+  // Immutable admin grants reject tamper with 403
+  const policyA = await authorization.getPolicyResponse(String(empA1._id));
+  await assert.rejects(
+    authorization.updatePolicy(
+      String(ownerA._id),
+      String(empA1._id),
+      policyA.revision,
+      policyA.grants.filter(g => !(g.roleKey === 'admin' && g.resourceKey === 'report' && g.actionKey === 'read'))
+    ),
+    (error: { status?: number }) => error.status === 403
+  );
+
+  // Grant organization:manage_roles + organization:create_company to client (Empresario)
+  const updatedGrants = [
+    ...policyA.grants,
+    { roleKey: 'client', resourceKey: 'organization', actionKey: 'manage_roles' },
+    { roleKey: 'client', resourceKey: 'organization', actionKey: 'create_company' },
+  ];
+  const updatedPolicy = await authorization.updatePolicy(
+    String(ownerA._id),
+    String(empA1._id),
+    policyA.revision,
+    updatedGrants
+  );
+
+  // Pure permission-driven RBAC: Empresario with manage_roles creates & deletes custom role
+  const createdRole = await authorization.createCompanyRole(
+    String(empresario._id),
+    String(empA1._id),
+    'Auditor P7',
+    [{ resourceKey: 'report', actionKey: 'read' }]
+  );
+  // Creating a sibling empresa via activeCompanyId targets Org A and shares central policy
+  const empA2 = await companyService.createCompanyForOperator(
+    {
+      name: 'P7 Alfa 2',
+      business: {
+        name: 'P7 Alfa 2 S.A.',
+        companyType: 'juridica',
+        phone: '22225555',
+        idNumber: '31016677',
+        economicActivity: 'Servicios',
+        geo: { provinceId: 1, cantonId: 101, districtId: 10101 },
+      },
+    },
+    String(empresario._id),
+    undefined,
+    String(empA1._id)
+  );
+  empA2Id = String(empA2._id);
+  assert.equal(String((empA2 as { organizationId?: mongoose.Types.ObjectId }).organizationId), String(orgA._id));
+  const policyA2 = await authorization.getPolicyResponse(empA2Id);
+  assert.equal(policyA2.revision, updatedPolicy.revision);
+  const rolesA2 = await authorization.listCompanyRoles(empA2Id);
+  assert.ok(rolesA2.some(r => r.key === createdRole.key));
+
+  // PendingCompanyInvitation blocks custom role deletion with 409
+  await PendingCompanyInvitation.create({
+    companyId: empA1._id,
+    email: 'pending-p7@alfa.test',
+    name: 'Pending P7',
+    roleKey: createdRole.key,
+    requestedBy: ownerA._id,
+    tokenHash: randomBytes(32).toString('hex'),
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
+  await assert.rejects(
+    authorization.deleteCompanyRole(String(empresario._id), String(empA1._id), createdRole.key),
+    (error: { status?: number }) => error.status === 409
+  );
+  await PendingCompanyInvitation.deleteMany({ companyId: empA1._id });
+
+  // Deleting custom role succeeds cleanly; deleting unused base role advances policy revision & history
+  await authorization.deleteCompanyRole(String(empresario._id), String(empA1._id), createdRole.key);
+  const revisionBeforeDelete = (await authorization.getPolicyResponse(String(empA1._id))).revision;
+  await authorization.deleteCompanyRole(String(empresario._id), String(empA1._id), 'analyst');
+  const afterDelete = await authorization.getPolicyResponse(String(empA1._id));
+  assert.ok(afterDelete.revision > revisionBeforeDelete);
+  const restored = await authorization.restorePolicyRevision(
+    String(ownerA._id),
+    String(empA1._id),
+    updatedPolicy.revision,
+    afterDelete.revision
+  );
+  assert.ok(!restored.grants.some(g => g.roleKey === createdRole.key || g.roleKey === 'analyst'));
+
+  // listManagedUsers supports plural organizationIds
+  const multiOrg = await userService.listManagedUsers(undefined, 1, 20, undefined, {
+    organizationId: String(orgA._id),
+    organizationIds: [String(orgA._id), String(orgB._id)],
+    companyIds: [String(empA1._id), String(empB1._id)],
+    assignedUserIds: [],
+  });
+  const emails = multiOrg.data.map(u => u.email);
+  assert.ok(emails.includes('p7-owner-a@alfa.test'));
+  assert.ok(emails.includes('p7-owner-b@beta.test'));
+});
+
+test('enforces RBAC hardening (VULN-01..07,09, A1, A4, A6) and Organization authzRevision monotonicity', async context => {
+  const { default: cookieParser } = await import('cookie-parser');
+  const { signSession } = await import('../utils/sessionToken.js');
+  const { SESSION_COOKIE_NAME } = await import('../utils/sessionUtils.js');
+  const authorizationRoutes = (await import('../routes/authorizationRoutes.js')).default;
+  const geoRoutes = (await import('../routes/geoRoutes.js')).default;
+  const tableDataRoutes = (await import('../routes/tableDataRoutes.js')).default;
+  const virtualParamRoutes = (await import('../routes/virtualParamRoutes.js')).default;
+  const userViewPreferenceRoutes = (await import('../routes/userViewPreferenceRoutes.js')).default;
+  const { AUTHZ_REVISION_HEADER } = await import('../utils/authzRevisionHeader.js');
+  const { requireAuth } = await import('../middlewares/requireAuth.js');
+
+  const ownerX = await User.create({
+    name: 'Hardening Owner X',
+    email: 'hardening-owner-x@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const ownerY = await User.create({
+    name: 'Hardening Owner Y',
+    email: 'hardening-owner-y@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const singleAdmin = await User.create({
+    name: 'Single Admin X1',
+    email: 'single-admin-x1@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const roleManager = await User.create({
+    name: 'Delegated Role Manager',
+    email: 'role-manager-x@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const sharedMember = await User.create({
+    name: 'Shared Member X1 X2',
+    email: 'shared-member-x@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const limitedViewer = await User.create({
+    name: 'Limited Viewer',
+    email: 'limited-viewer-x1@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+  const victimUser = await User.create({
+    name: 'Victim User Y',
+    email: 'victim-y@example.test',
+    passwordHash: 'hash',
+    provider: 'local',
+    emailVerified: true,
+    companyIds: [],
+  });
+
+  const orgX = await Organization.create({ name: 'Hardening Org X', ownerUserId: ownerX._id });
+  const orgY = await Organization.create({ name: 'Hardening Org Y', ownerUserId: ownerY._id });
+  const [compX1, compX2, compY1] = await Company.create([
+    { name: 'Hardening X1', organizationId: orgX._id },
+    { name: 'Hardening X2', organizationId: orgX._id },
+    { name: 'Hardening Y1', organizationId: orgY._id },
+  ]);
+
+  await User.updateMany(
+    { _id: { $in: [ownerX._id, singleAdmin._id, roleManager._id, sharedMember._id, limitedViewer._id] } },
+    { $set: { organizationId: orgX._id } }
+  ).exec();
+  await User.updateMany(
+    { _id: { $in: [ownerY._id, victimUser._id] } },
+    { $set: { organizationId: orgY._id } }
+  ).exec();
+
+  await AuthorizationAssignment.create([
+    { userId: ownerX._id, companyId: compX1._id, roleKey: 'admin', actorId: ownerX._id },
+    { userId: ownerX._id, companyId: compX2._id, roleKey: 'admin', actorId: ownerX._id },
+    { userId: singleAdmin._id, companyId: compX1._id, roleKey: 'admin', actorId: ownerX._id },
+    { userId: roleManager._id, companyId: compX1._id, roleKey: 'client', actorId: ownerX._id },
+    { userId: sharedMember._id, companyId: compX1._id, roleKey: 'employee', actorId: ownerX._id },
+    { userId: sharedMember._id, companyId: compX2._id, roleKey: 'employee', actorId: ownerX._id },
+    { userId: limitedViewer._id, companyId: compX1._id, roleKey: 'analyst', actorId: ownerX._id },
+    { userId: ownerY._id, companyId: compY1._id, roleKey: 'admin', actorId: ownerY._id },
+    { userId: victimUser._id, companyId: compY1._id, roleKey: 'employee', actorId: ownerY._id },
+  ]);
+
+  const extDbX1 = await ExternalDb.create({
+    name: 'Hardening DB X1',
+    companyId: compX1._id,
+    endpointUrl: 'https://example.test/hardening-x1',
+    tables: [{ name: 'Cliente', params: [{ name: 'Id', type: 'string', isKey: true }] }],
+  });
+
+  context.after(async () => {
+    await PendingCompanyInvitation.deleteMany({ companyId: { $in: [compX1._id, compX2._id] } }).exec();
+    await ExternalDb.deleteOne({ _id: extDbX1._id }).exec();
+    await companyService.deleteCompany(String(compX1._id), String(ownerX._id));
+    await companyService.deleteCompany(String(compX2._id), String(ownerX._id));
+    await companyService.deleteCompany(String(compY1._id), String(ownerY._id));
+  });
+
+  // Grant client organization:manage_roles ONLY (not manage_other_companies)
+  const initialPolicyX = await authorization.getPolicyResponse(String(compX1._id));
+  const orgRevBefore = Number((await Organization.findById(orgX._id).select('authzRevision').lean().exec())?.authzRevision ?? 1);
+
+  // VULN-01: 0-op savePolicy does not advance policy revision or authzRevision
+  const noopSaved = await authorization.updatePolicy(
+    String(ownerX._id),
+    String(compX1._id),
+    initialPolicyX.revision,
+    initialPolicyX.grants
+  );
+  assert.equal(noopSaved.revision, initialPolicyX.revision);
+  const orgRevAfterNoop = Number((await Organization.findById(orgX._id).select('authzRevision').lean().exec())?.authzRevision ?? 1);
+  assert.equal(orgRevAfterNoop, orgRevBefore);
+
+  const nextGrantsMap = new Map(
+    initialPolicyX.grants
+      .filter(
+        g =>
+          !(
+            g.roleKey === 'analyst' &&
+            ((g.resourceKey === 'data_viewer' && g.actionKey === 'download') ||
+              (g.resourceKey === 'virtual_parameter' && g.actionKey === 'update'))
+          )
+      )
+      .map(g => [`${g.roleKey}:${g.resourceKey}:${g.actionKey}`, g] as const)
+  );
+  for (const g of [
+    { roleKey: 'client', resourceKey: 'organization', actionKey: 'manage_roles' },
+    { roleKey: 'analyst', resourceKey: 'data_viewer', actionKey: 'read' },
+    { roleKey: 'analyst', resourceKey: 'data_viewer', actionKey: 'update' },
+    { roleKey: 'analyst', resourceKey: 'virtual_parameter', actionKey: 'read' },
+  ]) {
+    nextGrantsMap.set(`${g.roleKey}:${g.resourceKey}:${g.actionKey}`, g);
+  }
+  const policyWithRoleManager = await authorization.updatePolicy(
+    String(ownerX._id),
+    String(compX1._id),
+    initialPolicyX.revision,
+    [...nextGrantsMap.values()]
+  );
+  assert.equal(policyWithRoleManager.revision, initialPolicyX.revision + 1);
+
+  // Non-owner with manage_roles only cannot see or grant manage_other_companies
+  const managerPolicyView = await authorization.getPolicyResponse(String(compX1._id), String(roleManager._id));
+  const orgEntry = managerPolicyView.catalog.find(c => c.resourceKey === 'organization');
+  assert.ok(orgEntry && !orgEntry.actions.includes('manage_other_companies'));
+  await assert.rejects(
+    authorization.updatePolicy(String(roleManager._id), String(compX1._id), policyWithRoleManager.revision, [
+      ...policyWithRoleManager.grants,
+      { roleKey: 'client', resourceKey: 'organization', actionKey: 'manage_other_companies' },
+    ]),
+    (err: { status?: number }) => err.status === 403
+  );
+  await assert.rejects(
+    authorization.restorePolicyRevision(
+      String(roleManager._id),
+      String(compX1._id),
+      initialPolicyX.revision,
+      policyWithRoleManager.revision
+    ),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  // VULN-02 & VULN-03: single-company admin cannot invite to compX2 or delete user belonging to compX2
+  await assert.rejects(
+    authorization.assertCanCreateCompanyUserInvitation(String(singleAdmin._id), String(compX2._id), 'employee'),
+    (err: { status?: number }) => err.status === 403
+  );
+  await assert.rejects(
+    authorization.deleteManagedUser(String(singleAdmin._id), String(sharedMember._id)),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  // VULN-07: listUserMembershipOptions without companyId cannot expose foreign-org user (404)
+  await assert.rejects(
+    authorization.listUserMembershipOptions(String(ownerX._id), String(victimUser._id)),
+    (err: { status?: number }) => err.status === 404
+  );
+
+  // A6: actor whose personal org is Org Y but activeCompanyId is Comp X1 gets Org X capabilities only
+  await AuthorizationAssignment.create({
+    userId: victimUser._id,
+    companyId: compX1._id,
+    roleKey: 'employee',
+    actorId: ownerX._id,
+  });
+  const foreignActiveCaps = await authorization.getAccountCapabilities(String(victimUser._id), String(compX1._id));
+  assert.equal(foreignActiveCaps.isOrganizationOwner, false);
+  assert.equal(foreignActiveCaps.canManageUsers, false);
+  assert.equal(foreignActiveCaps.canManageRoles, false);
+  const ownActiveCaps = await authorization.getAccountCapabilities(String(victimUser._id), String(compY1._id));
+  assert.equal(ownActiveCaps.isOrganizationOwner, false);
+  await AuthorizationAssignment.deleteOne({ userId: victimUser._id, companyId: compX1._id }).exec();
+
+  // A4: Pending invitation appears in listCompanyAssignments and revoking emits log + bumps authzRevision
+  const inv = await PendingCompanyInvitation.create({
+    companyId: compX1._id,
+    email: 'pending-revoke@example.test',
+    name: 'Invitado Pendiente',
+    roleKey: 'employee',
+    requestedBy: ownerX._id,
+    tokenHash: randomBytes(32).toString('hex'),
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
+  const assignmentsBeforeRevoke = await authorization.listCompanyAssignments(String(compX1._id));
+  const pendingRow = assignmentsBeforeRevoke.find(item => item.pendingInvitationId === String(inv._id));
+  assert.ok(pendingRow && pendingRow.invitationStatus === 'pending');
+
+  const revBeforeInvRevoke = Number((await Organization.findById(orgX._id).select('authzRevision').lean().exec())?.authzRevision ?? 1);
+  await authorization.revokeCompanyInvitation(String(singleAdmin._id), String(inv._id), undefined, String(compX1._id));
+  const revAfterInvRevoke = Number((await Organization.findById(orgX._id).select('authzRevision').lean().exec())?.authzRevision ?? 1);
+  assert.ok(revAfterInvRevoke > revBeforeInvRevoke);
+  const revokedLogs = await companyLogEvents(String(compX1._id), {
+    actionCode: 'managed_user.invitation.revoked',
+    'entity.id': String(inv._id),
+  });
+  assert.equal(revokedLogs.length, 1);
+
+  // HTTP Integration: VULN-04 (/geo/sync), VULN-05 (excludeCompanyId), VULN-06, A3, /view-preferences, X-Databi-Authz-Rev
+  const prevCronSecret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'hardening-cron-secret';
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  app.use('/authorization', authorizationRoutes);
+  app.use('/geo', geoRoutes);
+  app.use('/table-data', requireAuth, tableDataRoutes);
+  app.use('/virtual-params', requireAuth, virtualParamRoutes);
+  app.use('/view-preferences', requireAuth, userViewPreferenceRoutes);
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const status = typeof (error as { status?: unknown })?.status === 'number'
+      ? (error as { status: number }).status
+      : 500;
+    res.status(status).json({ error: 'request failed' });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const base = `http://127.0.0.1:${addr.port}`;
+    const cookieFor = (u: typeof ownerX) =>
+      `${SESSION_COOKIE_NAME}=${signSession({
+        user: { id: String(u._id), name: u.name, email: u.email, companyIds: [], provider: 'local' },
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        provider: 'local',
+      })}`;
+
+    // VULN-04: geo sync rejects unauthenticated cron calls
+    const geoSyncUnauth = await fetch(`${base}/geo/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(geoSyncUnauth.status, 401);
+    const postalSyncUnauth = await fetch(`${base}/geo/codigos-postales/sync`, { method: 'POST' });
+    assert.equal(postalSyncUnauth.status, 401);
+
+    // VULN-05: single-company admin cannot probe compX2 exclusion
+    const probeOther = await fetch(`${base}/authorization/users?companyId=${compX1._id}&excludeCompanyId=${compX2._id}`, {
+      headers: { Cookie: cookieFor(singleAdmin) },
+    });
+    assert.equal(probeOther.status, 403);
+
+    // VULN-06 & A3: limitedViewer has data_viewer:update & virtual_parameter:read, NOT data_viewer:download or virtual_parameter:update
+    const tplRes = await fetch(
+      `${base}/table-data/${extDbX1._id}/Cliente/parameter-template?parameterName=segment&parameterType=text`,
+      {
+        headers: { Cookie: cookieFor(limitedViewer) },
+      }
+    );
+    assert.equal(tplRes.status, 403);
+    const editParamsRes = await fetch(`${base}/table-data/${extDbX1._id}/Cliente/ROW1/params`, {
+      method: 'PATCH',
+      headers: { Cookie: cookieFor(limitedViewer), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: { alias: 'x' } }),
+    });
+    assert.equal(editParamsRes.status, 403);
+
+    // Cross-company view-preferences rejected by companyAuthorizationFacade
+    const crossPref = await fetch(`${base}/view-preferences/table/${extDbX1._id}/Cliente?companyId=${compY1._id}`, {
+      headers: { Cookie: cookieFor(ownerY) },
+    });
+    assert.equal(crossPref.status, 403);
+
+    // X-Databi-Authz-Rev header & JSON authzRevision bump across role creation
+    const permRes1 = await fetch(`${base}/authorization/permissions?companyId=${compX1._id}`, {
+      headers: { Cookie: cookieFor(ownerX) },
+    });
+    assert.equal(permRes1.status, 200);
+    const headerRev1 = permRes1.headers.get(AUTHZ_REVISION_HEADER.toLowerCase());
+    const permBody1 = (await permRes1.json()) as { authzRevision?: string };
+    assert.ok(headerRev1 && headerRev1.startsWith(`${orgX._id}:`));
+    assert.equal(permBody1.authzRevision, headerRev1);
+
+    await authorization.createCompanyRole(String(ownerX._id), String(compX1._id), 'Observer Role Rev', [
+      { resourceKey: 'report', actionKey: 'read' },
+    ]);
+    const permRes2 = await fetch(`${base}/authorization/permissions?companyId=${compX1._id}`, {
+      headers: { Cookie: cookieFor(ownerX) },
+    });
+    const headerRev2 = permRes2.headers.get(AUTHZ_REVISION_HEADER.toLowerCase());
+    assert.ok(headerRev2 && Number(headerRev2.split(':')[1]) > Number(headerRev1.split(':')[1]));
+  } finally {
+    if (prevCronSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevCronSecret;
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

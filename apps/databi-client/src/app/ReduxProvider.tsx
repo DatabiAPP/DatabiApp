@@ -2,8 +2,10 @@
 
 import { Provider } from 'react-redux';
 import { store } from '../store/store';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useInitialSessionSync } from '@/hooks/useInitialSessionSync';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { initAuthzBroadcastListener } from '@/api/authzObserver';
 
 /**
  * Componente que sincroniza la sesión inicial.
@@ -11,13 +13,16 @@ import { useInitialSessionSync } from '@/hooks/useInitialSessionSync';
  */
 function SessionInitializer({ children }: { children: React.ReactNode }) {
   useInitialSessionSync();
+  useEffect(() => initAuthzBroadcastListener(), []);
   return <>{children}</>;
 }
 
 export default function ReduxProvider({ children }: { children: React.ReactNode }) {
   return (
     <Provider store={store}>
-      <SessionInitializer>{children}</SessionInitializer>
+      <TooltipProvider delayDuration={250} skipDelayDuration={150}>
+        <SessionInitializer>{children}</SessionInitializer>
+      </TooltipProvider>
     </Provider>
   );
 }

@@ -1,20 +1,22 @@
-import mongoose, { Schema, model, type Connection, type Document, type Model, type Types } from 'mongoose';
+import mongoose, { Schema, model, type Document, type Model, type Types } from 'mongoose';
 
 export interface IAuthorizationRole extends Document {
   key: string;
   name: string;
   hierarchyLevel: number;
   active: boolean;
+  organizationId?: Types.ObjectId;
   companyId?: Types.ObjectId;
   permissions?: { resourceKey: string; actionKey: string }[];
   createdAt: Date;
 }
 
 const AuthorizationRoleSchema = new Schema<IAuthorizationRole>({
-  key: { type: String, required: true, unique: true, trim: true },
+  key: { type: String, required: true, trim: true },
   name: { type: String, required: true, trim: true },
   hierarchyLevel: { type: Number, required: true, min: 1 },
   active: { type: Boolean, default: true, required: true },
+  organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', index: true },
   companyId: { type: Schema.Types.ObjectId, ref: 'Company', index: true },
   permissions: {
     type: [{ _id: false, resourceKey: String, actionKey: String }],
@@ -22,6 +24,10 @@ const AuthorizationRoleSchema = new Schema<IAuthorizationRole>({
   },
   createdAt: { type: Date, default: Date.now, required: true },
 });
+AuthorizationRoleSchema.index(
+  { organizationId: 1, key: 1 },
+  { unique: true, partialFilterExpression: { organizationId: { $type: 'objectId' } } }
+);
 
 export interface IAuthorizationAssignment extends Document {
   userId: Types.ObjectId;
@@ -81,7 +87,7 @@ export interface AuthorizationPolicyRevisionRecord {
 }
 
 export interface IAuthorizationPolicy extends Document {
-  companyId: string;
+  organizationId: Types.ObjectId;
   revision: number;
   grants: AuthorizationGrantRecord[];
   history: AuthorizationPolicyRevisionRecord[];
@@ -109,44 +115,12 @@ const PolicyRevisionSchema = new Schema<AuthorizationPolicyRevisionRecord>(
 );
 
 const AuthorizationPolicySchema = new Schema<IAuthorizationPolicy>({
-  _id: { type: String, default: 'active' },
-  companyId: { type: String, required: true, immutable: true },
+  organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, unique: true, immutable: true },
   revision: { type: Number, required: true },
   grants: { type: [GrantSchema], required: true },
   history: { type: [PolicyRevisionSchema], default: [] },
   updatedAt: { type: Date, required: true },
   updatedBy: { type: String, required: true },
-});
-
-export type PlatformCapability =
-  | 'users:manage'
-  | 'policy:manage'
-  | 'companies:create'
-  | 'company_required_parameters:manage'
-  | 'memberships:manage:any_company';
-
-export interface IPlatformAdmin extends Document {
-  userId: Types.ObjectId;
-  capabilities: PlatformCapability[];
-  createdAt: Date;
-  createdBy: Types.ObjectId;
-}
-
-const PlatformAdminSchema = new Schema<IPlatformAdmin>({
-  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
-  capabilities: {
-    type: [String],
-    enum: [
-      'users:manage',
-      'policy:manage',
-      'companies:create',
-      'company_required_parameters:manage',
-      'memberships:manage:any_company',
-    ],
-    required: true,
-  },
-  createdAt: { type: Date, default: Date.now, required: true },
-  createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
 });
 
 export const AuthorizationRole = (mongoose.models.AuthorizationRole ??
@@ -155,9 +129,5 @@ export const AuthorizationAssignment = (mongoose.models.AuthorizationAssignment 
   model<IAuthorizationAssignment>('AuthorizationAssignment', AuthorizationAssignmentSchema)) as Model<IAuthorizationAssignment>;
 export const AuthorizationAssignmentAudit = (mongoose.models.AuthorizationAssignmentAudit ??
   model<IAuthorizationAssignmentAudit>('AuthorizationAssignmentAudit', AuthorizationAssignmentAuditSchema)) as Model<IAuthorizationAssignmentAudit>;
-export function getCompanyAuthorizationPolicyModel(connection: Connection) {
-  return (connection.models.AuthorizationPolicy as Model<IAuthorizationPolicy> | undefined) ??
-    connection.model<IAuthorizationPolicy>('AuthorizationPolicy', AuthorizationPolicySchema, 'authorizationpolicies');
-}
-export const PlatformAdmin = (mongoose.models.PlatformAdmin ??
-  model<IPlatformAdmin>('PlatformAdmin', PlatformAdminSchema)) as Model<IPlatformAdmin>;
+export const AuthorizationPolicy = (mongoose.models.AuthorizationPolicy ??
+  model<IAuthorizationPolicy>('AuthorizationPolicy', AuthorizationPolicySchema, 'authorizationpolicies')) as Model<IAuthorizationPolicy>;

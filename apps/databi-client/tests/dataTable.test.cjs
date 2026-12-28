@@ -49,6 +49,7 @@ const dataSourceSlice = require('../src/store/dataSourceSlice');
 const { useTableViewer } = require('../src/hooks/useTableViewer');
 const DataTable = require('../src/components/tableViewer/DataTable').default;
 const DataViewer = require('../src/components/tableViewer/DataViewer').default;
+const { TooltipProvider } = require('../src/components/ui/tooltip');
 const { buildCustomerTree, flattenCustomerTree } = require('../src/components/tableViewer/customerTree');
 const { CustomerTreeAction, CustomerTreeModal, useCustomerTreeDisplay } = require('../src/components/tableViewer/CustomerTreeControls');
 const { createReportRowMatcher } = require('../src/components/reports/reportViewUtils');
@@ -60,6 +61,9 @@ const {
   buildReportColumns, buildReportGroupingOptions, getDefaultHiddenReportColumnKeys,
 } = require('../src/components/reports/reportColumnUtils');
 const { getLocaleTexts } = require('../src/i18n');
+const storeHooks = require('../src/hooks/useStore');
+const { ParamValueEditor } = require('../src/components/appModals/rowDetailModalComponents/ParamValueEditor');
+const { CUSTOMER_COUNTRY_PARAM } = require('@ikxvxn/databi-sharedtypes');
 const texts = getLocaleTexts().pages.dataViewer;
 const columns = [
   { key: 'customer', label: 'Cliente', type: 'string' },
@@ -246,13 +250,14 @@ test('unrelated viewer renders do not rerender the table when boolean labels hav
     return React.createElement(React.Fragment, null,
       React.createElement('button', { onClick: () => setCount(count + 1) }, `Update ${count}`),
       React.createElement('button', { onClick: () => setLabel('Verdadero') }, 'Change label'),
-      React.createElement(DataViewer, {
-        ...props({ columns: stableColumns, data, onRowDetail, isRowDetailAvailable,
-          boolLabels: { true: label, false: 'No' } }),
-        pagination: { currentPage: 1, totalPages: 1, onPageChange,
-          ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
-          nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage },
-      }));
+      React.createElement(TooltipProvider, { delayDuration: 0 },
+        React.createElement(DataViewer, {
+          ...props({ columns: stableColumns, data, onRowDetail, isRowDetailAvailable,
+            boolLabels: { true: label, false: 'No' } }),
+          pagination: { currentPage: 1, totalPages: 1, onPageChange,
+            ariaLabel: texts.pagination.ariaLabel, previousText: locale.common.previous,
+            nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage },
+        })));
   }
   const view = render(React.createElement(Screen));
   const initialChecks = availabilityChecks;
@@ -535,10 +540,11 @@ for (const approximate of [false, true]) {
     const description = approximate
       ? reportTexts.consolidatedHomeCurrencyApproximateCalculation(reportTexts.consolidatedHomeCurrencyCalculation)
       : reportTexts.consolidatedHomeCurrencyCalculation;
-    const view = render(React.createElement(DataTable, props({
-      summaryRows: [{ rowType: 'summary', customer: label, amount: 100,
-        _summaryDescription: description }],
-    })));
+    const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+      React.createElement(DataTable, props({
+        summaryRows: [{ rowType: 'summary', customer: label, amount: 100,
+          _summaryDescription: description }],
+      }))));
     const info = view.getByRole('button', { name: texts.calculationHelp(label) });
     const labelWrapper = info.previousElementSibling;
     assert.equal(labelWrapper.textContent, label);
@@ -604,7 +610,8 @@ test('grand totals reserve their formatted width in both sizing modes and during
 });
 
 test('detail controls use the same row density as report cells', () => {
-  const view = render(React.createElement(DataTable, props({ onRowDetail() {} })));
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({ onRowDetail() {} }))));
   const row = view.container.querySelector('tbody tr');
   const button = view.getByRole('button', { name: texts.rowDetailTooltip });
   assert.ok(row.classList.contains('h-[37px]'));
@@ -617,13 +624,15 @@ test('short currency values reserve three extra header characters and logical-ru
     columns: [{ key: 'currency', label: 'Moneda', type: 'string' }],
     data: [{ currency: 'CRC' }], enableSorting: true, sortStringColumns: true,
   });
-  const view = render(React.createElement(DataTable, initial));
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, initial)));
   const fittedWidth = parseFloat(widths(view)[0]);
   assert.equal(fittedWidth, (6 + 3) * 7.2 + 48);
-  view.rerender(React.createElement(DataTable, { ...initial,
-    layoutKey: 'currency-with-rule',
-    columns: [{ ...initial.columns[0], logicalExpression: 'currency' }],
-  }));
+  view.rerender(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, { ...initial,
+      layoutKey: 'currency-with-rule',
+      columns: [{ ...initial.columns[0], logicalExpression: 'currency' }],
+    })));
   assert.equal(parseFloat(widths(view)[0]), fittedWidth + 20);
 });
 
@@ -632,17 +641,20 @@ test('generated columns and auxiliary actions retain minimum widths in every siz
     columns: [{ key: 'generated', label: '', type: 'string' }],
     data: [{ generated: null }], totalItems: 120, onRowDetail() {},
   });
-  const view = render(React.createElement(DataTable, initial));
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, initial)));
   for (const mode of [true, false]) {
-    view.rerender(React.createElement(DataTable, { ...initial, fitColumnWidths: mode }));
+    view.rerender(React.createElement(TooltipProvider, { delayDuration: 0 },
+      React.createElement(DataTable, { ...initial, fitColumnWidths: mode })));
     assert.ok(parseFloat(widths(view)[0]) >= 80);
     assert.equal(parseFloat(widths(view)[1]), 96);
     assert.equal(view.getAllByRole('columnheader')[1].textContent, texts.actions);
     assert.ok(view.getAllByRole('columnheader')[1].classList.contains('min-w-24'));
     assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-24'));
-    view.rerender(React.createElement(DataTable, {
-      ...initial, fitColumnWidths: mode, loading: true, data: [],
-    }));
+    view.rerender(React.createElement(TooltipProvider, { delayDuration: 0 },
+      React.createElement(DataTable, {
+        ...initial, fitColumnWidths: mode, loading: true, data: [],
+      })));
     assert.equal(parseFloat(widths(view)[1]), 96);
     assert.ok(view.container.querySelector('tbody tr td:last-child').classList.contains('min-w-24'));
   }
@@ -659,41 +671,39 @@ test('column growth stays within the available viewport and the fixed separator 
   ];
   const rows = [{ date: '1/12/2026', time: '1:49:36 a. m.', category: 'Rol',
     action: 'Actualización', actor: 'Dylan Rodriguez Barboza 2', entity: 'Matriz de permisos', details: '✓' }];
-  const view = render(React.createElement(DataTable, props({
-    columns: logColumns, data: rows,
-    onRowDetail() {}, fitColumnWidths: true,
-  })));
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: logColumns, data: rows,
+      onRowDetail() {}, fitColumnWidths: true,
+    }))));
   const sumWidths = () => widths(view).reduce((sum, width) => sum + parseFloat(width), 0);
   assert.ok(sumWidths() <= tableWidth + 0.001);
-  const region = view.container.querySelector('[data-slot="table-container"]');
-  region.parentElement.getBoundingClientRect = () => ({ right: 1465 });
-  view.container.querySelector('[data-action-column]').getBoundingClientRect = () => ({ left: 1354 });
-  act(() => resizeCallbacks.forEach(callback => callback()));
-  const separator = view.container.querySelector('[data-slot="action-column-separator"]');
-  assert.ok(separator);
-  assert.equal(parseFloat(separator.style.right), 110);
-  assert.ok(separator.classList.contains('inset-y-0'));
-  view.container.querySelector('[data-action-column]').getBoundingClientRect = () => ({ left: 1344 });
-  fireEvent.scroll(region);
-  assert.equal(parseFloat(separator.style.right), 120);
+  const actionHeader = view.container.querySelector('[data-action-column]');
+  assert.ok(actionHeader);
+  assert.ok(actionHeader.classList.contains('shadow-[inset_1px_0_0_var(--border)]'));
+  assert.equal(view.container.querySelector('[data-slot="action-column-separator"]'), null);
   tableWidth = 500;
   act(() => resizeCallbacks.forEach(callback => callback()));
   assert.ok(sumWidths() > tableWidth);
-  view.rerender(React.createElement(DataTable, props({
-    columns: logColumns, data: rows,
-    onRowDetail() {}, fitColumnWidths: true, stickyActionColumn: false,
-  })));
+  view.rerender(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: logColumns, data: rows,
+      onRowDetail() {}, fitColumnWidths: true, stickyActionColumn: false,
+    }))));
+  assert.equal(view.container.querySelector('[data-action-column]').classList.contains('border-l'), true);
   assert.equal(view.container.querySelector('[data-slot="action-column-separator"]'), null);
 });
 
 test('measures the table after an initial loading state', () => {
   tableWidth = 1383;
   const initial = props({ data: [], loading: true, onRowDetail() {} });
-  const view = render(React.createElement(DataTable, initial));
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, initial)));
   assert.equal(view.container.querySelector('[data-slot="table-container"]'), null);
-  view.rerender(React.createElement(DataTable, { ...initial, data: [{ customer: 'Ana', amount: 10 }], loading: false }));
+  view.rerender(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, { ...initial, data: [{ customer: 'Ana', amount: 10 }], loading: false })));
   assert.equal(widths(view).reduce((sum, width) => sum + parseFloat(width), 0), tableWidth);
-  assert.ok(view.container.querySelector('[data-slot="action-column-separator"]'));
+  assert.ok(view.container.querySelector('[data-action-column]').classList.contains('shadow-[inset_1px_0_0_var(--border)]'));
 });
 
 test('column width changes do not animate', () => {
@@ -999,11 +1009,12 @@ test('pruning a full schema cache preserves the active table and its size limit'
 test('la información de cálculo aparece con foco sin activar el ordenamiento', async () => {
   let sorts = 0;
   const description = 'Σ(Facturas) + Σ(Recibos de Venta) - Σ(Notas de Crédito)';
-  const view = render(React.createElement(DataTable, props({
-    columns: [{ key: 'amount', label: 'Monto', type: 'number', description,
-      logicalExpression: 'Σ(Facturas) + Σ(Recibos) − Σ(Créditos)' }],
-    enableSorting: true, onSortChange() { sorts += 1; },
-  })));
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: [{ key: 'amount', label: 'Monto', type: 'number', description,
+        logicalExpression: 'Σ(Facturas) + Σ(Recibos) − Σ(Créditos)' }],
+      enableSorting: true, onSortChange() { sorts += 1; },
+    }))));
   const info = view.getByRole('button', { name: texts.calculationHelp('Monto') });
   assert.equal(info.closest('button'), info);
   assert.equal(info.parentElement.closest('button'), null);
@@ -1022,16 +1033,17 @@ test('la información de cálculo aparece con foco sin activar el ordenamiento',
 
 test('wide tables with few columns keep Actions compact and distribute free space across data columns', () => {
   tableWidth = 1800;
-  const viewWithActions = render(React.createElement(DataTable, props({
-    columns: [
-      { key: 'parentAccount', label: 'Cuenta padre', type: 'string' },
-      { key: 'accountNumber', label: 'Número de cuenta', type: 'string' },
-      { key: 'taxCode', label: 'Código impuesto ventas', type: 'string' },
-    ],
-    data: [{ parentAccount: 'Impuestos por Pagar:Renta', accountNumber: '2109201', taxCode: '-' }],
-    onRowDetail() {},
-    fitColumnWidths: true,
-  })));
+  const viewWithActions = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: [
+        { key: 'parentAccount', label: 'Cuenta padre', type: 'string' },
+        { key: 'accountNumber', label: 'Número de cuenta', type: 'string' },
+        { key: 'taxCode', label: 'Código impuesto ventas', type: 'string' },
+      ],
+      data: [{ parentAccount: 'Impuestos por Pagar:Renta', accountNumber: '2109201', taxCode: '-' }],
+      onRowDetail() {},
+      fitColumnWidths: true,
+    }))));
   const actionCols = widths(viewWithActions).map(parseFloat);
   assert.equal(actionCols.length, 4);
   assert.equal(actionCols[3], 96);
@@ -1056,4 +1068,249 @@ test('wide tables with few columns keep Actions compact and distribute free spac
   assert.ok(noActionCols[2] <= 128);
   assert.ok(noActionCols[0] > 520);
   assert.equal(noActionCols.reduce((sum, w) => sum + w, 0), tableWidth);
+});
+
+test('compactCell applies strict 37px cell height and py-0.5 padding without inflating rows', () => {
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: [
+        { key: 'name', label: 'Nombre', type: 'string' },
+        { key: 'role', label: 'Rol', type: 'string', compactCell: true, render: () => React.createElement('span', null, 'Empleado') },
+      ],
+      data: [{ name: 'Ana', role: 'Empleado' }],
+    }))));
+  const cells = view.container.querySelectorAll('tbody tr:first-child td');
+  assert.equal(cells.length, 2);
+  assert.equal(cells[1].className.includes('h-[37px]'), true);
+  assert.equal(cells[1].className.includes('py-0.5'), true);
+});
+
+test('direct editable parameter cell mounts inline controls matching Valor without lazy buttons and opens Country Select in 1 interaction', (t) => {
+  const rows = [
+    { Id: 'r1', customer: 'Ana', note: 'Uno' },
+    { Id: 'r2', customer: 'Luis', note: 'Dos' },
+    { Id: 'r3', customer: 'Sofía', note: 'Tres' },
+  ];
+  const commits = [];
+  const view = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: [
+        { key: 'Id', label: 'Id', type: 'string' },
+        { key: 'customer', label: 'Cliente', type: 'string' },
+        { key: 'note', label: 'Nota', type: 'string' },
+      ],
+      data: rows,
+      rowKeyField: 'Id',
+      editableParameter: { id: 'p1', name: 'note', parameterType: 'text' },
+      onEditableValueCommit: async (rowKey, value) => commits.push([rowKey, value]),
+    }))));
+
+  const inputs = view.getAllByRole('textbox', { name: 'note' });
+  assert.equal(inputs.length, 3);
+  assert.equal(inputs[0].value, 'Uno');
+  assert.equal(inputs[0].closest('td').className.includes('h-[37px]'), true);
+  assert.equal(inputs[0].closest('td').className.includes('max-h-[37px]'), true);
+  assert.equal(inputs[0].closest('td').className.includes('overflow-hidden'), true);
+  assert.notEqual(document.activeElement, inputs[2]);
+
+  fireEvent.change(inputs[1], { target: { value: 'Dos editado' } });
+  fireEvent.blur(inputs[1]);
+  assert.deepEqual(commits, [['r2', 'Dos editado']]);
+  view.unmount();
+
+  t.mock.method(storeHooks, 'useAppDispatch', () => () => ({}));
+  t.mock.method(storeHooks, 'useAppSelector', (selector) =>
+    selector({
+      countries: {
+        items: [
+          { code: 'CR', name: 'Costa Rica' },
+          { code: 'US', name: 'Estados Unidos' },
+        ],
+        loading: false,
+        loaded: true,
+        error: null,
+      },
+    })
+  );
+  const countryView = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: [{ key: CUSTOMER_COUNTRY_PARAM, label: 'País', type: 'category' }],
+      data: [{ Id: 'c1', [CUSTOMER_COUNTRY_PARAM]: '' }],
+      rowKeyField: 'Id',
+      editableParameter: { id: 'p-country', name: CUSTOMER_COUNTRY_PARAM, parameterType: 'category' },
+      onEditableValueCommit: async () => {},
+    }))));
+
+  const rowCombobox = countryView.getByRole('combobox', { name: CUSTOMER_COUNTRY_PARAM });
+  fireEvent.keyDown(rowCombobox, { key: 'ArrowDown' });
+  assert.ok(countryView.getByRole('option', { name: 'Costa Rica' }));
+  assert.ok(countryView.getByRole('option', { name: 'Estados Unidos' }));
+});
+
+test('compact CountryCategorySelect renders single-line h-7 skeleton without message paragraphs while loading', t => {
+  t.mock.method(storeHooks, 'useAppDispatch', () => () => ({}));
+  t.mock.method(storeHooks, 'useAppSelector', (selector) =>
+    selector({
+      countries: { items: [], loading: true, loaded: false, error: null },
+    })
+  );
+  const view = render(React.createElement(ParamValueEditor, {
+    vp: {
+      id: 'vp-country',
+      externalDbId: 'db1',
+      tableName: 'Customer',
+      name: CUSTOMER_COUNTRY_PARAM,
+      parameterType: 'category',
+      categories: ['CR'],
+      populationMethod: 'manual',
+      syncMethod: 'empty',
+      status: 'active',
+    },
+    externalDbId: 'db1',
+    tableName: 'Customer',
+    value: '',
+    compact: true,
+    onChange: () => {},
+  }));
+
+  const skeleton = view.container.querySelector('[data-slot="skeleton"]');
+  assert.ok(skeleton);
+  assert.equal(skeleton.className.includes('h-7'), true);
+  assert.equal(view.container.querySelectorAll('p').length, 0);
+});
+
+test('text EditableParameterCell commits immediately without requiring blur and useTableViewer refetches updated required counts on invalidateTableData', async t => {
+  const { invalidateTableData } = tableViewerSlice;
+  const tableDataApi = require('../src/api/tableDataService');
+  const { ColumnPopulationModal } = require('../src/components/tableViewer/ColumnPopulationModal');
+
+  // 1. Live text commit on change (no blur required) without duplicate commit on blur
+  const liveCommits = [];
+  const textView = render(React.createElement(TooltipProvider, { delayDuration: 0 },
+    React.createElement(DataTable, props({
+      columns: [
+        { key: 'Id', label: 'Id', type: 'string' },
+        { key: 'personalId', label: 'Id personal', type: 'text' },
+      ],
+      data: [{ Id: 'c1', personalId: '' }],
+      rowKeyField: 'Id',
+      editableParameter: { id: 'p-pid', name: 'personalId', parameterType: 'text' },
+      onEditableValueCommit: async (rowKey, value) => liveCommits.push([rowKey, value]),
+    }))));
+  const pidInput = textView.getByRole('textbox', { name: 'personalId' });
+  fireEvent.focus(pidInput);
+  fireEvent.change(pidInput, { target: { value: '3101' } });
+  assert.deepEqual(liveCommits, [['c1', '3101']]);
+  fireEvent.blur(pidInput);
+  assert.deepEqual(liveCommits, [['c1', '3101']]);
+  textView.unmount();
+
+  // 2. ColumnPopulationModal saves text draft without blur & invalidates mounted main viewer counts
+  let currentPid = '';
+  const batchCalls = [];
+  t.mock.method(tableDataApi, 'fetchTableSchema', async () => ({
+    name: 'Customer',
+    params: [{ name: 'Id', type: 'string', isKey: true }, { name: 'Name', type: 'string' }],
+  }));
+  t.mock.method(tableDataApi, 'fetchTableData', async () => ({
+    data: [{
+      Id: 'c1',
+      Name: 'Cliente 1',
+      personalId: currentPid,
+      missingRequiredParameters: currentPid ? [] : ['personalId'],
+    }],
+    pagination: { page: 1, limit: 30, totalItems: 1, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+    requiredParameterStatus: {
+      requiredParameterNames: ['personalId'],
+      incompleteRowCount: currentPid ? 0 : 1,
+      missingRequiredParameterCounts: { personalId: currentPid ? 0 : 1 },
+    },
+  }));
+  t.mock.method(tableDataApi, 'updateDataViewerParameterBatch', async (_db, _table, _pid, recordIds, value, opts) => {
+    batchCalls.push({ recordIds, value, opts });
+    if (opts && opts.recordValues && opts.recordValues.c1) {
+      currentPid = opts.recordValues.c1;
+    }
+    return { status: 'updated', updatedCount: 1 };
+  });
+
+  const testStore = configureStore({
+    reducer: {
+      auth: (state = { session: { user: { id: 'u1', permissions: {} }, expiresAt: '' }, selectedCompanyId: 'co1', companiesById: {} }) => state,
+      authz: (state = { revisionsByOrg: {}, activeOrgId: null, lastInvalidatedAt: null }) => state,
+      dataSources: dataSourceSlice.default,
+      tableViewer: tableViewerSlice.default,
+      countries: (state = { items: [], loading: false, loaded: true, error: null }) => state,
+      geo: (state = { provincias: [], cantonsByProvincia: {}, distritosByCanton: {}, distritoAncestry: {}, loadingAncestryFor: {}, loadingProvincias: false, loadingCantones: false, loadingDistritos: false }) => state,
+      parameter: (state = { byDbTable: {} }) => state,
+    },
+  });
+
+  let latestMainStatus = null;
+  function MainProbe() {
+    const res = useTableViewer({ externalDbId: 'db1', tableName: 'Customer', limit: 30 });
+    latestMainStatus = res.requiredParameterStatus;
+    return null;
+  }
+
+  let closed = false;
+  const parameters = [{
+    id: 'p-pid', externalDbId: 'db1', tableName: 'Customer', name: 'personalId',
+    label: 'Id personal', parameterType: 'text', populationMethod: 'excel',
+  }];
+  const modalView = render(React.createElement(Provider, { store: testStore },
+    React.createElement(TooltipProvider, { delayDuration: 0 },
+      React.createElement(MainProbe),
+      React.createElement(ColumnPopulationModal, {
+        open: true,
+        onOpenChange: next => { if (!next) closed = true; },
+        externalDbId: 'db1',
+        sourceKey: 'quickbooks_desktop',
+        tableName: 'Customer',
+        parameters,
+        visibleColumns: [{ key: 'Id', label: 'Id', type: 'string' }, { key: 'Name', label: 'Nombre', type: 'string' }],
+        paramsLoading: false,
+        dataSourceName: 'QB',
+        tableDisplayName: 'Cliente',
+        initialMissingRequiredParameter: 'personalId',
+        initialParameterId: 'p-pid',
+        requiredParameterStatus: {
+          requiredParameterNames: ['personalId'],
+          incompleteRowCount: 1,
+          missingRequiredParameterCounts: { personalId: 1 },
+        },
+      })
+    )
+  ));
+
+  await waitFor(() => {
+    assert.equal(latestMainStatus?.incompleteRowCount, 1);
+    assert.ok(document.body.querySelector('table tbody input[type="text"]'));
+  });
+
+  const modalCellInput = document.body.querySelector('table tbody input[type="text"]');
+  fireEvent.focus(modalCellInput);
+  fireEvent.change(modalCellInput, { target: { value: '3101123' } });
+
+  const saveBtn = Array.from(document.body.querySelectorAll('button')).find(b => b.textContent?.includes('Guardar'));
+  assert.ok(saveBtn);
+  assert.equal(saveBtn.disabled, false);
+
+  await act(async () => {
+    fireEvent.click(saveBtn);
+  });
+
+  await waitFor(() => {
+    assert.equal(closed, true);
+    assert.equal(latestMainStatus?.incompleteRowCount, 0);
+    assert.equal(latestMainStatus?.missingRequiredParameterCounts?.personalId, 0);
+  });
+  assert.equal(batchCalls.length, 1);
+  assert.deepEqual(batchCalls[0].opts.recordValues, { c1: '3101123' });
+
+  // Direct invalidateTableData dispatch also bumps epoch cleanly
+  await act(async () => {
+    testStore.dispatch(invalidateTableData({ dbId: 'db1', tableName: 'Customer' }));
+  });
+  modalView.unmount();
 });

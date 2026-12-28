@@ -66,6 +66,7 @@ interface Props {
   retryAllProgressLabel: string;
   retryingAll: boolean;
   retryingTable: string | null;
+  canRetry?: boolean;
   onPageChange: (page: number) => void;
   onOpenDetails: (runId: string) => void;
   onDetailsOpenChange: (open: boolean) => void;
@@ -178,6 +179,7 @@ const StepLog = ({
   retryAllProgressLabel,
   retryingAll,
   retryingTable,
+  canRetry = true,
   onPageChange,
   onOpenDetails,
   onDetailsOpenChange,
@@ -344,7 +346,7 @@ const StepLog = ({
             variant="outline"
             size="sm"
             className="w-full"
-            disabled={retryingTable !== null}
+            disabled={!canRetry || retryingTable !== null}
             onClick={onRetryAll}
             aria-busy={retryingAll}
           >
@@ -433,7 +435,7 @@ const StepLog = ({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={retryingTable !== null}
+                      disabled={!canRetry || retryingTable !== null}
                       onClick={(event) => {
                         event.stopPropagation();
                         onRetry(table.name);

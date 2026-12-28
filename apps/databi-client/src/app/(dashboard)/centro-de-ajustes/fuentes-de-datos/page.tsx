@@ -1,6 +1,6 @@
 'use client';
 import { Database, DatabaseZap } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { SeccionTitleGroup } from '@/components/seccionTitleGroups';
 import { Card } from '@/components/ui/card';
@@ -10,7 +10,9 @@ import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { getStatusConfig } from '@/config/pagesSchema';
 import { useAppSelector } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { selectCurrentCompanyId } from '@/store/authSlice';
+import { EmptyState } from '@/components/emptyState';
 import { selectNormalizedDataSources, type NormalizedDataSource } from '@/store/dataSourceSlice';
 import React, { Suspense } from 'react';
 import ConfirmModal from '@/components/appModals/ConfirmModal';
@@ -37,10 +39,14 @@ export default function DataSourcesPage() {
   const common = locale.common;
 
   // Configuración de filtros
-  const filterConfigs: { attribute: keyof NormalizedDataSource; allLabel: string }[] = [
-    { attribute: 'status', allLabel: pageDataSources.allStatuses },
-    { attribute: 'typeOfOrigin', allLabel: pageDataSources.allSources },
-  ];
+  const filterConfigs = useMemo<{ attribute: keyof NormalizedDataSource; allLabel: string }[]>(
+    () => [
+      { attribute: 'status', allLabel: pageDataSources.allStatuses },
+      { attribute: 'typeOfOrigin', allLabel: pageDataSources.allSources },
+    ],
+    [pageDataSources.allSources, pageDataSources.allStatuses]
+  );
+  const initialFilters = useMemo(() => ({ status: '', typeOfOrigin: '' }), []);
 
   // Estado UI
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -52,6 +58,17 @@ export default function DataSourcesPage() {
 
   const { remove: removeDataSource } = useDeleteDataSource();
   const [showFilters, setShowFilters] = useState(false);
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const permissionsLoading = permissionsStatus === 'idle' || permissionsStatus === 'loading';
+  const permissionsReady = permissionsStatus === 'ready';
+  const canRead = permissionsReady && hasPermission('data_source', 'read');
+  const canCreate = permissionsReady && hasPermission('data_source', 'create');
+  const canUpdate = permissionsReady && hasPermission('data_source', 'update');
+  const canDelete = permissionsReady && hasPermission('data_source', 'delete');
+  const canSync = permissionsReady && hasPermission('data_source', 'sync');
+  const canAccessPage = canRead || canCreate || canUpdate || canSync || canDelete;
+  const accessDenied = permissionsReady && !canAccessPage;
+  const permissionsError = permissionsStatus === 'error';
 
   // Hook de filtros y paginación
   const {
@@ -68,7 +85,7 @@ export default function DataSourcesPage() {
   } = useFilteredData(
     dataSources,
     filterConfigs,
-    { status: '', typeOfOrigin: '' },
+    initialFilters,
     '',
     ITEMS_PER_PAGE
   );
@@ -85,9 +102,10 @@ export default function DataSourcesPage() {
     (!selectedCompanyId || loadedCompanyId !== selectedCompanyId || dataSourcesLoadedAt === null);
   const noData = dataSources.length === 0 && !isInitialLoading;
   const noFilteredData = currentItems.length === 0;
-  const isDisabled = Boolean(isInitialLoading || noData || error);
+  const isDisabled = Boolean(permissionsLoading || accessDenied || permissionsError || isInitialLoading || noData || error);
 
   const handleAddDataSource = () => {
+    if (!canCreate) return;
     setModalMode(DataSourceModalMode.Create);
     setSelectedDataSourceId(undefined);
     setInitialSyncRunId(undefined);
@@ -95,6 +113,7 @@ export default function DataSourcesPage() {
   };
 
   const handleEditDataSource = (dataSourceId: string) => {
+    if (!canRead && !canUpdate && !canSync) return;
     setModalMode(DataSourceModalMode.Edit);
     setSelectedDataSourceId(dataSourceId);
     setInitialSyncRunId(undefined);
@@ -124,12 +143,13 @@ export default function DataSourcesPage() {
   }, [dataSources, dataSourcesLoadedAt, selectedCompanyId]);
 
   const handleDeleteClick = (dataSourceId: string) => {
+    if (!canDelete) return;
     setToDeleteId(dataSourceId);
     setIsDeleteConfirmOpen(true);
   };
 
   const handleConfirmDelete = async () => {
-    if (!toDeleteId) return;
+    if (!toDeleteId || !canDelete) return;
     // Revisar en servidor
     await removeDataSource(toDeleteId);
     setIsDeleteConfirmOpen(false);
@@ -143,15 +163,17 @@ export default function DataSourcesPage() {
         description={pageDataSources.description}
         Icon={Database}
         action={
-          <ActionButton
-            responsive
-            variant="primary"
-            icon={<DatabaseZap />}
-            onClick={handleAddDataSource}
-            aria-label={pageDataSources.addButton}
-          >
-            {pageDataSources.addButtonShort}
-          </ActionButton>
+          canCreate ? (
+            <ActionButton
+              responsive
+              variant="primary"
+              icon={<DatabaseZap />}
+              onClick={handleAddDataSource}
+              aria-label={pageDataSources.addButton}
+            >
+              {pageDataSources.addButtonShort}
+            </ActionButton>
+          ) : undefined
         }
       />
 
@@ -193,18 +215,31 @@ export default function DataSourcesPage() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-          <DataSourceList
-            currentItems={currentItems}
-            isLoading={dataSourcesLoading || isInitialLoading}
-            noData={noData}
-            noFilteredData={noFilteredData}
-            pageDataSources={pageDataSources}
-            commonTexts={common}
-            statusConfig={statusConfig}
-            onCardClick={handleEditDataSource}
-            onEdit={handleEditDataSource}
-            onDelete={handleDeleteClick}
-          />
+          {permissionsError || accessDenied ? (
+            <EmptyState
+              text={
+                permissionsError
+                  ? locale.pages.authorizationAdmin.loadError
+                  : locale.pages.authorizationAdmin.denied
+              }
+              icon={<Database />}
+            />
+          ) : (
+            <DataSourceList
+              currentItems={currentItems}
+              isLoading={permissionsLoading || dataSourcesLoading || isInitialLoading}
+              noData={noData}
+              noFilteredData={noFilteredData}
+              pageDataSources={pageDataSources}
+              commonTexts={common}
+              statusConfig={statusConfig}
+              onCardClick={canRead || canUpdate || canSync ? handleEditDataSource : undefined}
+              onEdit={handleEditDataSource}
+              onDelete={handleDeleteClick}
+              canEdit={canUpdate}
+              canDelete={canDelete}
+            />
+          )}
         </div>
 
         <Separator />

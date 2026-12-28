@@ -162,7 +162,7 @@ export const getCurrentSyncRun = asyncHandler(async (req: Request, res: Response
 
 export const getSyncRun = asyncHandler(async (req: Request, res: Response) => {
   const { params } = getValidated<typeof externalDbSchemas.syncRun>(req);
-  res.json(await getSyncRunDetail(params.runId, getAuthorizedCompanyId(res)));
+  res.json(await getSyncRunDetail(params.runId, getAuthorizedCompanyId(res), params.id));
 });
 
 export const getSyncTableRows = asyncHandler(async (req: Request, res: Response) => {
@@ -202,7 +202,8 @@ export const retrySyncTable = asyncHandler(async (req: Request, res: Response) =
     params.id,
     getAuthorizedCompanyId(res),
     params.runId,
-    params.tableName
+    params.tableName,
+    getRequestSession(req).user.id
   );
   res.status(202).json(result);
 });

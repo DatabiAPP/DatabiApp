@@ -55,6 +55,12 @@ import {
   normalizeEmailParamValue,
 } from '../utils/paramValidationUtils.js';
 import { GeoDataCache } from '../utils/geoDataCache.js';
+import {
+  buildAnyMissingRequiredParameterCondition,
+  buildMissingRequiredParameterCondition,
+  REQUIRED_PARAMETER_PROVIDER,
+} from '../utils/requiredParameterUtils.js';
+import { getRequiredParameterNamesForTable } from './companyRequiredParameterService.js';
 import { isActiveCountryCode, listActiveCountryCodes } from './countryService.js';
 import {
   getParamColumnStrategy,
@@ -942,10 +948,15 @@ export const renameVirtualParameterCategory = async (
   const sourceParam = await VirtualParamModel.findById(id).exec();
   assertOrThrow(sourceParam, 404, t.VIRTUALPARAM_NOT_FOUND);
   const sourceExternalDb = await ExternalDb.findById(sourceParam.externalDbId)
-    .select('_id companyId')
-    .lean<{ _id: unknown; companyId: unknown } | null>()
+    .select('_id companyId name typeOfOrigin')
+    .lean<{ _id: unknown; companyId: unknown; name?: string; typeOfOrigin?: unknown } | null>()
     .exec();
   assertOrThrow(sourceExternalDb, 404, t.ERR_EXTERNAL_DB_NOT_FOUND);
+  const sourceAliasEntry = getTableAliasEntry(
+    resolveOriginKey(String(sourceExternalDb.typeOfOrigin ?? '')),
+    sourceParam.tableName,
+    lang
+  );
 
   const sourceCategories = sourceParam.categories ?? [];
   assertOrThrow(
@@ -1080,7 +1091,14 @@ export const renameVirtualParameterCategory = async (
         result: 'success',
         actor: auditContext.actorId ? { type: 'user', id: auditContext.actorId } : { type: 'system' },
         entity: { type: 'virtual_parameter', id: String(sourceParam._id), label: sourceParam.name },
-        context: { table: sourceParam.tableName },
+        context: {
+          dataSource: {
+            type: 'data_source',
+            id: String(sourceParam.externalDbId),
+            ...(sourceExternalDb.name ? { label: sourceExternalDb.name } : {}),
+          },
+          table: sourceAliasEntry?.alias ?? sourceParam.tableName,
+        },
         changes: [{ id: 'category', field: 'category', before: oldValue, after: newValue }],
         correlationId: auditContext.correlationId,
       });
@@ -2279,6 +2297,8 @@ export const updateDataViewerParameterBatch = async (
     applyToAll?: boolean;
     excludedIds?: string[];
     search?: string;
+    incompleteOnly?: boolean;
+    missingRequiredParameter?: string;
     value: unknown;
     recordValues?: Record<string, unknown>;
     expectedRevisions?: Record<string, number>;
@@ -2304,23 +2324,64 @@ export const updateDataViewerParameterBatch = async (
   const uniqueKeyParam = table.params?.find(p => p.isKey === true);
   assertOrThrow(uniqueKeyParam, 400, t.VIRTUALPARAM_TABLE_NO_UNIQUE_KEY(tableName));
   const itemFilter = await getItemTypeReadFilter(externalDb, table.name);
+  const aliasEntry = getTableAliasEntry(
+    resolveOriginKey(String(externalDb.typeOfOrigin)),
+    tableName,
+    lang
+  );
+  const displayNameField = getRecordNameField(table, aliasEntry?.fields, aliasEntry?.paramAliases);
+  const parameterLabel = getAliasForColumnName(aliasEntry?.paramAliases, parameter.name);
+  const batchSelectProjection = {
+    [uniqueKeyParam.name]: 1,
+    [parameter.name]: 1,
+    [CUSTOMER_COUNTRY_PARAM]: 1,
+    ...(displayNameField ? { [displayNameField]: 1 } : {}),
+  };
 
   let rows: Array<Record<string, unknown>>;
   let recordIds: string[];
   if (input.applyToAll) {
+    const isQuickBooks = String(externalDb.typeOfOrigin) === REQUIRED_PARAMETER_PROVIDER;
+    const filterMissingParam = input.missingRequiredParameter;
+    const filterIncompleteOnly = Boolean(input.incompleteOnly);
+    assertOrThrow(
+      (!filterIncompleteOnly && filterMissingParam === undefined) || isQuickBooks,
+      400,
+      t.ERR_REQUIRED_PARAMETERS_FILTER_QUICKBOOKS_ONLY
+    );
+    const requiredParameterNames =
+      (filterIncompleteOnly || filterMissingParam !== undefined) &&
+      isQuickBooks &&
+      externalDb.companyId
+        ? await getRequiredParameterNamesForTable(String(externalDb.companyId), table.name)
+        : [];
+    assertOrThrow(
+      filterMissingParam === undefined || requiredParameterNames.includes(filterMissingParam),
+      400,
+      t.ERR_REQUIRED_PARAMETER_NOT_CONFIGURED
+    );
+    const requiredParameterMatch = filterMissingParam
+      ? buildMissingRequiredParameterCondition(filterMissingParam)
+      : filterIncompleteOnly
+        ? buildAnyMissingRequiredParameterCondition(requiredParameterNames) ?? {
+            _id: { $exists: false },
+          }
+        : undefined;
+
     const conditions: Record<string, unknown>[] = [];
     if (Object.keys(itemFilter).length > 0) conditions.push(itemFilter);
     if (input.search?.trim()) {
       const searchFilter = buildSearchFilter(input.search, table.params ?? []);
       if (Object.keys(searchFilter).length > 0) conditions.push(searchFilter);
     }
+    if (requiredParameterMatch) conditions.push(requiredParameterMatch);
     if (input.excludedIds?.length) {
       conditions.push({ [uniqueKeyParam.name]: { $nin: input.excludedIds } });
     }
     const queryFilter = conditions.length > 1 ? { $and: conditions } : (conditions[0] ?? {});
     rows = await dataModel
       .find(queryFilter)
-      .select({ [uniqueKeyParam.name]: 1, [parameter.name]: 1, [CUSTOMER_COUNTRY_PARAM]: 1 })
+      .select(batchSelectProjection)
       .lean()
       .exec() as Array<Record<string, unknown>>;
     recordIds = rows
@@ -2338,7 +2399,7 @@ export const updateDataViewerParameterBatch = async (
     );
     rows = await dataModel
       .find({ $and: [{ [uniqueKeyParam.name]: { $in: recordIds } }, itemFilter] })
-      .select({ [uniqueKeyParam.name]: 1, [parameter.name]: 1, [CUSTOMER_COUNTRY_PARAM]: 1 })
+      .select(batchSelectProjection)
       .lean()
       .exec() as Array<Record<string, unknown>>;
     assertOrThrow(rows.length === recordIds.length, 404, t.VIRTUALPARAM_ROW_NOT_FOUND('selected'));
@@ -2408,7 +2469,8 @@ export const updateDataViewerParameterBatch = async (
   }
 
   const companyId = String(externalDb.companyId);
-  const changesByRow = await withCompanyLog<LogChange[]>(
+  type BatchChangeItem = LogChange & { rowKey: string; resourceName?: string };
+  const changesByRow = await withCompanyLog<BatchChangeItem[]>(
     {
       companyId,
       category: 'data',
@@ -2419,12 +2481,12 @@ export const updateDataViewerParameterBatch = async (
       correlationId: audit.correlationId,
       context: {
         dataSource: { type: 'data_source', id: externalDbId, label: externalDb.name },
-        table: tableName,
+        table: aliasEntry?.alias ?? tableName,
       },
       entity: { type: 'virtual_parameter_value', id: parameterId },
     },
     async session => {
-      const changes: LogChange[] = [];
+      const changes: BatchChangeItem[] = [];
       for (const rowKey of recordIds) {
         const nextValue = normalizedByRowKey.get(rowKey) ?? null;
         const previous = await dataModel
@@ -2439,11 +2501,18 @@ export const updateDataViewerParameterBatch = async (
           .exec() as Record<string, unknown> | null;
         assertOrThrow(previous, 404, t.VIRTUALPARAM_ROW_NOT_FOUND(rowKey));
         if (!isDeepStrictEqual(previous[parameter.name], nextValue)) {
+          const resourceName = displayNameField ? recordName(previous[displayNameField]) : undefined;
           changes.push({
+            rowKey,
+            resourceName,
             id: rowKey,
-            entity: { type: 'virtual_parameter_value', id: parameterId },
+            entity: {
+              type: 'virtual_parameter_value',
+              id: parameterId,
+              ...(resourceName ? { label: resourceName } : {}),
+            },
             field: 'value',
-            label: parameter.name,
+            label: parameterLabel,
             ...(Object.prototype.hasOwnProperty.call(previous, parameter.name)
               ? { before: previous[parameter.name] }
               : {}),
@@ -2453,7 +2522,20 @@ export const updateDataViewerParameterBatch = async (
       }
       return changes;
     },
-    changes => changes
+    changes =>
+      changes.map(({ rowKey, resourceName: _rn, ...change }) =>
+        changes.length === 1 ? { ...change, id: parameter.name } : { ...change, id: rowKey }
+      ),
+    changes =>
+      changes.length === 1
+        ? {
+            entity: {
+              type: 'data_record',
+              id: changes[0].rowKey,
+              ...(changes[0].resourceName ? { label: changes[0].resourceName } : {}),
+            },
+          }
+        : {}
   );
   registry.removeModel(tenantConn, collectionName);
 

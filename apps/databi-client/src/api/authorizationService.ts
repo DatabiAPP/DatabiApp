@@ -1,4 +1,5 @@
 import type {
+  AccountCapabilitiesResponse,
   AuthorizationPolicyResponse,
   AuthorizationGrant,
   CompanyPermissionsResponse,
@@ -6,17 +7,18 @@ import type {
   CreateManagedUserPayload,
   IPaginatedResponse,
   ManagedUser,
-  PlatformCapabilitiesResponse,
   UpdateAuthorizationPolicyPayload,
   AuthorizationRoleDefinition,
 } from '@ikxvxn/databi-sharedtypes';
 import { apiFetch } from './apiClient';
+import { invalidateScopedCache } from './scopedCache';
 
 const BASE_PATH = '/authorization';
 
 export type HierarchicalAuthorizationRole = AuthorizationRoleDefinition & {
   hierarchyLevel: number;
   permissions?: CompanyRolePermission[];
+  memberCount?: number;
 };
 
 export type CompanyRolePermission = Pick<AuthorizationGrant, 'resourceKey' | 'actionKey'>;
@@ -38,12 +40,18 @@ export type UserMembershipOption = Omit<ManagedUserMembership, 'roleKey'> & {
   protectedLastAdmin: boolean;
 };
 
-export function getUserMembershipOptions(userId: string, signal?: AbortSignal) {
-  return apiFetch<UserMembershipOption[]>(`${BASE_PATH}/users/${userId}/memberships`, { signal });
+export function getUserMembershipOptions(
+  userId: string,
+  signal?: AbortSignal,
+  companyId?: string
+) {
+  const query = companyId ? `?${new URLSearchParams({ companyId })}` : '';
+  return apiFetch<UserMembershipOption[]>(`${BASE_PATH}/users/${userId}/memberships${query}`, { signal });
 }
 
-export function getPlatformCapabilities(signal?: AbortSignal) {
-  return apiFetch<PlatformCapabilitiesResponse>(`${BASE_PATH}/platform-capabilities`, { signal });
+export function getAccountCapabilities(companyId?: string, signal?: AbortSignal) {
+  const query = companyId?.trim() ? `?${new URLSearchParams({ companyId: companyId.trim() })}` : '';
+  return apiFetch<AccountCapabilitiesResponse>(`${BASE_PATH}/capabilities${query}`, { signal });
 }
 
 export function getCompanyPermissions(companyId: string, signal?: AbortSignal) {
@@ -84,29 +92,46 @@ export function getDelegableCompanyPermissions(companyId: string, signal?: Abort
   return apiFetch<CompanyRolePermission[]>(`${BASE_PATH}/roles/delegable?${query}`, { signal });
 }
 
+export {
+  getAccountCapabilitiesCached,
+  getCompanyRolesCached,
+  getDelegableCompanyPermissionsCached,
+} from './authorizationCachedQueries';
+
+export function invalidateCompanyRolesCache(): void {
+  invalidateScopedCache('company-roles:');
+  invalidateScopedCache('delegable-permissions:');
+}
+
 type CompanyRoleInput = {
   companyId: string;
   name: string;
   permissions: CompanyRolePermission[];
 };
 
-export function createCompanyRole(payload: CompanyRoleInput) {
-  return apiFetch<CustomCompanyRole>(`${BASE_PATH}/roles`, {
+export async function createCompanyRole(payload: CompanyRoleInput) {
+  const created = await apiFetch<CustomCompanyRole>(`${BASE_PATH}/roles`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  invalidateCompanyRolesCache();
+  return created;
 }
 
-export function updateCompanyRole(roleKey: string, payload: CompanyRoleInput) {
-  return apiFetch<void>(`${BASE_PATH}/roles/${encodeURIComponent(roleKey)}`, {
+export async function updateCompanyRole(roleKey: string, payload: CompanyRoleInput) {
+  await apiFetch<void>(`${BASE_PATH}/roles/${encodeURIComponent(roleKey)}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+  invalidateCompanyRolesCache();
 }
 
-export function deleteCompanyRole(companyId: string, roleKey: string) {
+export async function deleteCompanyRole(companyId: string, roleKey: string) {
   const query = new URLSearchParams({ companyId });
-  return apiFetch<void>(`${BASE_PATH}/roles/${encodeURIComponent(roleKey)}?${query}`, { method: 'DELETE' });
+  await apiFetch<void>(`${BASE_PATH}/roles/${encodeURIComponent(roleKey)}?${query}`, {
+    method: 'DELETE',
+  });
+  invalidateCompanyRolesCache();
 }
 
 export async function getCompanyAssignments(companyId: string, signal?: AbortSignal) {
@@ -140,20 +165,18 @@ export function assignCompanyUsers(payload: { companyId: string; userIds: string
 export function getManagedUsersPage(
   page: number,
   limit: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  filters?: { companyId?: string; excludeCompanyId?: string; search?: string; status?: 'verified' | 'pending' }
 ) {
   const query = new URLSearchParams({
     page: String(page),
     limit: String(limit),
   });
+  if (filters?.companyId?.trim()) query.set('companyId', filters.companyId.trim());
+  if (filters?.excludeCompanyId?.trim()) query.set('excludeCompanyId', filters.excludeCompanyId.trim());
+  if (filters?.search?.trim()) query.set('search', filters.search.trim());
+  if (filters?.status) query.set('status', filters.status);
   return apiFetch<IPaginatedResponse<ManagedUserWithMemberships>>(`${BASE_PATH}/users?${query}`, { signal });
-}
-
-export function createManagedUser(payload: CreateManagedUserPayload) {
-  return apiFetch<ManagedUser>(`${BASE_PATH}/users`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
 }
 
 export function createCompanyUser(payload: Pick<CreateManagedUserPayload, 'email' | 'name'> & { companyId: string; roleKey: string }) {
@@ -163,6 +186,12 @@ export function createCompanyUser(payload: Pick<CreateManagedUserPayload, 'email
   });
 }
 
-export function deleteManagedUser(userId: string) {
-  return apiFetch<void>(`${BASE_PATH}/users/${userId}`, { method: 'DELETE' });
+export function revokeCompanyInvitation(invitationId: string, companyId?: string) {
+  const query = companyId?.trim() ? `?${new URLSearchParams({ companyId: companyId.trim() })}` : '';
+  return apiFetch<void>(`${BASE_PATH}/invitations/${invitationId}${query}`, { method: 'DELETE' });
+}
+
+export function deleteManagedUser(userId: string, companyId?: string) {
+  const query = companyId?.trim() ? `?${new URLSearchParams({ companyId: companyId.trim() })}` : '';
+  return apiFetch<void>(`${BASE_PATH}/users/${userId}${query}`, { method: 'DELETE' });
 }

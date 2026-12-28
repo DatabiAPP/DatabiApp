@@ -1,5 +1,6 @@
 import {
   CONSOLIDATED_CUSTOMER_PARAM,
+  TypeOfOriginEnum,
   getTableAliasesForOrigin,
   type ITableAliasEntry,
 } from '@ikxvxn/databi-sharedtypes';
@@ -41,19 +42,32 @@ function resolveTableEntry(
   tableName: string
 ): ITableAliasEntry | undefined {
   const origin = resolveOriginKey(sourceKey ?? undefined);
-  if (origin === undefined) return undefined;
+  const candidateOrigins =
+    origin !== undefined
+      ? [origin]
+      : sourceKey === undefined || sourceKey === null || sourceKey === ''
+        ? (Object.values(TypeOfOriginEnum).filter(
+            (value): value is number => typeof value === 'number'
+          ))
+        : [];
 
-  const tables = getTableAliasesForOrigin(origin, currentLang);
-  if (!tables) return undefined;
+  for (const candidateOrigin of candidateOrigins) {
+    const tables = getTableAliasesForOrigin(candidateOrigin, currentLang);
+    if (!tables) continue;
 
-  const exactMatch = tables[tableName];
-  if (exactMatch) return exactMatch;
+    const exactMatch = tables[tableName];
+    if (exactMatch) return exactMatch;
 
-  return findByNormalizedKey(Object.entries(tables), tableName) ??
-    findByNormalizedKey(
-      Object.values(tables).map(entry => [entry.alias, entry] as [string, ITableAliasEntry]),
-      tableName
-    );
+    const normalizedMatch =
+      findByNormalizedKey(Object.entries(tables), tableName) ??
+      findByNormalizedKey(
+        Object.values(tables).map((entry) => [entry.alias, entry] as [string, ITableAliasEntry]),
+        tableName
+      );
+    if (normalizedMatch) return normalizedMatch;
+  }
+
+  return undefined;
 }
 
 export function getTableAliasForSource(

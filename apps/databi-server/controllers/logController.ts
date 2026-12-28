@@ -21,6 +21,12 @@ async function effectiveLogPermissions(req: Request, res: Response, companyId: s
   return response.permissions.filter(permission => permission.resource === 'log');
 }
 
+function noStore(res: Response) {
+  if (typeof res.setHeader === 'function') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  }
+}
+
 function visibleCategories(permissions: readonly EffectivePermission[]): LogCategory[] {
   return LOG_CATEGORIES.filter(category =>
     permissions.some(permission => permission.action === LOG_CATEGORY_PERMISSION[category])
@@ -32,6 +38,7 @@ function assertCategoryVisible(category: LogCategory, categories: readonly LogCa
 }
 
 export const listLogs = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { query } = getValidated<typeof logSchemas.list>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const permissions = await effectiveLogPermissions(req, res, companyId);
@@ -61,6 +68,7 @@ export const listLogs = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const getLog = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { params } = getValidated<typeof logSchemas.detail>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const permissions = await effectiveLogPermissions(req, res, companyId);
@@ -95,6 +103,7 @@ export const getLog = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const getLogChangePage = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { params, query } = getValidated<typeof logSchemas.changes>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const permissions = await effectiveLogPermissions(req, res, companyId);
@@ -124,6 +133,7 @@ export const getLogChangePage = asyncHandler(async (req: Request, res: Response)
 });
 
 export const getViewedRow = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { params } = getValidated<typeof logSchemas.detail>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const permissions = await effectiveLogPermissions(req, res, companyId);
@@ -138,12 +148,14 @@ export const getViewedRow = asyncHandler(async (req: Request, res: Response) => 
 });
 
 export const getRetention = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const companyId = res.locals.authorizedCompany.companyId;
   const settings = await getLogRetention(companyId);
   res.json(settings);
 });
 
 export const updateRetention = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { body } = getValidated<typeof logSchemas.updateRetention>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const session = getRequestSession(req);
@@ -157,6 +169,7 @@ export const updateRetention = asyncHandler(async (req: Request, res: Response) 
 });
 
 export const previewRestore = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { params } = getValidated<typeof logSchemas.restorePreview>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const session = getRequestSession(req);
@@ -181,6 +194,7 @@ export const previewRestore = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const confirmRestore = asyncHandler(async (req: Request, res: Response) => {
+  noStore(res);
   const { params, body } = getValidated<typeof logSchemas.restore>(req);
   const companyId = res.locals.authorizedCompany.companyId;
   const session = getRequestSession(req);

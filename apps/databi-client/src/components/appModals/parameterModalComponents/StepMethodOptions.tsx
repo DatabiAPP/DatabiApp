@@ -23,6 +23,8 @@ interface Props {
   onUploadExcel: (file: File) => Promise<void>;
   isDownloading?: boolean;
   isUploading?: boolean;
+  canDownloadTemplate?: boolean;
+  canUploadExcel?: boolean;
   readOnly?: boolean;
 }
 
@@ -37,6 +39,8 @@ const StepMethodOptions = ({
   onUploadExcel,
   isDownloading = false,
   isUploading = false,
+  canDownloadTemplate = true,
+  canUploadExcel = true,
   readOnly = false,
 }: Props) => {
   const locale = getLocaleTexts();
@@ -124,7 +128,7 @@ const StepMethodOptions = ({
                 icon={<Download />}
                 className="flex-1 sm:py-2 py-3"
                 onClick={onDownloadTemplate}
-                disabled={isDownloading || isUploading}
+                disabled={!canDownloadTemplate || isDownloading || isUploading}
                 loading={isDownloading}
               >
                 {downloadButtonText}
@@ -137,7 +141,7 @@ const StepMethodOptions = ({
                 icon={<Upload />}
                 className="flex-1 sm:py-2 py-3"
                 onClick={handleUploadClick}
-                disabled={isDownloading || isUploading}
+                disabled={!canUploadExcel || isDownloading || isUploading}
                 loading={isUploading}
               >
                 {uploadButtonText}
@@ -149,7 +153,7 @@ const StepMethodOptions = ({
                 accept=".xlsx,.xls,.csv"
                 onChange={handleFileSelect}
                 className="hidden"
-                disabled={isDownloading || isUploading}
+                disabled={!canUploadExcel || isDownloading || isUploading}
               />
             </div>
           </div>

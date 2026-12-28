@@ -1,6 +1,13 @@
 import type { ReportErrorResponse } from '@ikxvxn/databi-sharedtypes';
 import { API_BASE_URL, AUTH_PATH } from '@/config/api';
 import { currentLang, getLocaleTexts } from '@/i18n';
+import {
+  ACTIVE_COMPANY_HEADER,
+  AUTHZ_REVISION_HEADER,
+  getActiveCompanyHeaderValue,
+  notifyAuthzForbidden,
+  notifyAuthzRevisionHeader,
+} from './authzObserver';
 
 const DEFAULT_API_TIMEOUT_MS = 15_000;
 
@@ -30,6 +37,24 @@ function handleUnauthorized(status: number, endpoint: string): void {
   });
 }
 
+function buildRequestHeaders(endpoint: string, customHeaders?: HeadersInit): Headers {
+  const headers = new Headers(customHeaders);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (!headers.has('Accept-Language')) headers.set('Accept-Language', currentLang);
+  if (!endpoint.startsWith(AUTH_PATH) && !headers.has(ACTIVE_COMPANY_HEADER)) {
+    const activeCompanyId = getActiveCompanyHeaderValue();
+    if (activeCompanyId) headers.set(ACTIVE_COMPANY_HEADER, activeCompanyId);
+  }
+  return headers;
+}
+
+function observeResponseMetadata(res: Response, endpoint: string): void {
+  notifyAuthzRevisionHeader(res.headers?.get?.(AUTHZ_REVISION_HEADER) ?? null);
+  if (res.status === 403 && !endpoint.startsWith(AUTH_PATH)) {
+    notifyAuthzForbidden();
+  }
+}
+
 export interface ApiFetchOptions extends RequestInit {
   /** Tiempo máximo de espera antes de abortar la solicitud (ms). Default: 15s. */
   timeoutMs?: number;
@@ -44,10 +69,11 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
     controller.abort('timeout');
   }, timeoutMs);
 
+  const abortFromExternal = () => controller.abort(externalSignal?.reason);
   if (externalSignal) {
     if (externalSignal.aborted) controller.abort(externalSignal.reason);
     else
-      externalSignal.addEventListener('abort', () => controller.abort(externalSignal.reason), {
+      externalSignal.addEventListener('abort', abortFromExternal, {
         once: true,
       });
   }
@@ -58,11 +84,7 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
       ...fetchOptions,
       cache: 'no-store',
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept-Language': currentLang,
-        ...fetchOptions.headers,
-      },
+      headers: buildRequestHeaders(endpoint, fetchOptions.headers),
       signal: controller.signal,
     });
   } catch (error: unknown) {
@@ -78,7 +100,9 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
     throw error;
   } finally {
     window.clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', abortFromExternal);
   }
+  observeResponseMetadata(res, endpoint);
   if (!res.ok) {
     handleUnauthorized(res.status, endpoint);
     let message: string;
@@ -122,13 +146,10 @@ export async function apiFetchBlob(
       ...fetchOptions,
       cache: 'no-store',
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept-Language': currentLang,
-        ...fetchOptions.headers,
-      },
+      headers: buildRequestHeaders(endpoint, fetchOptions.headers),
       signal: controller.signal,
     });
+    observeResponseMetadata(res, endpoint);
     if (!res.ok) {
       handleUnauthorized(res.status, endpoint);
       let message = `${res.status}: ${res.statusText}`;

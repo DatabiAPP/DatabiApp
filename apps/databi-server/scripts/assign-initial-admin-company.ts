@@ -3,8 +3,8 @@ import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { User } from '../models/userModel.js';
 import { Company } from '../models/companyModel.js';
-import { AuthorizationAssignment, PlatformAdmin } from '../models/authorizationModels.js';
-import { assignInitialLegacyCompanyAdmin } from '../services/authorizationService.js';
+import { AuthorizationAssignment } from '../models/authorizationModels.js';
+import { assignInitialCompanyAdmin, ensureCompanyOrganization } from '../services/authorizationService.js';
 
 dns.setServers(['1.1.1.1', '1.0.0.1']);
 
@@ -31,29 +31,26 @@ async function main() {
     }
 
     const companyId = String(user.companyIds?.[0]);
-    const [company, platformAdmin, assignment] = await Promise.all([
+    const [company, assignment] = await Promise.all([
       Company.exists({ _id: companyId }),
-      PlatformAdmin.findOne({ userId: user._id }).select('capabilities').lean(),
       AuthorizationAssignment.findOne({ userId: user._id, companyId }).select('roleKey').lean(),
     ]);
     if (!company) throw new Error('La empresa heredada ya no existe.');
-    if (!platformAdmin?.capabilities.includes('users:manage')) {
-      throw new Error('La cuenta no tiene capacidad de administrar usuarios de plataforma.');
-    }
     if (assignment && assignment.roleKey !== 'admin') {
       throw new Error('Ya existe una asignación distinta de Admin; no se sobrescribió.');
     }
 
     if (!confirm) {
       console.log(
-        `DRY RUN: se asignará Admin a una empresa heredada para el usuario ${String(user._id)}.`
+        `DRY RUN: se asignará Administrador a una empresa heredada para el usuario ${String(user._id)}.`
       );
       console.log('Repite con --confirm para aplicar el cambio.');
       return;
     }
 
-    await assignInitialLegacyCompanyAdmin(String(user._id), companyId);
-    console.log(`Asignación inicial de Admin aplicada al usuario ${String(user._id)}.`);
+    await ensureCompanyOrganization(companyId);
+    await assignInitialCompanyAdmin(String(user._id), companyId);
+    console.log(`Asignación inicial de Administrador aplicada al usuario ${String(user._id)}.`);
   } finally {
     await mongoose.disconnect();
   }

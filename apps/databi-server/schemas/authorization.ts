@@ -16,6 +16,7 @@ const companyRoleParams = z.object({ roleKey });
 
 export const authorizationSchemas = {
   companyId: { query: z.object({ companyId: objectIdSchema }) },
+  capabilities: { query: z.object({ companyId: objectIdSchema.optional() }) },
   assignments: {
     query: z.object({ companyId: objectIdSchema }),
   },
@@ -45,16 +46,12 @@ export const authorizationSchemas = {
   },
   users: {
     query: z.object({
+      companyId: objectIdSchema.optional(),
+      excludeCompanyId: objectIdSchema.optional(),
       search: z.string().trim().max(100).optional(),
+      status: z.enum(['verified', 'pending']).optional(),
       page: z.coerce.number().int().min(1).optional(),
       limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
-    }),
-  },
-  createUser: {
-    body: z.object({
-      email: emailSchema,
-      name: textSchema(200),
-      password: z.string().min(1).max(1000),
     }),
   },
   createCompanyUser: {
@@ -67,6 +64,11 @@ export const authorizationSchemas = {
   },
   managedUser: {
     params: z.object({ userId: objectIdSchema }),
+    query: z.object({ companyId: objectIdSchema.optional() }),
+  },
+  revokeInvitation: {
+    params: z.object({ invitationId: objectIdSchema }),
+    query: z.object({ companyId: objectIdSchema.optional() }),
   },
   updatePolicy: {
     body: z.object({

@@ -32,7 +32,7 @@ const TableSelectButton = React.memo(function TableSelectButton({
     >
       <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center">
         <div
-          className={`w-4 h-4 flex items-center justify-center transition-all ${
+          className={`w-4 h-4 flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none ${
             isSelected
               ? 'bg-[var(--databi-primary)] border-2 border-[var(--databi-primary)] text-primary-foreground'
               : 'border-2 border-border bg-card'

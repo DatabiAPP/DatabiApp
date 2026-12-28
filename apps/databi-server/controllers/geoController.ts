@@ -6,6 +6,15 @@ import { syncGeoData, isGeoDataLoaded } from '../services/geoSyncService.js';
 import { syncPostalCodes } from '../services/postalCodeSyncService.js';
 import { getValidated } from '../middlewares/validateRequest.js';
 import { type geoSchemas } from '../schemas/geo.js';
+import { logger } from '../utils/logger.js';
+
+function assertGeoCronSecret(req: Request, res: Response, deniedEvent: string) {
+  const expectedAuth = process.env.CRON_SECRET ? `Bearer ${process.env.CRON_SECRET}` : undefined;
+  if (!expectedAuth || req.headers.authorization !== expectedAuth) {
+    logger.warn({ event: deniedEvent, result: 'denied', requestId: res.locals?.requestId });
+    assertOrThrow(false, 401, getServerTexts(res.locals?.lang).ERR_CRON_UNAUTHORIZED);
+  }
+}
 
 // GET /geo/provincias
 export const getProvincias = asyncHandler(async (_req: Request, res: Response) => {
@@ -57,15 +66,17 @@ export const getAncestryByCodigoPostal = asyncHandler(async (req: Request, res: 
   res.json(ancestry);
 });
 
-// POST /geo/codigos-postales/sync (sin auth por ahora, igual que /geo/sync)
-export const syncCodigosPostales = asyncHandler(async (_req: Request, res: Response) => {
+// POST /geo/codigos-postales/sync (protegido con CRON_SECRET)
+export const syncCodigosPostales = asyncHandler(async (req: Request, res: Response) => {
+  assertGeoCronSecret(req, res, 'geo.postal_codes.cron.denied');
   const result = await syncPostalCodes();
   res.status(201).json(result);
 });
 
-// POST /geo/sync  (sin auth por ahora — ver requerimiento §8.3)
+// POST /geo/sync (protegido con CRON_SECRET)
 // Query param ?force=true para forzar resincronización
 export const syncGeo = asyncHandler(async (req: Request, res: Response) => {
+  assertGeoCronSecret(req, res, 'geo.sync.cron.denied');
   const t = getServerTexts(res.locals?.lang);
   const { query } = getValidated<typeof geoSchemas.sync>(req);
 

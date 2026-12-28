@@ -13,19 +13,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { TableState } from '@/components/tableState';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { HoverTooltip, OverflowTooltipSpan } from '@/components/ui/overflow-tooltip';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { DatePicker } from '@/components/ui/date-picker';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
-import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
+import { ParameterFieldControl } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import {
   AlertCircle,
   ArrowDown10,
@@ -89,6 +80,8 @@ interface DataTableProps {
   pageSize: number;
   totalItems: number;
   onRowDetail?: (row: Record<string, unknown>) => void;
+  onRowClick?: (row: Record<string, unknown>) => void;
+  renderRowActions?: (row: Record<string, unknown>) => React.ReactNode;
   isRowDetailAvailable?: (row: Record<string, unknown>) => boolean;
   rowDetailTooltip?: string;
   stickyHeader?: boolean;
@@ -118,19 +111,22 @@ interface DataTableProps {
   selectedRowKeys?: Set<string>;
   onRowSelectionChange?: (rowKey: string, selected: boolean) => void;
   onSelectAllRows?: (selected: boolean) => void;
+  selectAllAriaLabel?: string;
   editableParameter?: {
     id: string;
     name: string;
     parameterType: string;
     categories?: string[];
     discreteCount?: number;
+    externalDbId?: string;
+    tableName?: string;
   };
   editableRowValues?: Record<string, unknown>;
   onEditableValueCommit?: (rowKey: string, value: unknown) => Promise<void> | void;
   editingRowKey?: string | null;
 }
 
-function EditableParameterCell({
+const EditableParameterCell = React.memo(function EditableParameterCell({
   value,
   parameter,
   boolLabels,
@@ -144,114 +140,320 @@ function EditableParameterCell({
   onCommit: (value: unknown) => Promise<void> | void;
 }) {
   const [draft, setDraft] = useState<unknown>(value);
+  const focusedRef = useRef(false);
+  const lastSentRef = useRef<{ active: boolean; value: unknown }>({ active: false, value: undefined });
   useEffect(() => {
-    setDraft(value);
+    if (!focusedRef.current) {
+      setDraft(value);
+      lastSentRef.current = { active: false, value: undefined };
+    }
   }, [value]);
 
   const type = parameter.parameterType.toLowerCase();
-  const commit = (raw: unknown = draft) => {
-    void onCommit(normalizeTypedParameterValue(raw, parameter.parameterType));
+  const isImmediateCommit =
+    type === 'boolean' ||
+    type === 'bool' ||
+    type === 'date' ||
+    type === 'geolocation' ||
+    type === 'category' ||
+    type === 'numeric_discrete';
+
+  const emitChange = (next: unknown) => {
+    if (lastSentRef.current.active && Object.is(lastSentRef.current.value, next)) {
+      return;
+    }
+    lastSentRef.current = { active: true, value: next };
+    void onCommit(next);
   };
 
-  if (type === 'boolean' || type === 'bool') {
-    const selectValue = draft === true ? 'true' : draft === false ? 'false' : '__empty__';
-    return (
-      <div className="min-w-28" onClick={(event) => event.stopPropagation()}>
-        <Select
-          value={selectValue}
-          disabled={saving}
-          onValueChange={(val) => {
-            const nextVal = val === '__empty__' ? null : val === 'true';
-            setDraft(nextVal);
-            commit(nextVal);
-          }}
-        >
-          <SelectTrigger className="!h-7 w-full min-w-24 !py-0 text-xs" aria-label={parameter.name}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__empty__">-</SelectItem>
-            <SelectItem value="true">{boolLabels.true}</SelectItem>
-            <SelectItem value="false">{boolLabels.false}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  }
-
-  if (type === 'date') {
-    return (
-      <div className="min-w-36 [&_button]:!h-7 [&_button]:!py-0 [&_button]:text-xs [&_input]:!h-7 [&_input]:!py-0 [&_input]:text-xs" onClick={(event) => event.stopPropagation()}>
-        <DatePicker
-          value={typeof draft === 'string' ? draft : ''}
-          onChange={(iso) => {
-            const nextVal = iso || null;
-            setDraft(nextVal);
-            commit(nextVal);
-          }}
-          clearable
-          disabled={saving}
-          className="!h-7 w-full min-w-32 !py-0 text-xs"
-        />
-      </div>
-    );
-  }
-
-  if (type === 'geolocation') {
-    return (
-      <div
-        className="min-w-44 [&>div]:!flex-row [&>div]:!gap-1 [&_button[role=combobox]]:!h-7 [&_button[role=combobox]]:!py-0 [&_button[role=combobox]]:text-xs [&_button[role=combobox]]:!px-2"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <GeoParamEditor
-          value={draft}
-          onChange={(districtId) => {
-            setDraft(districtId);
-            commit(districtId);
-          }}
-          disabled={saving}
-        />
-      </div>
-    );
-  }
-
-  const isDiscreteOrCategory = type === 'category' || type === 'numeric_discrete';
+  const commit = (raw: unknown = draft) => {
+    emitChange(normalizeTypedParameterValue(raw, parameter.parameterType));
+  };
 
   return (
     <div
-      className="min-w-32 [&_input]:!h-7 [&_input]:!py-0 [&_input]:text-xs [&_textarea]:!h-7 [&_textarea]:!min-h-7 [&_textarea]:!py-1 [&_textarea]:text-xs [&_button[role=combobox]]:!h-7 [&_button[role=combobox]]:!py-0 [&_button[role=combobox]]:text-xs"
+      className="flex h-7 w-full min-w-0 max-w-full items-center gap-1 overflow-hidden"
       onClick={(event) => event.stopPropagation()}
-      onBlur={() => {
-        if (!isDiscreteOrCategory) commit(draft);
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onBlur={(event) => {
+        const related = event.relatedTarget as Node | null;
+        if (!related || !event.currentTarget.contains(related)) {
+          focusedRef.current = false;
+          if (!isImmediateCommit && lastSentRef.current.active) {
+            commit(draft);
+          }
+        }
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && !isDiscreteOrCategory) {
+        if (event.key === 'Enter' && !isImmediateCommit) {
           event.preventDefault();
           commit(draft);
         }
         if (event.key === 'Escape') {
           setDraft(value);
+          lastSentRef.current = { active: false, value: undefined };
         }
       }}
     >
-      <ParamValueEditor
-        vp={{
-          id: parameter.id,
-          name: parameter.name,
-          parameterType: parameter.parameterType,
-          categories: parameter.categories,
-          discreteCount: parameter.discreteCount,
-        } as VirtualParam}
-        value={draft}
-        onChange={(nextVal) => {
-          setDraft(nextVal);
-          if (isDiscreteOrCategory) commit(nextVal);
-        }}
-        disabled={saving}
-      />
+      <div className="min-w-0 flex-1">
+        <ParameterFieldControl
+          parameter={parameter}
+          ariaLabel={parameter.name}
+          value={draft}
+          onChange={(nextVal) => {
+            setDraft(nextVal);
+            if (isImmediateCommit) {
+              commit(nextVal);
+            } else {
+              // Sincroniza borradores de texto/número continuo al vuelo para habilitar
+              // Guardar sin exigir salir de la celda; se normaliza al guardar/salir.
+              emitChange(nextVal);
+            }
+          }}
+          externalDbId={parameter.externalDbId}
+          tableName={parameter.tableName}
+          boolLabels={boolLabels}
+          clearBooleanValue={null}
+          disabled={saving}
+          compact
+        />
+      </div>
+      {saving ? <Spinner className="size-3.5 shrink-0 text-muted-foreground" /> : null}
     </div>
   );
+});
+
+interface DataTableRowProps {
+  row: Record<string, unknown>;
+  rowIdx: number;
+  columns: TableColumn[];
+  boolLabels: { true: string; false: string };
+  contentSized: boolean;
+  selectionEnabled: boolean;
+  rowKeyField?: string;
+  rowSelectionKey: string | null;
+  isRowSelected: boolean;
+  toggleRowOnClick: boolean;
+  hasRowActions: boolean;
+  canDetail: boolean;
+  stickyActionColumn: boolean;
+  rowDetailTooltip: string;
+  isSummaryRow: boolean;
+  summaryIndex: number;
+  summarySpan: number;
+  summaryColumn?: TableColumn;
+  isIncompleteRequiredRow: boolean;
+  editableParameter?: DataTableProps['editableParameter'];
+  canEditParameter: boolean;
+  isRowSaving: boolean;
+  overrideValue: unknown;
+  hasOverrideValue: boolean;
+  numericColumnKeys: Set<string>;
+  getStickyColumnClass: (key: string) => string;
+  onRowClick?: (row: Record<string, unknown>) => void;
+  onRowDetailClick: (e: React.MouseEvent, row: Record<string, unknown>) => void;
+  onRowSelectionChange?: (rowKey: string, selected: boolean) => void;
+  renderRowActions?: (row: Record<string, unknown>) => React.ReactNode;
+  onEditableValueCommit?: (rowKey: string, value: unknown) => Promise<void> | void;
 }
+
+const DataTableRow = React.memo(function DataTableRow({
+  row,
+  columns,
+  boolLabels,
+  contentSized,
+  selectionEnabled,
+  rowKeyField,
+  rowSelectionKey,
+  isRowSelected,
+  toggleRowOnClick,
+  hasRowActions,
+  canDetail,
+  stickyActionColumn,
+  rowDetailTooltip,
+  isSummaryRow,
+  summaryIndex,
+  summarySpan,
+  summaryColumn,
+  isIncompleteRequiredRow,
+  editableParameter,
+  canEditParameter,
+  isRowSaving,
+  overrideValue,
+  hasOverrideValue,
+  numericColumnKeys,
+  getStickyColumnClass,
+  onRowClick,
+  onRowDetailClick,
+  onRowSelectionChange,
+  renderRowActions,
+  onEditableValueCommit,
+}: DataTableRowProps) {
+  const rowKeyValue = rowKeyField ? String(row[rowKeyField]) : '';
+  return (
+    <TableRow
+      className={[
+        'h-[37px]',
+        isSummaryRow
+          ? 'sticky z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
+          : '',
+        row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
+        isIncompleteRequiredRow
+          ? 'bg-amber-50/40 dark:bg-amber-950/20'
+          : '',
+        isRowSelected ? 'bg-primary/5' : '',
+        canDetail || onRowClick || toggleRowOnClick
+          ? 'cursor-pointer hover:bg-primary/10 transition-colors'
+          : 'transition-colors',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      style={
+        summaryIndex >= 0 ? { top: `${40 + summaryIndex * 37}px` } : undefined
+      }
+      onClick={
+        canDetail
+          ? (e) => onRowDetailClick(e, row)
+          : onRowClick && !isSummaryRow
+            ? () => onRowClick(row)
+            : toggleRowOnClick && rowSelectionKey
+              ? () => onRowSelectionChange?.(rowSelectionKey, !isRowSelected)
+              : undefined
+      }
+    >
+      {selectionEnabled && (
+        <TableCell
+          className="w-10 min-w-10 p-1 text-center"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {!isSummaryRow && rowKeyField ? (
+            <Checkbox
+              checked={isRowSelected}
+              onChange={(event) =>
+                onRowSelectionChange?.(rowKeyValue, event.target.checked)
+              }
+              aria-label={getLocaleTexts().pages.dataViewer.population.selectRow(rowKeyValue)}
+            />
+          ) : null}
+        </TableCell>
+      )}
+      {columns.map((col, columnIndex) => {
+        if (isSummaryRow && columnIndex < summarySpan) {
+          if (columnIndex > 0) return null;
+          const summaryText = summaryColumn
+            ? formatCellValue(
+                getCellValue(row, summaryColumn.key),
+                boolLabels,
+                summaryColumn.type
+              )
+            : formatCellValue(getCellValue(row, 'currency'), boolLabels, 'string');
+          return (
+            <TableCell
+              key={col.key}
+              colSpan={summarySpan}
+              className={`max-w-0 font-semibold ${getStickyColumnClass(col.key)}`}
+            >
+              {typeof row._summaryDescription === 'string' ? (
+                <div className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                  <div className="min-w-0">
+                    <TruncatedCellContent>{summaryText}</TruncatedCellContent>
+                  </div>
+                  <HoverTooltip
+                    side="top"
+                    sideOffset={6}
+                    contentClassName="w-max max-w-[calc(100vw-2rem)] whitespace-normal text-wrap"
+                    content={<p>{row._summaryDescription}</p>}
+                  >
+                    <button
+                      type="button"
+                      className="inline-flex shrink-0 rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
+                      aria-label={getLocaleTexts().pages.dataViewer.calculationHelp(summaryText)}
+                    >
+                      <Info className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </HoverTooltip>
+                </div>
+              ) : (
+                <TruncatedCellContent>{summaryText}</TruncatedCellContent>
+              )}
+            </TableCell>
+          );
+        }
+        const isEditableColumn = Boolean(
+          canEditParameter && editableParameter && col.key === editableParameter.name
+        );
+        const isPinnedRightEditable = isEditableColumn && !hasRowActions;
+        const cellEditableValue = hasOverrideValue ? overrideValue : getCellValue(row, col.key);
+        return (
+          <TableCell
+            key={col.key}
+            className={[
+              contentSized && !isEditableColumn ? 'max-w-0 overflow-hidden text-ellipsis' : '',
+              numericColumnKeys.has(col.key) && !isEditableColumn ? 'text-right tabular-nums' : '',
+              getStickyColumnClass(col.key),
+              isEditableColumn
+                ? contentSized
+                  ? 'h-[37px] max-h-[37px] max-w-0 overflow-hidden px-1.5 py-0.5 align-middle'
+                  : 'h-[37px] max-h-[37px] w-[200px] max-w-[220px] overflow-hidden px-1.5 py-0.5 align-middle'
+                : col.compactCell
+                  ? 'h-[37px] py-0.5 align-middle'
+                  : '',
+              isPinnedRightEditable ? 'sticky right-0 z-20 bg-card shadow-[inset_1px_0_0_var(--border)]' : '',
+              columnIndex === 0 && isIncompleteRequiredRow ? 'inset-shadow-[4px_0_0_var(--color-amber-500)]' : '',
+            ].filter(Boolean).join(' ')}
+          >
+            {isEditableColumn &&
+            editableParameter &&
+            onEditableValueCommit &&
+            rowKeyField &&
+            !isSummaryRow ? (
+              <EditableParameterCell
+                value={cellEditableValue}
+                parameter={editableParameter}
+                boolLabels={boolLabels}
+                saving={isRowSaving}
+                onCommit={(value) => onEditableValueCommit(rowKeyValue, value)}
+              />
+            ) : (
+              <TruncatedCellContent>{renderCellValue(col, row, boolLabels)}</TruncatedCellContent>
+            )}
+          </TableCell>
+        );
+      })}
+      {hasRowActions && (
+        <TableCell
+          className={stickyActionColumn
+            ? 'sticky right-0 z-10 min-w-24 border-l-0 bg-card p-1 shadow-[inset_1px_0_0_var(--border)]'
+            : 'min-w-24 border-l border-border p-1'}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {renderRowActions ? (
+            <div className="flex items-center justify-center gap-1">
+              {renderRowActions(row)}
+            </div>
+          ) : canDetail ? (
+            <div className="flex justify-center">
+              <HoverTooltip side="top" content={rowDetailTooltip}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="!size-7 !p-0 text-primary hover:bg-primary/10 hover:text-primary"
+                  onClick={(e) => onRowDetailClick(e, row)}
+                  aria-label={rowDetailTooltip}
+                >
+                  <Eye className="size-4" aria-hidden="true" />
+                </Button>
+              </HoverTooltip>
+            </div>
+          ) : null}
+        </TableCell>
+      )}
+    </TableRow>
+  );
+});
 
 /**
  * Formatea el valor de una celda para mostrar.
@@ -354,7 +556,17 @@ function getRenderedTextLength(value: unknown): number | null {
   }
   if (!React.isValidElement(value)) return null;
   const props = value.props as Record<string, unknown>;
-  return getRenderedTextLength(props.label ?? props.name ?? props.value ?? props.children);
+  if (Array.isArray(props.items)) {
+    const itemsLength = getRenderedTextLength(props.items);
+    return itemsLength !== null ? itemsLength + props.items.length * 3 : null;
+  }
+  const innerLength = getRenderedTextLength(props.label ?? props.name ?? props.value ?? props.children);
+  if (innerLength === null) return null;
+  // Reserve horizontal padding for pill/badge-like elements.
+  const isBadgeLike =
+    'variant' in props ||
+    (typeof props.className === 'string' && /\brounded-full\b|\bpx-/.test(props.className));
+  return isBadgeLike ? innerLength + 4 : innerLength;
 }
 
 function getSampleValueLength(value: unknown): number | null {
@@ -591,35 +803,13 @@ function renderCellValue(
 
 const TruncatedCellContent = React.memo(function TruncatedCellContent({
   children,
-  focusable = true,
 }: {
   children: React.ReactNode;
-  focusable?: boolean;
 }) {
-  const triggerRef = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
-
   return (
-    <Tooltip
-      open={open}
-      onOpenChange={(nextOpen) => {
-        const trigger = triggerRef.current;
-        setOpen(Boolean(nextOpen && trigger && trigger.scrollWidth > trigger.clientWidth));
-      }}
-    >
-      <TooltipTrigger asChild>
-        <span
-          ref={triggerRef}
-          tabIndex={focusable ? 0 : undefined}
-          className="block min-w-0 truncate leading-5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {children}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-[min(32rem,calc(100vw-2rem))] whitespace-normal break-words">
-        {children}
-      </TooltipContent>
-    </Tooltip>
+    <OverflowTooltipSpan className="block min-w-0 truncate leading-5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {children}
+    </OverflowTooltipSpan>
   );
 });
 
@@ -642,7 +832,7 @@ function calculateColumnWidths(
     }
     const widthKind = getColumnWidthKind(column);
     const baseWidth = getBaseColumnWidth(column);
-    const maxFittedWidth = getMaxFittedColumnWidth(column);
+    const maxFittedWidth = Math.max(column.minWidth ?? 0, column.maxWidth ?? getMaxFittedColumnWidth(column));
     const headerWidth = Math.min(maxFittedWidth, Math.max(
       MIN_COLUMN_WIDTH,
       (column.label.length + 3) * 7.2 + 48 + (column.logicalExpression || column.description ? 20 : 0) +
@@ -652,7 +842,19 @@ function calculateColumnWidths(
     for (let index = 0; index < Math.min(rows.length, 32); index += 1) {
       const rawValue = getCellValue(rows[index], column.key);
       if (rawValue === null || rawValue === undefined || (typeof rawValue === 'string' && !rawValue.trim())) continue;
-      const length = getSampleValueLength(renderCellValue(column, rows[index], boolLabels));
+      // Avoid invoking arbitrary JSX render() during width sampling for plain primitive values
+      // unless the column is a boolean/object/array whose render may map to pills or formatted labels.
+      const isPlainPrimitive =
+        typeof rawValue === 'string' ||
+        typeof rawValue === 'number' ||
+        typeof rawValue === 'bigint' ||
+        rawValue instanceof Date;
+      const sample = isPlainPrimitive && !column.render
+        ? formatCellValue(rawValue, boolLabels, column.type)
+        : isPlainPrimitive
+          ? formatCellValue(rawValue, boolLabels, column.type)
+          : renderCellValue(column, rows[index], boolLabels);
+      const length = getSampleValueLength(sample);
       if (length === null) continue;
       longestValueLength = Math.max(longestValueLength ?? 0, length);
     }
@@ -664,12 +866,19 @@ function calculateColumnWidths(
     let totalWidth = 0;
     if (isNumericColumn(column)) {
       for (const total of totals) {
-        const length = getSampleValueLength(renderCellValue(column, total, boolLabels));
+        const totalRaw = getCellValue(total, column.key);
+        const totalSample =
+          typeof totalRaw === 'string' || typeof totalRaw === 'number' || typeof totalRaw === 'bigint'
+            ? formatCellValue(totalRaw, boolLabels, column.type)
+            : renderCellValue(column, total, boolLabels);
+        const length = getSampleValueLength(totalSample);
         if (length !== null) totalWidth = Math.max(totalWidth, length * 8 + 24);
       }
     }
-    fittedWidths[column.key] = Math.max(headerWidth, totalWidth, contentWidth);
-    baseWidths[column.key] = Math.max(headerWidth, totalWidth, baseWidth);
+    const minColumnWidth = column.minWidth ?? 0;
+    const cappedBaseWidth = column.maxWidth ? Math.min(column.maxWidth, baseWidth) : baseWidth;
+    fittedWidths[column.key] = Math.max(minColumnWidth, headerWidth, totalWidth, contentWidth);
+    baseWidths[column.key] = Math.max(minColumnWidth, headerWidth, totalWidth, cappedBaseWidth);
   }
   return { fittedWidths, baseWidths, hasActions };
 }
@@ -686,6 +895,8 @@ function DataTable({
   pageSize,
   totalItems,
   onRowDetail,
+  onRowClick,
+  renderRowActions,
   isRowDetailAvailable,
   rowDetailTooltip = getLocaleTexts().pages.dataViewer.rowDetailTooltip,
   stickyHeader = true,
@@ -711,6 +922,7 @@ function DataTable({
   selectedRowKeys = EMPTY_SELECTED_KEYS,
   onRowSelectionChange,
   onSelectAllRows,
+  selectAllAriaLabel,
   editableParameter,
   editableRowValues,
   onEditableValueCommit,
@@ -724,7 +936,6 @@ function DataTable({
   });
   const [tableContainer, setTableContainer] = useState<HTMLDivElement | null>(null);
   const [availableTableWidth, setAvailableTableWidth] = useState(0);
-  const [actionSeparatorRight, setActionSeparatorRight] = useState<number | null>(null);
   const setContainerRefs = React.useCallback((node: HTMLDivElement | null) => {
     containerRef(node);
     setTableContainer(node);
@@ -733,22 +944,28 @@ function DataTable({
   const columnLayouts = columnLayoutCache ?? internalColumnLayouts;
   const setColumnLayouts = onColumnLayoutCacheChange ?? setInternalColumnLayouts;
   const cachedLayout = columnLayouts[layoutKey];
-  const hasRowActions = Boolean(onRowDetail && (
-    data.some((row) => !isRowDetailAvailable || isRowDetailAvailable(row)) ||
-    summaryRows.some((row) => !isRowDetailAvailable || isRowDetailAvailable(row)) ||
-    (loading && cachedLayout?.hasActions)
-  ));
+  const cachedLayoutRef = useRef(cachedLayout);
+  cachedLayoutRef.current = cachedLayout;
+  const hasRowActions = Boolean(
+    renderRowActions
+      ? data.length > 0 || summaryRows.length > 0 || (loading && cachedLayout?.hasActions)
+      : onRowDetail && (
+          data.some((row) => !isRowDetailAvailable || isRowDetailAvailable(row)) ||
+          summaryRows.some((row) => !isRowDetailAvailable || isRowDetailAvailable(row)) ||
+          (loading && cachedLayout?.hasActions)
+        )
+  );
   const selectionEnabled = Boolean(rowKeyField && onRowSelectionChange);
   const measuredLayout = useMemo(() => {
     if (loading || errorText || !columns.length || !data.length) return null;
     return {
       ...(contentSized
-        ? calculateColumnWidths(columns, data, boolLabels, summaryRows, hasRowActions, cachedLayout)
+        ? calculateColumnWidths(columns, data, boolLabels, summaryRows, hasRowActions, cachedLayoutRef.current)
         : { fittedWidths: {}, baseWidths: {}, hasActions: hasRowActions }),
       rowCount: Math.min(pageSize, totalItems, data.length),
       paginated: totalItems > pageSize,
     };
-  }, [loading, errorText, columns, data, contentSized, boolLabels, pageSize, totalItems, summaryRows, hasRowActions, cachedLayout]);
+  }, [loading, errorText, columns, data, contentSized, boolLabels, pageSize, totalItems, summaryRows, hasRowActions, layoutKey]);
   const layout = useMemo(() => {
     if (!measuredLayout) return cachedLayout ?? null;
     return mergeColumnLayouts(cachedLayout, measuredLayout);
@@ -774,8 +991,9 @@ function DataTable({
     },
     [availableTableWidth, columns, editableColumnKey, hasRowActions, initialColumnWidths, selectionEnabled]
   );
+  const effectiveRowCapacity = visibleRowCapacity > 0 ? visibleRowCapacity : pageSize;
   const skeletonRows = layout
-    ? layout.paginated ? pageSize : Math.min(layout.rowCount, visibleRowCapacity)
+    ? layout.paginated ? pageSize : Math.max(1, Math.min(layout.rowCount, effectiveRowCapacity))
     : 0;
   const stateContent = loading && (!layout || columns.length === 0)
     ? <TableState icon={<Spinner className="size-8 text-muted-foreground" />} text={loadingText} />
@@ -798,34 +1016,25 @@ function DataTable({
   useIsomorphicLayoutEffect(() => {
     if (!tableContainer || !contentSized || !hasTable) {
       setAvailableTableWidth(0);
-      setActionSeparatorRight(null);
       return;
     }
     const tableRegion = tableContainer.querySelector<HTMLElement>('[data-slot="table-container"]');
-    const actionHeader = tableContainer.querySelector<HTMLElement>('[data-action-column]');
-    const updateWidth = () => {
+    let rafId = 0;
+    const measureWidth = () => {
       const nextWidth = tableRegion?.clientWidth ?? tableContainer.clientWidth;
-      const nextSeparatorRight = actionHeader && stickyActionColumn
-        ? tableContainer.getBoundingClientRect().right - actionHeader.getBoundingClientRect().left - 1
-        : null;
       setAvailableTableWidth((current) => current === nextWidth ? current : nextWidth);
-      setActionSeparatorRight((current) =>
-        current === nextSeparatorRight ? current : nextSeparatorRight
-      );
     };
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
+    measureWidth();
+    const observer = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measureWidth);
+    });
     observer.observe(tableContainer);
-    if (tableRegion) observer.observe(tableRegion);
-    if (actionHeader) observer.observe(actionHeader);
-    tableRegion?.addEventListener('scroll', updateWidth, { passive: true });
-    tableRegion?.addEventListener('transitionend', updateWidth);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       observer.disconnect();
-      tableRegion?.removeEventListener('scroll', updateWidth);
-      tableRegion?.removeEventListener('transitionend', updateWidth);
     };
-  }, [contentSized, tableContainer, hasTable, hasRowActions, stickyActionColumn]);
+  }, [contentSized, tableContainer, hasTable]);
 
   const [internalSortState, setInternalSortState] = useState<{
     key: string;
@@ -862,10 +1071,17 @@ function DataTable({
       return compareOrderedValues(leftValue, rightValue, sortState.direction);
     });
   }, [columns, data, enableSorting, sortData, sortState, sortStringColumns]);
-  const selectableRows = sortedData.filter((row) => row.rowType !== 'summary');
-  const selectedPageCount = selectableRows.filter((row) =>
-    selectedRowKeys.has(String(row[rowKeyField ?? '']))
-  ).length;
+  const selectableRows = useMemo(
+    () => (selectionEnabled ? sortedData.filter((row) => row.rowType !== 'summary') : EMPTY_ROWS),
+    [selectionEnabled, sortedData]
+  );
+  const selectedPageCount = useMemo(
+    () =>
+      selectionEnabled && rowKeyField
+        ? selectableRows.filter((row) => selectedRowKeys.has(String(row[rowKeyField]))).length
+        : 0,
+    [rowKeyField, selectableRows, selectedRowKeys, selectionEnabled]
+  );
   const allPageRowsSelected = selectableRows.length > 0 && selectedPageCount === selectableRows.length;
 
   /** Alterna ascendente, descendente y sin orden; respeta claves persistentes y control externo. */
@@ -923,10 +1139,17 @@ function DataTable({
   );
   const boolTrueLabel = boolLabels.true;
   const boolFalseLabel = boolLabels.false;
+  const stableBoolLabels = useMemo(
+    () => ({ true: boolTrueLabel, false: boolFalseLabel }),
+    [boolTrueLabel, boolFalseLabel]
+  );
+  const numericColumnKeys = useMemo(
+    () => new Set(columns.filter(isNumericColumn).map((column) => column.key)),
+    [columns]
+  );
+  const canEditParameter = Boolean(editableParameter && onEditableValueCommit);
   const tableBody = useMemo(() => {
-    const boolLabels = { true: boolTrueLabel, false: boolFalseLabel };
     const stickyRows = summaryRows;
-    const numericColumnKeys = new Set(columns.filter(isNumericColumn).map((column) => column.key));
     const firstNumericIndex = columns.findIndex((column) => numericColumnKeys.has(column.key));
     const summarySpan = firstNumericIndex >= 0 ? firstNumericIndex : Math.max(columns.length, 1);
     const fallbackSummaryColumn = columns.find((column) => column.key !== 'currency');
@@ -934,7 +1157,6 @@ function DataTable({
     const isRevalidating = loading && !showSkeletonRows;
     return (
       <TableBody
-        key={showSkeletonRows ? 'loading' : 'ready'}
         className={
           showSkeletonRows
             ? undefined
@@ -984,186 +1206,65 @@ function DataTable({
                   ? String(row[rowKeyField])
                   : null;
               const isRowSelected = Boolean(rowSelectionKey && selectedRowKeys.has(rowSelectionKey));
-              const toggleRowOnClick = Boolean(rowSelectionKey && !canShowRowDetail(row));
+              const canDetail = canShowRowDetail(row);
+              const toggleRowOnClick = Boolean(rowSelectionKey && !canDetail);
+              const rowKeyValue = rowKeyField ? String(row[rowKeyField]) : '';
+              const stableRowKey =
+                row.rowType === 'summary'
+                  ? `summary-row-${rowIdx}`
+                  : rowKeyField && row[rowKeyField] != null
+                    ? String(row[rowKeyField])
+                    : typeof row.id === 'string' || typeof row.id === 'number'
+                      ? String(row.id)
+                      : `data-row-${rowIdx}`;
+              const hasOverrideValue = Boolean(
+                editableRowValues && rowKeyValue && rowKeyValue in editableRowValues
+              );
               return (
-                <TableRow
-                  key={row.rowType === 'summary' ? `summary-row-${rowIdx}` : `data-row-${rowIdx}`}
-                  className={[
-                    'h-[37px]',
-                    row.rowType === 'summary'
-                      ? 'sticky z-[9] bg-card font-normal shadow-[0_-4px_0_var(--card),0_2px_0_var(--border)] [&>td]:bg-card'
-                      : '',
-                    row.rowType === 'subtotal' ? 'font-semibold border-t-2 bg-muted/40' : '',
-                    isIncompleteRequiredRow
-                      ? 'bg-amber-50/40 dark:bg-amber-950/20'
-                      : '',
-                    isRowSelected ? 'bg-primary/5' : '',
-                    canShowRowDetail(row) || toggleRowOnClick
-                      ? 'cursor-pointer hover:bg-primary/10 transition-colors'
-                      : 'transition-colors',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={
-                    summaryIndex >= 0 ? { top: `${40 + summaryIndex * 37}px` } : undefined
-                  }
-                  onClick={
-                    canShowRowDetail(row)
-                      ? () => onRowDetail?.(row)
-                      : toggleRowOnClick && rowSelectionKey
-                        ? () => onRowSelectionChange?.(rowSelectionKey, !isRowSelected)
-                        : undefined
-                  }
-                >
-                  {selectionEnabled && (
-                    <TableCell
-                      className="w-10 min-w-10 p-1 text-center"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      {!isSummaryRow && rowKeyField ? (
-                        <Checkbox
-                          checked={selectedRowKeys.has(String(row[rowKeyField]))}
-                          onChange={(event) =>
-                            onRowSelectionChange?.(String(row[rowKeyField]), event.target.checked)
-                          }
-                          aria-label={getLocaleTexts().pages.dataViewer.population.selectRow(String(row[rowKeyField]))}
-                        />
-                      ) : null}
-                    </TableCell>
-                  )}
-                  {columns.map((col, columnIndex) => {
-                    if (isSummaryRow && columnIndex < summarySpan) {
-                      if (columnIndex > 0) return null;
-                      const summaryText = summaryColumn
-                        ? formatCellValue(
-                            getCellValue(row, summaryColumn.key),
-                            boolLabels,
-                            summaryColumn.type
-                          )
-                        : formatCellValue(getCellValue(row, 'currency'), boolLabels, 'string');
-                      return (
-                        <TableCell
-                          key={col.key}
-                          colSpan={summarySpan}
-                          className={`max-w-0 font-semibold ${getStickyColumnClass(col.key)}`}
-                        >
-                          {typeof row._summaryDescription === 'string' ? (
-                            <div className="inline-flex max-w-full min-w-0 items-center gap-1.5">
-                              <div className="min-w-0">
-                                <TruncatedCellContent>{summaryText}</TruncatedCellContent>
-                              </div>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    type="button"
-                                    className="inline-flex shrink-0 rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
-                                    aria-label={getLocaleTexts().pages.dataViewer.calculationHelp(
-                                      summaryText
-                                    )}
-                                  >
-                                    <Info className="size-3.5" aria-hidden="true" />
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent
-                                  side="top"
-                                  sideOffset={6}
-                                  collisionPadding={16}
-                                  className="w-max max-w-[calc(100vw-2rem)] whitespace-normal text-wrap"
-                                >
-                                  <p>{row._summaryDescription}</p>
-                                </TooltipContent>
-                              </Tooltip>
-                            </div>
-                          ) : (
-                            <TruncatedCellContent>{summaryText}</TruncatedCellContent>
-                          )}
-                        </TableCell>
-                      );
-                    }
-                    const isEditableColumn = Boolean(
-                      editableParameter &&
-                      onEditableValueCommit &&
-                      col.key === editableParameter.name
-                    );
-                    const isPinnedRightEditable = isEditableColumn && !hasRowActions;
-                    const rowKeyValue = rowKeyField ? String(row[rowKeyField]) : '';
-                    const overrideValue =
-                      editableRowValues && rowKeyValue && rowKeyValue in editableRowValues
-                        ? editableRowValues[rowKeyValue]
-                        : undefined;
-                    const cellEditableValue =
-                      overrideValue !== undefined ? overrideValue : getCellValue(row, col.key);
-                    return (
-                      <TableCell
-                        key={col.key}
-                        className={[
-                          contentSized && !isEditableColumn ? 'max-w-0 overflow-hidden text-ellipsis' : '',
-                          numericColumnKeys.has(col.key) && !isEditableColumn ? 'text-right tabular-nums' : '',
-                          getStickyColumnClass(col.key),
-                          isEditableColumn ? 'h-[37px] min-w-[200px] px-1.5 py-0.5 align-middle' : '',
-                          isPinnedRightEditable ? 'sticky right-0 z-20 bg-card shadow-[inset_1px_0_0_var(--border)]' : '',
-                          columnIndex === 0 && isIncompleteRequiredRow ? 'inset-shadow-[4px_0_0_var(--color-amber-500)]' : '',
-                        ].filter(Boolean).join(' ')}
-                      >
-                        {isEditableColumn &&
-                        editableParameter &&
-                        onEditableValueCommit &&
-                        rowKeyField &&
-                        row.rowType !== 'summary' ? (
-                          <EditableParameterCell
-                            value={cellEditableValue}
-                            parameter={editableParameter}
-                            boolLabels={boolLabels}
-                            saving={editingRowKey === rowKeyValue}
-                            onCommit={(value) =>
-                              onEditableValueCommit(rowKeyValue, value)
-                            }
-                          />
-                        ) : (
-                          <TruncatedCellContent>{renderCellValue(col, row, boolLabels)}</TruncatedCellContent>
-                        )}
-                      </TableCell>
-                    );
-                  })}
-                  {hasRowActions && (
-                    <TableCell
-                      className={stickyActionColumn
-                        ? 'sticky right-0 z-10 min-w-24 border-l-0 bg-card p-1 shadow-[inset_1px_0_0_var(--border)]'
-                        : 'min-w-24 border-l border-border p-1'}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {canShowRowDetail(row) ? (
-                        <div className="flex justify-center">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="!size-7 !p-0 text-primary hover:bg-primary/10 hover:text-primary"
-                                onClick={(e) => handleRowDetailClick(e, row)}
-                                aria-label={rowDetailTooltip}
-                              >
-                                <Eye className="size-4" aria-hidden="true" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">{rowDetailTooltip}</TooltipContent>
-                          </Tooltip>
-                        </div>
-                      ) : null}
-                    </TableCell>
-                  )}
-                </TableRow>
+                <DataTableRow
+                  key={stableRowKey}
+                  row={row}
+                  rowIdx={rowIdx}
+                  columns={columns}
+                  boolLabels={stableBoolLabels}
+                  contentSized={contentSized}
+                  selectionEnabled={selectionEnabled}
+                  rowKeyField={rowKeyField}
+                  rowSelectionKey={rowSelectionKey}
+                  isRowSelected={isRowSelected}
+                  toggleRowOnClick={toggleRowOnClick}
+                  hasRowActions={hasRowActions}
+                  canDetail={canDetail}
+                  stickyActionColumn={stickyActionColumn}
+                  rowDetailTooltip={rowDetailTooltip}
+                  isSummaryRow={isSummaryRow}
+                  summaryIndex={summaryIndex}
+                  summarySpan={summarySpan}
+                  summaryColumn={summaryColumn}
+                  isIncompleteRequiredRow={isIncompleteRequiredRow}
+                  editableParameter={editableParameter}
+                  canEditParameter={canEditParameter}
+                  isRowSaving={Boolean(editingRowKey && editingRowKey === rowKeyValue)}
+                  overrideValue={hasOverrideValue ? editableRowValues![rowKeyValue] : undefined}
+                  hasOverrideValue={hasOverrideValue}
+                  numericColumnKeys={numericColumnKeys}
+                  getStickyColumnClass={getStickyColumnClass}
+                  onRowClick={onRowClick}
+                  onRowDetailClick={handleRowDetailClick}
+                  onRowSelectionChange={onRowSelectionChange}
+                  renderRowActions={renderRowActions}
+                  onEditableValueCommit={onEditableValueCommit}
+                />
               );
             })}
           </>
         )}
       </TableBody>
     );
-  }, [loading, skeletonRows, columns, onRowDetail, hasRowActions, canShowRowDetail, summaryRows, sortedData,
-    boolTrueLabel, boolFalseLabel, getStickyColumnClass, contentSized, handleRowDetailClick, stickyActionColumn,
+  }, [loading, skeletonRows, columns, numericColumnKeys, onRowClick, renderRowActions, hasRowActions, canShowRowDetail, summaryRows, sortedData,
+    stableBoolLabels, getStickyColumnClass, contentSized, handleRowDetailClick, stickyActionColumn,
     rowDetailTooltip, selectionEnabled, rowKeyField, selectedRowKeys, onRowSelectionChange,
-    editableParameter, editableRowValues, onEditableValueCommit, editingRowKey]);
+    editableParameter, canEditParameter, editableRowValues, onEditableValueCommit, editingRowKey]);
 
   return (
     <div ref={setContainerRefs} className="relative h-full min-h-0 min-w-0">
@@ -1222,7 +1323,7 @@ function DataTable({
                       if (element) element.indeterminate = selectedPageCount > 0 && !allPageRowsSelected;
                     }}
                     onChange={(event) => onSelectAllRows?.(event.target.checked)}
-                    aria-label={getLocaleTexts().pages.dataViewer.population.selectAllVisible}
+                    aria-label={selectAllAriaLabel ?? getLocaleTexts().pages.dataViewer.population.selectAllVisible}
                   />
                 </TableHead>
               )}
@@ -1276,7 +1377,7 @@ function DataTable({
                     className={`inline-flex min-w-0 items-center gap-1.5 ${contentSized ? 'max-w-full' : ''}`}
                   >
                     <span className="min-w-0">
-                      <TruncatedCellContent focusable={!sortable}>
+                      <TruncatedCellContent>
                       {headerLabel}
                       </TruncatedCellContent>
                     </span>
@@ -1352,14 +1453,6 @@ function DataTable({
           </TableHeader>
           {tableBody}
         </Table>
-      )}
-      {hasTable && contentSized && hasRowActions && stickyActionColumn && actionSeparatorRight !== null && (
-        <div
-          aria-hidden="true"
-          data-slot="action-column-separator"
-          className="pointer-events-none absolute inset-y-0 z-30 border-l border-border"
-          style={{ right: actionSeparatorRight }}
-        />
       )}
     </div>
   );

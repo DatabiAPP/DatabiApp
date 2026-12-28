@@ -34,6 +34,8 @@ export function getBreadcrumbLabel(
     'gestion-de-empresas': locale.pages.companyManagement.title,
     'fuentes-de-datos': locale.pages.dataSources.title,
     parametros: locale.pages.parameters.title,
+    usuarios: locale.pages.authorizationAdmin.usersTitle,
+    'roles-y-permisos': locale.pages.authorizationAdmin.rolesAndPermissionsTitle,
     'gestion-de-usuarios': locale.pages.authorizationAdmin.usersTitle,
     'roles-de-usuario': locale.pages.authorizationAdmin.rolesTitle,
     'matriz-de-permisos': locale.pages.authorizationAdmin.matrixTitle,

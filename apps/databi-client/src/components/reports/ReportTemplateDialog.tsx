@@ -45,14 +45,14 @@ export default function ReportTemplateDialog({
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           {children && (
-            <section className="flex shrink-0 flex-col gap-2">
+            <section className="flex shrink-0 flex-col">
               {childrenTitle && (
                 <SubseccionTitleGroup title={childrenTitle} ordinal={1} balancedSpacing />
               )}
               {children}
             </section>
           )}
-          <section className={`flex min-h-0 flex-1 flex-col gap-2 ${hasChildren ? 'border-t border-border pt-4' : ''}`}>
+          <section className={`flex min-h-0 flex-1 flex-col ${hasChildren ? 'border-t border-border pt-4' : ''}`}>
             <SubseccionTitleGroup title={configurationTitle} ordinal={configOrdinal} balancedSpacing />
             <div className="min-h-0 flex-1 rounded-lg border bg-card p-4">
               {configuration}

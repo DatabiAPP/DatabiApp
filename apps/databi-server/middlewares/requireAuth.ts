@@ -6,6 +6,7 @@ import { getServerTexts } from '../i18n/index.js';
 import { User } from '../models/userModel.js';
 import { isSessionRevoked } from '../utils/sessionRevocation.js';
 import { getCompanyIdsForUser } from '../services/authorizationService.js';
+import { attachAuthzRevisionHeader } from '../utils/authzRevisionHeader.js';
 
 declare global {
   namespace Express {
@@ -25,12 +26,15 @@ export type UserLoader = (userId: string) => Promise<FreshUser | null>;
 
 const loadUserFromDb: UserLoader = async userId => {
   if (!mongoose.isValidObjectId(userId)) return null;
-  const user = await User.findById(userId)
-    .select('emailVerified sessionsValidAfter')
-    .lean<{ emailVerified?: boolean; sessionsValidAfter?: Date } | null>();
+  const [user, companyIds] = await Promise.all([
+    User.findById(userId)
+      .select('emailVerified sessionsValidAfter')
+      .lean<{ emailVerified?: boolean; sessionsValidAfter?: Date } | null>(),
+    getCompanyIdsForUser(userId),
+  ]);
   if (!user) return null;
   return {
-    companyIds: await getCompanyIdsForUser(userId),
+    companyIds,
     emailVerified: user.emailVerified,
     sessionsValidAfter: user.sessionsValidAfter,
   };
@@ -61,6 +65,16 @@ export function createRequireAuth(loadUser: UserLoader = loadUserFromDb) {
         ...session,
         user: { ...authenticatedUser, companyIds: user.companyIds.map(String) },
       };
+      const hintedCompanyId =
+        typeof req.headers['x-company-id'] === 'string' && req.headers['x-company-id']
+          ? req.headers['x-company-id']
+          : typeof req.query?.companyId === 'string' && req.query.companyId
+            ? req.query.companyId
+            : undefined;
+      await attachAuthzRevisionHeader(res, {
+        userId: session.user.id,
+        ...(hintedCompanyId ? { companyId: hintedCompanyId } : {}),
+      }).catch(() => undefined);
       next();
     } catch (err) {
       next(err);

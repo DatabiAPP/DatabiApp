@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { waitUntil } from '@vercel/functions';
 import type { LogActor, LogChange } from '@ikxvxn/databi-sharedtypes';
 import { getCompanyIdsForUser } from './authorizationService.js';
 import { recordCompanyLog } from './logService.js';
@@ -61,13 +60,5 @@ export function recordUserActivity(input: UserActivityInput): Promise<void> {
       code: (error as { code?: string })?.code,
     });
   };
-  const work = () => write().catch(reportFailure);
-  if (process.env.VERCEL) {
-    const task = work();
-    waitUntil(task);
-    return task;
-  }
-  return new Promise(resolve => {
-    setImmediate(() => void work().then(resolve));
-  });
+  return write().catch(reportFailure);
 }

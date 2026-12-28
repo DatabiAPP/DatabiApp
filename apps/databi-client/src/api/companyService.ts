@@ -93,7 +93,9 @@ export async function getCompanies(
   });
 }
 
-export async function addCompany(payload: CompanyProfileInput): Promise<CompanySummary> {
+export async function addCompany(
+  payload: CompanyProfileInput & { activeCompanyId?: string }
+): Promise<CompanySummary> {
   return apiFetch<CompanySummary>(COMPANY_PATH, {
     method: 'POST',
     body: JSON.stringify(payload),

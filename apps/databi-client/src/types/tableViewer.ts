@@ -11,6 +11,7 @@ export interface IImportDateFilter {
 export interface RequiredParameterStatus {
   requiredParameterNames: string[];
   incompleteRowCount: number;
+  missingRequiredParameterCounts?: Record<string, number>;
 }
 
 /**
@@ -45,6 +46,12 @@ export interface TableColumn {
   description?: string;
   headerAdornment?: string;
   type?: string;
+  /** Ancho mínimo opcional (px) respetado al calcular el layout de columnas (p. ej. columnas con badges/pills). */
+  minWidth?: number;
+  /** Tope opcional (px) para el ancho ajustado inicial de la columna antes de distribuir espacio libre. */
+  maxWidth?: number;
+  /** Reduce el relleno vertical de celda (`h-[37px] py-0.5 align-middle`) cuando renderiza controles inline compactos. */
+  compactCell?: boolean;
   populationMethod?: VirtualPopulationMethod;
   /** Cómo se escribe el valor al exportar (Excel, PDF): con símbolo de moneda, número o porcentaje. */
   exportFormat?: 'currency' | 'number' | 'percent';

@@ -44,6 +44,7 @@ const BusinessesSchema = new Schema({
 
 const CompanySchema = new Schema({
   _id: { type: Types.ObjectId, auto: true },
+  organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', index: true },
   name: { type: String, required: true, index: true },
   businesses: { type: [BusinessesSchema], default: [] },
   externalDbs: [{ type: Types.ObjectId, ref: 'ExternalDb', default: [] }],

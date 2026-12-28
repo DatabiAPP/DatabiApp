@@ -5,12 +5,12 @@ import { getValidated } from '../middlewares/validateRequest.js';
 import { type authorizationSchemas } from '../schemas/authorization.js';
 import {
   issueCompanyUserInvitation,
-  issueVerificationEmail,
 } from '../services/emailVerificationService.js';
 import * as authorizationService from '../services/authorizationService.js';
 import { companyAuthorizationFacade } from '../services/companyAuthorizationFacade.js';
 import * as userService from '../services/userService.js';
 import { isMailConfigured } from '../utils/mailer.js';
+import { attachAuthzRevisionHeader } from '../utils/authzRevisionHeader.js';
 
 function actorId(req: Request, res: Response) {
   const id = req.authSession?.user.id;
@@ -25,69 +25,63 @@ function noStore(res: Response) {
 export const getCompanyPermissions = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
-  res.json(
-    await companyAuthorizationFacade.getEffectivePermissions({
-      actorId: actorId(req, res),
-      companyId: query.companyId,
-      lang: res.locals?.lang,
-    })
-  );
+  const response = await companyAuthorizationFacade.getEffectivePermissions({
+    actorId: actorId(req, res),
+    companyId: query.companyId,
+    lang: res.locals?.lang,
+  });
+  await attachAuthzRevisionHeader(res, { companyId: query.companyId });
+  res.json(response);
 });
 
-export const getPlatformCapabilities = asyncHandler(async (req, res) => {
+export const getCapabilities = asyncHandler(async (req, res) => {
   noStore(res);
+  const { query } = getValidated<typeof authorizationSchemas.capabilities>(req);
+  const actor = actorId(req, res);
+  const [capabilities, authzRevision] = await Promise.all([
+    authorizationService.getAccountCapabilities(actor, query.companyId),
+    attachAuthzRevisionHeader(res, { userId: actor, companyId: query.companyId }).catch(() => undefined),
+  ]);
   res.json({
-    capabilities: await authorizationService.getPlatformCapabilities(actorId(req, res)),
+    ...capabilities,
+    ...(authzRevision ? { authzRevision } : {}),
   });
 });
 
 export const getPolicy = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.companyId>(req);
-  await authorizationService.requirePlatformCapability(
-    actorId(req, res),
-    'policy:manage',
-    res.locals?.lang
-  );
-  res.json(await authorizationService.getPolicyResponse(query.companyId));
+  const actor = actorId(req, res);
+  await attachAuthzRevisionHeader(res, { companyId: query.companyId });
+  res.json(await authorizationService.getPolicyResponse(query.companyId, actor, res.locals?.lang));
 });
 
 export const updatePolicy = asyncHandler(async (req, res) => {
   noStore(res);
   const { body } = getValidated<typeof authorizationSchemas.updatePolicy>(req);
-  await authorizationService.requirePlatformCapability(
+  const result = await authorizationService.updatePolicy(
     actorId(req, res),
-    'policy:manage',
+    body.companyId,
+    body.expectedRevision,
+    body.grants,
     res.locals?.lang
   );
-  res.json(
-    await authorizationService.updatePolicy(
-      actorId(req, res),
-      body.companyId,
-      body.expectedRevision,
-      body.grants,
-      res.locals?.lang
-    )
-  );
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
+  res.json(result);
 });
 
 export const restorePolicy = asyncHandler(async (req, res) => {
   noStore(res);
   const { params, body } = getValidated<typeof authorizationSchemas.restorePolicy>(req);
-  await authorizationService.requirePlatformCapability(
+  const result = await authorizationService.restorePolicyRevision(
     actorId(req, res),
-    'policy:manage',
+    body.companyId,
+    params.revision,
+    body.expectedRevision,
     res.locals?.lang
   );
-  res.json(
-    await authorizationService.restorePolicyRevision(
-      actorId(req, res),
-      body.companyId,
-      params.revision,
-      body.expectedRevision,
-      res.locals?.lang
-    )
-  );
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
+  res.json(result);
 });
 
 export const listRoles = asyncHandler(async (req, res) => {
@@ -103,7 +97,11 @@ export const listRoles = asyncHandler(async (req, res) => {
     },
     lang: res.locals?.lang,
   });
-  res.json(await authorizationService.listCompanyRoles(query.companyId));
+  const [roles, memberCounts] = await Promise.all([
+    authorizationService.listCompanyRoles(query.companyId),
+    authorizationService.getOrganizationRoleMemberCounts(query.companyId),
+  ]);
+  res.json(roles.map(role => ({ ...role, memberCount: memberCounts.get(role.key) ?? 0 })));
 });
 
 export const listDelegableCompanyPermissions = asyncHandler(async (req, res) => {
@@ -114,9 +112,11 @@ export const listDelegableCompanyPermissions = asyncHandler(async (req, res) => 
 
 export const createCompanyRole = asyncHandler(async (req, res) => {
   const { body } = getValidated<typeof authorizationSchemas.createCompanyRole>(req);
-  res.status(201).json(await authorizationService.createCompanyRole(
+  const role = await authorizationService.createCompanyRole(
     actorId(req, res), body.companyId, body.name, body.permissions, res.locals.lang
-  ));
+  );
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
+  res.status(201).json(role);
 });
 
 export const updateCompanyRole = asyncHandler(async (req, res) => {
@@ -124,12 +124,14 @@ export const updateCompanyRole = asyncHandler(async (req, res) => {
   await authorizationService.updateCompanyRole(
     actorId(req, res), body.companyId, params.roleKey, body.name, body.permissions, res.locals.lang
   );
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
   res.status(204).send();
 });
 
 export const deleteCompanyRole = asyncHandler(async (req, res) => {
   const { params, query } = getValidated<typeof authorizationSchemas.deleteCompanyRole>(req);
   await authorizationService.deleteCompanyRole(actorId(req, res), query.companyId, params.roleKey, res.locals.lang);
+  await attachAuthzRevisionHeader(res, { companyId: query.companyId });
   res.status(204).send();
 });
 
@@ -149,7 +151,8 @@ export const listAssignments = asyncHandler(async (req, res) => {
   res.json(
     await authorizationService.listCompanyAssignments(
       authorizedCompany.companyId,
-      res.locals?.lang
+      res.locals?.lang,
+      id
     )
   );
 });
@@ -157,25 +160,25 @@ export const listAssignments = asyncHandler(async (req, res) => {
 export const setAssignment = asyncHandler(async (req, res) => {
   noStore(res);
   const { body } = getValidated<typeof authorizationSchemas.assignment>(req);
-  res.json(
-    await authorizationService.setCompanyAssignment(
-      actorId(req, res),
-      body.companyId,
-      body.userId,
-      body.roleKey,
-      res.locals?.lang
-    )
+  const assignment = await authorizationService.setCompanyAssignment(
+    actorId(req, res),
+    body.companyId,
+    body.userId,
+    body.roleKey,
+    res.locals?.lang
   );
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
+  res.json(assignment);
 });
 
 export const assignUsers = asyncHandler(async (req, res) => {
   noStore(res);
   const { body } = getValidated<typeof authorizationSchemas.assignUsers>(req);
-  res.json(
-    await authorizationService.assignCompanyUsers(
-      actorId(req, res), body.companyId, body.userIds, body.roleKey, res.locals?.lang
-    )
+  const assignments = await authorizationService.assignCompanyUsers(
+    actorId(req, res), body.companyId, body.userIds, body.roleKey, res.locals?.lang
   );
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
+  res.json(assignments);
 });
 
 export const removeAssignment = asyncHandler(async (req, res) => {
@@ -187,17 +190,47 @@ export const removeAssignment = asyncHandler(async (req, res) => {
     params.userId,
     res.locals?.lang
   );
+  await attachAuthzRevisionHeader(res, { companyId: query.companyId });
   res.status(204).send();
 });
 
 export const listUsers = asyncHandler(async (req, res) => {
   noStore(res);
   const { query } = getValidated<typeof authorizationSchemas.users>(req);
+  const actor = actorId(req, res);
+  const scope = await authorizationService.resolveManagedUsersScope(
+    actor,
+    query.companyId,
+    res.locals?.lang
+  );
+  let excludedUserIds: string[] | undefined;
+  if (query.excludeCompanyId) {
+    assertOrThrow(
+      scope.visibleCompanyIds.includes(query.excludeCompanyId) ||
+        (await authorizationService.canActorReachCompanyAction(
+          actor,
+          scope.organizationId,
+          query.excludeCompanyId,
+          'assign'
+        )),
+      403,
+      getServerTexts(res.locals?.lang).ERR_COMPANY_ACCESS_DENIED
+    );
+    excludedUserIds = await authorizationService.getExcludedUserIdsForCompany(query.excludeCompanyId);
+  }
   const result = await userService.listManagedUsers(
-    query.search, query.page, query.limit
+    query.search,
+    query.page,
+    query.limit,
+    query.status,
+    scope,
+    excludedUserIds
   );
   const memberships = query.page !== undefined || query.limit !== undefined
-    ? await authorizationService.listManagedUserMemberships(result.data.map(user => String(user._id)))
+    ? await authorizationService.listManagedUserMemberships(
+        result.data.map(user => String(user._id)),
+        scope.visibleCompanyIds
+      )
     : null;
   const data = result.data.map(user => ({
     id: String(user._id),
@@ -217,31 +250,10 @@ export const listUsers = asyncHandler(async (req, res) => {
 
 export const listUserMembershipOptions = asyncHandler(async (req, res) => {
   noStore(res);
-  const { params } = getValidated<typeof authorizationSchemas.managedUser>(req);
+  const { params, query } = getValidated<typeof authorizationSchemas.managedUser>(req);
   res.json(await authorizationService.listUserMembershipOptions(
-    actorId(req, res), params.userId, res.locals?.lang
+    actorId(req, res), params.userId, res.locals?.lang, query.companyId
   ));
-});
-
-export const createUser = asyncHandler(async (req, res) => {
-  noStore(res);
-  const { body } = getValidated<typeof authorizationSchemas.createUser>(req);
-  const t = getServerTexts(res.locals?.lang);
-  const requireVerification = process.env.ADMIN_USER_EMAIL_VERIFICATION_REQUIRED === 'true';
-  if (requireVerification) assertOrThrow(isMailConfigured(), 503, t.AUTH_MAIL_UNAVAILABLE);
-  const user = await userService.createUnassignedUser(
-    body.email,
-    body.name,
-    body.password,
-    { emailVerified: !requireVerification }
-  );
-  if (requireVerification) await issueVerificationEmail(String(user._id), res.locals?.lang);
-  res.status(201).json({
-    id: String(user._id),
-    email: user.email,
-    name: user.name,
-    emailVerified: user.emailVerified === true,
-  });
 });
 
 export const createCompanyUser = asyncHandler(async (req, res) => {
@@ -259,17 +271,35 @@ export const createCompanyUser = asyncHandler(async (req, res) => {
     roleKey: body.roleKey,
     lang: res.locals?.lang,
   });
+  await attachAuthzRevisionHeader(res, { companyId: body.companyId });
   res.status(202).json(invitation);
+});
+
+export const revokeInvitation = asyncHandler(async (req, res) => {
+  noStore(res);
+  const { params, query } = getValidated<typeof authorizationSchemas.revokeInvitation>(req);
+  const actor = actorId(req, res);
+  await authorizationService.revokeCompanyInvitation(
+    actor,
+    params.invitationId,
+    res.locals?.lang,
+    query.companyId
+  );
+  await attachAuthzRevisionHeader(res, { userId: actor, companyId: query.companyId });
+  res.status(204).send();
 });
 
 export const deleteUser = asyncHandler(async (req, res) => {
   noStore(res);
-  const { params } = getValidated<typeof authorizationSchemas.managedUser>(req);
+  const { params, query } = getValidated<typeof authorizationSchemas.managedUser>(req);
+  const actor = actorId(req, res);
   await authorizationService.deleteManagedUser(
-    actorId(req, res),
+    actor,
     params.userId,
-    res.locals?.lang
+    res.locals?.lang,
+    query.companyId
   );
+  await attachAuthzRevisionHeader(res, { userId: actor, companyId: query.companyId });
   res.status(204).send();
 });
 

@@ -28,7 +28,7 @@ const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
   ]),
   sync_run: new Set(['status']),
   data_source_table: new Set(['configuration']),
-  data_source: new Set(['name', 'status', 'syncMode', 'automaticSyncMode', 'homeCurrency']),
+  data_source: new Set(['name', 'status', 'syncMode', 'automaticSyncMode', 'endpointUrl', 'auth', 'typeOfOrigin', 'homeCurrency']),
   virtual_parameter_value: new Set(['value']),
   virtual_parameter: new Set([
     'name',
@@ -40,6 +40,7 @@ const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'discreteCount',
     'defaultValue',
     'expression',
+    'category',
   ]),
   report_template: new Set(['name', 'module', 'reportKey', 'filterCount', 'externalDbId']),
   report: new Set(['filters', 'visibleColumns']),
@@ -47,7 +48,7 @@ const ALLOWED_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
   company_membership: new Set(['roleKey']),
   managed_user: new Set(['name', 'email']),
   company_role: new Set(['name', 'grant']),
-  authorization_policy: new Set(['grant']),
+  authorization_policy: new Set(['grant', 'sourceRevision']),
   retention_settings: new Set(['detailDays', 'eventMonths']),
 };
 const SENSITIVE_KEY =
@@ -232,7 +233,9 @@ function sanitizeCompanyLogInput(input: CompanyLogInput): SanitizedCompanyLogInp
     .map(change => ((change.entity?.type ?? entity.type) === 'company_profile' &&
       ['phone', 'idNumber', 'geo', 'economicActivity'].includes(change.field)) ||
       ((change.entity?.type ?? entity.type) === 'company_advanced_settings' &&
-      change.field === 'sourceHomeCurrencies') ? {
+      change.field === 'sourceHomeCurrencies') ||
+      ((change.entity?.type ?? entity.type) === 'data_source' &&
+      ['endpointUrl', 'auth'].includes(change.field)) ? {
         id: change.field,
         field: change.field,
         after: true,
@@ -386,7 +389,8 @@ async function persistCompanyLog(input: CompanyLogInput, session: ClientSession)
 export async function withCompanyLog<T>(
   input: CompanyLogInput & { category: 'data' },
   mutate: (session: ClientSession) => Promise<T>,
-  getChanges?: (result: NoInfer<T>) => readonly LogChange[]
+  getChanges?: (result: NoInfer<T>) => readonly LogChange[],
+  resolveOverrides?: (result: NoInfer<T>) => Partial<Pick<CompanyLogInput, 'entity'>>
 ): Promise<{ eventId: string; result: T }> {
   const eventId = input.eventId ?? randomUUID();
   const { connection, models } = await tenantModels(input.companyId, input.dataDbName);
@@ -397,9 +401,10 @@ export async function withCompanyLog<T>(
     await session.withTransaction(async () => {
       result = await mutate(session);
       const changes = getChanges ? getChanges(result) : input.changes;
+      const overrides = resolveOverrides ? resolveOverrides(result) : undefined;
       // Redaction can remove every delta from a real mutation.
       if (input.logWithoutChanges || changes === undefined || changes.some(hasLogChange)) {
-        await persistCompanyLog({ ...input, eventId, changes }, session);
+        await persistCompanyLog({ ...input, ...overrides, eventId, changes }, session);
       }
     });
   } finally {
@@ -422,7 +427,17 @@ export async function recordCompanyLog(input: CompanyLogInput): Promise<string> 
 }
 
 export async function recordCommittedCompanyLog(input: CompanyLogInput): Promise<void> {
-  recordCompanyLogWithLowLatency(input);
+  try {
+    await recordCompanyLog(input);
+  } catch (error: unknown) {
+    logger.error({
+      event: 'company_log.committed_write_failed',
+      companyId: input.companyId,
+      actionCode: input.actionCode,
+      correlationId: input.correlationId,
+      code: (error as { code?: string })?.code,
+    });
+  }
 }
 
 export async function withCompanyLogAfterCommit<T>(
@@ -439,6 +454,7 @@ export function companyAssignmentLog(input: {
   companyId: string;
   actorId: string;
   targetUserId: string;
+  targetUserLabel?: string;
   action: 'assign' | 'change' | 'revoke';
   oldRoleKey?: string;
   newRoleKey?: string;
@@ -453,7 +469,11 @@ export function companyAssignmentLog(input: {
     actionCode: input.relatedEventId ? 'company_membership.restored' : `company_membership.${input.action}`,
     result: 'success',
     actor: { type: 'user', id: input.actorId },
-    entity: { type: 'company_membership', id: input.targetUserId },
+    entity: {
+      type: 'company_membership',
+      id: input.targetUserId,
+      ...(input.targetUserLabel ? { label: input.targetUserLabel } : {}),
+    },
     relatedEventId: input.relatedEventId,
     changes: [{
       id: 'roleKey',

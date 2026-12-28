@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Building2, Info } from 'lucide-react';
 import { toast } from 'sonner';
-import type { CompanyProfileResponse, CompanySummary, PlatformCapabilitiesResponse } from '@ikxvxn/databi-sharedtypes';
+import type { AccountCapabilitiesResponse, CompanyProfileResponse, CompanySummary } from '@ikxvxn/databi-sharedtypes';
 import { ApiError } from '@/api/apiClient';
 import { getSession } from '@/api/authService';
-import { getPlatformCapabilities } from '@/api/authorizationService';
+import { getAccountCapabilitiesCached } from '@/api/authorizationService';
 import { getCompanyById, updateCompanyProfile } from '@/api/companyService';
 import { ActionButton } from '@/components/ui/action-button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -32,6 +32,7 @@ import CreateCompanyDialog from '@/components/companies/CreateCompanyDialog';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import { selectSession, setSelectedCompany, setSession } from '@/store/authSlice';
+import { selectAuthzInvalidationTick } from '@/store/authzSlice';
 import { invalidateCache } from '@/store/tableViewerSlice';
 import { getEntityId, saveCurrentCompanyId } from '@/lib/utils';
 
@@ -139,23 +140,22 @@ export default function GestionDeEmpresasPage() {
   const canUpdate = hasPermission('company_settings', 'update');
   const userId = session?.user.id ?? null;
   const sessionKey = session?.expiresAt ?? null;
+  const authzTick = useAppSelector(selectAuthzInvalidationTick);
   const [capabilityState, setCapabilityState] = useState<{
     userId: string;
     sessionKey: string;
-    capabilities: PlatformCapabilitiesResponse;
+    companyId: string | null;
+    capabilities: AccountCapabilitiesResponse;
     error: boolean;
   } | null>(null);
   const currentCapabilityState =
-    capabilityState?.userId === userId && capabilityState.sessionKey === sessionKey
+    capabilityState?.userId === userId &&
+    capabilityState.sessionKey === sessionKey &&
+    capabilityState.companyId === (companyId ?? null)
       ? capabilityState
       : null;
-  const canCreateCompany =
-    currentCapabilityState?.capabilities.capabilities.includes('companies:create') ?? false;
-  const canManageRequiredParameters =
-    hasPermission('company_settings', 'manage') ||
-    (currentCapabilityState?.capabilities.capabilities.includes(
-      'company_required_parameters:manage'
-    ) ?? false);
+  const canCreateCompany = currentCapabilityState?.capabilities.canCreateCompany ?? false;
+  const canManageRequiredParameters = hasPermission('company_settings', 'manage');
   const capabilityError = currentCapabilityState?.error ?? false;
   const capabilitiesLoading = Boolean(userId && sessionKey && currentCapabilityState === null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -168,10 +168,12 @@ export default function GestionDeEmpresasPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'profile' | 'advanced'>('profile');
+  const [advancedTabVisited, setAdvancedTabVisited] = useState(false);
   const profileLoadController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setActiveTab('profile');
+    setAdvancedTabVisited(false);
   }, [companyId]);
 
   useEffect(() => {
@@ -179,11 +181,22 @@ export default function GestionDeEmpresasPage() {
       setCapabilityState(null);
       return;
     }
+    const targetCompanyId = companyId ?? null;
     const controller = new AbortController();
-    getPlatformCapabilities(controller.signal)
+    getAccountCapabilitiesCached(
+      `${userId}:${sessionKey}`,
+      targetCompanyId ?? undefined,
+      controller.signal
+    )
       .then(capabilities => {
         if (!controller.signal.aborted) {
-          setCapabilityState({ userId, sessionKey, capabilities, error: false });
+          setCapabilityState({
+            userId,
+            sessionKey,
+            companyId: targetCompanyId,
+            capabilities,
+            error: false,
+          });
         }
       })
       .catch(() => {
@@ -191,13 +204,20 @@ export default function GestionDeEmpresasPage() {
           setCapabilityState({
             userId,
             sessionKey,
-            capabilities: { capabilities: [] },
+            companyId: targetCompanyId,
+            capabilities: {
+              isOrganizationOwner: false,
+              canCreateCompany: false,
+              canManageRoles: false,
+              canManageUsers: false,
+              canManageOtherCompanies: false,
+            },
             error: true,
           });
         }
       });
     return () => controller.abort();
-  }, [sessionKey, userId]);
+  }, [authzTick, companyId, sessionKey, userId]);
 
   useEffect(() => {
     if (!companyId || permissionsStatus !== 'ready' || !canRead) {
@@ -420,7 +440,11 @@ export default function GestionDeEmpresasPage() {
             {canRead ? (
               <Tabs
                 value={activeTab}
-                onValueChange={value => setActiveTab(value as 'profile' | 'advanced')}
+                onValueChange={value => {
+                  const next = value as 'profile' | 'advanced';
+                  if (next === 'advanced') setAdvancedTabVisited(true);
+                  setActiveTab(next);
+                }}
                 className="min-h-0 flex-1"
               >
                 <TabsList aria-label={text.title}>
@@ -444,23 +468,25 @@ export default function GestionDeEmpresasPage() {
                   </div>
                 </TabsList>
 
-                <TabsContent value="advanced" forceMount className="flex min-h-0 flex-1 flex-col">
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    <CompanyAdvancedSettingsTab
-                      key={`advanced-${companyId}`}
-                      companyId={companyId}
-                      canUpdate={canUpdate}
-                      canManageRequiredParameters={canManageRequiredParameters}
-                      onSaved={(result) => {
-                        for (const source of result.sources) {
-                          dispatch(invalidateCache({ dbId: source.id }));
-                        }
-                      }}
-                    />
-                  </div>
+                <TabsContent value="advanced" forceMount={advancedTabVisited} className="flex min-h-0 flex-1 flex-col">
+                  {advancedTabVisited || activeTab === 'advanced' ? (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <CompanyAdvancedSettingsTab
+                        key={`advanced-${companyId}`}
+                        companyId={companyId}
+                        canUpdate={canUpdate}
+                        canManageRequiredParameters={canManageRequiredParameters}
+                        onSaved={(result) => {
+                          for (const source of result.sources) {
+                            dispatch(invalidateCache({ dbId: source.id }));
+                          }
+                        }}
+                      />
+                    </div>
+                  ) : null}
                 </TabsContent>
 
-                <TabsContent value="profile" forceMount className="flex min-h-0 flex-1 flex-col">
+                <TabsContent value="profile" className="flex min-h-0 flex-1 flex-col">
                   <div className="flex min-h-0 flex-1 flex-col gap-4">
                     {showCompanyProfile && company ? (
                       !hasBusiness && !canUpdate ? (
@@ -470,7 +496,7 @@ export default function GestionDeEmpresasPage() {
                           </CardContent>
                         </Card>
                       ) : (
-                        <Card className="databi-reveal min-w-0 flex-1 gap-4 p-4">
+                        <Card className="databi-reveal min-w-0 flex-1 gap-4 p-4 [&>[data-slot=subsection-title]]:mb-1">
                           <SubseccionTitleGroup
                             title={company.name}
                             Icon={Building2}
@@ -517,7 +543,7 @@ export default function GestionDeEmpresasPage() {
                       )
                     ) : null}
                     {showCompanyProfile && company && company.businesses.length > 1 ? (
-                      <Card className="min-w-0 gap-4 p-4">
+                      <Card className="min-w-0 gap-4 p-4 [&>[data-slot=subsection-title]]:mb-1">
                         <SubseccionTitleGroup
                           title={text.additionalBusinesses}
                           description={text.additionalBusinessesDescription}

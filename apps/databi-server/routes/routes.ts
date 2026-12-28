@@ -43,26 +43,28 @@ router.use('/view-preferences', requireAuth, userViewPreferenceRoutes);
 router.use('/logs', logRoutes);
 router.use('/countries', requireAuth, countryRoutes);
 
-// GET para devolver toda la lista
-router.get('/items', requireAuth, (req, res) => {
-  res.json(data);
-});
+if (process.env.NODE_ENV !== 'production') {
+  // GET para devolver toda la lista (solo desarrollo/pruebas)
+  router.get('/items', requireAuth, (req, res) => {
+    res.json(data);
+  });
 
-// GET por ID
-router.get('/items/:id', requireAuth, (req, res) => {
-  const id = parseInt(String(req.params.id), 10);
-  const item = data.find(d => d.Id === id.toString());
-  if (item) {
-    res.json(item);
-  } else {
-    res.status(404).json({ error: 'Item not found' });
-  }
-});
+  // GET por ID
+  router.get('/items/:id', requireAuth, (req, res) => {
+    const id = parseInt(String(req.params.id), 10);
+    const item = data.find(d => d.Id === id.toString());
+    if (item) {
+      res.json(item);
+    } else {
+      res.status(404).json({ error: 'Item not found' });
+    }
+  });
 
-// POST para recibir y devolver un objeto
-router.post('/demo-object', requireAuth, (req, res) => {
-  const body = req.body;
-  res.json(body);
-});
+  // POST para recibir y devolver un objeto
+  router.post('/demo-object', requireAuth, (req, res) => {
+    const body = req.body;
+    res.json(body);
+  });
+}
 
 export default router;

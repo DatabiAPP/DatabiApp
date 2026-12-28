@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import type { LogChange } from '@ikxvxn/databi-sharedtypes';
 import DetailField from '@/components/appModals/DetailField';
@@ -40,23 +40,24 @@ function TruncatedValue({
   const [isTruncated, setIsTruncated] = useState(false);
   const isMissing = !hasValue || value.trim() === '';
 
-  useEffect(() => {
+  const checkTruncation = useCallback(() => {
     const el = textRef.current;
     if (!el || isMissing) {
       setIsTruncated(false);
       return;
     }
-    const check = () => setIsTruncated(el.scrollWidth > el.clientWidth + 1);
-    check();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(check);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [isMissing, value]);
+    const next = el.scrollWidth > el.clientWidth + 1;
+    setIsTruncated((current) => (current === next ? current : next));
+  }, [isMissing]);
 
   const listItems = value.includes(', ') ? value.split(', ').filter(Boolean) : null;
   const textNode = (
-    <span ref={textRef} className="block min-w-0 truncate">
+    <span
+      ref={textRef}
+      onPointerEnter={checkTruncation}
+      onFocus={checkTruncation}
+      className="block min-w-0 truncate"
+    >
       <span className="sr-only">{label}: </span>{isMissing ? '-' : value}
     </span>
   );

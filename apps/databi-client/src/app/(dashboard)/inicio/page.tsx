@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import {
   RefreshCw,
   ListChecks,
@@ -13,12 +13,10 @@ import {
   SquarePen,
   CircleAlert,
   Info,
+  FilterX,
 } from 'lucide-react';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Skeleton, SkeletonTransition } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -36,7 +34,14 @@ import { buildCustomerTree } from '@/components/tableViewer/customerTree';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
 import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
-import { updateCachedRow } from '@/store/tableViewerSlice';
+import {
+  selectAreParametersLoadedForDb,
+  selectAreParametersLoadedForTable,
+  selectParametersByTable,
+  upsertTableParameters,
+} from '@/store/parameterSlice';
+import { invalidateTableData } from '@/store/tableViewerSlice';
+import { isMissingParameterValue } from '@/utils/parameterValue';
 import {
   formatDateDDMMYYYY,
   formatDateDDMMYYYYInTimeZone,
@@ -61,9 +66,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { RowDetailModal } from '@/components/appModals/RowDetailModal';
-import { ColumnPopulationModal } from '@/components/tableViewer/ColumnPopulationModal';
-import { ColumnVisibilityModal } from '@/components/columnVisibility/ColumnVisibilityModal';
+const RowDetailModal = lazy(() =>
+  import('@/components/appModals/RowDetailModal').then((m) => ({ default: m.RowDetailModal }))
+);
+const ColumnPopulationModal = lazy(() =>
+  import('@/components/tableViewer/ColumnPopulationModal').then((m) => ({ default: m.ColumnPopulationModal }))
+);
+const ColumnVisibilityModal = lazy(() =>
+  import('@/components/columnVisibility/ColumnVisibilityModal').then((m) => ({ default: m.ColumnVisibilityModal }))
+);
 import { getVirtualParamsByTable, uploadAllParamsExcel } from '@/api/virtualParamService';
 import { getSourceTableOptions, getTableInfo, resolveOriginKey } from '@/config/visibleSchema';
 import { getParamAliasForSource, getTableAliasForSource } from '@/i18n/sourceAliases';
@@ -75,28 +86,19 @@ import {
 import { toast } from 'sonner';
 import { TypeOfOriginEnum, VirtualPopulationMethodEnum } from '@ikxvxn/databi-sharedtypes';
 import type { RequiredParameterStatus, TableColumn } from '@/types/tableViewer';
-import type { VirtualParam } from '@ikxvxn/databi-sharedtypes';
 
 // Página de visor de tablas: pagina de a 50 filas fijas contra el backend
 const ITEMS_PER_PAGE = 50;
-const SHOW_VIEWER_FILTERS = false;
 const EMPTY_VISIBLE_COLUMNS: TableColumn[] = [];
-
-function getCurrentDateInputValue(): string {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-    today.getDate()
-  ).padStart(2, '0')}`;
-}
 
 function ViewerStatsSkeleton() {
   return (
     <>
-      <StatItem inline icon={ListChecks}>
-        <Skeleton className="my-0.5 h-3 w-9" aria-hidden="true" />
-      </StatItem>
       <StatItem inline icon={RefreshCw}>
         <Skeleton className="my-0.5 h-3 w-16" aria-hidden="true" />
+      </StatItem>
+      <StatItem inline icon={ListChecks}>
+        <Skeleton className="my-0.5 h-3 w-9" aria-hidden="true" />
       </StatItem>
     </>
   );
@@ -108,24 +110,27 @@ function DataViewerPageContent({
   hasPermission: ReturnType<typeof useCompanyPermissions>['hasPermission'];
 }) {
   const searchId = useId();
-  const importDateId = useId();
-  const incompleteOnlyId = useId();
   const missingParameterId = useId();
   const dispatch = useAppDispatch();
   const dataSources = useAppSelector(selectNormalizedDataSources);
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const canEditDataRows = hasPermission('data_viewer', 'update');
+  const canEditDataRows =
+    hasPermission('data_viewer', 'update') && hasPermission('virtual_parameter', 'update');
   const canReadVirtualParameters = hasPermission('virtual_parameter', 'read');
+  const canDownloadDataTemplates =
+    hasPermission('data_viewer', 'download') && hasPermission('data_viewer', 'read');
   const canImportParameters =
     canEditDataRows && hasPermission('virtual_parameter', 'update');
   const canPopulateParameters =
     canEditDataRows && hasPermission('virtual_parameter', 'update');
-  const dataSourcesState = useAppSelector((state) => state.dataSources);
+  const dataSourcesLoadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const dataSourcesLoadingFlag = useAppSelector((state) => state.dataSources.loading);
+  const dataSourcesHasError = useAppSelector((state) => Boolean(state.dataSources.error));
   const dataSourcesDisabled =
     !selectedCompanyId ||
-    dataSourcesState.loadedCompanyId !== selectedCompanyId ||
-    dataSourcesState.loading ||
-    dataSourcesState.error !== null;
+    dataSourcesLoadedCompanyId !== selectedCompanyId ||
+    dataSourcesLoadingFlag ||
+    dataSourcesHasError;
   const locale = getLocaleTexts();
   const pageTexts = locale.pages.dataViewer;
   const common = locale.common;
@@ -134,7 +139,6 @@ function DataViewerPageContent({
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [customerDepth, setCustomerDepth] = useState<number | null>(null);
   const [searchInput, setSearchInput] = useState('');
-  const [importDate, setImportDate] = useState('');
   const [incompleteOnly, setIncompleteOnly] = useState(false);
   const [missingRequiredParameter, setMissingRequiredParameter] = useState('');
   const [lastCompleteness, setLastCompleteness] = useState<{
@@ -148,11 +152,9 @@ function DataViewerPageContent({
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailRow, setDetailRow] = useState<Record<string, unknown> | null>(null);
   const [detailColumns, setDetailColumns] = useState<TableColumn[]>([]);
-  const [detailVirtualParams, setDetailVirtualParams] = useState<VirtualParam[]>([]);
   const [detailVirtualParamsLoading, setDetailVirtualParamsLoading] = useState(false);
-  // Ref para cargar virtualParams solo una vez por tabla seleccionada
+  const fetchedTableKeysRef = useRef<Set<string>>(new Set());
   const vpLoadedForRef = useRef<string>('');
-  const virtualParamsCacheRef = useRef<Map<string, VirtualParam[]>>(new Map());
 
   // Estado para descarga/subida de plantilla de parámetros
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
@@ -170,22 +172,27 @@ function DataViewerPageContent({
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     []
   );
-  const importDateFilter = useMemo(
-    () => importDate ? { date: importDate, timeZone: viewerTimeZone } : undefined,
-    [importDate, viewerTimeZone]
-  );
 
   const availableTables = useMemo(() => getSourceTableOptions(selectedDb), [selectedDb]);
 
   const resolvedTableName = availableTables.some((table) => table.name === selectedTableName)
     ? selectedTableName
     : availableTables[0]?.name ?? '';
+  const detailVirtualParams = useAppSelector((state) =>
+    selectParametersByTable(state, selectedDbId, resolvedTableName)
+  );
+  const areParamsLoadedForDb = useAppSelector((state) =>
+    selectAreParametersLoadedForDb(state, selectedDbId)
+  );
+  const areTableParamsLoaded = useAppSelector((state) =>
+    selectAreParametersLoadedForTable(state, selectedDbId, resolvedTableName)
+  );
   const supportsCustomerTree = isQuickBooksSource && resolvedTableName === 'Customer';
   const customerTreeActive = supportsCustomerTree && customerDepth !== null;
 
   // Determinar si hay selección válida o autoselección en curso
   const canLoadData =
-    dataSourcesState.loadedCompanyId === selectedCompanyId &&
+    dataSourcesLoadedCompanyId === selectedCompanyId &&
     Boolean(selectedDb && resolvedTableName);
   const autoSelecting =
     !dataSourcesDisabled &&
@@ -200,7 +207,6 @@ function DataViewerPageContent({
     tableName: canLoadData ? resolvedTableName : '',
     sourceKey: selectedDb?.typeOfOrigin,
     limit: ITEMS_PER_PAGE,
-    importDate: importDateFilter,
     incompleteOnly,
     missingRequiredParameter: missingRequiredParameter || undefined,
     customerTree: customerTreeActive || undefined,
@@ -214,12 +220,11 @@ function DataViewerPageContent({
     Boolean(selectedDbId && resolvedTableName) &&
     (columnPreference.loading || columnPreference.hiddenColumnKeys === null);
   const effectiveLoading =
-    (!dataSourcesState.error && dataSourcesDisabled) ||
+    (!dataSourcesHasError && dataSourcesDisabled) ||
     autoSelecting ||
     viewerResult.loading ||
     columnPreferencesPending;
   const applyTableSearch = viewerResult.search;
-  const refreshViewerData = viewerResult.refresh;
   const goToPage = viewerResult.goToPage;
 
   // Handlers
@@ -228,40 +233,25 @@ function DataViewerPageContent({
     setCustomerDepth(null);
     setSelectedTableName(''); // Reset tabla al cambiar BD
     setSearchInput('');
-    setImportDate('');
     setIncompleteOnly(false);
     setMissingRequiredParameter('');
     setLastCompleteness(null);
     vpLoadedForRef.current = '';
-    setDetailVirtualParams([]);
-    setDetailVirtualParamsLoading(true);
   }, []);
 
   const handleTableChange = useCallback((tableName: string) => {
     setCustomerDepth(null);
     setSelectedTableName(tableName);
     setSearchInput('');
-    setImportDate('');
     setIncompleteOnly(false);
     setMissingRequiredParameter('');
     setLastCompleteness(null);
     vpLoadedForRef.current = '';
-    setDetailVirtualParams([]);
-    setDetailVirtualParamsLoading(true);
   }, []);
 
   const handleSearchChange = useCallback((query: string) => {
     setSearchInput(query);
   }, []);
-
-  const reviewIncompleteRows = useCallback(() => {
-    setSearchInput('');
-    applyTableSearch('');
-    setImportDate('');
-    setMissingRequiredParameter('');
-    setIncompleteOnly(true);
-    goToPage(1);
-  }, [applyTableSearch, goToPage]);
 
   const completenessScope = JSON.stringify([selectedCompanyId, selectedDbId, resolvedTableName]);
   const currentCompleteness = isQuickBooksSource && !viewerResult.loading && !viewerResult.error
@@ -269,10 +259,43 @@ function DataViewerPageContent({
     : undefined;
   const requiredParameterStatus = currentCompleteness ??
     (lastCompleteness?.scope === completenessScope ? lastCompleteness.status : undefined);
-  const requiredParameterNames = requiredParameterStatus?.requiredParameterNames ?? [];
+  const requiredParameterNames = useMemo(
+    () => requiredParameterStatus?.requiredParameterNames ?? [],
+    [requiredParameterStatus?.requiredParameterNames]
+  );
+  const missingRequiredParameterCounts = useMemo(
+    () => requiredParameterStatus?.missingRequiredParameterCounts ?? {},
+    [requiredParameterStatus?.missingRequiredParameterCounts]
+  );
   const incompleteRowCount = requiredParameterStatus?.incompleteRowCount ?? 0;
-  const showingAllIncompleteRows =
-    incompleteOnly && !importDate && !searchInput && !viewerResult.searchQuery && !missingRequiredParameter;
+
+  const clearViewerFilters = useCallback(() => {
+    setSearchInput('');
+    applyTableSearch('');
+    setMissingRequiredParameter('');
+    setIncompleteOnly(false);
+    goToPage(1);
+  }, [applyTableSearch, goToPage]);
+
+  const pendingParameterOptions = useMemo(
+    () =>
+      requiredParameterNames
+        .map((name) => ({
+          name,
+          label: getParamAliasForSource(
+            selectedDb?.typeOfOrigin,
+            resolvedTableName,
+            name,
+            name
+          ),
+          count: missingRequiredParameterCounts[name] ?? 0,
+        }))
+        .filter((option) => option.count > 0),
+    [missingRequiredParameterCounts, requiredParameterNames, resolvedTableName, selectedDb?.typeOfOrigin]
+  );
+  const hasViewerFilters = Boolean(
+    searchInput.trim() || incompleteOnly || missingRequiredParameter
+  );
   const tableDisplayName = getTableAliasForSource(
     selectedDb?.typeOfOrigin,
     resolvedTableName,
@@ -283,7 +306,9 @@ function DataViewerPageContent({
     if (!currentCompleteness) return;
     if (
       missingRequiredParameter &&
-      !currentCompleteness.requiredParameterNames.includes(missingRequiredParameter)
+      (!currentCompleteness.requiredParameterNames.includes(missingRequiredParameter) ||
+        (currentCompleteness.missingRequiredParameterCounts !== undefined &&
+          (currentCompleteness.missingRequiredParameterCounts[missingRequiredParameter] ?? 0) === 0))
     ) {
       setMissingRequiredParameter('');
       goToPage(1);
@@ -300,7 +325,8 @@ function DataViewerPageContent({
     }
   }, [completenessScope, currentCompleteness]);
 
-  const missingParameterSelectValue = missingRequiredParameter || '__all__';
+  const requiredFilterSelectValue =
+    missingRequiredParameter || (incompleteOnly ? '__incomplete_all__' : '__all__');
 
   useEffect(() => {
     if (dataSourcesDisabled) return;
@@ -317,8 +343,13 @@ function DataViewerPageContent({
     }
   }, [dataSourcesDisabled, handleTableChange, resolvedTableName, selectedDb, selectedTableName]);
 
-  // Cargar VirtualParams UNA vez por tabla (no por fila), apenas se selecciona la tabla,
-  // para que ya estén listos cuando el usuario abra el primer detalle de fila.
+  useEffect(() => {
+    fetchedTableKeysRef.current.clear();
+    vpLoadedForRef.current = '';
+  }, [selectedCompanyId]);
+
+  // Leer VirtualParams primero desde Redux parameterSlice (una vez hidratada la fuente);
+  // en caso de cache miss, consultar la tabla e hidratar Redux para compartirlo entre secciones.
   useEffect(() => {
     if (!selectedDbId || !resolvedTableName) {
       setDetailVirtualParamsLoading(false);
@@ -326,29 +357,34 @@ function DataViewerPageContent({
     }
 
     const cacheKey = `${selectedDbId}:${resolvedTableName}`;
-    if (vpLoadedForRef.current === cacheKey) return;
-    vpLoadedForRef.current = cacheKey;
-
-    const cachedParams = virtualParamsCacheRef.current.get(cacheKey);
-    if (cachedParams) {
-      setDetailVirtualParams(cachedParams);
+    if (areParamsLoadedForDb || areTableParamsLoaded || fetchedTableKeysRef.current.has(cacheKey)) {
+      vpLoadedForRef.current = cacheKey;
       setDetailVirtualParamsLoading(false);
       return;
     }
+
+    if (vpLoadedForRef.current === cacheKey) return;
+    vpLoadedForRef.current = cacheKey;
 
     setDetailVirtualParamsLoading(true);
     let cancelled = false;
     getVirtualParamsByTable(selectedDbId, resolvedTableName)
       .then((vps) => {
-        virtualParamsCacheRef.current.set(cacheKey, vps);
+        fetchedTableKeysRef.current.add(cacheKey);
+        dispatch(
+          upsertTableParameters({
+            externalDbId: selectedDbId,
+            tableName: resolvedTableName,
+            items: vps,
+          })
+        );
         if (!cancelled) {
-          setDetailVirtualParams(vps);
           setDetailVirtualParamsLoading(false);
         }
       })
       .catch(() => {
+        if (vpLoadedForRef.current === cacheKey) vpLoadedForRef.current = '';
         if (!cancelled) {
-          setDetailVirtualParams([]);
           setDetailVirtualParamsLoading(false);
         }
       });
@@ -356,7 +392,7 @@ function DataViewerPageContent({
     return () => {
       cancelled = true;
     };
-  }, [resolvedTableName, selectedDbId]);
+  }, [areParamsLoadedForDb, areTableParamsLoaded, dispatch, resolvedTableName, selectedDbId]);
 
   const populationParameters = useMemo(
     () =>
@@ -472,38 +508,37 @@ function DataViewerPageContent({
   // schema, para no perder el keyField/columnas).
   const handleParamsSaved = useCallback(
     (updatedValues: Record<string, unknown>) => {
-      setDetailRow((prev) =>
-        prev
-          ? {
-              ...prev,
-              virtualParams: {
-                ...(prev.virtualParams as Record<string, unknown> | undefined),
-                ...updatedValues,
-              },
+      setDetailRow((prev) => {
+        if (!prev) return prev;
+        const nextMissing = Array.isArray(prev.missingRequiredParameters)
+          ? prev.missingRequiredParameters.filter(
+              (name): name is string => typeof name === 'string'
+            )
+          : [];
+        const updatedMissingSet = new Set(nextMissing);
+        for (const [paramName, paramValue] of Object.entries(updatedValues)) {
+          if (isMissingParameterValue(paramValue)) {
+            if (requiredParameterNames.includes(paramName)) {
+              updatedMissingSet.add(paramName);
             }
-          : prev
-      );
-      if (detailRowKey && viewerResult.keyField) {
-        dispatch(
-          updateCachedRow({
-            dbId: selectedDbId,
-            tableName: resolvedTableName,
-            keyField: viewerResult.keyField,
-            rowKey: detailRowKey,
-            values: updatedValues,
-          })
-        );
+          } else {
+            updatedMissingSet.delete(paramName);
+          }
+        }
+        return {
+          ...prev,
+          virtualParams: {
+            ...(prev.virtualParams as Record<string, unknown> | undefined),
+            ...updatedValues,
+          },
+          missingRequiredParameters: Array.from(updatedMissingSet),
+        };
+      });
+      if (selectedDbId && resolvedTableName) {
+        dispatch(invalidateTableData({ dbId: selectedDbId, tableName: resolvedTableName }));
       }
-      refreshViewerData();
     },
-    [
-      detailRowKey,
-      dispatch,
-      refreshViewerData,
-      selectedDbId,
-      resolvedTableName,
-      viewerResult.keyField,
-    ]
+    [dispatch, requiredParameterNames, resolvedTableName, selectedDbId]
   );
 
   // Debounce búsqueda
@@ -561,7 +596,14 @@ function DataViewerPageContent({
         } else {
           toast.success(pageTexts.uploadSuccess);
         }
-        refreshViewerData();
+        if (selectedDbId && (resolvedTableName || selectedTableName)) {
+          dispatch(
+            invalidateTableData({
+              dbId: selectedDbId,
+              tableName: resolvedTableName || selectedTableName,
+            })
+          );
+        }
       } catch {
         toast.error(pageTexts.uploadError);
       } finally {
@@ -570,10 +612,11 @@ function DataViewerPageContent({
     },
     [
       canImportParameters,
+      dispatch,
+      resolvedTableName,
       selectedDbId,
       selectedTableName,
       validateExcelFile,
-      refreshViewerData,
       pageTexts,
     ]
   );
@@ -661,7 +704,7 @@ function DataViewerPageContent({
   const viewerTreeDepth = viewerResult.customerTreeMaxDepth ?? viewerTree.maxDepth;
   const viewerTreeDisplay = useCustomerTreeDisplay(
     viewerTree.roots, visibleColumns, customerTreeActive, Math.min(customerDepth ?? 0, viewerTreeDepth),
-    JSON.stringify([selectedDbId, viewerResult.searchQuery, importDate, incompleteOnly, missingRequiredParameter, customerTreeActive]),
+    JSON.stringify([selectedDbId, viewerResult.searchQuery, incompleteOnly, missingRequiredParameter, customerTreeActive]),
   );
 
   const selectedColumnKeys = useMemo(() => {
@@ -691,6 +734,15 @@ function DataViewerPageContent({
   const columnLayoutKey = useMemo(
     () => JSON.stringify([selectedDbId, resolvedTableName]),
     [selectedDbId, resolvedTableName]
+  );
+
+  const boolLabels = useMemo(
+    () => ({ true: pageTexts.boolTrue, false: pageTexts.boolFalse }),
+    [pageTexts.boolTrue, pageTexts.boolFalse]
+  );
+  const isNotCustomerTreeHeading = useCallback(
+    (row: Record<string, unknown>) => !row.customerTreeHeading,
+    []
   );
 
   return (
@@ -741,11 +793,11 @@ function DataViewerPageContent({
                   )}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
-              {canLoadData && ((tableHasDefaultParams && canReadVirtualParameters) || (canPopulateParameters && viewerResult.keyField && populationParameters.length > 0)) && (
+              {canLoadData && ((tableHasDefaultParams && (canImportParameters || (canDownloadDataTemplates && canReadVirtualParameters))) || (canPopulateParameters && viewerResult.keyField && populationParameters.length > 0)) && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuLabel>{pageTexts.populateTable}</DropdownMenuLabel>
-                  {tableHasDefaultParams && canReadVirtualParameters && (
+                  {tableHasDefaultParams && (canImportParameters || (canDownloadDataTemplates && canReadVirtualParameters)) && (
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger>
                         <FileSpreadsheet className="size-4 stroke-[1.5]" />
@@ -761,13 +813,15 @@ function DataViewerPageContent({
                             {pageTexts.uploadTemplateWithData}
                           </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem
-                          disabled={isDownloadingTemplate || isUploadingExcel}
-                          onSelect={() => void handleDownloadTemplate()}
-                        >
-                          <Download />
-                          {pageTexts.downloadGuideTemplate}
-                        </DropdownMenuItem>
+                        {canDownloadDataTemplates && canReadVirtualParameters && (
+                          <DropdownMenuItem
+                            disabled={isDownloadingTemplate || isUploadingExcel}
+                            onSelect={() => void handleDownloadTemplate()}
+                          >
+                            <Download />
+                            {pageTexts.downloadGuideTemplate}
+                          </DropdownMenuItem>
+                        )}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   )}
@@ -806,21 +860,20 @@ function DataViewerPageContent({
           showText={locale.pages.clientReports.showControls}
           hideText={locale.pages.clientReports.hideControls}
           leadingContent={
-            effectiveLoading || (canLoadData && (viewerResult.totalItems > 0 || viewerResult.lastSync)) ? (
+            effectiveLoading ||
+            (canLoadData &&
+              (viewerResult.totalItems > 0 ||
+                viewerResult.lastSync ||
+                (isQuickBooksSource && requiredParameterNames.length > 0 && incompleteRowCount > 0))) ? (
               <SkeletonTransition
                 loading={
-                  (!dataSourcesState.error && dataSourcesDisabled) ||
+                  (!dataSourcesHasError && dataSourcesDisabled) ||
                   autoSelecting ||
                   (viewerResult.loading && viewerResult.totalItems === 0 && !viewerResult.lastSync)
                 }
                 className="flex flex-wrap items-center gap-4"
                 skeleton={<ViewerStatsSkeleton />}
               >
-                {viewerResult.totalItems > 0 && (
-                  <StatItem icon={ListChecks} iconTooltip={pageTexts.recordsCountTooltip}>
-                    {viewerResult.totalItems}
-                  </StatItem>
-                )}
                 {viewerResult.lastSync && (
                   <StatItem
                     icon={RefreshCw}
@@ -830,6 +883,23 @@ function DataViewerPageContent({
                     {formatDateDDMMYYYY(viewerResult.lastSync)}
                   </StatItem>
                 )}
+                {viewerResult.totalItems > 0 && (
+                  <StatItem icon={ListChecks} iconTooltip={pageTexts.recordsCountTooltip}>
+                    {viewerResult.totalItems}
+                  </StatItem>
+                )}
+                {isQuickBooksSource &&
+                  !viewerResult.loading &&
+                  requiredParameterNames.length > 0 &&
+                  incompleteRowCount > 0 && (
+                    <StatItem
+                      icon={CircleAlert}
+                      iconClassName="text-[var(--color-warning)]"
+                      iconTooltip={pageTexts.pendingRowsCountTooltip}
+                    >
+                      {incompleteRowCount}
+                    </StatItem>
+                  )}
               </SkeletonTransition>
             ) : undefined
           }
@@ -847,196 +917,117 @@ function DataViewerPageContent({
               disabled={dataSourcesDisabled}
             />
 
-            {SHOW_VIEWER_FILTERS && canLoadData && (
-              <div>
+            {canLoadData && (
+              <div className="flex min-w-0 shrink-0 flex-col">
                 <SubseccionTitleGroup title={pageTexts.selectFilters} ordinal={3} />
-                <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-                  {isQuickBooksSource && (
-                    <div className="flex w-fit max-w-full flex-col gap-1.5">
+                <div
+                  className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 ${
+                    isQuickBooksSource && requiredParameterNames.length > 0
+                      ? 'lg:grid-cols-[minmax(0,1fr)_280px_auto]'
+                      : ''
+                  }`}
+                >
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <div className="flex h-5 items-center">
+                      <Label htmlFor={searchId}>{common.search}</Label>
+                    </div>
+                    <SearchInput
+                      id={searchId}
+                      value={searchInput}
+                      onChange={handleSearchChange}
+                      placeholder={pageTexts.searchPlaceholder}
+                      ariaLabel={common.search}
+                      clearAriaLabel={common.ariaLabels.clearSearch}
+                    />
+                  </div>
+                  {isQuickBooksSource && requiredParameterNames.length > 0 ? (
+                    <div className="col-span-2 flex min-w-0 flex-col gap-1.5 lg:col-span-1">
                       <div className="flex h-5 items-center gap-1">
-                        <Label htmlFor={importDateId}>{pageTexts.importDate}</Label>
+                        <Label htmlFor={missingParameterId} className="block min-w-0 truncate">
+                          {pageTexts.missingRequiredParameter}
+                        </Label>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <button
                               type="button"
-                              className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-label={pageTexts.importDateDescription}
+                              aria-label={pageTexts.requiredParameterFilterHelpLabel}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <Info className="size-3.5" aria-hidden="true" />
                             </button>
                           </TooltipTrigger>
-                          <TooltipContent side="top">
-                            <p>{pageTexts.importDateDescription}</p>
-                            <p>{pageTexts.importDateTimeZone.replace('{timeZone}', viewerTimeZone)}</p>
+                          <TooltipContent side="top" className="max-w-xs whitespace-normal">
+                            {pageTexts.requiredParameterFilterHelp}
                           </TooltipContent>
                         </Tooltip>
                       </div>
-                      <DatePicker
-                        id={importDateId}
-                        value={importDate}
-                        max={getCurrentDateInputValue()}
-                        placeholder={pageTexts.importDatePlaceholder}
-                        clearable
-                        clearAriaLabel={pageTexts.clearImportDate}
-                        onChange={(selectedDate) => {
-                          if (selectedDate && selectedDate > getCurrentDateInputValue()) return;
-                          setImportDate(selectedDate);
-                          viewerResult.goToPage(1);
+                      <Select
+                        value={requiredFilterSelectValue}
+                        disabled={incompleteRowCount === 0}
+                        onValueChange={(value) => {
+                          if (value === '__all__') {
+                            setMissingRequiredParameter('');
+                            setIncompleteOnly(false);
+                          } else if (value === '__incomplete_all__') {
+                            setMissingRequiredParameter('');
+                            setIncompleteOnly(true);
+                          } else {
+                            setMissingRequiredParameter(value);
+                            setIncompleteOnly(false);
+                          }
+                          goToPage(1);
                         }}
-                        className="w-56 max-w-full"
-                      />
-                    </div>
-                  )}
-                  {isQuickBooksSource && requiredParameterNames.length > 0 ? (
-                    <div className="flex max-w-full flex-wrap items-end gap-4">
-                      <div className="grid w-fit max-w-full grid-cols-1 gap-1.5">
-                        <div className="flex h-5 items-center gap-1">
-                          <Label htmlFor={missingParameterId} className="block min-w-0 truncate">
-                            {pageTexts.missingRequiredParameter}
-                          </Label>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <button
-                                type="button"
-                                aria-label={pageTexts.requiredParameterFilterHelpLabel}
-                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              >
-                                <Info className="size-3.5" aria-hidden="true" />
-                              </button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="max-w-xs">
-                              {pageTexts.requiredParameterFilterHelp}
-                            </TooltipContent>
-                          </Tooltip>
-                        </div>
-                        <Select
-                          value={missingParameterSelectValue}
-                          onValueChange={(value) => {
-                            setMissingRequiredParameter(value === '__all__' ? '' : value);
-                            viewerResult.goToPage(1);
-                          }}
-                        >
-                          <SelectTrigger id={missingParameterId} className="h-9 w-full min-w-48">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__all__">{pageTexts.allRequiredParameters}</SelectItem>
-                            {requiredParameterNames.map(name => (
-                              <SelectItem key={name} value={name}>
-                                {getParamAliasForSource(
-                                  selectedDb?.typeOfOrigin,
-                                  resolvedTableName,
-                                  name,
-                                  name
-                                )}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <label
-                        htmlFor={incompleteOnlyId}
-                        className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-normal"
                       >
-                        <Checkbox
-                          id={incompleteOnlyId}
-                          autoComplete="off"
-                          checked={incompleteOnly}
-                          onChange={event => {
-                            setIncompleteOnly(event.target.checked);
-                            viewerResult.goToPage(1);
-                          }}
-                        />
-                        {pageTexts.incompleteOnly}
-                      </label>
+                        <SelectTrigger id={missingParameterId} className="w-full">
+                          <SelectValue
+                            placeholder={
+                              incompleteRowCount === 0
+                                ? pageTexts.noPendingRequiredParameters
+                                : pageTexts.allRequiredParameters
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__">{pageTexts.allRequiredParameters}</SelectItem>
+                          {incompleteRowCount > 0 ? (
+                            <SelectItem value="__incomplete_all__" trailing={incompleteRowCount}>
+                              {pageTexts.allIncompleteRowsOption}
+                            </SelectItem>
+                          ) : null}
+                          {pendingParameterOptions.map((option) => (
+                            <SelectItem
+                              key={option.name}
+                              value={option.name}
+                              trailing={option.count}
+                            >
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   ) : null}
-                  <div className="flex w-full flex-wrap items-end gap-4">
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <Label htmlFor={searchId}>{common.search}</Label>
-                      <SearchInput
-                        id={searchId}
-                        value={searchInput}
-                        onChange={handleSearchChange}
-                        placeholder={pageTexts.searchPlaceholder}
-                        ariaLabel={common.search}
-                        clearAriaLabel={common.ariaLabels.clearSearch}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ActionButton
+                        type="button"
+                        variant="outline"
+                        color="danger"
+                        icon={<FilterX />}
+                        disabled={!hasViewerFilters}
+                        onClick={clearViewerFilters}
+                        aria-label={locale.pages.authorizationAdmin.clearFilters}
                       />
-                    </div>
-                    {canLoadData && tableHasDefaultParams && canReadVirtualParameters && (
-                      <>
-                        {canImportParameters ? (
-                          <input
-                            ref={excelInputRef}
-                            type="file"
-                            accept=".xlsx,.xls,.csv"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) void handleUploadExcel(file);
-                              e.target.value = '';
-                            }}
-                          />
-                        ) : null}
-                        <Tooltip>
-                          <DropdownMenu>
-                            <TooltipTrigger asChild>
-                              <DropdownMenuTrigger asChild>
-                                <ActionButton
-                                  type="button"
-                                  disabled={isDownloadingTemplate || isUploadingExcel}
-                                  aria-label={pageTexts.populateTable}
-                                  variant="outline"
-                                  icon={<FileSpreadsheet />}
-                                />
-                              </DropdownMenuTrigger>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">{pageTexts.populateTable}</TooltipContent>
-                            <DropdownMenuContent align="end">
-                              {canImportParameters ? (
-                                <DropdownMenuItem
-                                  disabled={isUploadingExcel || isDownloadingTemplate}
-                                  onSelect={() => excelInputRef.current?.click()}
-                                >
-                                  <Upload />
-                                  {pageTexts.uploadTemplateWithData}
-                                </DropdownMenuItem>
-                              ) : null}
-                              <DropdownMenuItem
-                                disabled={isDownloadingTemplate || isUploadingExcel}
-                                onSelect={() => void handleDownloadTemplate()}
-                              >
-                                <Download />
-                                {pageTexts.downloadGuideTemplate}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </Tooltip>
-                      </>
-                    )}
-                  </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                      {locale.pages.authorizationAdmin.clearFilters}
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
             )}
           </div>
         </ReportControls>
-
-        {canLoadData && isQuickBooksSource && incompleteRowCount > 0 ? (
-          <Alert variant="warning" className="flex flex-wrap items-center justify-between gap-3 py-2">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-3 text-foreground" role="status">
-              <p>{pageTexts.incompleteRowsNotice(incompleteRowCount, tableDisplayName)}</p>
-              <ActionButton
-                type="button"
-                variant="outline"
-                disabled={showingAllIncompleteRows}
-                onClick={reviewIncompleteRows}
-              >
-                {pageTexts.reviewIncompleteRows}
-              </ActionButton>
-            </AlertDescription>
-          </Alert>
-        ) : null}
 
         <DataViewer
           columns={
@@ -1060,10 +1051,10 @@ function DataViewerPageContent({
               ? `${pageTexts.errors.loadError}: ${viewerResult.error}`
               : undefined
           }
-          boolLabels={{ true: pageTexts.boolTrue, false: pageTexts.boolFalse }}
+          boolLabels={boolLabels}
           layoutKey={columnLayoutKey}
           onRowDetail={handleRowDetail}
-          isRowDetailAvailable={customerTreeActive ? row => !row.customerTreeHeading : undefined}
+          isRowDetailAvailable={customerTreeActive ? isNotCustomerTreeHeading : undefined}
           rowDetailTooltip={pageTexts.rowDetailTooltip}
           pagination={{
             currentPage: viewerResult.page,
@@ -1077,47 +1068,68 @@ function DataViewerPageContent({
         />
       </Card>
 
-      <ColumnPopulationModal
-        open={columnPopulationModalOpen}
-        onOpenChange={setColumnPopulationModalOpen}
-        externalDbId={selectedDbId}
-        tableName={resolvedTableName}
-        sourceKey={selectedDb?.typeOfOrigin}
-        parameters={populationParameters}
-        visibleColumns={visibleColumns}
-        paramsLoading={detailVirtualParamsLoading}
-        dataSourceName={selectedDb?.name ?? ''}
-        tableDisplayName={tableDisplayName}
-      />
+      {columnPopulationModalOpen && (
+        <Suspense fallback={null}>
+          <ColumnPopulationModal
+            open={columnPopulationModalOpen}
+            onOpenChange={setColumnPopulationModalOpen}
+            externalDbId={selectedDbId}
+            tableName={resolvedTableName}
+            sourceKey={selectedDb?.typeOfOrigin}
+            pageSize={ITEMS_PER_PAGE}
+            initialPage={viewerResult.page}
+            initialSearchQuery={viewerResult.searchQuery}
+            initialIncompleteOnly={incompleteOnly}
+            initialMissingRequiredParameter={missingRequiredParameter}
+            initialParameterId={
+              missingRequiredParameter
+                ? populationParameters.find((p) => p.name === missingRequiredParameter)?.id ?? ''
+                : ''
+            }
+            parameters={populationParameters}
+            visibleColumns={visibleColumns}
+            paramsLoading={detailVirtualParamsLoading}
+            dataSourceName={selectedDb?.name ?? ''}
+            tableDisplayName={tableDisplayName}
+            requiredParameterStatus={requiredParameterStatus}
+          />
+        </Suspense>
+      )}
 
-      <ColumnVisibilityModal
-        open={columnVisibilityModalOpen}
-        onOpenChange={setColumnVisibilityModalOpen}
-        options={columnOptions}
-        selectedValues={selectedColumnKeys}
-        onApply={handleColumnVisibilityApply}
-        onReset={handleColumnVisibilityReset}
-        labels={common.columnVisibility}
-        loading={columnPreference.loading}
-      />
+      {columnVisibilityModalOpen && (
+        <Suspense fallback={null}>
+          <ColumnVisibilityModal
+            open={columnVisibilityModalOpen}
+            onOpenChange={setColumnVisibilityModalOpen}
+            options={columnOptions}
+            selectedValues={selectedColumnKeys}
+            onApply={handleColumnVisibilityApply}
+            onReset={handleColumnVisibilityReset}
+            labels={common.columnVisibility}
+            loading={columnPreference.loading}
+          />
+        </Suspense>
+      )}
 
       {/* Modal de detalle de fila */}
       {detailRow && (
-        <RowDetailModal
-          open={detailModalOpen}
-          onOpenChange={setDetailModalOpen}
-          row={detailRow}
-          columns={detailColumns}
-          virtualParams={detailVirtualParams}
-          externalDbId={selectedDbId}
-          tableName={resolvedTableName}
-          sourceKey={selectedDb?.typeOfOrigin}
-          rowKey={detailRowKey}
-          rowKeyLoading={rowKeyLoading}
-          displayTimeZone={viewerTimeZone}
-          canEditRows={canEditDataRows}
-          onSaved={handleParamsSaved}
-        />
+        <Suspense fallback={null}>
+          <RowDetailModal
+            open={detailModalOpen}
+            onOpenChange={setDetailModalOpen}
+            row={detailRow}
+            columns={detailColumns}
+            virtualParams={detailVirtualParams}
+            externalDbId={selectedDbId}
+            tableName={resolvedTableName}
+            sourceKey={selectedDb?.typeOfOrigin}
+            rowKey={detailRowKey}
+            rowKeyLoading={rowKeyLoading}
+            displayTimeZone={viewerTimeZone}
+            canEditRows={canEditDataRows}
+            onSaved={handleParamsSaved}
+          />
+        </Suspense>
       )}
     </div>
   );

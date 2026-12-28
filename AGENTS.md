@@ -5,6 +5,7 @@ This workspace coordinates three coupled packages — [`apps/databi-client`](app
 ## Shared Specifications & Constitutions
 
 - Canonical specs live exclusively in [`docs/features/`](docs/README.md), indexed by [Feature Navigation](docs/features/2026-11-28-Navegacion-de-features/requerimientos.md). Never create package-local feature docs.
+- **Prospective English-by-default spec rule (2026-12-25 onward):** All newly authored canonical specs — including folder slugs (`YYYY-MM-DD-<english-kebab-slug>`), headings, prose, TODOs, and global index labels — must automatically be written in English without asking. Keep only the three required filenames (`plan.md`, `requerimientos.md`, `validacion.md`) and verbatim quoted Spanish UI strings, routes, and code identifiers.
 - Treat each package's `constitución.md` as an immutable contract unless explicitly amended by the user (`apps/databi-client/constitución.md`, `apps/databi-server/constitución.md`, `packages/sharedtypes/constitución.md`).
 
 ## Workflow Skills (Repo Coordination)

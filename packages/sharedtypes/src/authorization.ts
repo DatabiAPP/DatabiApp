@@ -10,6 +10,7 @@ export const AUTHORIZATION_RESOURCES = [
   'data_source',
   'company_settings',
   'company_membership',
+  'organization',
   'log',
 ] as const;
 export type AuthorizationResource = (typeof AUTHORIZATION_RESOURCES)[number];
@@ -25,6 +26,10 @@ export const AUTHORIZATION_ACTIONS = [
   'sync',
   'assign',
   'manage',
+  'create_company',
+  'manage_roles',
+  'manage_users',
+  'manage_other_companies',
   ...Object.values(LOG_CATEGORY_PERMISSION),
   'read_detail',
   'read_traces',
@@ -67,13 +72,17 @@ export interface EffectivePermission {
 
 export interface CompanyPermissionsResponse {
   companyId: string;
+  roleKey?: AuthorizationRoleKey;
   permissions: readonly EffectivePermission[];
+  authzRevision?: string;
 }
 
 export interface AuthorizationPolicyRevision {
   revision: number;
   grants: AuthorizationGrant[];
   actorId: string;
+  actorName?: string;
+  actorEmail?: string;
   createdAt: string;
 }
 
@@ -96,8 +105,17 @@ export interface CompanyRoleAssignment {
   userId: string;
   companyId: string;
   roleKey: AuthorizationRoleKey;
+  roleName?: string;
   email?: string;
   name?: string;
+  emailVerified?: boolean;
+  pendingInvitationId?: string;
+  invitationStatus?: 'pending';
+  memberships?: {
+    companyId: string;
+    companyName: string;
+    roleKey: AuthorizationRoleKey;
+  }[];
 }
 
 export interface UserMembershipOption {
@@ -122,17 +140,22 @@ export interface ManagedUser {
   email: string;
   name: string;
   emailVerified: boolean;
+  pendingInvitationId?: string;
+  invitationStatus?: 'pending';
+  memberships?: {
+    companyId: string;
+    companyName: string;
+    roleKey: AuthorizationRoleKey;
+  }[];
 }
 
-export type PlatformCapability =
-  | 'users:manage'
-  | 'policy:manage'
-  | 'companies:create'
-  | 'company_required_parameters:manage'
-  | 'memberships:manage:any_company';
-
-export interface PlatformCapabilitiesResponse {
-  capabilities: PlatformCapability[];
+export interface AccountCapabilitiesResponse {
+  isOrganizationOwner: boolean;
+  canCreateCompany: boolean;
+  canManageRoles: boolean;
+  canManageUsers: boolean;
+  canManageOtherCompanies: boolean;
+  authzRevision?: string;
 }
 
 export interface AccountMembershipSummary {
@@ -153,5 +176,5 @@ export interface AccountOverviewResponse {
     hasPassword: boolean;
   };
   memberships: AccountMembershipSummary[];
-  platformCapabilities: PlatformCapability[];
+  isOrganizationOwner?: boolean;
 }

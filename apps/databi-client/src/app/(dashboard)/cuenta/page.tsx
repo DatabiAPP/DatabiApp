@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Building2, KeyRound, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AccountOverviewResponse, PlatformCapability } from '@ikxvxn/databi-sharedtypes';
+import type { AccountOverviewResponse } from '@ikxvxn/databi-sharedtypes';
 import { checkPassword, passwordStrength } from '@ikxvxn/databi-sharedtypes';
 import { ApiError } from '@/api/apiClient';
 import { changePassword, getAccountOverview, updateAccountName } from '@/api/authService';
 import { Button } from '@/components/ui/button';
-import { LoadingState } from '@/components/ui/loading-state';
+import { Skeleton, SkeletonTransition } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import DismissibleNotice from '@/components/feedback/DismissibleNotice';
@@ -83,14 +83,6 @@ export default function AccountPage() {
     confirmPassword.length > 0 &&
     !passwordMismatch;
 
-  const platformLabels: Record<PlatformCapability, string> = {
-    'users:manage': text.manageUsers,
-    'policy:manage': text.managePolicy,
-    'companies:create': text.createCompanies,
-    'company_required_parameters:manage': text.manageRequiredParameters,
-    'memberships:manage:any_company': text.manageAnyMemberships,
-  };
-
   const submitNameChange = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const updatedName = name.trim();
@@ -161,9 +153,15 @@ export default function AccountPage() {
     }
   };
 
-  if (loading) return <LoadingState label={text.loading} className="p-6" />;
-  if (loadError || !overview) {
-    return <p role="alert" className="p-6 text-sm text-destructive">{loadError ?? text.loadingError}</p>;
+  if (loadError || (!loading && !overview)) {
+    return (
+      <div className="flex flex-1 flex-col gap-6 p-4">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+          <SeccionTitleGroup title={text.title} description={text.description} Icon={UserRound} />
+          <p role="alert" className="text-sm text-destructive">{loadError ?? text.loadingError}</p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -175,6 +173,7 @@ export default function AccountPage() {
             type="button"
             variant={activeSection === 'general' ? 'default' : 'outline'}
             aria-pressed={activeSection === 'general'}
+            disabled={loading}
             onClick={() => setActiveSection('general')}
           >
             <UserRound className="size-4" aria-hidden="true" />
@@ -184,6 +183,7 @@ export default function AccountPage() {
             type="button"
             variant={activeSection === 'security' ? 'default' : 'outline'}
             aria-pressed={activeSection === 'security'}
+            disabled={loading}
             onClick={() => setActiveSection('security')}
           >
             <KeyRound className="size-4" aria-hidden="true" />
@@ -201,51 +201,73 @@ export default function AccountPage() {
                 <div>
                   <dt className="text-sm text-muted-foreground">{text.name}</dt>
                   <dd>
-                    <form noValidate className="grid gap-2" onSubmit={event => void submitNameChange(event)}>
-                      <label className="sr-only" htmlFor="account-name">{text.name}</label>
-                      <div className="flex flex-wrap gap-2">
-                        <Input
-                          id="account-name"
-                          value={name}
-                          onChange={event => setName(event.target.value)}
-                          disabled={savingName}
-                        />
-                        <Button
-                          type="submit"
-                          variant="outline"
-                          disabled={savingName || name.trim() === overview.user.name}
-                          aria-busy={savingName}
-                        >
-                          {savingName ? <Spinner aria-hidden="true" /> : null}
-                          {savingName ? text.saving : text.saveName}
-                        </Button>
-                      </div>
-                      {nameError ? (
-                        <DismissibleNotice
-                          variant="error"
-                          closeLabel={locale.common.close}
-                          onDismiss={() => setNameError(null)}
-                        >
-                          {nameError}
-                        </DismissibleNotice>
-                      ) : null}
-                    </form>
+                    <SkeletonTransition
+                      loading={loading}
+                      skeleton={<Skeleton className="mt-1 h-9 w-full" aria-hidden="true" />}
+                    >
+                      <form noValidate className="grid gap-2" onSubmit={event => void submitNameChange(event)}>
+                        <label className="sr-only" htmlFor="account-name">{text.name}</label>
+                        <div className="flex flex-wrap gap-2">
+                          <Input
+                            id="account-name"
+                            value={name}
+                            onChange={event => setName(event.target.value)}
+                            disabled={savingName}
+                          />
+                          <Button
+                            type="submit"
+                            variant="outline"
+                            disabled={savingName || !overview || name.trim() === overview.user.name}
+                            aria-busy={savingName}
+                          >
+                            {savingName ? <Spinner aria-hidden="true" /> : null}
+                            {savingName ? text.saving : text.saveName}
+                          </Button>
+                        </div>
+                        {nameError ? (
+                          <DismissibleNotice
+                            variant="error"
+                            closeLabel={locale.common.close}
+                            onDismiss={() => setNameError(null)}
+                          >
+                            {nameError}
+                          </DismissibleNotice>
+                        ) : null}
+                      </form>
+                    </SkeletonTransition>
                   </dd>
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground">{text.email}</dt>
-                  <dd className="break-all font-medium">{overview.user.email}</dd>
+                  <dd className="break-all font-medium">
+                    <SkeletonTransition
+                      loading={loading}
+                      skeleton={<Skeleton className="mt-1 h-5 w-48" aria-hidden="true" />}
+                    >
+                      {overview?.user.email}
+                    </SkeletonTransition>
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground">{text.emailStatus}</dt>
                   <dd className="font-medium">
-                    {overview.user.emailVerified ? text.emailVerified : text.emailUnverified}
+                    <SkeletonTransition
+                      loading={loading}
+                      skeleton={<Skeleton className="mt-1 h-5 w-32" aria-hidden="true" />}
+                    >
+                      {overview?.user.emailVerified ? text.emailVerified : text.emailUnverified}
+                    </SkeletonTransition>
                   </dd>
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground">{text.loginMethod}</dt>
                   <dd className="font-medium">
-                    {overview.user.provider === 'google' ? text.googleProvider : text.localProvider}
+                    <SkeletonTransition
+                      loading={loading}
+                      skeleton={<Skeleton className="mt-1 h-5 w-36" aria-hidden="true" />}
+                    >
+                      {overview?.user.provider === 'google' ? text.googleProvider : text.localProvider}
+                    </SkeletonTransition>
                   </dd>
                 </div>
               </dl>
@@ -260,47 +282,42 @@ export default function AccountPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {overview.memberships.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{text.noCompanies}</p>
-              ) : (
-                <ul className="grid gap-3">
-                  {overview.memberships.map(membership => (
-                    <li
-                      key={membership.companyId}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="break-words font-medium">{membership.companyName}</p>
-                        {membership.companyId === currentCompanyId ? (
-                          <span className="text-xs text-muted-foreground">{text.activeCompany}</span>
-                        ) : null}
-                      </div>
-                      <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
-                        {membership.roleName}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <SkeletonTransition
+                loading={loading}
+                skeleton={<Skeleton className="h-14 w-full" aria-hidden="true" />}
+              >
+                {overview && overview.memberships.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{text.noCompanies}</p>
+                ) : (
+                  <ul className="grid gap-3">
+                    {overview?.memberships.map(membership => (
+                      <li
+                        key={membership.companyId}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="break-words font-medium">{membership.companyName}</p>
+                          {membership.companyId === currentCompanyId ? (
+                            <span className="text-xs text-muted-foreground">{text.activeCompany}</span>
+                          ) : null}
+                        </div>
+                        <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
+                          {membership.roleName}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </SkeletonTransition>
             </CardContent>
           </Card>
 
-          {overview.platformCapabilities.length > 0 ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>{text.platformAccess}</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-wrap gap-2">
-                {overview.platformCapabilities.map(capability => (
-                  <span
-                    key={capability}
-                    className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium"
-                  >
-                    {capability === 'memberships:manage:any_company'
-                      ? text.platformOwner
-                      : platformLabels[capability]}
-                  </span>
-                ))}
+          {overview?.isOrganizationOwner ? (
+            <Card className="databi-reveal">
+              <CardContent className="flex flex-wrap items-center gap-2 pt-6">
+                <span className="inline-flex rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
+                  {text.organizationOwner}
+                </span>
               </CardContent>
             </Card>
           ) : null}
@@ -315,7 +332,7 @@ export default function AccountPage() {
             <CardDescription>{text.changePasswordDescription}</CardDescription>
           </CardHeader>
           <CardContent>
-            {overview.user.hasPassword ? (
+            {overview?.user.hasPassword ? (
               <form noValidate className="grid gap-4" onSubmit={event => void submitPasswordChange(event)}>
                 <label className="grid gap-2 text-sm font-medium">
                   {text.currentPassword}

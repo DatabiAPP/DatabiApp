@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   Database,
@@ -27,7 +27,6 @@ import type { ReportTemplate } from '@/api/reportServices';
 import SearchableListModalContent from '@/components/appModals/SearchableListModalContent';
 import ConfirmModal, { ConfirmModalIntent } from '@/components/appModals/ConfirmModal';
 import ModalFooter from '@/components/appModals/ModalFooter';
-import { ActivityResourceLabel } from '@/components/logActivity/ActivityResourceLabel';
 import { ExpandableListItem, TruncatedTooltipText } from '@/components/expandableListItem';
 import { SelectionActionButtons } from '@/components/selectionActionButtons';
 import { SelectionBulkBar } from '@/components/selectionBulkBar';
@@ -112,22 +111,19 @@ const TemplateRow = memo(function TemplateRow({
       selectionMode={selectionMode}
       selectAriaLabel={selectAriaLabel}
       onSelectedChange={() => onSelectedChange(template.id)}
-      singleLineDescription
       description={
-        <ActivityResourceLabel
-          contextOnly
-          showContextValues
-          singleLine
-          icon={FileText}
-          dataSourceIcon={Database}
-          tableIcon={NotepadText}
-          reportIcon={NotepadText}
-          dataSource={dataSourceName}
-          report={reportName}
-          dataSourceTooltip={labels.dataSourceTooltip}
-          tableTooltip={labels.reportTooltip}
-          reportTooltip={labels.reportTooltip}
-        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {dataSourceName ? (
+            <StatItem inline icon={Database} iconTooltip={labels.dataSourceTooltip}>
+              {dataSourceName}
+            </StatItem>
+          ) : null}
+          {reportName ? (
+            <StatItem inline icon={NotepadText} iconTooltip={labels.reportTooltip}>
+              {reportName}
+            </StatItem>
+          ) : null}
+        </span>
       }
       icon={<FileText className="size-4" aria-hidden="true" />}
       iconStatus="active"
@@ -267,12 +263,13 @@ export default function ReportTemplatesList({
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const visibleTemplates = useMemo(
     () =>
       templates.filter((template) =>
-        template.name.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())
+        template.name.toLocaleLowerCase().includes(deferredSearchQuery.trim().toLocaleLowerCase())
       ),
-    [searchQuery, templates]
+    [deferredSearchQuery, templates]
   );
 
   const selectable = Boolean(canDelete && onBulkDelete);
@@ -348,7 +345,6 @@ export default function ReportTemplatesList({
         title={labels.templates}
         icon={Files}
         description={description ?? labels.viewSavedTemplatesDescription}
-        hideSearchLabel
         search={{
           id: `${idPrefix}-template-search`,
           value: searchQuery,

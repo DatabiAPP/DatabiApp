@@ -19,6 +19,7 @@ type Props = {
   placeholder?: string;
   allLabel?: string;
   className?: string;
+  size?: 'xs' | 'sm' | 'default';
 };
 
 export function SelectOptions({
@@ -31,6 +32,7 @@ export function SelectOptions({
   placeholder,
   allLabel,
   className,
+  size = 'default',
 }: Props) {
   const renderItems = () =>
     Array.from(options.entries()).map(([origin, label]) => (
@@ -62,6 +64,7 @@ export function SelectOptions({
     >
       <SelectTrigger
         id={id}
+        size={size}
         className={className || 'w-full'}
         aria-label={id ? undefined : placeholder}
       >

@@ -4,6 +4,7 @@ import { type AuthProvider } from '@ikxvxn/databi-sharedtypes';
 const SALT_ROUNDS = 12;
 
 export interface IUser extends Document {
+  organizationId?: MongooseTypes.ObjectId;
   companyIds: MongooseTypes.ObjectId[];
   name: string;
   email: string;
@@ -28,6 +29,7 @@ export interface IUser extends Document {
 }
 
 const UserSchema = new Schema<IUser>({
+  organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', index: true },
   companyIds:   [{ type: Schema.Types.ObjectId, ref: 'Company', index: true }],
   name:         { type: String, required: true },
   email:        {

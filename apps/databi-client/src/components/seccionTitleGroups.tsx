@@ -20,6 +20,8 @@ type TitleGroupProps = SeccionTitleGroupProps & {
   iconClassName: string;
   ordinalClassName: string;
   descriptionClassName: string;
+  bottomMarginClassName?: string;
+  slot?: string;
 };
 
 function TitleGroup({
@@ -36,12 +38,15 @@ function TitleGroup({
   iconClassName,
   ordinalClassName,
   descriptionClassName,
+  bottomMarginClassName = 'mb-0',
+  slot,
 }: TitleGroupProps) {
   const Heading = headingLevel;
 
   return (
     <div
-      className={`${balancedSpacing ? 'mt-0 mb-0 gap-1.5' : 'mt-2 mb-2 gap-2'} flex flex-col text-left`}
+      data-slot={slot}
+      className={`${balancedSpacing ? `mt-0 ${bottomMarginClassName} gap-1.5` : 'mt-2 mb-2 gap-2'} flex flex-col text-left`}
     >
       <div className={`flex shrink-0 justify-between gap-4 ${balancedSpacing ? 'h-auto items-center' : 'h-9 items-start'}`}>
         <div className="flex min-w-0 items-center gap-2">
@@ -93,6 +98,9 @@ export function SubseccionTitleGroup(props: SeccionTitleGroupProps) {
   return (
     <TitleGroup
       {...props}
+      balancedSpacing={props.balancedSpacing ?? true}
+      bottomMarginClassName="mb-5"
+      slot="subsection-title"
       headingLevel="h3"
       titleClassName="text-base font-semibold tracking-tight text-foreground"
       iconClassName={`h-5 w-5 ${iconColorClass}`}
@@ -106,6 +114,9 @@ export function SeccionSubtitleTitleGroup(props: SeccionTitleGroupProps) {
   return (
     <TitleGroup
       {...props}
+      balancedSpacing={props.balancedSpacing ?? true}
+      bottomMarginClassName="mb-5"
+      slot="subsection-title"
       headingLevel="h3"
       titleClassName="text-lg font-semibold tracking-tight text-foreground"
       iconClassName="h-5 w-5 text-[var(--databi-primary)]"

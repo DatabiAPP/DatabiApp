@@ -119,6 +119,7 @@ function ReportResults({
     () => loading ? [] : buildSummaryRows(columns, summary, visibleTotals),
     [loading, columns, summary, visibleTotals]
   );
+  const displayRows = useMemo(() => (loading ? [] : rows), [loading, rows]);
   const statusText = loading
     ? loadingText
     : stateContent?.text ?? resultsCountText(filteredRowCount);
@@ -138,7 +139,7 @@ function ReportResults({
         ) : undefined}
         columns={columns}
         layoutKey={layoutKey}
-        data={rows}
+        data={displayRows}
         pageSize={pageSize}
         totalItems={filteredRowCount}
         loading={loading}

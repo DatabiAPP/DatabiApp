@@ -6,6 +6,7 @@ import { validateRequest } from '../middlewares/validateRequest.js';
 import { externalDbSchemas } from '../schemas/externalDb.js';
 import { sourceHomeCurrencySchemas } from '../schemas/sourceHomeCurrency.js';
 import {
+  requireAnyCompanyPermission,
   requireCompanyPermission,
   resolveExternalDbCompany,
 } from '../middlewares/authorization.js';
@@ -20,7 +21,19 @@ router.get('/cron/full-sync', externalDbController.runScheduledFullOverwriteSync
 router.use(requireAuth);
 
 // Utils
-router.get('/pingByDbURL', exportLimiter, validateRequest(externalDbSchemas.ping), requireCompanyPermission('data_source', 'create', resolveExternalDbCompany), externalDbController.pingExternalDbByDbURL);
+router.get(
+  '/pingByDbURL',
+  exportLimiter,
+  validateRequest(externalDbSchemas.ping),
+  requireAnyCompanyPermission(
+    [
+      { resource: 'data_source', action: 'create' },
+      { resource: 'data_source', action: 'update' },
+    ],
+    resolveExternalDbCompany
+  ),
+  externalDbController.pingExternalDbByDbURL
+);
 
 // Overwrite manual (syncMode manual) de tablas específicas de una conexión
 router.post('/manual-sync', heavyLimiter, validateRequest(externalDbSchemas.manualSync), requireCompanyPermission('data_source', 'sync', resolveExternalDbCompany), externalDbController.runManualTableOverwriteSync);

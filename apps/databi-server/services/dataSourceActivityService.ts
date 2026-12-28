@@ -25,7 +25,16 @@ export type DataSourceConfigurationUpdate = {
 
 export function dataSourceConfigurationLog(input: DataSourceConfigurationUpdate): CompanyLogInput | null {
   if (input.changedFields.length === 0) return null;
-  const allowedFields = new Set(['name', 'status', 'syncMode', 'automaticSyncMode']);
+  const allowedFields = new Set([
+    'name',
+    'status',
+    'syncMode',
+    'automaticSyncMode',
+    'endpointUrl',
+    'auth',
+    'typeOfOrigin',
+    'homeCurrency',
+  ]);
   const changes = (input.changes ?? [])
     .filter(change => allowedFields.has(change.field))
     .map((change, index) => ({ id: `${input.externalDbId}:${index}`, ...change }));

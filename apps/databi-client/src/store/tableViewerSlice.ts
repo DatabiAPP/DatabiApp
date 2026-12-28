@@ -50,24 +50,28 @@ interface TableCacheEntry {
 
 interface TableViewerState {
   tableCache: Record<string, TableCacheEntry>;
+  cacheInvalidationEpoch: number;
   schemaCache: Record<string, IParam[]>;
   schemaFetchedAt: Record<string, number>;
   pendingData: Record<string, string>;
   pendingSchemas: Record<string, string>;
   currentDbId: string | null;
   currentTableName: string | null;
+  selectedCompanyId: string | null;
   loading: boolean;
   error: string | null;
 }
 
 const initialState: TableViewerState = {
   tableCache: {},
+  cacheInvalidationEpoch: 0,
   schemaCache: {},
   schemaFetchedAt: {},
   pendingData: {},
   pendingSchemas: {},
   currentDbId: null,
   currentTableName: null,
+  selectedCompanyId: null,
   loading: false,
   error: null,
 };
@@ -260,6 +264,7 @@ const tableViewerSlice = createSlice({
           if (key.startsWith(`${dbId}:`)) delete state.pendingSchemas[key];
         }
       }
+      state.cacheInvalidationEpoch += 1;
       updateLoading(state);
     },
     invalidateSearchCache(state, action: PayloadAction<{ dbId: string; tableName: string }>) {
@@ -291,6 +296,7 @@ const tableViewerSlice = createSlice({
       for (const key of Object.keys(state.pendingData)) {
         if (key.startsWith(prefix)) delete state.pendingData[key];
       }
+      state.cacheInvalidationEpoch += 1;
       updateLoading(state);
     },
     invalidateTableNameCache(state, action: PayloadAction<{ tableName: string }>) {
@@ -311,6 +317,7 @@ const tableViewerSlice = createSlice({
       for (const key of Object.keys(state.pendingData)) {
         if (matchesTable(key)) delete state.pendingData[key];
       }
+      state.cacheInvalidationEpoch += 1;
       updateLoading(state);
     },
     updateCachedRow(
@@ -335,6 +342,35 @@ const tableViewerSlice = createSlice({
             virtualParams: {
               ...(row.virtualParams as Record<string, unknown> | undefined),
               ...values,
+            },
+          };
+        });
+      });
+    },
+    updateCachedRows(
+      state,
+      action: PayloadAction<{
+        dbId: string;
+        tableName: string;
+        keyField: string;
+        updates: Array<{ rowKey: string; values: Record<string, unknown> }>;
+      }>
+    ) {
+      const { dbId, tableName, keyField, updates } = action.payload;
+      if (updates.length === 0) return;
+      const prefix = `${dbId}:${tableName}:`;
+      const valuesByKey = new Map(updates.map((u) => [u.rowKey, u.values]));
+
+      Object.entries(state.tableCache).forEach(([key, entry]) => {
+        if (!key.startsWith(prefix)) return;
+        entry.data = entry.data.map((row) => {
+          const patch = valuesByKey.get(String(row[keyField]));
+          if (!patch) return row;
+          return {
+            ...row,
+            virtualParams: {
+              ...(row.virtualParams as Record<string, unknown> | undefined),
+              ...patch,
             },
           };
         });
@@ -432,8 +468,24 @@ const tableViewerSlice = createSlice({
         state.error = action.payload ?? getLocaleTexts().common.errors.unknown;
       })
       .addCase(clearSession, () => initialState)
-      .addCase(restoreSession, () => initialState)
-      .addCase(setSelectedCompany, () => initialState)
+      .addCase(restoreSession, (_state, action) => ({
+        ...initialState,
+        selectedCompanyId: action.payload.selectedCompanyId,
+      }))
+      .addCase(setSelectedCompany, (state, action) => {
+        if (state.selectedCompanyId === action.payload) return;
+        if (
+          state.selectedCompanyId === null &&
+          Object.keys(state.tableCache).length === 0 &&
+          Object.keys(state.schemaCache).length === 0 &&
+          Object.keys(state.pendingData).length === 0 &&
+          Object.keys(state.pendingSchemas).length === 0
+        ) {
+          state.selectedCompanyId = action.payload;
+          return;
+        }
+        return { ...initialState, selectedCompanyId: action.payload };
+      })
       .addCase(clearSelectedCompany, () => initialState);
   },
 });
@@ -447,6 +499,7 @@ export const {
   invalidateTableData,
   invalidateTableNameCache,
   updateCachedRow,
+  updateCachedRows,
   replaceCachedParameterValue,
   clearError,
 } = tableViewerSlice.actions;

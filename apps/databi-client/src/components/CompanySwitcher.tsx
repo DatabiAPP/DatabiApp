@@ -1,16 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, ChevronsUpDown } from 'lucide-react';
 import { ApiError } from '@/api/apiClient';
-import { getPlatformCapabilities } from '@/api/authorizationService';
+import { getAccountCapabilitiesCached } from '@/api/authorizationService';
 import { getCompanies } from '@/api/companyService';
+import { AUTHZ_CACHE_TTL_MS, getScopedCached } from '@/api/scopedCache';
 import type { CompanySummary } from '@ikxvxn/databi-sharedtypes';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { SearchInput } from '@/components/searchInput';
 import { DataPagination } from '@/components/dataPagination';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { getLocaleTexts } from '@/i18n';
@@ -19,6 +21,7 @@ import {
   selectCurrentCompanyId,
   selectSession,
   setSelectedCompany,
+  upsertCompanies,
 } from '@/store/authSlice';
 import {
   clearStoredCurrentCompanyId,
@@ -48,12 +51,40 @@ function CompanyPicker() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
+  const userId = session?.user.id ?? null;
+  const sessionKey = session?.expiresAt ?? null;
   const companyIdsKey = session?.user.companyIds.join(',') ?? '';
+  const activeCompanyIdRef = useRef(activeCompanyId);
+  activeCompanyIdRef.current = activeCompanyId;
+  const capabilityErrorText = text.capabilityLoadError;
+  const companyListErrorText = text.companyListError;
 
   useEffect(() => {
-    if (!session) {
-      setCompanies([]);
+    if (!userId || !sessionKey) {
       setCanCreateCompany(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    getAccountCapabilitiesCached(`${userId}:${sessionKey}`, activeCompanyId ?? undefined, controller.signal)
+      .then((capabilities) => {
+        if (!controller.signal.aborted) {
+          setCanCreateCompany(capabilities.canCreateCompany);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setCanCreateCompany(false);
+          setError(capabilityErrorText);
+        }
+      });
+
+    return () => controller.abort();
+  }, [activeCompanyId, capabilityErrorText, sessionKey, userId]);
+
+  useEffect(() => {
+    if (!userId || !sessionKey) {
+      setCompanies([]);
       setLoading(false);
       return;
     }
@@ -62,42 +93,45 @@ function CompanyPicker() {
     setLoading(true);
     setError(null);
 
-    getPlatformCapabilities(controller.signal)
-      .then(({ capabilities }) => {
-        if (!controller.signal.aborted) {
-          setCanCreateCompany(capabilities.includes('companies:create'));
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setCanCreateCompany(false);
-          setError(text.capabilityLoadError);
-        }
-      });
-
     const ids = companyIdsKey ? companyIdsKey.split(',') : [];
     const request = ids.length > 0
-      ? getCompanies(ids, controller.signal)
+      ? getScopedCached(
+          `companies:${userId}:${sessionKey}:${companyIdsKey}`,
+          (signal) => getCompanies(ids, signal),
+          { signal: controller.signal, ttlMs: AUTHZ_CACHE_TTL_MS }
+        )
       : Promise.resolve([]);
     request
       .then(data => {
         if (controller.signal.aborted) return;
         setCompanies(data);
+        dispatch(
+          upsertCompanies(
+            data
+              .map((company) => ({ id: getEntityId(company), name: company.name }))
+              .filter((company) => Boolean(company.id))
+          )
+        );
         const permittedIds = data.map(getEntityId);
         const storedId = getStoredCurrentCompanyId();
+        const currentActiveId = activeCompanyIdRef.current;
         const nextId =
-          activeCompanyId && permittedIds.includes(activeCompanyId)
-            ? activeCompanyId
+          currentActiveId && permittedIds.includes(currentActiveId)
+            ? currentActiveId
             : storedId && permittedIds.includes(storedId)
               ? storedId
               : permittedIds[0] ?? null;
 
         if (nextId) {
           saveCurrentCompanyId(nextId);
-          dispatch(setSelectedCompany(nextId));
+          if (nextId !== currentActiveId) {
+            dispatch(setSelectedCompany(nextId));
+          }
         } else {
           clearStoredCurrentCompanyId();
-          dispatch(clearSelectedCompany());
+          if (currentActiveId !== null) {
+            dispatch(clearSelectedCompany());
+          }
         }
       })
       .catch((requestError: unknown) => {
@@ -105,7 +139,7 @@ function CompanyPicker() {
           setError(
             requestError instanceof ApiError
               ? requestError.message
-              : text.companyListError
+              : companyListErrorText
           );
         }
       })
@@ -114,7 +148,7 @@ function CompanyPicker() {
       });
 
     return () => controller.abort();
-  }, [activeCompanyId, companyIdsKey, dispatch, session, text]);
+  }, [companyIdsKey, companyListErrorText, dispatch, sessionKey, userId]);
 
   const selectCompany = useCallback((companyId: string) => {
     if (!companies.some(company => company.id === companyId)) return;
@@ -125,8 +159,12 @@ function CompanyPicker() {
   }, [companies, dispatch]);
 
   const activeCompany = companies.find(company => company.id === activeCompanyId);
-  const query = search.trim().toLocaleLowerCase();
-  const visibleCompanies = companies.filter(company => company.name.toLocaleLowerCase().includes(query));
+  const deferredSearch = useDeferredValue(search);
+  const query = deferredSearch.trim().toLocaleLowerCase();
+  const visibleCompanies = useMemo(
+    () => companies.filter(company => company.name.toLocaleLowerCase().includes(query)),
+    [companies, query]
+  );
   const totalPages = Math.ceil(visibleCompanies.length / COMPANIES_PER_PAGE);
   const currentPage = Math.min(page, Math.max(totalPages, 1));
   const offset = (currentPage - 1) * COMPANIES_PER_PAGE;
@@ -157,11 +195,21 @@ function CompanyPicker() {
               <DialogTitle>{text.chooseCompany}</DialogTitle>
               <DialogDescription>{text.chooseCompanyDescription}</DialogDescription>
             </DialogHeader>
-            <Input aria-label={text.searchCompany} placeholder={text.searchCompany} value={search}
-              onChange={event => {
-                setSearch(event.target.value);
-                setPage(1);
-              }} />
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="company-switcher-search">{text.searchCompany}</Label>
+              <SearchInput
+                id="company-switcher-search"
+                type="search"
+                value={search}
+                onChange={value => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder={text.searchCompany}
+                ariaLabel={text.searchCompany}
+                clearAriaLabel={common.ariaLabels.clearSearch}
+              />
+            </div>
             {visibleCompanies.length === 0 ? (
               <p className="text-sm text-muted-foreground">{text.noMatchingCompanies}</p>
             ) : null}

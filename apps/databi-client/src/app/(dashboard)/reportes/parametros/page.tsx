@@ -10,6 +10,9 @@ import { ActionButton } from '@/components/ui/action-button';
 import { DataPagination } from '@/components/dataPagination';
 import { getLocaleTexts } from '@/i18n';
 import { useAppSelector } from '@/hooks/useStore';
+import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
+import { selectCurrentCompanyId } from '@/store/authSlice';
+import { EmptyState } from '@/components/emptyState';
 import { useFilteredData } from '@/hooks/useFilteredData';
 import { usePagination } from '@/hooks/usePagination';
 import {
@@ -38,13 +41,20 @@ export default function ParametrosPage() {
   const loading = useAppSelector(selectParametersLoading);
   const error = useAppSelector(selectParametersError);
   const dataSources = useAppSelector(selectNormalizedDataSources);
-  const selectedCompanyId = useAppSelector((state) => state.auth.selectedCompanyId);
+  const selectedCompanyId = useAppSelector(selectCurrentCompanyId);
   const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
   const dataSourcesLoadedAt = useAppSelector((state) => state.dataSources.loadedAt);
   const dataSourcesError = useAppSelector((state) => state.dataSources.error);
   const parametersLoadedAt = useAppSelector((state) => state.parameter.loadedAt);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const { status: permissionsStatus, hasPermission } = useCompanyPermissions();
+  const permissionsLoading = permissionsStatus === 'idle' || permissionsStatus === 'loading';
+  const permissionsReady = permissionsStatus === 'ready';
+  const canRead = permissionsReady && hasPermission('virtual_parameter', 'read');
+  const canCreate = permissionsReady && hasPermission('virtual_parameter', 'create');
+  const accessDenied = permissionsReady && !canRead;
+  const permissionsError = permissionsStatus === 'error';
 
   useParameterDataSync();
 
@@ -82,14 +92,23 @@ export default function ParametrosPage() {
     [enrichedParameters]
   );
 
-  const filterConfigs: {
-    attribute: 'status' | 'externalDbName' | 'tableName';
-    allLabel: string;
-  }[] = [
-    { attribute: 'status', allLabel: page.allStatuses },
-    { attribute: 'externalDbName', allLabel: page.allSourceNames },
-    { attribute: 'tableName', allLabel: page.allTables },
-  ];
+  const filterConfigs = useMemo<
+    {
+      attribute: 'status' | 'externalDbName' | 'tableName';
+      allLabel: string;
+    }[]
+  >(
+    () => [
+      { attribute: 'status', allLabel: page.allStatuses },
+      { attribute: 'externalDbName', allLabel: page.allSourceNames },
+      { attribute: 'tableName', allLabel: page.allTables },
+    ],
+    [page.allSourceNames, page.allStatuses, page.allTables]
+  );
+  const initialFilters = useMemo(
+    () => ({ status: '', externalDbName: '', tableName: '' }),
+    []
+  );
 
   const {
     filters,
@@ -103,7 +122,7 @@ export default function ParametrosPage() {
   } = useFilteredData(
     enrichedParameters,
     filterConfigs,
-    { status: '', externalDbName: '', tableName: '' },
+    initialFilters,
     '',
     0
   );
@@ -137,9 +156,12 @@ export default function ParametrosPage() {
   const listError = error ?? dataSourcesError;
   const noData = parameters.length === 0 && !isInitialLoading;
   const noFilteredData = filteredData.length === 0;
-  const isDisabled = Boolean((noData && !isInitialLoading) || listError);
+  const isDisabled = Boolean(
+    permissionsLoading || accessDenied || permissionsError || (noData && !isInitialLoading) || listError
+  );
 
   const handleAdd = () => {
+    if (!canCreate) return;
     setIsModalOpen(true);
   };
 
@@ -150,15 +172,17 @@ export default function ParametrosPage() {
         description={page.description}
         Icon={Sliders}
         action={
-          <ActionButton
-            responsive
-            variant="primary"
-            icon={<Sliders />}
-            onClick={handleAdd}
-            aria-label={page.addButton}
-          >
-            {page.addButtonShort}
-          </ActionButton>
+          canCreate ? (
+            <ActionButton
+              responsive
+              variant="primary"
+              icon={<Sliders />}
+              onClick={handleAdd}
+              aria-label={page.addButton}
+            >
+              {page.addButtonShort}
+            </ActionButton>
+          ) : undefined
         }
       />
 
@@ -203,16 +227,27 @@ export default function ParametrosPage() {
 
         {/* Lista */}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-          <ParameterList
-            groups={groups}
-            loading={loading || isInitialLoading}
-            error={listError}
-            noDataText={page.noParameters}
-            noFilteredText={page.noFilteredParameters}
-            statusConfig={statusConfig}
-            noData={noData}
-            noFilteredData={noFilteredData}
-          />
+          {permissionsError || accessDenied ? (
+            <EmptyState
+              text={
+                permissionsError
+                  ? locale.pages.authorizationAdmin.loadError
+                  : locale.pages.authorizationAdmin.denied
+              }
+              icon={<Sliders />}
+            />
+          ) : (
+            <ParameterList
+              groups={groups}
+              loading={permissionsLoading || loading || isInitialLoading}
+              error={listError}
+              noDataText={page.noParameters}
+              noFilteredText={page.noFilteredParameters}
+              statusConfig={statusConfig}
+              noData={noData}
+              noFilteredData={noFilteredData}
+            />
+          )}
         </div>
 
         <Separator />

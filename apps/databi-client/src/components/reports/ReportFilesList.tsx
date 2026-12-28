@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import {
+  AlertCircle,
   Archive,
   Clock,
   Database,
@@ -16,7 +17,6 @@ import {
   SearchX,
   Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -26,11 +26,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SearchInput } from '@/components/searchInput';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { SelectionActionButtons } from '@/components/selectionActionButtons';
 import { SelectionBulkBar } from '@/components/selectionBulkBar';
 import { ExpandableListItem, TruncatedTooltipText } from '@/components/expandableListItem';
-import { ActivityResourceLabel } from '@/components/logActivity/ActivityResourceLabel';
 import { StatItem } from '@/components/statItem';
 import { TableState } from '@/components/tableState';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -142,6 +142,7 @@ export default function ReportFilesList({
   const resolvedClose = labels.close ?? locale.common.close;
 
   const isMobile = useIsMobile(640);
+  const searchInputId = useId();
   const [searchQuery, setSearchQuery] = useState('');
   const [previewing, setPreviewing] = useState<ReportSnapshot | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -155,13 +156,14 @@ export default function ReportFilesList({
     setSearchQuery('');
   }, [selectionScope]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const filteredSnapshots = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase();
+    const query = deferredSearchQuery.trim().toLocaleLowerCase();
     if (!query) return snapshots;
     return snapshots.filter((snapshot) =>
       snapshot.reportName.toLocaleLowerCase().includes(query)
     );
-  }, [searchQuery, snapshots]);
+  }, [deferredSearchQuery, snapshots]);
 
   const selected = useMemo(
     () => filteredSnapshots.filter((snapshot) => selectedIds.has(snapshot.id)),
@@ -223,9 +225,11 @@ export default function ReportFilesList({
   };
 
   const searchBar = (
-    <div className="flex shrink-0 items-center gap-2">
-      <div className="min-w-0 flex-1">
+    <div className="flex shrink-0 items-end gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <Label htmlFor={searchInputId}>{resolvedSearchAriaLabel}</Label>
         <SearchInput
+          id={searchInputId}
           value={searchQuery}
           onChange={(value) => {
             setSearchQuery(value);
@@ -352,49 +356,43 @@ export default function ReportFilesList({
                   selectionMode={selectionMode}
                   selectAriaLabel={`${resolvedSelect}: ${snapshot.reportName}`}
                   onSelectedChange={() => toggleSelected(snapshot.id)}
-                  singleLineDescription
-                  title={
-                    <span className="flex min-w-0 items-center gap-2">
-                      <TruncatedTooltipText text={snapshot.reportName} />
-                      <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[11px] font-normal">
-                        {snapshot.format === 'xlsx' ? labels.formatExcel : labels.formatPdf}
-                      </Badge>
-                      {snapshot.status !== 'completed' && (
-                        <Badge
-                          variant={snapshot.status === 'failed' ? 'destructive' : 'outline'}
-                          className="h-5 shrink-0 px-1.5 text-[11px] font-normal"
-                        >
-                          {statusLabel}
-                        </Badge>
-                      )}
-                    </span>
-                  }
+                  title={<TruncatedTooltipText text={snapshot.reportName} />}
                   icon={<FormatIcon className="size-4" aria-hidden="true" />}
                   iconStatus={iconStatus}
                   expanded={isExpanded}
                   onExpandedChange={(next) => handleExpandedChange(snapshot.id, next)}
                   description={
-                    <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-x-4 overflow-hidden text-xs text-muted-foreground">
-                      {(dataSourceName || reportName) && (
-                        <ActivityResourceLabel
-                          contextOnly
-                          showContextValues
-                          singleLine
-                          icon={FormatIcon}
-                          dataSourceIcon={Database}
-                          tableIcon={NotepadText}
-                          reportIcon={NotepadText}
-                          dataSource={dataSourceName}
-                          report={reportName}
-                          dataSourceTooltip={resolvedDataSourceTooltip}
-                          tableTooltip={resolvedReportTooltip}
-                          reportTooltip={resolvedReportTooltip}
-                        />
-                      )}
-                      <span className="inline-flex min-w-0 shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
-                        <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-                        <TruncatedTooltipText text={formattedDate} />
-                      </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <StatItem inline icon={FormatIcon} iconTooltip={labels.format}>
+                        {snapshot.format === 'xlsx' ? labels.formatExcel : labels.formatPdf}
+                      </StatItem>
+                      {snapshot.status !== 'completed' ? (
+                        <StatItem
+                          inline
+                          icon={snapshot.status === 'failed' ? AlertCircle : Clock}
+                          iconTooltip={labels.status}
+                        >
+                          {statusLabel}
+                        </StatItem>
+                      ) : null}
+                      {dataSourceName ? (
+                        <StatItem inline icon={Database} iconTooltip={resolvedDataSourceTooltip}>
+                          {dataSourceName}
+                        </StatItem>
+                      ) : null}
+                      {reportName ? (
+                        <StatItem inline icon={NotepadText} iconTooltip={resolvedReportTooltip}>
+                          {reportName}
+                        </StatItem>
+                      ) : null}
+                      <StatItem
+                        inline
+                        icon={Clock}
+                        iconTooltip={labels.date}
+                        dateTime={snapshot.generatedAt ?? snapshot.createdAt}
+                      >
+                        {formattedDate}
+                      </StatItem>
                     </span>
                   }
                   actions={

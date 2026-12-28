@@ -202,19 +202,47 @@ async function recordSyncTransition(
   status: SyncRunStatus,
   arrayFilters?: Record<string, unknown>[]
 ) {
-  return withCompanyLogAfterCommit<ISyncRun | null>(previous => previous && ({
-    companyId: String(previous.companyId),
-    category: 'data_sources',
-    actionCode: `data_source.sync.${status}`,
-    result: status === 'completed' ? 'success' : 'failure',
-    actor: previous.requestedBy ? { type: 'user', id: String(previous.requestedBy) } : { type: 'system' },
-    entity: { type: 'sync_run', id: String(previous._id) },
-    changes: [{ id: 'status', field: 'status', before: previous.status, after: status }],
-  }), session => SyncRun.findOneAndUpdate(
-    { ...filter, status: { $in: ['pending', 'syncing'] } },
-    update,
-    { session, arrayFilters, returnDocument: 'before' }
-  ).exec());
+  const sourceRef =
+    filter.externalDbId && Types.ObjectId.isValid(String(filter.externalDbId))
+      ? await ExternalDb.findById(filter.externalDbId).select('name').lean<{ name?: string } | null>().exec()
+      : null;
+  let resolvedSourceName = sourceRef?.name;
+  return withCompanyLogAfterCommit<ISyncRun | null>(previous => {
+    if (!previous) return null;
+    const sourceLabel = resolvedSourceName;
+    const sourceId = String(previous.externalDbId);
+    return {
+      companyId: String(previous.companyId),
+      category: 'data_sources',
+      actionCode: `data_source.sync.${status}`,
+      result: status === 'completed' ? 'success' : 'failure',
+      actor: previous.requestedBy ? { type: 'user', id: String(previous.requestedBy) } : { type: 'system' },
+      entity: {
+        type: 'sync_run',
+        id: String(previous._id),
+        ...(sourceLabel ? { label: sourceLabel } : {}),
+      },
+      context: {
+        dataSource: {
+          type: 'data_source',
+          id: sourceId,
+          ...(sourceLabel ? { label: sourceLabel } : {}),
+        },
+      },
+      changes: [{ id: 'status', field: 'status', before: previous.status, after: status }],
+    };
+  }, async session => {
+    const previous = await SyncRun.findOneAndUpdate(
+      { ...filter, status: { $in: ['pending', 'syncing'] } },
+      update,
+      { session, arrayFilters, returnDocument: 'before' }
+    ).exec();
+    if (previous && !resolvedSourceName) {
+      const db = await ExternalDb.findById(previous.externalDbId).select('name').session(session).lean<{ name?: string } | null>().exec();
+      resolvedSourceName = db?.name;
+    }
+    return previous;
+  });
 }
 
 export async function reconcileStaleSyncRuns(input: {
@@ -609,11 +637,20 @@ export async function failSyncRun(
   stopSyncRunHeartbeat(runId);
 }
 
-export async function getSyncRunDetail(runId: string, companyId: string): Promise<SyncRunDetail> {
-  let run = await SyncRun.findOne({ _id: oid(runId), companyId: oid(companyId) }).exec();
+export async function getSyncRunDetail(
+  runId: string,
+  companyId: string,
+  externalDbId?: string
+): Promise<SyncRunDetail> {
+  const filter: FilterQuery<ISyncRun> = {
+    _id: oid(runId),
+    companyId: oid(companyId),
+    ...(externalDbId ? { externalDbId: oid(externalDbId) } : {}),
+  };
+  let run = await SyncRun.findOne(filter).exec();
   if (run && ['pending', 'syncing'].includes(run.status) && isStaleSyncRun(run)) {
-    await reconcileStaleSyncRuns({ runId, companyId });
-    run = await SyncRun.findOne({ _id: oid(runId), companyId: oid(companyId) }).exec();
+    await reconcileStaleSyncRuns({ runId, companyId, externalDbId: String(run.externalDbId) });
+    run = await SyncRun.findOne(filter).exec();
   }
 
   assertOrThrow(run, 404, getServerTexts().ERR_SYNC_RUN_NOT_FOUND);
@@ -749,9 +786,15 @@ export async function listSyncRuns(
 export async function prepareTableRetry(
   runId: string,
   companyId: string,
-  tableName: string
+  tableName: string,
+  externalDbId?: string,
+  actorId?: string
 ): Promise<{ externalDbId: string; attempt: number; originalTrigger: SyncTrigger }> {
-  const run = await SyncRun.findOne({ _id: oid(runId), companyId: oid(companyId) }).exec();
+  const run = await SyncRun.findOne({
+    _id: oid(runId),
+    companyId: oid(companyId),
+    ...(externalDbId ? { externalDbId: oid(externalDbId) } : {}),
+  }).exec();
   assertOrThrow(run, 404, getServerTexts().ERR_SYNC_RUN_NOT_FOUND);
   const table = run.tables.find(item => item.name === tableName);
   assertOrThrow(table, 404, getServerTexts().ERR_SYNC_TABLE_NOT_FOUND(tableName));
@@ -764,7 +807,10 @@ export async function prepareTableRetry(
   const attempt = await startTableAttempt(runId, companyId, tableName, 'loading', 'retrying');
   await SyncRun.updateOne(
     { _id: run._id, companyId: run.companyId },
-    { $unset: { completedAt: 1, errorSummary: 1 } }
+    {
+      $unset: { completedAt: 1, errorSummary: 1 },
+      ...(actorId && Types.ObjectId.isValid(actorId) ? { $set: { requestedBy: oid(actorId) } } : {}),
+    }
   ).exec();
   startSyncRunHeartbeat(runId, companyId);
   return {

@@ -42,6 +42,7 @@ export interface IBusiness {
 
 export interface ICompany extends Document {
   _id: Types.ObjectId;
+  organizationId?: Types.ObjectId;
   name: string;
   businesses: IBusiness[];
   externalDbs: Types.ObjectId[];

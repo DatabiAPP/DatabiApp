@@ -4,6 +4,16 @@ Follow the matching track below whenever you **Track A: redesign an entire exist
 
 ---
 
+## Step 0 — Mandatory Brand & Surface Archetype Gate (Before Editing)
+
+Read [brand-identity.md](brand-identity.md) and classify every surface before writing JSX:
+- **Tabular data (`>= 3` columns)** -> **`DataViewerProvider` + `DataViewer` (`DataTable`) + `ReportControls` + `Más acciones -> Visor -> Columnas y filas`** (extend `DataViewer` with `renderRowActions` if custom row icons are needed — NEVER hand-roll `<TableHeader>` or `<table>` on dashboard pages).
+- **Primary entity lists** -> **`EntityListCard`** (`ParameterCardShell` + `EntityStatusBar` left colored strip + `ParameterFilters` + 5 structural card skeletons + `<Separator />` + `<DataPagination>`).
+- **Multi-section settings/forms** -> Unified `Card flex-1` + `SubseccionTitleGroup` + `<Separator />` + `SkeletonTransition` + pinned footer `"Guardar"` gated by `useHasChanges` (enabled only on real diff).
+- **Modal pickers / inline configuration accordions** -> `SearchableListModalContent` + `ExpandableListItem` (zero modal-over-modal).
+
+---
+
 ## Step 1 — Baseline Audit Before Editing (Both Tracks)
 
 1. Run the static invariant auditor against the host page and its sibling components:
@@ -23,7 +33,7 @@ Inventory and upgrade every block systematically:
 1. Header (`SeccionTitleGroup` + `ActionButton responsive`)
 2. Outer workspace (`flex min-h-0 flex-1 flex-col gap-4 p-4 pb-20 md:pb-4` + `Card flex-1 min-h-0`)
 3. Filters, search (`SearchInput`), dropdowns (`Select`/`FilterSelect`), dates (`DatePicker`)
-4. Data table or expandable list + `Más acciones` -> `Visor` -> `Columnas y filas`
+4. Data surface matched to archetype (`DataViewer` + `ReportControls` + `Más acciones -> Visor -> Columnas y filas` for tables; `EntityListCard` + `ParameterFilters` + 5 card skeletons for entity lists)
 5. Modals & submodals (`SearchableListModalContent` / `ReportDialogContent`, `ModalFooter`, zero modal-over-modal)
 6. Continuous initial load, atomic dependent skeletons, and `SkeletonTransition`
 7. Microcopy, tooltips (overflow-only), and `es.ts` localization
@@ -40,7 +50,7 @@ When adding a new capability **without** redesigning the whole page, prevent two
 1. **Check the repo catalog FIRST, not only the host page:**
    - Look up the new block in [components-catalog.md](components-catalog.md) (Levels 1-4 below). Never imitate `<select>`, `<input type="checkbox">`, `<label class="grid">`, or narrow modals if the host page still has them.
 2. **Choose the right structural seam:**
-   - **Adding a sibling configuration block inside a unified `Card`:** follow [section-addition.tsx](../templates/section-addition.tsx). Place `<Separator />` -> `<section className="grid min-w-0 gap-3">` -> `<SubseccionTitleGroup title={...} Icon={...} balancedSpacing action={...} />`, and wire into the card's single footer `Save` button when sharing save semantics (while keeping each section's API permissions independent).
+   - **Adding a sibling configuration block inside a unified `Card`:** follow [section-addition.tsx](../templates/section-addition.tsx). Place `<Separator />` -> `<section className="grid min-w-0 gap-3">` -> `<SubseccionTitleGroup title={...} Icon={...} balancedSpacing action={...} />`, and wire into the card's single footer `"Guardar"` button when sharing save semantics: enable `"Guardar"` **only** when at least one authorized section has `hasChanges` (`useHasChanges` / structural baseline diff) and persist only the dirty sections (keeping each section's API permissions independent).
    - **Adding a new tab to a tabbed page:** reuse `<TabsList>` + `<TabsTrigger>` + `<TabsContent className="min-h-0 flex-1">` (inherits `.databi-reveal`), with `<Card className="flex min-h-0 flex-1 flex-col gap-4 p-4">` inside.
    - **Adding a collapsible block alongside existing blocks:** use `ExpandableListItem` collapsed by default, enforcing 1 expanded block at a time when sibling accordions exist.
    - **Adding a modal/drawer triggered from an existing page:** always build the new modal strictly to the `Plantillas` standard ([modal-searchable-list.tsx](../templates/modal-searchable-list.tsx) or [modal-form-steps.tsx](../templates/modal-form-steps.tsx)) even if older modals on that page are still unmigrated.

@@ -2,6 +2,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { type NavbarLocaleItem, type NavbarConfigItem } from '@/config/navbarSchema';
 import { AppPermissionNavSkeleton } from '@/components/sideBar/AppPermissionNavItem';
+import { SidebarLinkPendingHint } from '@/components/sideBar/SidebarLinkPendingHint';
 import { Separator } from '@/components/ui/separator';
 import {
   SidebarGroup,
@@ -64,6 +65,7 @@ export function AppNavbarContentSecondary({
                         ) : (
                           <Link href={item.href || '/'} className="navbar-item">
                             <NavbarItemContent item={item} localeItem={localeItem} />
+                            <SidebarLinkPendingHint />
                           </Link>
                         )}
                       </SidebarMenuButton>

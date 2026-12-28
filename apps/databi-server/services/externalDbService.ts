@@ -137,13 +137,18 @@ export const createExternalDb = async (
     );
     assertOrThrow(company.matchedCount, 404, getServerTexts().ERR_COMPANY_NOT_FOUND);
     const [created] = await ExternalDb.create([configuration], { session: activeSession });
+    await Company.collection.updateOne(
+      { _id: oid(String(configuration.companyId)) },
+      { $addToSet: { externalDbs: created._id } },
+      { session: activeSession }
+    );
     emit({
       companyId: String(configuration.companyId),
       category: 'data_sources',
       actionCode: 'data_source.created',
       result: 'success',
       actor: actorId ? { type: 'user', id: actorId } : { type: 'system' },
-      entity: { type: 'data_source', id: String(created._id) },
+      entity: { type: 'data_source', id: String(created._id), label: created.name },
       changes: [{ id: 'name', field: 'name', after: created.name }],
     });
     return created;
@@ -252,7 +257,7 @@ export const deleteExternalDb = async (id: string, actorId?: string) => {
       actionCode: 'data_source.deleted',
       result: 'success',
       actor: actorId ? { type: 'user', id: actorId } : { type: 'system' },
-      entity: { type: 'data_source', id: String(current._id) },
+      entity: { type: 'data_source', id: String(current._id), label: current.name },
       changes: [{ id: 'name', field: 'name', before: current.name }],
     });
   });
@@ -268,7 +273,7 @@ export const requestDeleteExternalDb = async (id: string, actorId?: string): Pro
   const deletionQueue = DeletionQueue.getInstance();
 
   if (lockManager.isLocked(id)) {
-    deletionQueue.enqueue(id);
+    deletionQueue.enqueue(id, actorId);
     return { queued: true };
   }
 
@@ -486,7 +491,7 @@ export const createExternalDbWithTables = async (
   });
 
   // Crear VirtualParams por defecto para las tablas que los tengan definidos.
-  autoCreateDefaultVirtualParams(persistedDb).catch(err => {
+  autoCreateDefaultVirtualParams(persistedDb, requestedBy).catch(err => {
     console.warn('[createExternalDbWithTables] Error creando VirtualParams por defecto:', err);
   });
 
@@ -517,7 +522,10 @@ type TableSuggestionExt = {
  * `defaultTablesByExternalDb` para cada tabla de la conexión.
  * Se llama de forma fire-and-forget tras la sincronización inicial.
  */
-async function autoCreateDefaultVirtualParams(externalDb: IExternalDb): Promise<void> {
+async function autoCreateDefaultVirtualParams(
+  externalDb: IExternalDb,
+  actorId?: string
+): Promise<void> {
   const dbId = String(externalDb._id);
   // typeOfOrigin es la clave string del enum; defaultTablesByExternalDb está indexado por el valor numérico.
   const numericKey = (TypeOfOriginEnum as unknown as Record<string, number | undefined>)[
@@ -537,21 +545,25 @@ async function autoCreateDefaultVirtualParams(externalDb: IExternalDb): Promise<
     for (const dp of suggestion.defaultParams) {
       if (!dp.name || !dp.parameterType) continue;
       try {
-        await createVirtualParam({
-          externalDbId: dbId,
-          tableName: suggestion.table,
-          name: dp.name,
-          parameterType: dp.parameterType as
-            | 'text'
-            | 'category'
-            | 'numeric_continuous'
-            | 'numeric_discrete'
-            | 'geolocation',
-          populationMethod: (dp.populationMethod as 'manual' | 'excel' | 'logical_rule') ?? 'excel',
-          categories: dp.categories,
-          discreteCount: dp.discreteCount,
-          expression: dp.expression,
-        });
+        await createVirtualParam(
+          {
+            externalDbId: dbId,
+            tableName: suggestion.table,
+            name: dp.name,
+            parameterType: dp.parameterType as
+              | 'text'
+              | 'category'
+              | 'numeric_continuous'
+              | 'numeric_discrete'
+              | 'geolocation',
+            populationMethod: (dp.populationMethod as 'manual' | 'excel' | 'logical_rule') ?? 'excel',
+            categories: dp.categories,
+            discreteCount: dp.discreteCount,
+            expression: dp.expression,
+          },
+          undefined,
+          actorId ? { actorId } : undefined
+        );
       } catch (err) {
         console.warn(
           `[autoCreateDefaultVirtualParams] No se pudo crear "${dp.name}" en ${suggestion.table}:`,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Columns3, Database, FilterX, ListPlus, NotepadText, ScrollText, Table2 } from 'lucide-react';
 import type { LogCategory, LogListItem, LogResourceContext } from '@ikxvxn/databi-sharedtypes';
 import { LOG_CATEGORIES, LOG_CATEGORY_PERMISSION } from '@ikxvxn/databi-sharedtypes';
@@ -46,6 +46,12 @@ import type { TableColumn } from '@/types/tableViewer';
 const PAGE_SIZE = 25;
 const DEFAULT_LOG_COLUMNS = ['date', 'time', 'category', 'action', 'actor', 'entity', 'details'];
 const EMPTY_FILTERS = { category: 'all' as LogCategory | 'all', fromDate: '', toDate: '' };
+const LOG_DATE_FORMATTER = new Intl.DateTimeFormat('es-CR');
+const LOG_TIME_FORMATTER = new Intl.DateTimeFormat('es-CR', {
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+});
 
 function toLocalDateTimeBoundary(value: string, endOfDay = false) {
   if (!value) return undefined;
@@ -74,7 +80,9 @@ export default function LogsPage() {
   const scope = companyId && allowedCategories.length && !invalidDateRange && permissionStatus === 'ready'
     ? JSON.stringify([userId, companyId, permissionScope, category, filters.fromDate, filters.toDate, debouncedSearch.trim()]) : '';
   const listKey = scope ? `${scope}:${page}` : '';
-  if (selection && selection.listKey !== listKey) setSelection(null);
+  useEffect(() => {
+    setSelection(current => (current && current.listKey !== listKey ? null : current));
+  }, [listKey]);
   const query = buildActivitySearchQuery(debouncedSearch, text);
   const from = toLocalDateTimeBoundary(filters.fromDate);
   const to = toLocalDateTimeBoundary(filters.toDate, true);
@@ -91,21 +99,35 @@ export default function LogsPage() {
     }, signal);
   }, [companyId, category, query, from, to, page]);
   const list = useScopedQuery({ key: listKey, scope, load });
-  const canRead = (action: string) => permissions.some(permission => permission.resource === 'log' && permission.action === action);
+  const canRead = useCallback(
+    (action: string) => permissions.some(permission => permission.resource === 'log' && permission.action === action),
+    [permissions]
+  );
   const canReadDetails = canRead('read_detail');
   const canReadAdvancedActivity = canRead('read_advanced_activity');
   const canReadTraces = canRead('read_traces');
   const accessDenied = permissionStatus === 'ready' && (!companyId || !allowedCategories.length);
-  const boolLabels = { true: locale.pages.dataViewer.boolTrue, false: locale.pages.dataViewer.boolFalse };
-  const getSourceKey = (context?: LogResourceContext) => context?.dataSource?.id && !context.dataSource.isGenericLabel
-    ? dataSourcesById.get(context.dataSource.id)?.typeOfOrigin : undefined;
-  const formatCategory = (value: LogCategory, entityType?: string, actionCode?: string) =>
-    getActivityCategoryLabel(value, entityType, actionCode, text.categories);
+  const boolTrueLabel = locale.pages.dataViewer.boolTrue;
+  const boolFalseLabel = locale.pages.dataViewer.boolFalse;
+  const boolLabels = useMemo(
+    () => ({ true: boolTrueLabel, false: boolFalseLabel }),
+    [boolTrueLabel, boolFalseLabel]
+  );
+  const getSourceKey = useCallback(
+    (context?: LogResourceContext) => context?.dataSource?.id && !context.dataSource.isGenericLabel
+      ? dataSourcesById.get(context.dataSource.id)?.typeOfOrigin : undefined,
+    [dataSourcesById]
+  );
+  const formatCategory = useCallback(
+    (value: LogCategory, entityType?: string, actionCode?: string) =>
+      getActivityCategoryLabel(value, entityType, actionCode, text.categories),
+    [text.categories]
+  );
   const total = list.data?.total ?? 0;
   const selectedItem = selection?.listKey === listKey ? list.data?.items.find(item => item.id === selection.id) : undefined;
   const selectedDetail = selectedItem ? list.data?.details?.[selectedItem.id] : undefined;
   const detailContext = selectedDetail?.context ?? selectedItem?.context;
-  const columns: TableColumn[] = [
+  const columns: TableColumn[] = useMemo(() => [
     { key: 'date', label: text.date },
     { key: 'time', label: text.time },
     { key: 'category', label: text.type },
@@ -130,19 +152,51 @@ export default function LogsPage() {
         </div>
       ),
     },
-  ];
-  const rows = (list.data?.items ?? []).map(item => {
-    const resource = getActivityResource(item.category, item.entity, item.context, getSourceKey(item.context), locale);
-    return {
-      id: item.id, date: new Date(item.occurredAt).toLocaleDateString('es-CR'), time: new Date(item.occurredAt).toLocaleTimeString('es-CR'),
-      category: formatCategory(item.category, item.entity?.type, item.actionCode), categoryCode: item.category,
-      action: formatActivityAction(item.category, item.actionCode, text), actor: formatActivityActor(item.actor, text),
-      resourceLabel: resource.label, resourceTable: resource.table,
-      resourceDataSource: resource.dataSource, resourceReport: resource.report,
-      result: text.results[item.result], resultCode: item.result, resultLabel: text.results[item.result],
-      hasDetails: item.hasDetails === true, hasTraces: item.hasTraces === true,
-    };
-  });
+  ], [text]);
+  const visibleTableColumns = useMemo(
+    () => columns.filter(column => visibleColumns.includes(column.key)),
+    [columns, visibleColumns]
+  );
+  const columnOptions = useMemo(
+    () => columns.map(column => ({ value: column.key, label: column.label })),
+    [columns]
+  );
+  const rows = useMemo(
+    () => (list.data?.items ?? []).map(item => {
+      const resource = getActivityResource(item.category, item.entity, item.context, getSourceKey(item.context), locale);
+      const occurredDate = new Date(item.occurredAt);
+      return {
+        id: item.id, date: LOG_DATE_FORMATTER.format(occurredDate), time: LOG_TIME_FORMATTER.format(occurredDate),
+        category: formatCategory(item.category, item.entity?.type, item.actionCode), categoryCode: item.category,
+        action: formatActivityAction(item.category, item.actionCode, text), actor: formatActivityActor(item.actor, text),
+        resourceLabel: resource.label, resourceTable: resource.table,
+        resourceDataSource: resource.dataSource, resourceReport: resource.report,
+        result: text.results[item.result], resultCode: item.result, resultLabel: text.results[item.result],
+        hasDetails: item.hasDetails === true, hasTraces: item.hasTraces === true,
+      };
+    }),
+    [formatCategory, getSourceKey, list.data?.items, locale, text]
+  );
+  const isRowDetailAvailable = useCallback(
+    (row: Record<string, unknown>) =>
+      ((row.categoryCode === 'advanced_activity' ? canReadAdvancedActivity : canReadDetails) && row.hasDetails === true) ||
+      (canReadTraces && row.hasTraces === true),
+    [canReadAdvancedActivity, canReadDetails, canReadTraces]
+  );
+  const handleRowDetail = useCallback(
+    (row: Record<string, unknown>) => setSelection({ listKey, id: String(row.id) }),
+    [listKey]
+  );
+  const handlePageChange = useCallback((nextPage: number) => setPage(nextPage), []);
+  const paginationConfig = useMemo(() => ({
+    currentPage: page,
+    totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    onPageChange: handlePageChange,
+    ariaLabel: locale.common.ariaLabels.pagination,
+    previousText: locale.common.previous,
+    nextText: locale.common.next,
+    goToPageText: locale.common.ariaLabels.goToPage,
+  }), [handlePageChange, locale.common.ariaLabels.goToPage, locale.common.ariaLabels.pagination, locale.common.next, locale.common.previous, page, total]);
   const updateFilters = (next: Partial<typeof filters>) => {
     setFilters(current => ({ ...current, ...next }));
     setPage(1);
@@ -181,7 +235,7 @@ export default function LogsPage() {
         />
         <Card className="relative flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
           <ReportControls id="activity-filter-controls" showText={locale.pages.clientReports.showControls} hideText={locale.pages.clientReports.hideControls}>
-            <search className="min-w-0 shrink-0" aria-label={text.selectFilters}>
+            <search className="flex min-w-0 shrink-0 flex-col" aria-label={text.selectFilters}>
               <SubseccionTitleGroup title={text.selectFilters} ordinal={1} />
               <fieldset className="min-w-0 space-y-3">
                 <legend className="sr-only">{text.selectFilters}</legend>
@@ -244,31 +298,24 @@ export default function LogsPage() {
             </search>
           </ReportControls>
           <DataViewer
-            columns={columns.filter(column => visibleColumns.includes(column.key))} data={rows} pageSize={PAGE_SIZE} totalItems={total}
+            columns={visibleTableColumns} data={rows} pageSize={PAGE_SIZE} totalItems={total}
             loading={permissionStatus === 'loading' || list.status === 'loading'}
             errorText={permissionStatus === 'error' || list.status === 'error' ? text.loadError : accessDenied ? text.accessDenied : undefined}
             emptyText={text.empty} loadingText={text.loading} boolLabels={boolLabels} layoutKey="activity-logs" rowDetailTooltip={text.details}
-            isRowDetailAvailable={row =>
-              ((row.categoryCode === 'advanced_activity' ? canReadAdvancedActivity : canReadDetails) && row.hasDetails === true) ||
-              (canReadTraces && row.hasTraces === true)
-            }
-            onRowDetail={row => setSelection({ listKey, id: String(row.id) })}
-            pagination={{
-              currentPage: page, totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPage,
-              ariaLabel: locale.common.ariaLabels.pagination, previousText: locale.common.previous,
-              nextText: locale.common.next, goToPageText: locale.common.ariaLabels.goToPage,
-            }}
+            isRowDetailAvailable={isRowDetailAvailable}
+            onRowDetail={handleRowDetail}
+            pagination={paginationConfig}
           />
         </Card>
         <ColumnVisibilityModal
-          open={columnVisibilityOpen} onOpenChange={setColumnVisibilityOpen} options={columns.map(column => ({ value: column.key, label: column.label }))}
+          open={columnVisibilityOpen} onOpenChange={setColumnVisibilityOpen} options={columnOptions}
           selectedValues={visibleColumns} onApply={setVisibleColumns} labels={locale.common.columnVisibility}
         />
         {companyId && selectedItem ? (
           <ActivityLogDetail
             key={`${listKey}:${selectedItem.id}`} companyId={companyId} item={selectedDetail?.item ?? selectedItem}
             detail={selectedDetail} sourceKey={getSourceKey(detailContext)} canReadAdvancedActivity={canReadAdvancedActivity}
-            onClose={() => setSelection(null)} onRestored={list.invalidate}
+            onClose={() => setSelection(null)}
           />
         ) : null}
       </div>

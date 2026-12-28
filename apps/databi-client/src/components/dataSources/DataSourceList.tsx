@@ -22,6 +22,8 @@ interface DataSourceListProps {
   onCardClick?: (dataSourceId: string) => void;
   onEdit?: (dataSourceId: string) => void;
   onDelete?: (dataSourceId: string) => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 export function DataSourceList({
@@ -35,6 +37,8 @@ export function DataSourceList({
   onCardClick,
   onEdit,
   onDelete,
+  canEdit = true,
+  canDelete = true,
 }: DataSourceListProps) {
   const originTypeMap = useAppSelector(selectOriginTypeMap);
   const error = useAppSelector((state) => state.dataSources.error);
@@ -72,9 +76,11 @@ export function DataSourceList({
               source={{ ...source, typeOfOriginFormatted: formatted }}
               statusConfig={statusConfig[source.status as DataSourceStatus] ?? statusConfig.unknown}
               ariaLabels={cardAriaLabels}
-              onClick={() => onCardClick?.(source.id)}
+              onClick={onCardClick ? () => onCardClick(source.id) : undefined}
               onEdit={() => onEdit?.(source.id)}
               onDelete={() => onDelete?.(source.id)}
+              canEdit={canEdit}
+              canDelete={canDelete}
             />
           );
         })

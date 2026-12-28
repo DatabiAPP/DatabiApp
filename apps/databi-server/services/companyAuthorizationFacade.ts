@@ -30,7 +30,16 @@ export type CompanyPermissionRequirement =
   | { kind: 'anyOf'; permissions: readonly [EffectivePermission, ...EffectivePermission[]] }
   | { kind: 'allOf'; permissions: readonly [EffectivePermission, ...EffectivePermission[]] };
 
+export const AUTHORIZED_SCOPE_BRAND: unique symbol = Symbol('AuthorizedCompanyScope');
+
 export type AuthorizedCompanyContext = Readonly<{ companyId: string }>;
+
+export type AuthorizedCompanyScope = AuthorizedCompanyContext &
+  Readonly<{
+    readonly [AUTHORIZED_SCOPE_BRAND]?: 'company';
+    organizationId?: string;
+    authzRevision?: string;
+  }>;
 
 export interface CompanyAuthorizationInput {
   actorId: string;
@@ -46,7 +55,7 @@ export interface EffectiveCompanyPermissionsInput {
 }
 
 export interface CompanyAuthorizationFacade {
-  authorize(input: CompanyAuthorizationInput): Promise<AuthorizedCompanyContext>;
+  authorize(input: CompanyAuthorizationInput): Promise<AuthorizedCompanyScope>;
   getEffectivePermissions(
     input: EffectiveCompanyPermissionsInput
   ): Promise<CompanyPermissionsResponse>;
@@ -159,7 +168,7 @@ export const companyAuthorizationFacade: CompanyAuthorizationFacade = {
     target,
     requirement,
     lang,
-  }: CompanyAuthorizationInput): Promise<AuthorizedCompanyContext> {
+  }: CompanyAuthorizationInput): Promise<AuthorizedCompanyScope> {
     const companyId = await resolveCompany(target, lang);
     const permissions =
       requirement.kind === 'one' ? [requirement.permission] : requirement.permissions;
@@ -179,7 +188,23 @@ export const companyAuthorizationFacade: CompanyAuthorizationFacade = {
     const allowed =
       requirement.kind === 'allOf' ? matches.every(Boolean) : matches.some(Boolean);
     assertOrThrow(allowed, 403, getServerTexts(lang).ERR_COMPANY_ACCESS_DENIED);
-    return { companyId };
+    const scope: AuthorizedCompanyScope = { companyId };
+    Object.defineProperties(scope, {
+      [AUTHORIZED_SCOPE_BRAND]: { value: 'company', enumerable: false },
+      ...(effectivePermissions.authzRevision
+        ? {
+            organizationId: {
+              value: effectivePermissions.authzRevision.split(':')[0],
+              enumerable: false,
+            },
+            authzRevision: {
+              value: effectivePermissions.authzRevision,
+              enumerable: false,
+            },
+          }
+        : {}),
+    });
+    return scope;
   },
 
   getEffectivePermissions: loadEffectivePermissions,

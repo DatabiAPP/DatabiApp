@@ -5,13 +5,8 @@ import { getValidated } from '../middlewares/validateRequest.js';
 import { type companyRequiredParameterSchemas } from '../schemas/companyRequiredParameters.js';
 import {
   getCompanyRequiredParameterConfigs,
-  listRequiredParameterCompanies,
   saveCompanyRequiredParameters,
 } from '../services/companyRequiredParameterService.js';
-
-export const listCompanies = asyncHandler(async (_req: Request, res: Response) => {
-  res.json(await listRequiredParameterCompanies());
-});
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   getValidated<typeof companyRequiredParameterSchemas.list>(req);

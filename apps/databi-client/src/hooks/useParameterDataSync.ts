@@ -3,7 +3,6 @@
 import { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/hooks/useStore';
 import { selectSelectedCompanyId } from '@/store/authSlice';
-import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { fetchParameters } from '@/store/parameterSlice';
 
 const RETRY_INTERVAL_MS = 10_000;
@@ -11,21 +10,24 @@ const RETRY_INTERVAL_MS = 10_000;
 export function useParameterDataSync() {
   const dispatch = useAppDispatch();
   const selectedCompanyId = useAppSelector(selectSelectedCompanyId);
-  const dataSources = useAppSelector(selectNormalizedDataSources);
-  const loadedCompanyId = useAppSelector((state) => state.dataSources.loadedCompanyId);
+  const externalDbIdsKey = useAppSelector((state) => {
+    if (!selectedCompanyId || state.dataSources.loadedCompanyId !== selectedCompanyId) {
+      return '';
+    }
+    return state.dataSources.items
+      .map((source) => source.id)
+      .sort()
+      .join(',');
+  });
 
   useEffect(() => {
-    if (
-      !selectedCompanyId ||
-      loadedCompanyId !== selectedCompanyId ||
-      dataSources.length === 0
-    ) {
+    if (!selectedCompanyId || !externalDbIdsKey) {
       return;
     }
 
     let cancelled = false;
     let retryTimeoutId: number | undefined;
-    const externalDbIds = dataSources.map((source) => source.id);
+    const externalDbIds = externalDbIdsKey.split(',');
 
     const loadParameters = async () => {
       const result = await dispatch(fetchParameters(externalDbIds));
@@ -51,5 +53,5 @@ export function useParameterDataSync() {
       if (retryTimeoutId !== undefined) window.clearTimeout(retryTimeoutId);
       window.removeEventListener('online', retryNow);
     };
-  }, [dataSources, dispatch, loadedCompanyId, selectedCompanyId]);
+  }, [dispatch, externalDbIdsKey, selectedCompanyId]);
 }

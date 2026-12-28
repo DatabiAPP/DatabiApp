@@ -2,7 +2,6 @@
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import { withMinDelay } from '@/hooks/useMinDelay';
 import { normalizeError } from '@/utils/errorNormalizer';
 import { getLocaleTexts } from '@/i18n';
 
@@ -44,7 +43,7 @@ export function useEntityMutation<TArgs extends unknown[], TResult>({
       setStatus(EntityMutationStatusEnum.saving);
 
       try {
-        const result = await withMinDelay(mutationFn(...args));
+        const result = await mutationFn(...args);
         onSuccess(result);
 
         setStatus(EntityMutationStatusEnum.success);

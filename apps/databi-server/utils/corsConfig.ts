@@ -58,7 +58,8 @@ export function createCorsOptions(env: Env = process.env) {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Company-Id'],
+    exposedHeaders: ['X-Databi-Authz-Rev'],
     // El navegador cachea el preflight 10 min en vez de repetirlo en cada petición.
     maxAge: 600,
     optionsSuccessStatus: 200,

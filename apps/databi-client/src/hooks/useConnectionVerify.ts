@@ -10,7 +10,6 @@ import { selectCurrentCompanyId } from '@/store/authSlice';
 type OnStatus = (s: DataSourceStatusEnum) => void;
 
 const TIMEOUT_MS = TIMING.CONNECTION_TIMEOUT_MS;
-const MIN_SPINNER_MS = TIMING.MIN_SPINNER_MS;
 
 export function useConnectionVerify(onStatusChange?: OnStatus) {
   const companyId = useAppSelector(selectCurrentCompanyId);
@@ -67,10 +66,7 @@ export function useConnectionVerify(onStatusChange?: OnStatus) {
             ? (toEnumKey(TypeOfOriginEnum, selectedProvider) ?? String(selectedProvider))
             : '';
 
-        // Minimum delay for UX
-        const minDelay = new Promise((res) => setTimeout(res, MIN_SPINNER_MS));
-        const fetchPromise = pingExternalDb(connectionUrl, providerString, companyId);
-        const [data] = await Promise.all([fetchPromise, minDelay]);
+        const data = await pingExternalDb(connectionUrl, providerString, companyId);
 
         // Check if aborted during request
         if (abortedRef.current) return;

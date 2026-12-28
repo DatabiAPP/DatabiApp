@@ -12,6 +12,7 @@ import { type z } from 'zod';
 import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
 import {
   recordCommittedCompanyLog,
+  recordCompanyLogWithLowLatency,
   type CompanyLogInput,
 } from '../services/logService.js';
 
@@ -132,10 +133,10 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
       session.user.id,
       filters,
       res.locals.lang,
-      { paginate: false }
+      { paginate: true }
     );
   } catch (error) {
-    recordCommittedCompanyLog(reportQueryLog({
+    recordCompanyLogWithLowLatency(reportQueryLog({
       companyId: getAuthorizedCompanyId(res),
       actorId: session.user.id,
       reportKey: params.reportKey,
@@ -147,7 +148,7 @@ export const executeReport = asyncHandler(async (req: Request, res: Response) =>
     }));
     throw error;
   }
-  recordCommittedCompanyLog(reportQueryLog({
+  recordCompanyLogWithLowLatency(reportQueryLog({
     companyId: getAuthorizedCompanyId(res),
     actorId: session.user.id,
     reportKey: params.reportKey,
@@ -184,7 +185,7 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
       { paginate: false }
     );
   } catch (error) {
-    recordCommittedCompanyLog(reportQueryLog({
+    await recordCommittedCompanyLog(reportExportLog({
       companyId: getAuthorizedCompanyId(res),
       actorId: session.user.id,
       reportKey: params.reportKey,
@@ -196,7 +197,7 @@ export const exportReport = asyncHandler(async (req: Request, res: Response) => 
     }));
     throw error;
   }
-  recordCommittedCompanyLog(reportQueryLog({
+  await recordCommittedCompanyLog(reportExportLog({
     companyId: getAuthorizedCompanyId(res),
     actorId: session.user.id,
     reportKey: params.reportKey,

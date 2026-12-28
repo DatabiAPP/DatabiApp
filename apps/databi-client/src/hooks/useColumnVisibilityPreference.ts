@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { ReactReduxContext } from 'react-redux';
 import { toast } from 'sonner';
 import { getLocaleTexts } from '@/i18n';
 import {
@@ -11,6 +12,9 @@ import {
   saveViewPreference,
   type ViewPreferenceType,
 } from '@/api/viewPreferenceService';
+import { getScopedCached, invalidateScopedCache, peekScopedCached } from '@/api/scopedCache';
+import { selectCurrentCompanyId, selectSession } from '@/store/authSlice';
+import type { RootState } from '@/store/store';
 import type { ReportAmountScale, ReportNumberFormat } from '@/components/reports/reportNumberFormat';
 
 const SAVE_DEBOUNCE_MS = 400;
@@ -93,13 +97,24 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
   const pendingSaveRef = useRef<PendingSave | null>(null);
   const requestIdRef = useRef(0);
 
+  const reduxContext = useContext(ReactReduxContext);
+  const reduxState = reduxContext?.store.getState() as RootState | undefined;
+  const session = reduxState ? selectSession(reduxState) : null;
+  const companyId = reduxState ? selectCurrentCompanyId(reduxState) : null;
+  const userId = session?.user.id ?? '';
+  const sessionKey = session?.expiresAt ?? '';
   const scopeKey = useMemo(
     () => `${viewType}:${externalDbId}:${viewKey}`,
     [externalDbId, viewKey, viewType]
   );
+  const cacheKey = useMemo(
+    () => `view-preference:${userId}:${sessionKey}:${companyId ?? ''}:${scopeKey}`,
+    [companyId, scopeKey, sessionKey, userId]
+  );
 
   const persist = useCallback(
     (pending: Omit<PendingSave, 'timer'>) => {
+      invalidateScopedCache(cacheKey);
       void saveViewPreference(
         pending.viewType,
         pending.externalDbId,
@@ -110,30 +125,65 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
         toast.error(getLocaleTexts().common.errors.columnPreferenceSave);
       });
     },
-    []
+    [cacheKey]
   );
 
   useEffect(() => {
-    setReportFormat(null);
-    setReportScale(null);
     if (!externalDbId || !viewKey) {
+      setReportFormat(null);
+      setReportScale(null);
       setHiddenColumnKeys(null);
       setHasColumnVisibilityPreference(null);
       setLoading(false);
       return;
     }
 
+    const cachedPref = peekScopedCached<Awaited<ReturnType<typeof getViewPreference>>>(cacheKey);
     const requestId = ++requestIdRef.current;
     const controller = new AbortController();
     // Keep in-flight values even if their saves finish before this load returns.
     const formatAtLoad = formatQueues.current.get(scopeKey);
     const scaleAtLoad = scaleQueues.current.get(scopeKey);
+
+    if (cachedPref) {
+      setHiddenColumnKeys(cachedPref.hiddenColumnKeys);
+      setHasColumnVisibilityPreference(
+        cachedPref.hasColumnVisibilityPreference ?? cachedPref.hiddenColumnKeys.length > 0
+      );
+      if (viewType === 'report') {
+        setReportFormat({
+          scopeKey,
+          value: (formatQueues.current.get(scopeKey) ?? formatAtLoad)?.latest ?? cachedPref.numberFormat ?? 'standard',
+        });
+        setReportScale({
+          scopeKey,
+          value: (scaleQueues.current.get(scopeKey) ?? scaleAtLoad)?.latest ?? cachedPref.amountScale ?? 'units',
+        });
+      }
+      setLoading(false);
+      setError(null);
+      return () => {
+        controller.abort();
+        const pending = pendingSaveRef.current;
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        pendingSaveRef.current = null;
+        persist(pending);
+      };
+    }
+
+    setReportFormat(null);
+    setReportScale(null);
     setHiddenColumnKeys(null);
     setHasColumnVisibilityPreference(null);
     setLoading(true);
     setError(null);
 
-    getViewPreference(viewType, externalDbId, viewKey, controller.signal)
+    getScopedCached(
+      cacheKey,
+      (signal) => getViewPreference(viewType, externalDbId, viewKey, signal),
+      { signal: controller.signal, ttlMs: 60_000 }
+    )
       .then((preference) => {
         if (requestId === requestIdRef.current) {
           setHiddenColumnKeys(preference.hiddenColumnKeys);
@@ -171,7 +221,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
       pendingSaveRef.current = null;
       persist(pending);
     };
-  }, [externalDbId, persist, scopeKey, viewKey, viewType]);
+  }, [cacheKey, externalDbId, persist, scopeKey, viewKey, viewType]);
 
   const save = useCallback(
     (nextHiddenColumnKeys: string[]) => {
@@ -204,6 +254,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
       pendingSaveRef.current = null;
     }
     try {
+      invalidateScopedCache(cacheKey);
       await resetViewPreference(viewType, externalDbId, viewKey);
       setHiddenColumnKeys([]);
       setHasColumnVisibilityPreference(false);
@@ -213,12 +264,13 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
       toast.error(getLocaleTexts().common.errors.columnPreferenceReset);
       throw cause;
     }
-  }, [externalDbId, viewKey, viewType]);
+  }, [cacheKey, externalDbId, viewKey, viewType]);
 
   const activeFormat = reportFormat?.scopeKey === scopeKey ? reportFormat : null;
   const activeScale = reportScale?.scopeKey === scopeKey ? reportScale : null;
   const saveNumberFormat = (value: ReportNumberFormat) => {
     if (!activeFormat) return;
+    invalidateScopedCache(cacheKey);
     queueReportPreference(
       formatQueues.current, scopeKey, activeFormat.value, value,
       () => saveReportNumberFormat(externalDbId, viewKey, value),
@@ -228,6 +280,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
 
   const saveAmountScale = (value: ReportAmountScale) => {
     if (!activeScale) return;
+    invalidateScopedCache(cacheKey);
     queueReportPreference(
       scaleQueues.current, scopeKey, activeScale.value, value,
       () => saveReportAmountScale(externalDbId, viewKey, value),

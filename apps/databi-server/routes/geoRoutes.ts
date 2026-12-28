@@ -16,8 +16,8 @@ router.get('/cantones/:idCanton/distritos', validateRequest(geoSchemas.canton), 
 router.get('/distritos/:idDistrito/ancestry', validateRequest(geoSchemas.distrito), geoController.getDistritoAncestry);
 router.get('/codigos-postales/:codigoPostal', validateRequest(geoSchemas.codigoPostal), geoController.getAncestryByCodigoPostal);
 
-// Para sync inicial
-router.post('/sync', requireAuth, heavyLimiter, validateRequest(geoSchemas.sync), geoController.syncGeo);
-router.post('/codigos-postales/sync', requireAuth, heavyLimiter, geoController.syncCodigosPostales);
+// Para sync inicial / mantenimiento programado (protegido con CRON_SECRET en el controlador)
+router.post('/sync', heavyLimiter, validateRequest(geoSchemas.sync), geoController.syncGeo);
+router.post('/codigos-postales/sync', heavyLimiter, geoController.syncCodigosPostales);
 
 export default router;

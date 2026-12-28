@@ -82,7 +82,7 @@ function evalReferentialIntegrityAndLanguage() {
       .replace(/"[^"\n]*"/g, ' ')
       .replace(/'[^'\n]*'/g, ' ')
       .replace(/\b(?:constitución|requerimientos|validacion)\.md\b/g, ' ')
-      .replace(/\b(?:Reportes|Registros de actividad|Listados generales|Gestión de empresas|Configuración avanzada|Parámetros|Poblar tabla|Poblar columna específica|Todas las columnas|Columna específica|Plantillas|Archivos de reportes|Columnas y filas|Columnas visibles|Ocultar controles|Moneda de origen|Multimoneda|Vínculos entre monedas|Provincia|Cantón|Distrito|Cliente|Artículos|Más acciones|Vista jerárquica|Subir plantilla con datos|Descargar plantilla Guía)\b/g, ' ');
+      .replace(/\b(?:Reportes|Registros de actividad|Listados generales|Gestión de empresas|Configuración avanzada|Parámetros|Fuentes de datos|Usuarios|Roles y permisos|Roles personalizados|Matriz global de permisos|Poblar tabla|Poblar columna específica|Todas las columnas|Columna específica|Plantillas|Archivos de reportes|Columnas y filas|Columnas visibles|Ocultar controles|Moneda de origen|Multimoneda|Vínculos entre monedas|Provincia|Cantón|Distrito|Cliente|Artículos|Más acciones|Vista jerárquica|Subir plantilla con datos|Descargar plantilla Guía|Guardar|Acciones|Cuenta)\b/g, ' ');
     const lines = scrubbed.split(/\r?\n/);
     lines.forEach((line, idx) => {
       if (spanishProseMarkerRe.test(line)) {
@@ -128,17 +128,17 @@ function evalCatalogConsistencyAndMirror() {
     'Input', 'Textarea', 'Label', 'Tabs', 'ToggleGroup', 'Alert', 'Badge',
     'Skeleton', 'SkeletonTransition', 'LoadingState', 'Spinner', 'Dialog',
     'DropdownMenu', 'Popover', 'Tooltip', 'Card', 'Separator',
-    'SearchableListModalContent', 'ReportDialogContent', 'ConfirmModal', 'ModalFooter',
+    'SearchableListModalContent', 'StandardModalContent', 'ReportDialogContent', 'ConfirmModal', 'ModalFooter',
     'ConfigurationSummaryGrid', 'StepWrapper', 'DetailField', 'ColumnVisibilityModal',
-    'ColumnSelectionChecklist', 'ReportFilePreviewDialog', 'SeccionTitleGroup',
-    'SubseccionTitleGroup', 'ExpandableListItem', 'TruncatedTooltipText',
+    'ColumnSelectionChecklist', 'ReportFilePreviewDialog', 'RolePermissionGroups', 'SeccionTitleGroup',
+    'SubseccionTitleGroup', 'EntityListCard', 'EntityStatusBar', 'ExpandableListItem', 'TruncatedTooltipText',
     'SelectionBulkBar', 'SelectionActionButtons', 'TagValueList', 'SortDirectionValue',
     'ActivityResourceLabel', 'StatItem', 'ReportControls', 'ReportControlsToggle',
     'SearchInput', 'FilterSelect', 'SelectOptions', 'CurrencySelector',
     'FieldAddControl', 'NumericInput', 'DataViewer', 'DataTable',
     'DismissibleNotice', 'EmptyState', 'TableState', 'DataPagination',
     'normalizeTypedParameterValue', 'buildReportConfigurationSummary',
-    'formatDynamicReportColumnKey', 'AUDITABLE_REPORT_FILTER_KEYS', 'useIsMobile',
+    'formatDynamicReportColumnKey', 'AUDITABLE_REPORT_FILTER_KEYS', 'useIsMobile', 'useHasChanges',
   ];
 
   const missingSymbols = expectedSymbols.filter((sym) => !combined.includes(sym));
@@ -216,6 +216,20 @@ function evalAuditorConfusionMatrix() {
     { name: 'ascii-ellipsis-i18n', file: 'apps/databi-client/src/i18n/es.ts', rule: 'use-typographic-ellipsis', code: "export const es = { search: 'Buscar...' };" },
     { name: 'verbose-jsx-copy', file: 'src/components/Demo.tsx', rule: 'no-verbose-action-copy', code: 'export const A = () => <button>Aplicar filtros</button>;' },
     { name: 'modal-flex1-loading-state', file: 'src/components/reports/DemoModal.tsx', rule: 'modal-centered-loading', code: 'export const A = () => <DialogContent className="sm:max-w-4xl"><DialogTitle>T</DialogTitle><LoadingState label="X" className="min-h-0 flex-1 p-4" /></DialogContent>;' },
+    { name: 'modal-max-w-5xl', file: 'src/components/appModals/DemoModal.tsx', rule: 'modal-standard-width', code: 'export const A = () => <DialogContent className="sm:max-w-5xl"><DialogTitle>T</DialogTitle></DialogContent>;' },
+    { name: 'raw-page-table', file: 'apps/databi-client/src/app/(dashboard)/usuarios/page.tsx', rule: 'no-raw-page-table', code: 'export default function P() { return <Table><TableHeader><TableRow /></TableHeader></Table>; }' },
+    { name: 'raw-html-table', file: 'src/components/Demo.tsx', rule: 'no-raw-html-table', code: 'export const A = () => <table><tbody><tr><td>x</td></tr></tbody></table>;' },
+    { name: 'tabslist-flex-wrap-ui', file: 'apps/databi-client/src/components/ui/tabs.tsx', rule: 'no-tabslist-wrap', code: 'export const TabsList = () => <div role="tablist" className="flex flex-wrap gap-2 border-b" />;' },
+    { name: 'dialog-backdrop-blur', file: 'apps/databi-client/src/components/ui/dialog.tsx', rule: 'no-backdrop-blur-dialog-overlay', code: 'export const DialogOverlay = () => <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" />;' },
+    { name: 'tooltip-nested-provider', file: 'apps/databi-client/src/components/ui/tooltip.tsx', rule: 'no-nested-tooltip-provider', code: 'export const Tooltip = ({ children }) => <TooltipPrimitive.Provider>{children}</TooltipPrimitive.Provider>;' },
+    { name: 'artificial-min-delay', file: 'apps/databi-client/src/hooks/useDemo.ts', rule: 'no-with-min-delay', code: 'export const run = () => withMinDelay(fetchData());' },
+    { name: 'whole-slice-selector', file: 'apps/databi-client/src/app/(dashboard)/demo/page.tsx', rule: 'no-whole-slice-selector', code: 'export const P = () => useAppSelector(state => state.dataSources);' },
+    { name: 'modal-save-missing-disabled', file: 'src/components/appModals/DemoModal.tsx', rule: 'save-modal-requires-disabled-gate', code: 'export const A = () => <ModalFooter primaryText={common.save} onPrimary={handleSave} />;' },
+    { name: 'modal-footer-with-primary-icon', file: 'src/components/appModals/CreateCompanyUserModal.tsx', rule: 'no-modal-footer-primary-icon', code: 'export const A = () => <ModalFooter primaryText={common.create} primaryIcon={<UserPlus />} />;' },
+    { name: 'select-trigger-bare-h7', file: 'src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx', rule: 'no-bare-h7-select-trigger', code: 'export const A = () => <SelectTrigger className="h-7 w-full" />;' },
+    { name: 'route-loading-fullpage-skeleton', file: 'apps/databi-client/src/app/(dashboard)/loading.tsx', rule: 'no-route-chrome-skeleton', code: 'export default function Loading() { return <Skeleton className="h-7 w-56" />; }' },
+    { name: 'weighted-select-trigger', file: 'src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx', rule: 'no-weighted-select', code: 'export const A = () => <SelectTrigger size="xs" className="w-full font-normal" />;' },
+    { name: 'weighted-select-item', file: 'src/components/appModals/DemoModal.tsx', rule: 'no-weighted-select', code: 'export const A = () => <SelectItem value="a" className="font-medium">A</SelectItem>;' },
   ];
 
   const negativeFixtures = [
@@ -231,6 +245,18 @@ function evalAuditorConfusionMatrix() {
     { name: 'clean-interactive-role-tabindex', file: 'src/components/Demo.tsx', code: 'export const A = () => <div role="button" tabIndex={0}>ok</div>;' },
     { name: 'clean-page-balanced-plus-inline-dialog', file: 'src/app/(dashboard)/demo/page.tsx', code: 'export const A = () => <div><SeccionTitleGroup title="P" balancedSpacing /><DialogContent className="sm:max-w-4xl"><DialogHeader><DialogTitle>M</DialogTitle><SeccionTitleGroup title="M" /></DialogHeader></DialogContent></div>;' },
     { name: 'clean-modal-centered-tablestate', file: 'src/components/reports/DemoModal.tsx', code: 'export const A = () => <DialogContent className="sm:max-w-4xl"><DialogTitle>T</DialogTitle><div role="status" className="flex min-h-0 flex-1"><TableState icon={<Spinner className="size-8" />} text="Loading" className="min-h-0 flex-1" /></div></DialogContent>;' },
+    { name: 'clean-dataviewer-page', file: 'apps/databi-client/src/app/(dashboard)/usuarios/page.tsx', code: 'export default function P() { return <DataViewerProvider><DataViewer columns={[]} data={[]} /></DataViewerProvider>; }' },
+    { name: 'clean-ui-table-def', file: 'apps/databi-client/src/components/ui/table.tsx', code: 'export const Table = () => <table className="w-full" />;' },
+    { name: 'clean-tabslist-nowrap', file: 'apps/databi-client/src/components/ui/tabs.tsx', code: 'export const TabsList = () => <div role="tablist" className="flex flex-nowrap overflow-x-auto gap-2 border-b" />;' },
+    { name: 'clean-dialog-scrim', file: 'apps/databi-client/src/components/ui/dialog.tsx', code: 'export const DialogOverlay = () => <div className="fixed inset-0 bg-black/50" />;' },
+    { name: 'clean-tooltip-no-provider', file: 'apps/databi-client/src/components/ui/tooltip.tsx', code: 'export const Tooltip = ({ children }) => <TooltipPrimitive.Root>{children}</TooltipPrimitive.Root>;' },
+    { name: 'clean-narrow-selector', file: 'apps/databi-client/src/app/(dashboard)/demo/page.tsx', code: 'export const P = () => useAppSelector(state => state.dataSources.loading);' },
+    { name: 'clean-modal-save-with-dirty-gate', file: 'src/components/appModals/DemoModal.tsx', code: 'export const A = () => <ModalFooter primaryText={common.save} onPrimary={handleSave} primaryDisabled={!hasChanges || saving} />;' },
+    { name: 'clean-modal-footer-no-icon', file: 'src/components/appModals/CreateCompanyUserModal.tsx', code: 'export const A = () => <ModalFooter primaryText={common.create} secondaryText={common.cancel} primaryDisabled={saving} />;' },
+    { name: 'clean-select-trigger-xs', file: 'src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx', code: 'export const A = () => <SelectTrigger size="xs" className="w-full" />;' },
+    { name: 'clean-route-loading-null', file: 'apps/databi-client/src/app/(dashboard)/loading.tsx', code: 'export default function Loading() { return null; }' },
+    { name: 'clean-unweighted-select-trigger', file: 'src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx', code: 'export const A = () => <SelectTrigger size="xs" className="w-full" />;' },
+    { name: 'clean-unweighted-select-item', file: 'src/components/appModals/DemoModal.tsx', code: 'export const A = () => <SelectItem value="a">A</SelectItem>;' },
   ];
 
   const realCleanPaths = [
@@ -329,23 +355,23 @@ function evalRepoCohorts() {
     'apps/databi-client/src/components/tableViewer/ColumnPopulationModal.tsx',
     'apps/databi-client/src/components/companies/CompanyAdvancedSettingsTab.tsx',
     'apps/databi-client/src/components/logActivity/ActivityLogDetail.tsx',
-    'apps/databi-client/src/app/(dashboard)/inicio/page.tsx',
+    'apps/databi-client/src/app/(dashboard)/registros-de-actividad/page.tsx',
+    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/parametros/page.tsx',
+    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/usuarios/page.tsx',
+    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/roles-y-permisos/page.tsx',
+    'apps/databi-client/src/components/appModals/AddCompanyUsersModal.tsx',
+    'apps/databi-client/src/components/appModals/CompanyUsersAdvancedModal.tsx',
+    'apps/databi-client/src/components/ui/tabs.tsx',
     'apps/databi-client/src/components/selectionBulkBar.tsx',
     'apps/databi-client/src/components/selectionActionButtons.tsx',
   ]);
 
   const legacyCohort = measureCohort([
-    'apps/databi-client/src/components/appModals/DataSourceModal.tsx',
-    'apps/databi-client/src/components/appModals/ParameterModal.tsx',
-    'apps/databi-client/src/components/appModals/RowDetailModal.tsx',
-    'apps/databi-client/src/components/appModals/CreateCompanyRoleDialog.tsx',
-    'apps/databi-client/src/components/appModals/CreateCompanyUserModal.tsx',
-    'apps/databi-client/src/components/appModals/ManageUserCompaniesModal.tsx',
-    'apps/databi-client/src/app/(dashboard)/registros-de-actividad/page.tsx',
-    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/gestion-de-usuarios/page.tsx',
-    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/roles-de-usuario/page.tsx',
-    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/fuentes-de-datos/page.tsx',
-    'apps/databi-client/src/app/(dashboard)/centro-de-ajustes/parametros/page.tsx',
+    'apps/databi-client/src/components/ui/dialog.tsx',
+    'apps/databi-client/src/components/ui/tooltip.tsx',
+    'apps/databi-client/src/hooks/useDeleteEntity.ts',
+    'apps/databi-client/src/hooks/useEntityMutation.ts',
+    'apps/databi-client/src/app/(dashboard)/inicio/page.tsx',
   ]);
 
   return {

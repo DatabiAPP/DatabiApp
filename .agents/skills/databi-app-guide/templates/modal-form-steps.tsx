@@ -2,11 +2,13 @@
 
 /**
  * Canonical DATABI blueprint — Multi-step / form modal with Plantillas header standard,
- * Y-axis aligned sibling labels (h-5), full-height flex-1 body container, and pinned ModalFooter.
+ * Y-axis aligned sibling labels (h-5), full-height flex-1 body container, pinned ModalFooter,
+ * and dirty-state Save gating via useHasChanges.
  */
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Database, Info, SquarePen, Table2 } from 'lucide-react';
+import { useHasChanges } from '@/hooks/useHasChanges';
 import ModalFooter from '@/components/appModals/ModalFooter';
 import { ConfigurationSummaryGrid, type ConfigurationSummaryItem } from '@/components/appModals/ConfigurationSummaryGrid';
 import { ActivityResourceLabel } from '@/components/logActivity/ActivityResourceLabel';
@@ -24,6 +26,8 @@ interface ExampleStepsModalProps {
   dataSourceName: string;
   tableName: string;
   options: { value: string; label: string }[];
+  initialOption?: string;
+  initialValue?: string;
   summaryFields: ConfigurationSummaryItem[];
   onSubmit: (payload: { option: string; value: string }) => Promise<void>;
   labels: {
@@ -33,6 +37,7 @@ interface ExampleStepsModalProps {
     optionLabel: string;
     optionPlaceholder: string;
     valueLabel: string;
+    valuePlaceholder: string;
     valueTooltip: string;
     dataSourceTooltip: string;
     tableTooltip: string;
@@ -47,20 +52,39 @@ export function ExampleStepsModal({
   dataSourceName,
   tableName,
   options,
+  initialOption = '',
+  initialValue = '',
   summaryFields,
   onSubmit,
   labels,
 }: ExampleStepsModalProps) {
-  const [selectedOption, setSelectedOption] = useState('');
-  const [inputValue, setInputValue] = useState('');
+  const [selectedOption, setSelectedOption] = useState(initialOption);
+  const [inputValue, setInputValue] = useState(initialValue);
   const [saving, setSaving] = useState(false);
+
+  const editableState = useMemo(
+    () => ({ option: selectedOption, value: inputValue }),
+    [selectedOption, inputValue]
+  );
+  const { hasChanges, setOriginal, resetOriginal } = useHasChanges(editableState);
+
+  useEffect(() => {
+    if (open) {
+      setSelectedOption(initialOption);
+      setInputValue(initialValue);
+      setOriginal({ option: initialOption, value: initialValue });
+    } else {
+      resetOriginal();
+    }
+  }, [open, initialOption, initialValue, setOriginal, resetOriginal]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedOption || saving) return;
+    if (!selectedOption || !hasChanges || saving) return;
     setSaving(true);
     try {
       await onSubmit({ option: selectedOption, value: inputValue });
+      setOriginal(editableState);
       onOpenChange(false);
     } finally {
       setSaving(false);
@@ -92,7 +116,7 @@ export function ExampleStepsModal({
             primaryText={labels.save}
             secondaryText={labels.cancel}
             onSecondary={() => onOpenChange(false)}
-            primaryDisabled={!selectedOption || saving}
+            primaryDisabled={!selectedOption || !hasChanges || saving}
             primaryLoading={saving}
           />
         }
@@ -102,7 +126,7 @@ export function ExampleStepsModal({
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col gap-4"
         >
-          <section className="flex flex-col gap-2">
+          <section className="flex flex-col">
             <SubseccionTitleGroup title={labels.step1Title} ordinal={1} balancedSpacing />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-1.5">
@@ -143,6 +167,7 @@ export function ExampleStepsModal({
                 </div>
                 <Input
                   id="example-value-input"
+                  placeholder={labels.valuePlaceholder}
                   value={inputValue}
                   onChange={(event) => setInputValue(event.target.value)}
                 />
@@ -150,7 +175,7 @@ export function ExampleStepsModal({
             </div>
           </section>
 
-          <section className="flex min-h-0 flex-1 flex-col gap-2">
+          <section className="flex min-h-0 flex-1 flex-col border-t border-border pt-4">
             <SubseccionTitleGroup title={labels.step2Title} ordinal={2} balancedSpacing />
             {/* Final container stretches to fill remaining height down to ModalFooter */}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-border p-4">

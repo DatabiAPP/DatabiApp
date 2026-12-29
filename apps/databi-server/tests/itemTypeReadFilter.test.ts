@@ -88,7 +88,8 @@ test('item listings, counts, suggestions, detail and reports honor the owning co
     const tenant = await getTenantConnection('item_filter_tenant').asPromise();
     const collection = tenant.db!.collection(Registry.getInstance().getCollectionName('Items', sourceId));
     await collection.insertMany([
-      { Id: '1', Name: 'Stock', ItemType: 'inventory', tag: 'visible', IsActive: true, QuantityOnHand: 2, PurchaseCost: 3 },
+      { Id: '1', Name: 'Stock', ItemType: 'inventory', tag: 'visible', IsActive: true, QuantityOnHand: 2, PurchaseCost: 3,
+        SalesPrice: 100, clientMargin: 20, VATRate: 13 },
       { Id: '2', Name: 'Servicio', ItemType: 'service', tag: 'hidden', IsActive: true, QuantityOnHand: 2, PurchaseCost: 4 },
     ]);
     const tenantCollection = (name: string) => tenant.db!.collection(Registry.getInstance().getCollectionName(name, sourceId));
@@ -107,11 +108,18 @@ test('item listings, counts, suggestions, detail and reports honor the owning co
       parameterType: 'text', populationMethod: 'manual',
     });
     const query = { externalDbId: sourceId, tableName: 'Items', limit: 1, sortBy: 'Id' };
-    assert.equal((await getTableData(query)).pagination.totalItems, 2);
+    const initialPage = await getTableData(query);
+    assert.equal(initialPage.pagination.totalItems, 2);
     const userId = new mongoose.Types.ObjectId();
     await AuthorizationAssignment.create({ userId, companyId: company._id, roleKey: 'member' });
     const legacyReport = await executeReport('item-list', sourceId, String(userId), {});
     assert.deepEqual(legacyReport.data.map(row => (row as { Id: string }).Id), ['2', '1']);
+    const reportItem = legacyReport.data.find(row => (row as { Id: string }).Id === '1') as { suggestedPrice: number };
+    assert.equal(reportItem.suggestedPrice.toFixed(2), '135.60');
+    assert.equal(
+      (initialPage.data[0].virtualParams as Record<string, unknown>).publicPrice,
+      reportItem.suggestedPrice,
+    );
     const storedSettings = await Settings.create({ companyId: company._id, settings: { enabledItemTypes: [
       'inventory', 'inventory_assembly', 'non_inventory', 'service', 'other_charge', 'group',
     ] } });

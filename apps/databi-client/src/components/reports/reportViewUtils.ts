@@ -99,7 +99,7 @@ function compareValues(
   return direction === 'desc' ? -result : result;
 }
 
-function compareRows(
+export function compareReportRows(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
   sortState: ReportSortState,
@@ -319,7 +319,7 @@ function applyLocalGrouping(
             ? group.rows
                 .map((row) => ({ ...row, rowType: 'detail' }))
                 .sort((left, right) =>
-                  sortState ? compareRows(left, right, sortState, columns) : 0
+                  sortState ? compareReportRows(left, right, sortState, columns) : 0
                 )
             : buildGroups(group.rows, level + 1);
         const currencyColumn = columns.find((column) => column.key === 'currency');
@@ -382,7 +382,7 @@ export function buildLocalReportRows(
   const sortState = options.sortState;
   if (options.groupBy.length > 0 || !sortState) return groupedRows;
   const compare = (left: Record<string, unknown>, right: Record<string, unknown>) =>
-    compareRows(left, right, sortState, columns);
+    compareReportRows(left, right, sortState, columns);
   const blocks: Record<string, unknown>[][] = [];
   let details: Record<string, unknown>[] = [];
   for (const row of groupedRows) {

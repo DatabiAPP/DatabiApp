@@ -3,6 +3,7 @@ import { asyncHandler, assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { getAuthSessionFromCookie } from '../utils/authSession.js';
 import { getServerTexts } from '../i18n/index.js';
 import { getValidated } from '../middlewares/validateRequest.js';
+import { getAuthorizedCompanyId } from '../utils/authorizationUtils.js';
 import { type viewPreferenceSchemas } from '../schemas/viewPreference.js';
 import * as service from '../services/userViewPreferenceService.js';
 
@@ -15,6 +16,7 @@ function sessionOrThrow(req: Request, res: Response) {
 function scopeFromRequest(req: Request, res: Response) {
   const { params } = getValidated<typeof viewPreferenceSchemas.byView>(req);
   const session = sessionOrThrow(req, res);
+  getAuthorizedCompanyId(res);
   return {
     userId: session.user.id,
     externalDbId: params.externalDbId,

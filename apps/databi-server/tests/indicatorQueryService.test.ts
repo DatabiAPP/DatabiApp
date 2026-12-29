@@ -339,12 +339,21 @@ test('listado de artículos calcula precio público y cantidad total con las reg
   const registry = DynamicModelRegistry.getInstance();
   await connection.collection(registry.getCollectionName('Items', String(externalDb._id))).insertOne({
     Id: 'i1', Name: 'A1', SalesDesc: 'Artículo', SalesPrice: 100,
-    QuantityOnHand: 3, QuantityOnOrder: 2, IsActive: false, clientMargin: 25,
+    QuantityOnHand: 3, QuantityOnOrder: 2, IsActive: false, clientMargin: 20, VATRate: 13,
     family: 'Herramientas', customField: 'Valor', EditSequence: 'oculto',
   });
+  await connection.collection(registry.getCollectionName('Items', String(externalDb._id))).insertMany([
+    { Id: 'i2', Name: 'Cero', SalesPrice: 100, clientMargin: 0, VATRate: 0 },
+    { Id: 'i3', Name: 'Sin tasa', SalesPrice: 100, clientMargin: 20 },
+    { Id: 'i4', Name: 'Tasa inválida', SalesPrice: 100, clientMargin: 20, VATRate: 'no-numérica' },
+    { Id: 'i5', Name: 'Tasa booleana', SalesPrice: 100, clientMargin: 20, VATRate: true },
+  ]);
+  let publicPrice = 'SalesPrice * (1 + clientMargin / 100)';
   context.mock.method(VirtualParamModel, 'find', () => ({
     select: () => ({ lean: () => ({ exec: async () => [
       { name: 'customField', parameterType: 'text', populationMethod: 'excel' },
+      { name: 'publicPrice', parameterType: 'numeric_continuous',
+        populationMethod: 'logical_rule', expression: publicPrice },
       { name: 'totalQuantity', parameterType: 'numeric_continuous',
         populationMethod: 'logical_rule', expression: 'QuantityOnHand * 2' },
     ] }) }),
@@ -352,18 +361,27 @@ test('listado de artículos calcula precio público y cantidad total con las reg
   const result = await itemListStrategy.execute({}, {
     companyId: 'test', externalDb, externalDbs: [externalDb], tenantConnection: connection,
   });
-  const row = result.data[0];
+  const row = result.data.find(item => item.Id === 'i1')!;
   assert.equal(row.Id, 'i1');
   assert.equal(row.code, 'A1');
   assert.equal(row.salesDescription, 'Artículo');
   assert.equal(row.price, 100);
   assert.equal(row.availableQuantity, 3);
   assert.equal(row.IsActive, false);
-  assert.equal(row.suggestedPrice, 125);
+  assert.equal(row.suggestedPrice?.toFixed(2), '135.60');
+  assert.equal(result.data.find(item => item.Id === 'i2')?.suggestedPrice, 100);
+  assert.equal(result.data.find(item => item.Id === 'i3')?.suggestedPrice, null);
+  assert.equal(result.data.find(item => item.Id === 'i4')?.suggestedPrice, null);
+  assert.equal(result.data.find(item => item.Id === 'i5')?.suggestedPrice, null);
   assert.equal(row.totalQuantity, 6);
   assert.equal(row.family, 'Herramientas');
   assert.equal(row.customField, 'Valor');
   assert.equal(Object.hasOwn(row, 'EditSequence'), false);
+  publicPrice = 'SalesPrice * 2';
+  const custom = await itemListStrategy.execute({}, {
+    companyId: 'test', externalDb, externalDbs: [externalDb], tenantConnection: connection,
+  });
+  assert.equal(custom.data.find(item => item.Id === 'i1')?.suggestedPrice, 200);
 });
 
 test('MongoDB calcula el Composite con operandos segregados por moneda y varias fuentes', async context => {

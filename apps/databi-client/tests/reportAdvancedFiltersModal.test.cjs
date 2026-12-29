@@ -656,6 +656,13 @@ test('source revalidation keeps the report and filter modal stable and local vis
 
 test('item listing keeps search first and hides unsupported report controls', async (context) => {
   const services = require('../src/api/reportServices');
+  const preferences = require('../src/api/viewPreferenceService');
+  context.mock.method(preferences, 'getViewPreference', async () => ({
+    hiddenColumnKeys: ['family'], hasColumnVisibilityPreference: true,
+  }));
+  const saveLayout = context.mock.method(preferences, 'saveViewPreference', async (_type, _source, _key, hiddenColumnKeys, columnOrder) => ({
+    hiddenColumnKeys, columnOrder, hasColumnVisibilityPreference: true,
+  }));
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const template = {
@@ -695,7 +702,18 @@ test('item listing keeps search first and hides unsupported report controls', as
   assert.ok(controls.some(control => control.getAttribute('aria-label') === texts.clearFilters));
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
   assert.equal(view.queryByText(texts.totalsMenu), null);
-  fireEvent.keyDown(view.getByRole('menu'), { key: 'Escape' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerColumnsRows }), { key: 'ArrowRight' });
+  fireEvent.click(view.getByRole('menuitem', { name: locale.common.columnVisibility.layoutTitle }));
+  const picker = within(view.getByRole('dialog', { name: locale.common.columnVisibility.layoutTitle }));
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Familia' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Subir Familia' }));
+  fireEvent.click(picker.getByRole('button', { name: locale.common.columnVisibility.apply }));
+  await waitFor(() => {
+    const headers = view.getAllByRole('columnheader');
+    assert.match(headers[0].textContent, /Familia/);
+    assert.match(headers[1].textContent, /Id articulo/i);
+    assert.deepEqual(saveLayout.mock.calls[0]?.arguments, ['report', 'source-a', 'item-list', [], ['family', 'Id']]);
+  });
   fireEvent.click(view.getByRole('button', { name: texts.advancedFilters }));
   assert.ok(view.getByText(texts.groupingTitle));
   assert.equal(view.queryByText(texts.rankingTitle), null);

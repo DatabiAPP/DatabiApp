@@ -31,6 +31,7 @@ interface PendingSave {
   externalDbId: string;
   viewKey: string;
   hiddenColumnKeys: string[];
+  columnOrder?: string[];
 }
 
 interface ScopedPreference<T> {
@@ -87,6 +88,7 @@ function queueReportPreference<T>(
 
 export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey }: Scope) {
   const [hiddenColumnKeys, setHiddenColumnKeys] = useState<string[] | null>(null);
+  const [columnOrder, setColumnOrder] = useState<ScopedPreference<string[]> | null>(null);
   const [hasColumnVisibilityPreference, setHasColumnVisibilityPreference] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -111,34 +113,67 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
     () => `view-preference:${userId}:${sessionKey}:${companyId ?? ''}:${scopeKey}`,
     [companyId, scopeKey, sessionKey, userId]
   );
+  const layoutWrites = useRef(new Map<string, Promise<void>>());
+  const confirmedLayouts = useRef(new Map<string, {
+    hiddenColumnKeys: string[];
+    columnOrder: string[];
+    configured: boolean;
+  }>());
+  const activeCacheKey = useRef(cacheKey);
+  useEffect(() => { activeCacheKey.current = cacheKey; }, [cacheKey]);
 
   const persist = useCallback(
     (pending: Omit<PendingSave, 'timer'>) => {
       invalidateScopedCache(cacheKey);
-      void saveViewPreference(
+      const write = (layoutWrites.current.get(cacheKey) ?? Promise.resolve()).then(() => saveViewPreference(
         pending.viewType,
         pending.externalDbId,
         pending.viewKey,
-        pending.hiddenColumnKeys
-      ).catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause : new Error('column preference save failed'));
+        pending.hiddenColumnKeys,
+        pending.columnOrder,
+      )).then((saved) => {
+        confirmedLayouts.current.set(cacheKey, {
+          hiddenColumnKeys: saved.hiddenColumnKeys,
+          columnOrder: saved.columnOrder ?? [],
+          configured: saved.hasColumnVisibilityPreference,
+        });
+      }).catch((cause: unknown) => {
         toast.error(getLocaleTexts().common.errors.columnPreferenceSave);
+        if (activeCacheKey.current !== cacheKey || layoutWrites.current.get(cacheKey) !== write || pendingSaveRef.current) return;
+        const confirmed = confirmedLayouts.current.get(cacheKey);
+        setHiddenColumnKeys(confirmed?.hiddenColumnKeys ?? []);
+        setColumnOrder({ scopeKey: cacheKey, value: confirmed?.columnOrder ?? [] });
+        setHasColumnVisibilityPreference(confirmed?.configured ?? false);
+        setError(cause instanceof Error ? cause : new Error('column preference save failed'));
+      }).finally(() => {
+        if (layoutWrites.current.get(cacheKey) === write) layoutWrites.current.delete(cacheKey);
       });
+      layoutWrites.current.set(cacheKey, write);
     },
     [cacheKey]
   );
 
   useEffect(() => {
+    const rememberLayout = (preference: Awaited<ReturnType<typeof getViewPreference>>) => {
+      const configured = preference.hasColumnVisibilityPreference ?? preference.hiddenColumnKeys.length > 0;
+      const order = preference.columnOrder ?? [];
+      confirmedLayouts.current.set(cacheKey, { hiddenColumnKeys: preference.hiddenColumnKeys, columnOrder: order, configured });
+      setHiddenColumnKeys(preference.hiddenColumnKeys);
+      setColumnOrder({ scopeKey: cacheKey, value: order });
+      setHasColumnVisibilityPreference(configured);
+    };
     if (!externalDbId || !viewKey) {
       setReportFormat(null);
       setReportScale(null);
       setHiddenColumnKeys(null);
+      setColumnOrder(null);
       setHasColumnVisibilityPreference(null);
       setLoading(false);
       return;
     }
 
-    const cachedPref = peekScopedCached<Awaited<ReturnType<typeof getViewPreference>>>(cacheKey);
+    const pendingWrite = layoutWrites.current.get(cacheKey);
+    const cachedPref = pendingWrite ? undefined : peekScopedCached<Awaited<ReturnType<typeof getViewPreference>>>(cacheKey);
     const requestId = ++requestIdRef.current;
     const controller = new AbortController();
     // Keep in-flight values even if their saves finish before this load returns.
@@ -146,10 +181,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
     const scaleAtLoad = scaleQueues.current.get(scopeKey);
 
     if (cachedPref) {
-      setHiddenColumnKeys(cachedPref.hiddenColumnKeys);
-      setHasColumnVisibilityPreference(
-        cachedPref.hasColumnVisibilityPreference ?? cachedPref.hiddenColumnKeys.length > 0
-      );
+      rememberLayout(cachedPref);
       if (viewType === 'report') {
         setReportFormat({
           scopeKey,
@@ -175,21 +207,22 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
     setReportFormat(null);
     setReportScale(null);
     setHiddenColumnKeys(null);
+    setColumnOrder(null);
     setHasColumnVisibilityPreference(null);
     setLoading(true);
     setError(null);
 
     getScopedCached(
       cacheKey,
-      (signal) => getViewPreference(viewType, externalDbId, viewKey, signal),
+      async (signal) => {
+        await pendingWrite;
+        return getViewPreference(viewType, externalDbId, viewKey, signal);
+      },
       { signal: controller.signal, ttlMs: 60_000 }
     )
       .then((preference) => {
         if (requestId === requestIdRef.current) {
-          setHiddenColumnKeys(preference.hiddenColumnKeys);
-          setHasColumnVisibilityPreference(
-            preference.hasColumnVisibilityPreference ?? preference.hiddenColumnKeys.length > 0
-          );
+          rememberLayout(preference);
           if (viewType === 'report') {
             setReportFormat({
               scopeKey,
@@ -224,11 +257,13 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
   }, [cacheKey, externalDbId, persist, scopeKey, viewKey, viewType]);
 
   const save = useCallback(
-    (nextHiddenColumnKeys: string[]) => {
+    (nextHiddenColumnKeys: string[], nextColumnOrder?: string[]) => {
       if (!externalDbId || !viewKey) return;
 
       const normalizedKeys = [...new Set(nextHiddenColumnKeys)];
       setHiddenColumnKeys(normalizedKeys);
+      const order = nextColumnOrder ?? pendingSaveRef.current?.columnOrder;
+      if (order) setColumnOrder({ scopeKey: cacheKey, value: order });
       setHasColumnVisibilityPreference(true);
       setError(null);
       if (pendingSaveRef.current) clearTimeout(pendingSaveRef.current.timer);
@@ -237,6 +272,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
         externalDbId,
         viewKey,
         hiddenColumnKeys: normalizedKeys,
+        columnOrder: order,
       };
       const timer = setTimeout(() => {
         pendingSaveRef.current = null;
@@ -244,7 +280,7 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
       }, SAVE_DEBOUNCE_MS);
       pendingSaveRef.current = { ...pending, timer };
     },
-    [externalDbId, persist, viewKey, viewType]
+    [cacheKey, externalDbId, persist, viewKey, viewType]
   );
 
   const reset = useCallback(async () => {
@@ -255,8 +291,12 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
     }
     try {
       invalidateScopedCache(cacheKey);
+      await layoutWrites.current.get(cacheKey);
       await resetViewPreference(viewType, externalDbId, viewKey);
+      confirmedLayouts.current.delete(cacheKey);
+      if (activeCacheKey.current !== cacheKey) return;
       setHiddenColumnKeys([]);
+      setColumnOrder({ scopeKey: cacheKey, value: [] });
       setHasColumnVisibilityPreference(false);
       setError(null);
     } catch (cause: unknown) {
@@ -289,7 +329,8 @@ export function useColumnVisibilityPreference({ viewType, externalDbId, viewKey 
   };
 
   return {
-    hiddenColumnKeys, hasColumnVisibilityPreference, loading, error, save, reset,
+    hiddenColumnKeys, columnOrder: columnOrder?.scopeKey === cacheKey ? columnOrder.value : undefined,
+    hasColumnVisibilityPreference, loading, error, save, reset,
     numberFormat: activeFormat?.value ?? 'standard',
     numberFormatUnavailable: !activeFormat,
     saveNumberFormat,

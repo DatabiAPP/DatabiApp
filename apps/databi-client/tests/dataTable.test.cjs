@@ -50,11 +50,16 @@ const { useTableViewer } = require('../src/hooks/useTableViewer');
 const DataTable = require('../src/components/tableViewer/DataTable').default;
 const DataViewer = require('../src/components/tableViewer/DataViewer').default;
 const { TooltipProvider } = require('../src/components/ui/tooltip');
-const { buildCustomerTree, flattenCustomerTree } = require('../src/components/tableViewer/customerTree');
+const { buildCustomerTree, flattenCustomerTree, sortCustomerTree } = require('../src/components/tableViewer/customerTree');
+const { renderCustomerHierarchyCell } = require('../src/components/tableViewer/customerHierarchyCell');
 const { CustomerTreeAction, CustomerTreeModal, useCustomerTreeDisplay } = require('../src/components/tableViewer/CustomerTreeControls');
-const { createReportRowMatcher } = require('../src/components/reports/reportViewUtils');
+const { compareReportRows, createReportRowMatcher } = require('../src/components/reports/reportViewUtils');
 const { DataViewerProvider, useColumnSizing } = require('../src/components/tableViewer/DataViewerContext');
 const { ColumnSizingMenu } = require('../src/components/tableViewer/ColumnSizingMenu');
+const { ColumnVisibilityModal } = require('../src/components/columnVisibility/ColumnVisibilityModal');
+const { applyColumnOrder, mergeColumnOrder } = require('../src/components/columnVisibility/columnLayout');
+const { formatPricingPercentage } = require('../src/utils/pricingPercentage');
+const { mapReportAliases } = require('../src/components/reports/reportCatalogUtils');
 const { ReportControls } = require('../src/components/reports/ReportControls');
 const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } = require('../src/components/ui/dropdown-menu');
 const {
@@ -69,6 +74,95 @@ const columns = [
   { key: 'customer', label: 'Cliente', type: 'string' },
   { key: 'amount', label: 'Monto', type: 'number' },
 ];
+
+test('column layout keeps moves and visibility as drafts until apply, including restore', (t) => {
+  const animate = t.mock.fn(() => ({ cancel() {} }));
+  Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: animate });
+  t.after(() => { delete Element.prototype.animate; });
+  const options = ['Codigo', 'Precio', 'IVA'].map(value => ({ value, label: value }));
+  const selected = ['Codigo', 'Precio'];
+  const savedOrder = ['Codigo', 'Precio', 'IVA'];
+  const applied = [];
+  let resets = 0;
+  function Fixture() {
+    const [open, setOpen] = React.useState(true);
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setOpen(true) }, 'Abrir'),
+      React.createElement(ColumnVisibilityModal, {
+        open, onOpenChange: setOpen, options, selectedValues: selected, columnOrder: savedOrder,
+        onApply: (...layout) => applied.push(layout), onReset: () => { resets++; },
+        labels: getLocaleTexts().common.columnVisibility,
+      }),
+    );
+  }
+  const view = render(React.createElement(Fixture));
+  const drag = (name, from, to) => {
+    const source = view.getByTitle(`Arrastrar ${name}`);
+    const list = source.parentElement.parentElement;
+    list.getBoundingClientRect = () => ({ top: 0, bottom: 200, left: 0, right: 240 });
+    Array.from(list.children).forEach((row, index) => {
+      row.getBoundingClientRect = () => ({
+        top: Array.from(list.children).indexOf(row) * 40 +
+          Number(row.style.transform.match(/translateY\((-?\d+)px\)/)?.[1] ?? 0),
+        height: 36,
+      });
+      Object.defineProperties(row, {
+        offsetTop: { configurable: true, value: index * 40 },
+        offsetHeight: { configurable: true, value: 36 },
+      });
+    });
+    source.setPointerCapture = () => {};
+    const pointer = (type, clientY) => fireEvent(source, new MouseEvent(type, {
+      bubbles: true, button: 0, clientX: 50, clientY,
+    }));
+    const bystander = list.children[to];
+    pointer('pointerdown', 18 + from * 40);
+    pointer('pointermove', 18 + to * 40);
+    assert.equal(source.parentElement.style.transform, `translateY(${(to - from) * 40}px)`);
+    assert.equal(bystander.style.transform, `translateY(${from > to ? 40 : -40}px)`);
+    assert.equal(list.children[from], source.parentElement);
+    pointer('pointermove', 18 + from * 40);
+    assert.equal(bystander.style.transform, '');
+    pointer('pointerup', 18 + to * 40);
+    assert.equal(list.children[to], source.parentElement);
+    assert.ok(Array.from(list.children).every(row => row.style.transform === ''));
+  };
+  drag('IVA', 2, 0);
+  fireEvent.click(view.getByRole('button', { name: 'Cancelar' }));
+  assert.deepEqual(applied, []);
+  fireEvent.click(view.getByRole('button', { name: 'Abrir' }));
+  drag('IVA', 2, 0);
+  drag('Precio', 2, 1);
+  assert.equal(animate.mock.callCount(), 0, 'completed drags leave no release animation over the next grab');
+  fireEvent.click(view.getByRole('checkbox', { name: 'IVA' }));
+  fireEvent.click(view.getByRole('button', { name: 'Aplicar' }));
+  assert.deepEqual(applied, [[['Codigo', 'Precio', 'IVA'], ['IVA', 'Precio', 'Codigo']]]);
+  fireEvent.click(view.getByRole('button', { name: 'Abrir' }));
+  fireEvent.click(view.getByRole('button', { name: 'Restaurar predeterminadas' }));
+  assert.equal(resets, 0);
+  fireEvent.click(view.getByRole('button', { name: 'Aplicar' }));
+  assert.equal(resets, 1);
+});
+
+test('column order reconciles dynamic report keys without losing columns from another view mode', () => {
+  const combined = mergeColumnOrder(['a', 'pivot_x', 'b'], ['b', 'a', 'c']);
+  assert.deepEqual(applyColumnOrder(['b', 'a', 'new'], key => key, combined), ['b', 'a', 'new']);
+  assert.deepEqual(applyColumnOrder(['b', 'a', 'pivot_x'], key => key, combined), ['b', 'pivot_x', 'a']);
+});
+
+test('pricing parameter input shows percent without rescaling the stored value', () => {
+  const changes = [];
+  const view = render(React.createElement(ParamValueEditor, {
+    vp: { name: 'VATRate', parameterType: 'numeric_continuous' }, value: 13,
+    ariaLabel: 'Tasa de IVA', onChange: value => changes.push(value),
+  }));
+  const field = view.getByRole('spinbutton', { name: 'Tasa de IVA (%)' });
+  assert.equal(field.value, '13');
+  fireEvent.change(field, { target: { value: '20' } });
+  assert.deepEqual(changes, [20]);
+  assert.equal(formatPricingPercentage(13).replace(/\s/g, ''), '13%');
+  assert.equal(formatPricingPercentage(0).replace(/\s/g, ''), '0%');
+});
 
 test('hierarchy settings allow manual expansion up to the selected level', () => {
   const family = (...path) => ({ customerFamilyPath: path.map(name => ({ key: name, name })) });
@@ -160,6 +254,80 @@ test('sales rolls up only eligible rows and separates currencies and source iden
   assert.equal(expanded[1].row.netSales, 0.3);
   assert.equal(rows[0].netSales, 0.1);
 });
+
+test('hierarchy column cycles sorting before pagination and keeps children under their parent', () => {
+  const family = (...path) => ({ customerFamilyPath: path.map(name => ({ key: name, name })) });
+  const { roots } = buildCustomerTree([
+    family('Ana'),
+    family('Zoe', 'Beto'),
+    family('Zoe', 'Tom'),
+  ], false);
+
+  function Example() {
+    const [sort, setSort] = React.useState(null);
+    const ordered = sort ? sortCustomerTree(roots, false, (left, right) => compareReportRows(left, right, sort)) : roots;
+    const tree = useCustomerTreeDisplay(ordered.slice(0, 1), [], true, 1, 'fixture');
+    return React.createElement(DataTable, props({
+      columns: tree.columns.map(column => ({ ...column, type: 'string' })),
+      data: tree.rows,
+      enableSorting: true,
+      sortData: false,
+      sortStringColumns: true,
+      sortStates: sort ? [sort] : [],
+      onSortColumnChange: (key, direction) => setSort(direction ? { key, direction } : null),
+    }));
+  }
+
+  const screen = render(React.createElement(Example));
+  const clickSort = () => fireEvent.click(screen.getByRole('button', { name: /^Cliente:/ }));
+  const visibleNames = () => [...screen.container.querySelectorAll('tbody tr')].map(row => row.textContent.trim());
+  fireEvent.click(screen.getByRole('button', { name: 'Expandir Zoe' }));
+  assert.deepEqual(visibleNames(), ['Zoe', 'Beto', 'Tom']);
+  clickSort();
+  assert.deepEqual(visibleNames(), ['Ana']);
+  clickSort();
+  assert.deepEqual(visibleNames(), ['Zoe', 'Tom', 'Beto']);
+  clickSort();
+  assert.deepEqual(visibleNames(), ['Zoe', 'Beto', 'Tom']);
+  assert.deepEqual(flattenCustomerTree(
+    sortCustomerTree(roots, false, (left, right) => compareReportRows(left, right, { key: 'customerTreeNode', direction: 'asc' })),
+    1, new Set([roots[0].key]), false,
+  ).map(node => node.name), ['Ana', 'Zoe', 'Beto', 'Tom']);
+});
+
+test('hierarchy sorting uses the displayed sales total for branches', () => {
+  const row = (netSales, ...path) => ({
+    currency: 'CRC', netSales, customerFamilyPath: path.map(name => ({ key: name, name })),
+  });
+
+  const { roots } = buildCustomerTree([row(40, 'Ana'), row(5, 'Beto'), row(50, 'Beto', 'Hijo')], true);
+  const ordered = sortCustomerTree(roots, true, (left, right) =>
+    compareReportRows(left, right, { key: 'netSales', direction: 'desc' }));
+  assert.deepEqual(flattenCustomerTree(ordered, 1, new Set(), true).map(node => [node.name, node.row.netSales]), [
+    ['Beto', 55], ['Ana', 40],
+  ]);
+});
+
+test('hierarchy icons are the only tooltip triggers and expose the status on focus', async () => {
+  const root = { key: 'a', name: 'Ana' };
+  const child = { key: 'b', name: 'Beto' };
+  const screen = render(React.createElement(TooltipProvider, { delayDuration: 0 }, React.createElement('div', null,
+    renderCustomerHierarchyCell('Cliente principal', { customerHierarchyDepth: 0 }),
+    renderCustomerHierarchyCell('Subcliente · Nivel 1', { customerFamilyPath: [root, child] }),
+    renderCustomerHierarchyCell('Subcliente · Nivel 2', { customerHierarchyDepth: 2 }),
+    renderCustomerHierarchyCell('Nivel 1 · Relación sin resolver', { customerHierarchyDepth: null }),
+  )));
+
+  assert.equal(screen.container.textContent, '12');
+  assert.equal(screen.getAllByRole('button').length, 4);
+  assert.ok(screen.getByRole('button', { name: 'Cliente principal' }).querySelector('.lucide-user-round'));
+  assert.ok(screen.getByRole('button', { name: 'Nivel 1 · Relación sin resolver' }).querySelector('.lucide-circle-question-mark'));
+  const levelIcon = screen.getByRole('button', { name: 'Subcliente · Nivel 2' });
+  assert.equal(levelIcon.textContent, '2');
+  fireEvent.focus(levelIcon);
+  assert.equal((await screen.findByRole('tooltip')).textContent, 'Subcliente · Nivel 2');
+});
+
 function props(overrides = {}) {
   return {
     columns, data: [{ customer: 'Ana', amount: 10 }], loading: false,
@@ -1026,9 +1194,19 @@ test('la información de cálculo aparece con foco sin activar el ordenamiento',
         .textContent.includes('Σ(Facturas) + Σ(Recibos de Venta) - Σ(Notas de Crédito)')
     );
   });
+
   assert.equal(view.getByRole('tooltip').querySelectorAll('p').length, 1);
   fireEvent.click(info);
   assert.equal(sorts, 0);
+});
+
+test('public price help explains the default and localizes the source custom formula', () => {
+  const { quickBooksPublicPriceExpression, TypeOfOriginEnum } = require('@ikxvxn/databi-sharedtypes');
+  const descriptionFor = (description) => mapReportAliases({
+    key: 'item-list', columns: [{ key: 'suggestedPrice', label: 'Precio Público', description }],
+  }, undefined, TypeOfOriginEnum.quickbooks_desktop).columns[0].description;
+  assert.match(descriptionFor(quickBooksPublicPriceExpression), /Primero se aplica el margen; después, el IVA/);
+  assert.equal(descriptionFor('SalesPrice * 2'), 'Precio de Venta × 2');
 });
 
 test('wide tables with few columns keep Actions compact and distribute free space across data columns', () => {

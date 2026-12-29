@@ -652,6 +652,12 @@ test('el listado de artículos publica y proyecta campos y parámetros con regla
   }
   assert.equal(new Set(keys).size, keys.length);
   assert.equal(report.columns?.find(column => column.key === 'suggestedPrice')?.label, 'Precio Público');
+  assert.match(report.columns?.find(column => column.key === 'suggestedPrice')?.description ?? '', /VATRate/);
+  const [customPriceReport] = await provider.enrichReportCatalog!([strategy.definition], externalDb, [
+    ...virtualParams,
+    { name: 'publicPrice', tableName: 'Items', populationMethod: 'logical_rule', expression: 'SalesPrice * 2' },
+  ], 'es');
+  assert.equal(customPriceReport.columns?.find(column => column.key === 'suggestedPrice')?.description, 'SalesPrice * 2');
   assert.equal(report.parameters?.some(parameter => parameter.key === 'customField'), false);
 
   context.mock.method(VirtualParamModel, 'find', () => ({

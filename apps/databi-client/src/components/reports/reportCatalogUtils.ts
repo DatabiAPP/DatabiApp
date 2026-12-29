@@ -10,6 +10,7 @@ import type {
   ReportSortState,
 } from '@ikxvxn/databi-sharedtypes';
 import { currentLang, getLocaleTexts } from '@/i18n';
+import { formatPublicPriceFormula } from '@/utils/pricingPercentage';
 import { getParamAliasForSource } from '@/i18n/sourceAliases';
 import {
   isEmptyFilterOperator,
@@ -421,7 +422,9 @@ export function mapReportAliases(
         ...column,
         label: usesOperandLabel ? logicalExpression! : label,
         description: description
-          ? localizeAggregateExpression(description, resolveOperand).replace(
+          ? report.key === 'item-list' && column.key === 'suggestedPrice' && column.description
+            ? formatPublicPriceFormula(column.description)
+            : localizeAggregateExpression(description, resolveOperand).replace(
               /\{(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\}/g,
               (_match, tableName: string | undefined, fieldName: string) =>
                 resolveOperand(fieldName, tableName)

@@ -49,6 +49,7 @@ import {
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
+import { applyColumnOrder, EMPTY_COLUMN_ORDER, mergeColumnOrder } from '@/components/columnVisibility/columnLayout';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
@@ -689,9 +690,10 @@ function DataViewerPageContent({
 
   const visibleColumns = useMemo(() => {
     const hiddenKeys = new Set(columnPreference.hiddenColumnKeys ?? []);
-    const configuredColumns = defaultVisibleColumns.filter(column => !hiddenKeys.has(column.key));
-    return configuredColumns.length > 0 ? configuredColumns : defaultVisibleColumns.slice(0, 1);
-  }, [columnPreference.hiddenColumnKeys, defaultVisibleColumns]);
+    const ordered = applyColumnOrder(defaultVisibleColumns, column => column.key, columnPreference.columnOrder);
+    const configuredColumns = ordered.filter(column => !hiddenKeys.has(column.key));
+    return configuredColumns.length > 0 ? configuredColumns : ordered.slice(0, 1);
+  }, [columnPreference.hiddenColumnKeys, columnPreference.columnOrder, defaultVisibleColumns]);
 
   const columnOptions = useMemo(
     () => defaultVisibleColumns.map(column => ({ value: column.key, label: column.label })),
@@ -716,12 +718,13 @@ function DataViewerPageContent({
   }, [columnOptions, columnPreference.hiddenColumnKeys]);
 
   const handleColumnVisibilityApply = useCallback(
-    (selectedKeys: string[]) => {
+    (selectedKeys: string[], columnOrder?: string[]) => {
       const selectedKeySet = new Set(selectedKeys);
       columnPreference.save(
         defaultVisibleColumns
           .map(column => column.key)
-          .filter(columnKey => !selectedKeySet.has(columnKey))
+          .filter(columnKey => !selectedKeySet.has(columnKey)),
+        columnOrder && mergeColumnOrder(columnPreference.columnOrder ?? [], columnOrder),
       );
     },
     [columnPreference, defaultVisibleColumns]
@@ -772,7 +775,7 @@ function DataViewerPageContent({
                     onSelect={() => setColumnVisibilityModalOpen(true)}
                   >
                     <Columns3 className="size-4 stroke-[1.5]" />
-                    {common.columnVisibility.title}
+                    {common.columnVisibility.layoutTitle}
                   </DropdownMenuItem>
                   <ColumnSizingMenu
                     labels={common}
@@ -1103,9 +1106,14 @@ function DataViewerPageContent({
             onOpenChange={setColumnVisibilityModalOpen}
             options={columnOptions}
             selectedValues={selectedColumnKeys}
+            columnOrder={columnPreference.columnOrder ?? EMPTY_COLUMN_ORDER}
             onApply={handleColumnVisibilityApply}
             onReset={handleColumnVisibilityReset}
-            labels={common.columnVisibility}
+            labels={{
+              ...common.columnVisibility,
+              title: common.columnVisibility.layoutTitle,
+              description: common.columnVisibility.layoutDescription,
+            }}
             loading={columnPreference.loading}
           />
         </Suspense>

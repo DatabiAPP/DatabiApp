@@ -1,5 +1,5 @@
 export * from "@ikxvxn/databi-sharedtypes-base";
-export type { IExternalDbClient } from "./externalDb";
+export type { IExternalDbClient, IParam } from "./externalDb";
 export type {
   DataSourceDetailResponse,
   DataSourceListItem,
@@ -83,7 +83,9 @@ export {
   itemTypes,
   requiredItemFields,
   quickBooksDesktopItemImports,
+  quickBooksPublicPriceExpression,
 } from "./defaultTablesByExternalDb";
+export type { ViewColumnLayout } from "./viewPreference";
 export type {
   ITableImportDefinition,
   ITablexParamsSuggestions,

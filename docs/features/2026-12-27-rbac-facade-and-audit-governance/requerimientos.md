@@ -73,6 +73,7 @@ To guarantee that no future endpoint, domain service, or UI feature can bypass `
      3. Automatically fans out `organizationId`-wide mutations (`company_role.*`, `authorization.policy.*`, `company.deleted`) to all active `empresas` in the `Compañía` and suppresses `0`-delta no-op events.
      4. Types `changes[].field` against `ALLOWED_FIELDS[entityType]` so sanitizer drops like `'category'` vs `'categories'` fail `tsc --noEmit` immediately.
 4. **Layer 4 — Automated CI Router & Spec Governance Gate (`tests/endpointGovernance.test.ts` + Workflow Skills):**
+   - Databi Server CI runs `test:governance` through the default server `test` task, before preparing MongoDB for the integration tests. A missing or orphaned manifest entry in the API router fails `verify` and prevents the production deploy job from running.
    - An automated server test mounts the Express router tree in CI and asserts:
      1. **100% route registration:** Every `(METHOD, fullPath)` mounted on `app` has a matching entry in `ENDPOINT_GOVERNANCE_MANIFEST` with valid `authz` and `audit` policies.
      2. **Zero dead catalog permissions:** Every `resource:action` in `AUTHORIZATION_CATALOG` is referenced by at least one route/service policy check (catching dead permissions like `data_viewer:download`).

@@ -25,7 +25,10 @@ export const viewPreferenceSchemas = {
   update: {
     params,
     body: z.union([
-      z.strictObject({ hiddenColumnKeys: z.array(fieldPathSchema).max(500) }),
+      z.strictObject({
+        hiddenColumnKeys: z.array(fieldPathSchema).max(500),
+        columnOrder: z.array(fieldPathSchema).max(500).optional(),
+      }),
       z.strictObject({ numberFormat: reportNumberFormatSchema }),
       z.strictObject({ amountScale: reportAmountScaleSchema }),
     ]),

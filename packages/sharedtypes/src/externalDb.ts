@@ -27,6 +27,7 @@ export interface IParam {
   visible?: boolean; // visibilidad del parámetro en columnas de tablas y en filtros de consultas
   configurationParam?: boolean; // si true, cliente no lo muestra ni en columna ni en vista avanzada
   populationMethod?: VirtualPopulationMethod;
+  logicalExpression?: string;
 }
 
 export interface ITable {

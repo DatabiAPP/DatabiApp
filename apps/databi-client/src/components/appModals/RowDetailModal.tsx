@@ -15,6 +15,7 @@ import { updateRowParams } from '@/api/tableDataService';
 import { useHasChanges } from '@/hooks/useHasChanges';
 import { formatDateDDMMYYYYInTimeZone } from '@/utils/dateFormatting';
 import { isMissingParameterValue } from '@/utils/parameterValue';
+import { formatPricingPercentage, formatPublicPriceFormula, isPricingPercentage } from '@/utils/pricingPercentage';
 import { ParamValueEditor } from '@/components/appModals/rowDetailModalComponents/ParamValueEditor';
 import { GeoParamEditor } from '@/components/appModals/rowDetailModalComponents/GeoParamEditor';
 import type { TableColumn } from '@/types/tableViewer';
@@ -172,7 +173,7 @@ function needsFullWidth(parameter: VirtualParam): boolean {
 }
 
 function shouldKeepHalfWidth(parameter: VirtualParam): boolean {
-  return parameter.name === 'VATRate' || parameter.name === 'clientMargin';
+  return isPricingPercentage(parameter.name);
 }
 
 /**
@@ -356,6 +357,7 @@ export function RowDetailModal({
   }
 
   function formatParamValue(name: string, value: unknown): string {
+    if (isPricingPercentage(name)) return formatPricingPercentage(value) ?? formatValue(value);
     if (matchesParamName(name, CUSTOMER_COUNTRY_PARAM) && typeof value === 'string') {
       const countryCode = normalizeCountryCode(value);
       return countries.find((country) => country.code === countryCode)?.name ?? formatValue(value);
@@ -671,6 +673,9 @@ export function RowDetailModal({
   );
 
   const renderGeneralItem = (item: GeneralInfoItem) => {
+    const expression = item.kind === 'param' ? logicalExpressionsByName.get(item.name) : undefined;
+    const isPublicPrice = item.kind === 'param' && item.name === 'publicPrice' &&
+      origin === TypeOfOriginEnum.quickbooks_desktop && tableName === 'Items';
     const value =
       item.kind === 'field'
         ? formatFieldValue(item.key)
@@ -717,20 +722,17 @@ export function RowDetailModal({
                 <TooltipContent>{editUi.locationDisabledByCountry}</TooltipContent>
               </Tooltip>
             )}
-            {item.kind === 'param' &&
-              hasLogicalOperation(logicalExpressionsByName.get(item.name)) && (
+            {expression && (isPublicPrice || hasLogicalOperation(expression)) && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <span className="inline-flex text-muted-foreground" aria-label="Regla lógica">
+                    <span tabIndex={isPublicPrice ? 0 : undefined} className="inline-flex rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
                       <Info className="size-3.5" aria-hidden="true" />
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent side="top">
-                    {getLocalizedLogicalExpression(
-                      logicalExpressionsByName.get(item.name)!,
-                      sourceKey,
-                      tableName
-                    )}
+                  <TooltipContent side="top" className="max-w-sm whitespace-normal">
+                    {isPublicPrice
+                      ? formatPublicPriceFormula(expression)
+                      : getLocalizedLogicalExpression(expression, sourceKey, tableName)}
                   </TooltipContent>
                 </Tooltip>
               )}

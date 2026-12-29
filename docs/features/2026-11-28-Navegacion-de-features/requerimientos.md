@@ -32,6 +32,8 @@
 | Frontend performance and fluidity | [Plan](../2026-12-25-frontend-performance-and-fluidity/plan.md) | [Requirements](../2026-12-25-frontend-performance-and-fluidity/requerimientos.md) | [Validation](../2026-12-25-frontend-performance-and-fluidity/validacion.md) |
 | RBAC, facade, and audit governance | [Plan](../2026-12-27-rbac-facade-and-audit-governance/plan.md) | [Requirements](../2026-12-27-rbac-facade-and-audit-governance/requerimientos.md) | [Validation](../2026-12-27-rbac-facade-and-audit-governance/validacion.md) |
 | Report execution performance and scalability | [Plan](../2026-12-27-report-execution-performance-and-scalability/plan.md) | [Requirements](../2026-12-27-report-execution-performance-and-scalability/requerimientos.md) | [Validation](../2026-12-27-report-execution-performance-and-scalability/validacion.md) |
+| Public pricing and column layout | [Plan](../2026-12-28-public-pricing-and-column-layout/plan.md) | [Requirements](../2026-12-28-public-pricing-and-column-layout/requerimientos.md) | [Validation](../2026-12-28-public-pricing-and-column-layout/validacion.md) |
+| Report context and QuickBooks customer data | [Plan](../2026-12-28-report-context-and-customer-data/plan.md) | [Requirements](../2026-12-28-report-context-and-customer-data/requerimientos.md) | [Validation](../2026-12-28-report-context-and-customer-data/validacion.md) |
 
 ## Reglas transversales obligatorias
 

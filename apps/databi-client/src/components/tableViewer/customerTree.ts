@@ -2,6 +2,8 @@ import { sumReportHomeCurrencyRows, type CustomerFamilyNode, type ReportHomeCurr
 
 type Row = Record<string, unknown> & ReportHomeCurrencyRow;
 
+export const CUSTOMER_TREE_COLUMN_KEY = 'customerTreeNode';
+
 function getCustomerPath(row: Row) {
   return row.customerFamilyPath as CustomerFamilyNode[] | undefined;
 }
@@ -67,6 +69,33 @@ function sumSales(node: CustomerTreeNode): Row {
   };
 }
 
+function getNodeRow(node: CustomerTreeNode, familyTotal: boolean): Row {
+  if (familyTotal) return { ...node.rows[0], ...sumSales(node) };
+  return node.rows.length === 1 ? node.rows[0] : {};
+}
+
+export function sortCustomerTree(
+  siblings: CustomerTreeNode[],
+  sales: boolean,
+  compare: (left: Row, right: Row) => number,
+): CustomerTreeNode[] {
+  return siblings
+    .map(node => {
+      const row = getNodeRow(node, sales && node.children.size > 0);
+      return { node, row: { ...row, [CUSTOMER_TREE_COLUMN_KEY]: node.name ?? row.customerHierarchy } };
+    })
+    .sort((left, right) => compare(left.row, right.row))
+    .map(({ node }) => ({
+      ...node,
+      rows: node.rows.length > 1 && !(sales && node.children.size > 0)
+        ? [...node.rows].sort(compare)
+        : node.rows,
+      children: new Map(
+        sortCustomerTree([...node.children.values()], sales, compare).map(child => [child.key, child])
+      ),
+    }));
+}
+
 export interface VisibleCustomerNode {
   row: Row;
   depth: number;
@@ -92,7 +121,7 @@ export function flattenCustomerTree(
     const heading = node.rows.length !== 1;
     const familyTotal = sales && hasChildren;
     result.push({
-      row: familyTotal ? { ...node.rows[0], ...sumSales(node) } : node.rows.length === 1 ? node.rows[0] : {},
+      row: getNodeRow(node, familyTotal),
       key: node.key,
       depth,
       name: node.name,

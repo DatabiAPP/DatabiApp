@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import type { ViewColumnLayout } from '@ikxvxn/databi-sharedtypes';
 import {
   UserViewPreference,
   type UserViewPreferenceType,
@@ -12,7 +13,7 @@ interface PreferenceScope {
   viewKey: string;
 }
 
-type PreferenceInput = PreferenceScope & ({ hiddenColumnKeys: string[] } | { numberFormat: ReportNumberFormat } | { amountScale: ReportAmountScale });
+type PreferenceInput = PreferenceScope & (ViewColumnLayout | { numberFormat: ReportNumberFormat } | { amountScale: ReportAmountScale });
 
 function objectId(value: string) {
   return new Types.ObjectId(value);
@@ -20,8 +21,7 @@ function objectId(value: string) {
 
 function response(
   scope: Omit<PreferenceScope, 'userId'>,
-  preference?: {
-    hiddenColumnKeys: string[];
+  preference?: ViewColumnLayout & {
     columnVisibilityConfigured?: boolean;
     numberFormat?: ReportNumberFormat;
     amountScale?: ReportAmountScale;
@@ -32,6 +32,7 @@ function response(
     viewType: scope.viewType,
     viewKey: scope.viewKey,
     hiddenColumnKeys: preference?.hiddenColumnKeys ?? [],
+    ...(preference?.columnOrder ? { columnOrder: preference.columnOrder } : {}),
     hasColumnVisibilityPreference:
       preference?.columnVisibilityConfigured === true ||
       (preference?.hiddenColumnKeys.length ?? 0) > 0,
@@ -54,7 +55,7 @@ function scopeFilter(scope: PreferenceScope) {
 
 export async function getPreference(scope: PreferenceScope) {
   const preference = await UserViewPreference.findOne(scopeFilter(scope))
-    .select('hiddenColumnKeys columnVisibilityConfigured numberFormat amountScale updatedAt')
+    .select('hiddenColumnKeys columnOrder columnVisibilityConfigured numberFormat amountScale updatedAt')
     .lean()
     .exec();
 
@@ -65,6 +66,7 @@ export async function savePreference(input: PreferenceInput) {
   const update = 'hiddenColumnKeys' in input
     ? {
         hiddenColumnKeys: [...new Set(input.hiddenColumnKeys.map(key => key.trim()))],
+        ...(input.columnOrder ? { columnOrder: [...new Set(input.columnOrder.map(key => key.trim()))] } : {}),
         columnVisibilityConfigured: true,
       }
     : 'numberFormat' in input ? { numberFormat: input.numberFormat } : { amountScale: input.amountScale };
@@ -73,7 +75,7 @@ export async function savePreference(input: PreferenceInput) {
     { $set: update },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   )
-    .select('hiddenColumnKeys columnVisibilityConfigured numberFormat amountScale updatedAt')
+    .select('hiddenColumnKeys columnOrder columnVisibilityConfigured numberFormat amountScale updatedAt')
     .lean()
     .exec();
 
@@ -85,6 +87,7 @@ export async function deletePreference(scope: PreferenceScope) {
   if (scope.viewType === 'report') {
     await UserViewPreference.updateOne(filter, {
       $set: { hiddenColumnKeys: [], columnVisibilityConfigured: false },
+      $unset: { columnOrder: 1 },
     }).exec();
   } else {
     await UserViewPreference.deleteOne(filter).exec();

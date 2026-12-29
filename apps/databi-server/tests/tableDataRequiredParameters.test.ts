@@ -119,14 +119,18 @@ test('table data reports global incompleteness and composes required-parameter a
       assert.deepEqual(first.data.map(row => [row.Id, row.customerHierarchy]), [
         ['4', 'Cliente principal'], ['1', 'Subcliente · Nivel 1'],
       ]);
+      assert.deepEqual(first.data.map(row => row.customerHierarchyDepth), [0, 1]);
+      assert.ok(first.data.every(row => !Object.hasOwn(row, 'customerFamilyPath')));
       assert.equal(second.data[0]?.Id, '3');
       assert.equal(second.data[0]?.customerHierarchy, 'Subcliente · Nivel 2');
+      assert.equal(second.data[0]?.customerHierarchyDepth, 2);
       const filtered = await getTableData({
         externalDbId, tableName: 'Customer', filters: { Id: { $in: ['2', '3'] } },
       });
       assert.deepEqual(filtered.data.map(row => [row.Id, row.customerHierarchy]), [
         ['3', 'Subcliente · Nivel 2'], ['2', 'Nivel 1 · Relación sin resolver'],
       ]);
+      assert.deepEqual(filtered.data.map(row => row.customerHierarchyDepth), [2, null]);
       assert.equal(filtered.pagination.totalItems, 2);
     });
 

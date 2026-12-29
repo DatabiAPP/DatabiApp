@@ -3,6 +3,9 @@ import { VirtualParam, VirtualParameterTypeEnum } from "./virtualparam";
 import { CUSTOMER_TYPE_CATEGORIES } from "./countries";
 import { CUSTOMER_CONTACT_EMAIL_PARAM } from "./emailFormat";
 
+export const quickBooksPublicPriceExpression =
+  "SalesPrice * (1 + clientMargin / 100) * (1 + VATRate / 100)";
+
 export interface ITableImportDefinition {
   storageTable?: string;
 }
@@ -149,7 +152,7 @@ export const itemsTableSchema: ITablexParamsSuggestions = {
       name: "publicPrice",
       parameterType: "numeric_continuous",
       populationMethod: "logical_rule",
-      expression: "SalesPrice * (1 + clientMargin / 100)",
+      expression: quickBooksPublicPriceExpression,
     },
     {
       name: "totalQuantity",

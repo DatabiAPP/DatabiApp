@@ -1278,6 +1278,7 @@ export const es = {
       selectFilters: 'Seleccione filtros',
       hideControls: 'Ocultar controles',
       showControls: 'Mostrar controles',
+      appliedReportContext: 'Configuración aplicada',
       resultsCount: (count: number) =>
         `${new Intl.NumberFormat('es-CR').format(count)} ${
           count === 1 ? 'resultado disponible' : 'resultados disponibles'
@@ -1614,6 +1615,7 @@ export const es = {
       importDateUnknown: 'Desconocida',
       incompleteOnly: 'Mostrar solo registros con parámetros obligatorios pendientes',
       missingRequiredParameter: 'Parámetros obligatorios pendientes',
+      appliedSearch: 'Búsqueda aplicada',
       allRequiredParameters: 'Sin filtro',
       allIncompleteRowsOption: 'Todos los incompletos',
       noPendingRequiredParameters: 'Sin registros pendientes',

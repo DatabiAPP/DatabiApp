@@ -62,7 +62,7 @@ export const tableAliasesByExternalDb: Record<SupportedAliasLang, TableAliasesBy
           BillPostalCode: "Código Postal Facturación",
           BillCountry: "País Facturación",
           CustomerTypeId: "Id Tipo de Cliente",
-          CustomerTypeName: "Tipo de Cliente",
+          CustomerTypeName: "Tipo de Cliente (QuickBooks)",
           SalesRepId: "Id Representante de Ventas",
           SalesRepName: "Representante de Ventas",
           TermsId: "Id Términos",
@@ -1186,6 +1186,11 @@ const quickBooksDesktopAliases: Record<string, ITableAliasEntry> = {
   Customer: {
     ...localCustomerAliases,
     ...quickBooksAliases.Customer,
+    fields: {
+      ...localCustomerAliases.fields,
+      ...quickBooksAliases.Customer?.fields,
+      CustomerTypeName: localCustomerAliases.fields!.CustomerTypeName,
+    },
     paramAliases: {
       ...localCustomerAliases.paramAliases,
       ...quickBooksAliases.Customer?.paramAliases,

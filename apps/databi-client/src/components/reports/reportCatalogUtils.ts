@@ -226,9 +226,9 @@ export const buildReportConfigurationSummary = (
       `${index + 1}. ${getFieldLabel(group.key)} (${directionLabel(group.direction)})`
   );
   const comparisonItems = configuration.comparisonYears.map(String);
-  const filterItems = configuration.filterBy.map(
+  const filterItems = configuration.filterBy.filter(condition => condition.values?.length !== 0).map(
     (condition) =>
-      `${condition.key ? `${getFieldLabel(condition.key)}: ` : ''}${labels.filterOperators[condition.operator]}${isEmptyFilterOperator(condition.operator) ? '' : ` ${formatFilterValue(condition.key, condition.value)}${condition.operator === 'between' ? ` - ${condition.secondValue}` : ''}`}`
+      `${condition.key ? `${getFieldLabel(condition.key)}: ` : ''}${labels.filterOperators[condition.operator]}${isEmptyFilterOperator(condition.operator) ? '' : ` ${(condition.values ?? [condition.value]).map(value => formatFilterValue(condition.key, value)).join(', ')}${condition.operator === 'between' ? ` - ${condition.secondValue}` : ''}`}`
   );
   const visibleColumnItems = visibleColumns.map(getColumnLabel);
   const hiddenColumnItems = configuration.hiddenColumnKeys.map(getColumnLabel);

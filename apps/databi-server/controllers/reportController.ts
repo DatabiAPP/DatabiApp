@@ -250,6 +250,11 @@ export const exportReportFile = asyncHandler(async (req: Request, res: Response)
   const filters = getReportFilters(body);
   let file: Awaited<ReturnType<typeof generateReportFile>>;
   try {
+    assertOrThrow(
+      filters.optionFilters === undefined || body.sections === undefined,
+      400,
+      t.REPORT_FILTER_INVALID
+    );
     const result = await reportService.executeReport(
       params.reportKey,
       body.externalDbId,

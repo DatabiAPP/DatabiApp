@@ -3,7 +3,7 @@ import type { ReportComparisonPeriod, ServerReportDefinition } from './reportTyp
 import type { ReportContext, ReportStrategy } from './reportTypes.js';
 import { applyReportQuery } from './reportQuery.js';
 import { getServerTexts } from '../i18n/index.js';
-import { isNumericParameterType } from '@ikxvxn/databi-sharedtypes';
+import { isNumericParameterType, type ReportOptionFilter } from '@ikxvxn/databi-sharedtypes';
 
 const DATE_FILTERS = ['startDate', 'endDate'] as const;
 
@@ -27,7 +27,8 @@ export function isReportComparisonRequested(
 export async function getAvailableReportComparisonYears(
   strategy: ReportStrategy<Record<string, unknown>, unknown>,
   filters: Record<string, unknown>,
-  context: ReportContext
+  context: ReportContext,
+  optionFilters: ReportOptionFilter[] = []
 ): Promise<number[]> {
   if (
     !strategy.definition.filters.some(filter => filter.type === 'date') ||
@@ -36,7 +37,8 @@ export async function getAvailableReportComparisonYears(
   )
     return [];
 
-  if (strategy.getAvailableComparisonYears && !filters.search) {
+  if (strategy.getAvailableComparisonYears && !filters.search &&
+    !optionFilters.some(({ values }) => values.length)) {
     return strategy.getAvailableComparisonYears(filters, context);
   }
   const years: number[] = [];
@@ -53,7 +55,7 @@ export async function getAvailableReportComparisonYears(
       previousFilters,
       strategy.definition,
       getServerTexts(context.lang).REPORT_TOTAL_GENERAL,
-      { paginate: false }
+      { paginate: false, optionFilters }
     );
     if (queried.data.length) years.push(Number(period.key));
   }

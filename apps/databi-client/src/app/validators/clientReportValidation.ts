@@ -3,6 +3,8 @@ import { getLocaleTexts } from '@/i18n';
 import { isValidDisplayDateRange } from '@/components/reports/reportDatePresets';
 import {
   getReportFilterOperators as getSharedFilterOperators,
+  isReportOptionFilter,
+  supportsReportFilterValues,
   isNumericParameterType,
   normalizeReportViewConfiguration as normalizeSharedConfiguration,
   type ReportFilterOperator as SharedFilterOperator,
@@ -38,9 +40,19 @@ export function buildReportFilterSchema(type?: string) {
         texts.operatorInvalid
       ),
       value: z.string(),
+      values: z.array(z.string().refine(value => Boolean(value.trim()), texts.valueRequired)).optional(),
       secondValue: z.string().optional(),
     })
     .superRefine((filter, context) => {
+      if (filter.values !== undefined) {
+        if (!supportsReportFilterValues(filter.operator) || (type && !isReportOptionFilter(type))) {
+          context.addIssue({ code: 'custom', path: ['operator'], message: texts.operatorInvalid });
+        }
+        if (type?.toLowerCase() === 'boolean' && filter.values.some(value => value !== 'true' && value !== 'false')) {
+          context.addIssue({ code: 'custom', path: ['value'], message: texts.valueRequired });
+        }
+        return;
+      }
       if (isEmptyFilterOperator(filter.operator)) return;
       if (type && !getReportFilterOperators(type).includes(filter.operator)) {
         context.addIssue({ code: 'custom', path: ['operator'], message: texts.operatorInvalid });
@@ -75,7 +87,7 @@ export function validateReportFilter(filter: ReportFilterState, type?: string) {
   const fieldErrors: Record<string, string> = {};
   if (!result.success) {
     for (const issue of result.error.issues) {
-      const field = String(issue.path[0]);
+      const field = issue.path[0] === 'values' ? 'value' : String(issue.path[0]);
       fieldErrors[field] ??= issue.message;
     }
   }

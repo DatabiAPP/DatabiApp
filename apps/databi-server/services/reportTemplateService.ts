@@ -11,6 +11,7 @@ import { getServerTexts } from '../i18n/index.js';
 import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import { AppError } from '../utils/appError.js';
 import { executeReport, getAuthorizedReportDefinition } from './reportService.js';
+import { validateReportOptionFilters } from '../reports/reportQuery.js';
 import { escapeRegex } from '../utils/regexUtils.js';
 import { getReportStrategy } from '../reports/reportRegistry.js';
 import { generateReportFile } from '../reports/exportPipeline.js';
@@ -411,6 +412,17 @@ export async function createSnapshot(
     visibleColumns = input.visibleColumns ?? [];
   }
 
+  if (filters.optionFilters !== undefined) {
+    assertOrThrow(
+      input.exportSections === undefined && input.exportRows === undefined,
+      400,
+      texts.REPORT_FILTER_INVALID
+    );
+    const definition = await getAuthorizedReportDefinition(
+      reportKey, String(externalDbId), actorId, lang, { authorizedCompanyId }
+    );
+    validateReportOptionFilters(filters.optionFilters, definition, lang);
+  }
   getBlobToken(lang);
   return withCompanyLogAfterCommit<IReportSnapshot>(
     snapshot => snapshotLog(snapshot, 'created', actorId),

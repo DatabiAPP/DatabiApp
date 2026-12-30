@@ -65,6 +65,11 @@ export interface TableColumn {
  * Resultado del hook useTableViewer.
  */
 export interface UseTableViewerResult {
+  appliedFilters?: {
+    searchQuery: string;
+    incompleteOnly?: boolean;
+    missingRequiredParameter?: string;
+  };
   // Datos
   data: Record<string, unknown>[];
   columns: TableColumn[];

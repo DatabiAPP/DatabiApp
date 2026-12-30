@@ -119,7 +119,42 @@ export interface ReportFilterState {
   key: string;
   operator: ReportFilterOperator;
   value: string;
+  values?: string[];
   secondValue?: string;
+}
+
+export const isReportOptionFilter = (type: string) =>
+  ["category", "geolocation", "boolean"].includes(type.toLowerCase());
+
+export const supportsReportFilterValues = (operator: ReportFilterOperator) =>
+  operator === "equals" || operator === "notEquals";
+
+export const getReportConditionValues = (filter: ReportFilterState) =>
+  filter.values ?? (filter.value.trim() ? [filter.value] : []);
+
+export const normalizeReportOptionValue = (value: unknown): string =>
+  String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es-CR");
+
+export function getReportRowValue(row: Record<string, unknown>, key: string): unknown {
+  if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
+  return key.split(".").reduce<unknown>((value, part) => {
+    if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) {
+      return undefined;
+    }
+    return (value as Record<string, unknown>)[part];
+  }, row);
+}
+
+export const createReportOptionMatcher = (operator: "equals" | "notEquals", values: string[]) => {
+  const selected = new Set(values.map(normalizeReportOptionValue));
+  return (value: unknown) => !selected.size ||
+    (selected.has(normalizeReportOptionValue(value)) === (operator === "equals"));
+};
+
+export interface ReportOptionFilter {
+  key: string;
+  operator: "equals" | "notEquals";
+  values: string[];
 }
 
 export interface ReportSortState {
@@ -155,6 +190,12 @@ export const getReportFilterOperators = (type: string): readonly ReportFilterOpe
 
 export const isValidReportFilter = (filter: ReportFilterState, type?: string): boolean => {
   if (!filter.key.trim()) return false;
+  if (filter.values !== undefined) {
+    return supportsReportFilterValues(filter.operator) &&
+      (!type || isReportOptionFilter(type)) &&
+      filter.values.every(value => typeof value === "string" && Boolean(value.trim()) &&
+        (type?.toLowerCase() !== "boolean" || value === "true" || value === "false"));
+  }
   if (
     filter.operator === ReportFilterOperatorEnum.isEmpty ||
     filter.operator === ReportFilterOperatorEnum.isNotEmpty
@@ -243,7 +284,7 @@ export const normalizeReportViewConfiguration = (
         !isRecord(filter) ||
         typeof filter.key !== "string" ||
         typeof filter.operator !== "string" ||
-        typeof filter.value !== "string" ||
+        (typeof filter.value !== "string" && filter.values === undefined) ||
         (filter.secondValue !== undefined && typeof filter.secondValue !== "string")
       )
         continue;
@@ -251,10 +292,14 @@ export const normalizeReportViewConfiguration = (
         (candidate) => candidate === filter.operator
       );
       if (!operator) continue;
+      const values = filter.values;
+      if (values !== undefined && (!Array.isArray(values) ||
+        !values.every((value): value is string => typeof value === "string" && Boolean(value.trim())))) continue;
       const condition: ReportFilterState = {
         key: filter.key,
         operator,
-        value: filter.value,
+        value: typeof filter.value === "string" ? filter.value : "",
+        ...(values !== undefined ? { values: [...new Set(values)] } : {}),
         ...(typeof filter.secondValue === "string" ? { secondValue: filter.secondValue } : {}),
       };
       if (isValidReportFilter(condition)) filterBy.push(condition);
@@ -638,7 +683,7 @@ export interface ReportExecutionResponse extends Omit<
 /** Consulta publica compartida por el visor, ejecucion y exportacion. */
 export interface ReportRequest {
   externalDbId: string;
-  filters: Record<string, unknown>;
+  filters: Record<string, unknown> & { optionFilters?: ReportOptionFilter[] };
   currency?: string;
   comparison?: ReportComparisonRequest;
   groupBy?: string;

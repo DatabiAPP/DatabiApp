@@ -13,6 +13,8 @@ This workspace coordinates three coupled packages — [`apps/databi-client`](app
 - **Workday health & Graphify refresh:** [start-workday](.github/skills/start-workday/SKILL.md)
 - **Author or update canonical specs:** [spec-generator](.github/skills/spec-generator/SKILL.md)
 - **Implement approved specs end-to-end:** [spec-implementer](.github/skills/spec-implementer/SKILL.md)
+- **Plan and verify security on changes:** [cybersecurity-code-audit](.github/skills/cybersecurity-code-audit/SKILL.md) (required by both spec workflows)
+- **Audit the existing application on demand:** [app-audit](.github/skills/app-audit/SKILL.md)
 - **UI design system, component reuse, new sections, modals, loading/motion, & Spanish i18n/audit contracts:** [databi-app-guide](.github/skills/databi-app-guide/SKILL.md) (synced mirror in `.agents/skills/databi-app-guide/SKILL.md`)
 - **Minimal diff discipline:** [ponytail](.github/skills/ponytail/SKILL.md)
 

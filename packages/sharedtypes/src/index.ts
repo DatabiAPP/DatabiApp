@@ -69,8 +69,22 @@ export {
   getTableValueAlias,
 } from "./tableAliases";
 export type { ITableAliasEntry } from "./tableAliases";
-export { CLIENT_REPORT_SOURCE_TABLE } from "./reports";
+export {
+  CLIENT_REPORT_SOURCE_TABLE,
+  createReportOptionMatcher,
+  getReportConditionValues,
+  getReportRowValue,
+  isReportOptionFilter,
+  isValidReportFilter,
+  normalizeReportViewConfiguration,
+  normalizeReportOptionValue,
+  supportsReportFilterValues,
+} from "./reports";
 export type {
+  ReportFilterState,
+  ReportOptionFilter,
+  ReportRequest,
+  ReportViewConfiguration,
   ReportViewFeatures,
   SalesCustomerMode,
   SalesReportFilters,

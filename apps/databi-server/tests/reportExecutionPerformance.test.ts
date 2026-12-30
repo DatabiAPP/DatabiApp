@@ -13,6 +13,7 @@ process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
 
 const { Company } = await import('../models/companyModel.js');
 const { default: ExternalDb } = await import('../models/externalDbModel.js');
+const { default: VirtualParamModel } = await import('../models/virtualParamModel.js');
 const { AuthorizationAssignment } = await import('../models/authorizationModels.js');
 const { default: CompanyAdvancedSettingsModel } = await import('../models/companyAdvancedSettingsModel.js');
 const { getLogModels } = await import('../models/logEventModel.js');
@@ -33,7 +34,8 @@ const { getReportStrategy } = await import('../reports/reportRegistry.js');
 const { default: customerListReportStrategy } = await import('../reports/strategies/customerListReportStrategy.js');
 const { executeReport } = await import('../services/reportService.js');
 const reportController = await import('../controllers/reportController.js');
-const { applyReportQuery } = await import('../reports/reportQuery.js');
+const { applyReportQuery, validateReportOptionFilters } = await import('../reports/reportQuery.js');
+const { generateReportFile } = await import('../reports/exportPipeline.js');
 const { loadCustomerMetadata } = await import('../reports/reportModelUtils.js');
 const { queryItemDocumentActivity } = await import('../reports/noSalesReportUtils.js');
 
@@ -143,6 +145,43 @@ test('applyReportQuery skips updateSummary recomputation when unfiltered and rec
   });
 });
 
+test('option filters use OR and exclude-all within fields, and AND before totals and pagination', () => {
+  const definition: ServerReportDefinition = {
+    key: 'options-test', name: 'Options', endpoint: '/reports/options-test/run', filters: [],
+    parameters: [
+      { key: 'brand', name: 'Brand', type: 'category', tableName: 'items' },
+      { key: 'address.province', name: 'Province', type: 'geolocation', tableName: 'customers' },
+    ],
+    columns: [{ key: 'total', label: 'Total', type: 'number' }],
+  };
+  const data = [
+    { brand: 'A', address: { province: 'X' }, total: 10 },
+    { brand: 'b', 'address.province': 'Y', total: 20 },
+    { brand: 'A', 'address.province': 'Z', total: 40 },
+    { brand: 'C', 'address.province': 'X', total: 80 },
+    { brand: 'A', 'address.province': 'X', total: 150, rowType: 'subtotal' },
+  ];
+  const result = { report: definition.key, filters: {}, data };
+  const optionFilters = validateReportOptionFilters([
+    { key: 'brand', operator: 'equals', values: ['A', 'B', 'A'] },
+    { key: 'address.province', operator: 'notEquals', values: ['Z', 'W'] },
+  ], definition);
+  const page = applyReportQuery(result, { pageSize: 1, page: 2 }, definition, undefined, { optionFilters });
+  const all = applyReportQuery(result, {}, definition, undefined, { optionFilters, paginate: false });
+  assert.deepEqual(page.data, [data[1]]);
+  assert.deepEqual(all.data, data.slice(0, 2));
+  assert.equal(page.pagination.totalItems, 2);
+  assert.deepEqual(page.summary, { label: 'Total general', values: { total: 30 } });
+  for (const invalid of [
+    [{ key: 'unauthorized', operator: 'equals', values: [] }],
+    [{ key: 'brand', operator: 'contains', values: ['A'] }],
+    [{ key: 'brand', operator: 'equals', values: [42] }],
+    [{ key: 'total', operator: 'equals', values: ['10'] }],
+  ]) {
+    assert.throws(() => validateReportOptionFilters(invalid, definition), AppError);
+  }
+});
+
 test('reportController caches strategy executions across pages 1..4, suppresses continuation logs, emits X-Databi-Report-Rev, and invalidates on revision bump', async t => {
   const previousStore = getReportExecutionCache();
   const previousTenantUri = process.env.TENANT_CLUSTER_URI;
@@ -193,6 +232,9 @@ test('reportController caches strategy executions across pages 1..4, suppresses 
   });
   t.mock.method(CompanyAdvancedSettingsModel, 'findOne', () => ({ lean: () => ({ exec: async () => null }) }));
   t.mock.method(AuthorizationAssignment, 'exists', async () => null);
+  t.mock.method(VirtualParamModel, 'find', () => ({
+    select: () => ({ lean: () => ({ exec: async () => [] }) }),
+  }));
 
   // Direct service call without authorizedCompanyId stays fail-closed (403)
   await assert.rejects(
@@ -227,6 +269,7 @@ test('reportController caches strategy executions across pages 1..4, suppresses 
       FullName: `Cliente ${index + 1}`,
       ParentId: null,
       Sublevel: 0,
+      IsActive: index % 2 === 0,
       Balance: 100,
       CreditLimit: 500,
       CurrencyName: 'CRC',
@@ -319,6 +362,21 @@ test('reportController caches strategy executions across pages 1..4, suppresses 
   assert.equal(nextRev, 4);
   const afterBump = await invokeRun(1);
   assert.equal(afterBump.headers.get(REPORT_DATA_REVISION_HEADER), `${companyId}:4`);
+  assert.equal(strategyCalls, 2);
+  const filters = { optionFilters: [{ key: 'IsActive', operator: 'equals', values: ['true'] }] };
+  const visiblePage = await executeReport('customer-list', externalDbId, 'user-1',
+    { ...filters, page: 2, pageSize: 1 }, 'es', { authorizedCompanyId: companyId });
+  const exportRows = await executeReport('customer-list', externalDbId, 'user-1',
+    filters, 'es', { authorizedCompanyId: companyId, paginate: false });
+  assert.deepEqual(exportRows.data.map(row => (row as { Id: string }).Id), ['c-1', 'c-3']);
+  assert.deepEqual(visiblePage.data, exportRows.data.slice(1));
+  const file = await generateReportFile(
+    customerListReportStrategy.definition, exportRows, 'csv', ['Id']
+  );
+  const csv = Buffer.from(file.body).toString('utf8');
+  assert.match(csv, /c-1/);
+  assert.match(csv, /c-3/);
+  assert.doesNotMatch(csv, /c-[24]/);
   assert.equal(strategyCalls, 2);
   await new Promise(resolve => setTimeout(resolve, 50));
 });

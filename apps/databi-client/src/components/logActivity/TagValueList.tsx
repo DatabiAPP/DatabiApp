@@ -21,7 +21,7 @@ export function TagValueList({ items, maxVisible = 12 }: TagValueListProps) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {visibleItems.map((entry, idx) => (
-        <Badge key={`${entry}:${idx}`} variant="secondary" className="font-normal">
+        <Badge key={`${entry}:${idx}`} variant="secondary" className="max-w-full whitespace-normal font-normal [overflow-wrap:anywhere]">
           {entry}
         </Badge>
       ))}

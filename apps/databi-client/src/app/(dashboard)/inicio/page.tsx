@@ -140,6 +140,7 @@ function DataViewerPageContent({
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [customerDepth, setCustomerDepth] = useState<number | null>(null);
   const [searchInput, setSearchInput] = useState('');
+  const [controlsHidden, setControlsHidden] = useState(false);
   const [incompleteOnly, setIncompleteOnly] = useState(false);
   const [missingRequiredParameter, setMissingRequiredParameter] = useState('');
   const [lastCompleteness, setLastCompleteness] = useState<{
@@ -748,6 +749,17 @@ function DataViewerPageContent({
     []
   );
 
+  const appliedFilters = canLoadData && controlsHidden ? viewerResult.appliedFilters : undefined;
+  const appliedContext = [
+    { label: pageTexts.appliedSearch, value: appliedFilters?.searchQuery.trim() ?? '' },
+    { label: pageTexts.missingRequiredParameter, value: appliedFilters?.missingRequiredParameter
+      ? getParamAliasForSource(
+          selectedDb?.typeOfOrigin, resolvedTableName, appliedFilters.missingRequiredParameter,
+          appliedFilters.missingRequiredParameter
+        )
+      : appliedFilters?.incompleteOnly ? pageTexts.allIncompleteRowsOption : '' },
+  ].filter(field => field.value);
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
       <SeccionTitleGroup
@@ -860,6 +872,8 @@ function DataViewerPageContent({
       <Card className="relative flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
         <ReportControls
           id="data-viewer-controls"
+          hidden={controlsHidden}
+          onHiddenChange={setControlsHidden}
           showText={locale.pages.clientReports.showControls}
           hideText={locale.pages.clientReports.hideControls}
           leadingContent={
@@ -1031,6 +1045,17 @@ function DataViewerPageContent({
             )}
           </div>
         </ReportControls>
+
+        {appliedContext.length > 0 && (
+          <dl className="databi-reveal flex min-w-0 shrink-0 flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {appliedContext.map(({ label, value }) => (
+              <div key={label} className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+                <dt className="inline">{label}: </dt>
+                <dd className="inline text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
 
         <DataViewer
           columns={

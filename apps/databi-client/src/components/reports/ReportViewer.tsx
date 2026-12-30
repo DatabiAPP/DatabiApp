@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import type { ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
@@ -82,6 +82,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import ReportDialogContent from '@/components/reports/ReportDialogContent';
 import { ConfigurationSummaryGrid } from '@/components/appModals/ConfigurationSummaryGrid';
+import { ExpandableListItem } from '@/components/expandableListItem';
 import ReportTemplateDialog from '@/components/reports/ReportTemplateDialog';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
@@ -347,6 +348,8 @@ function ReportViewerContent({
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const appliedContextId = useId();
+  const [appliedContextExpanded, setAppliedContextExpanded] = useState(false);
   const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>(DEFAULT_VISIBLE_TOTALS);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -1665,6 +1668,24 @@ function ReportViewerContent({
     },
     selectedReport
   );
+  const appliedContext = !loading && !error && permissionsReady && canRunReports &&
+    selectedReport && validation.success && settledQueryKey === reportQueryKey
+    ? buildReportConfigurationSummary({
+        startDate: reportRequest.filters.startDate,
+        endDate: reportRequest.filters.endDate,
+        currency: reportRequest.currency === ALL_CURRENCIES_VALUE ? undefined : reportRequest.currency,
+        search: debouncedSearch,
+        groupBy: comparisonYears.length ? [] : activeGroupBy,
+        filterBy: comparisonYears.length
+          ? filterStates.filter(filter => getFilterParameters(comparisonYears).some(option => option.key === filter.key))
+          : normalFilters,
+        ranking: activeRanking,
+      }, [], labels, key =>
+        groupingOptions.find(option => option.key === key)?.name ??
+        comparisonColumns.find(column => column.key === key)?.label ??
+        selectedReport.columns?.find(column => column.key === key)?.label ?? labels.filterValueUndefined,
+      selectedReport, { omitDefaultRowVisibility: true, omitHiddenColumns: true })
+    : [];
   const templateFilters = { ...snapshotFilters };
   delete templateFilters.hiddenColumnKeys;
 
@@ -3076,6 +3097,20 @@ function ReportViewerContent({
         onConfirm={handleDeleteTemplate}
       />
 
+      {appliedContext.length > 0 && (
+        <div className="databi-reveal min-w-0 shrink-0 print:hidden">
+          <ExpandableListItem
+            id={appliedContextId}
+            title={labels.appliedReportContext}
+            expanded={appliedContextExpanded}
+            onExpandedChange={setAppliedContextExpanded}
+          >
+            <div className="max-h-[25vh] overflow-y-auto">
+              <ConfigurationSummaryGrid fields={appliedContext} />
+            </div>
+          </ExpandableListItem>
+        </div>
+      )}
       <Card
         className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-x-hidden p-4 ${comparisonYears.length > 0 || customerTreeActive ? 'overflow-y-auto' : 'overflow-hidden'}`}
       >
@@ -3427,7 +3462,7 @@ function ReportViewerContent({
                   {filterStates
                     .map(
                       (filter) =>
-                        `${filter.key} ${labels.filterOperators[filter.operator]}${isEmptyFilterOperator(filter.operator) ? '' : ` ${filter.value}`}`
+                        `${filter.key} ${labels.filterOperators[filter.operator]}${isEmptyFilterOperator(filter.operator) ? '' : ` ${filter.values?.join(', ') ?? filter.value}`}`
                     )
                     .join('; ')}
                 </p>

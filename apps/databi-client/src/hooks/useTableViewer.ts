@@ -81,6 +81,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   const lastTableDataRef = useRef<{
     scope: string;
     data: Record<string, unknown>[];
+    filters: { searchQuery: string; incompleteOnly?: boolean; missingRequiredParameter?: string };
   } | null>(null);
   const lastLimitRef = useRef(limit);
   const tableScope = externalDbId && tableName ? `${externalDbId}:${tableName}` : '';
@@ -173,16 +174,20 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
   );
   const hasTableData = tableData !== null;
   const hasSelection = Boolean(externalDbId && tableName && limit > 0);
-  const previousTableData =
+  const previousResult =
     lastTableDataRef.current && lastTableDataRef.current.scope === tableScope
-      ? lastTableDataRef.current.data
+      ? lastTableDataRef.current
       : null;
 
   useEffect(() => {
     if (tableData && tableScope) {
-      lastTableDataRef.current = { scope: tableScope, data: tableData.data };
+      lastTableDataRef.current = {
+        scope: tableScope,
+        data: tableData.data,
+        filters: { searchQuery, incompleteOnly, missingRequiredParameter },
+      };
     }
-  }, [tableData, tableScope]);
+  }, [tableData, tableScope, searchQuery, incompleteOnly, missingRequiredParameter]);
 
   const effectiveLoading = loading || (hasSelection && !error && !hasTableData);
 
@@ -330,7 +335,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     ? incrementalData
     : hasTableData
       ? tableData.data
-      : previousTableData ?? EMPTY_DATA;
+      : previousResult?.data ?? EMPTY_DATA;
 
   // Acciones
   const goToPage = useCallback((newPage: number) => {
@@ -406,6 +411,7 @@ export function useTableViewer(options: UseTableViewerOptions): UseTableViewerRe
     loading: effectiveLoading,
     error,
     searchQuery,
+    appliedFilters: tableData ? { searchQuery, incompleteOnly, missingRequiredParameter } : previousResult?.filters,
     requiredParameterStatus: tableData?.requiredParameterStatus,
     customerTreeMaxDepth: tableData?.customerTreeMaxDepth,
     goToPage,

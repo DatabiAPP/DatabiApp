@@ -720,6 +720,25 @@ test('item listing keeps search first and hides unsupported report controls', as
   assert.equal(view.queryByRole('button', { name: texts.pivotBy }), null);
   expandSection(view, texts.columnVisibility);
   assert.ok(view.getByRole('checkbox', { name: 'Familia' }));
+  fireEvent.click(view.getByRole('button', { name: labels.cancel }));
+  const search = within(searchSection).getByRole('textbox', { name: locale.common.search });
+  fireEvent.change(search, { target: { value: 'Herram' } });
+  assert.equal(view.queryByRole('button', { name: texts.appliedReportContext }), null);
+  const contextToggle = await view.findByRole('button', { name: texts.appliedReportContext });
+  const contextPanel = document.getElementById(contextToggle.getAttribute('aria-controls'));
+  assert.equal(contextToggle.getAttribute('aria-expanded'), 'false');
+  fireEvent.click(contextToggle);
+  assert.ok(within(contextPanel).getByText('Herram'));
+  fireEvent.click(contextToggle);
+  assert.equal(contextToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(contextPanel.hasAttribute('inert'), true);
+  assert.ok(view.getByRole('cell', { name: 'Herramientas' }));
+  fireEvent.click(view.getByRole('button', { name: texts.hideControls }));
+  fireEvent.click(contextToggle);
+  assert.ok(within(contextPanel).getByText('Herram'));
+  fireEvent.click(view.getByRole('button', { name: texts.showControls }));
+  fireEvent.click(within(searchSection).getByRole('button', { name: texts.clearFilters }));
+  await waitFor(() => assert.equal(view.queryByRole('button', { name: texts.appliedReportContext }), null));
 });
 
 test('template queries wait for the session and company and ignore responses from a previous scope', async (context) => {
@@ -1395,13 +1414,18 @@ test('category values are selectable and empty operators need no value', () => {
   );
   const apply = view.getByRole('button', { name: labels.applyFilters });
   assert.equal(apply.disabled, true);
-  select(view, `${labels.filterValuePlaceholder} Country`, 'CR');
+  fireEvent.click(view.getByRole('checkbox', { name: 'CR' }));
   assert.equal(
     view.baseElement.querySelector('[id$="-value-error-transition"]').dataset.state,
     'closed'
   );
   assert.equal(view.baseElement.querySelector('[id$="-value-error"][role="alert"]'), null);
   assert.equal(apply.disabled, false);
+  fireEvent.click(view.getByRole('checkbox', { name: 'US' }));
+  assert.deepEqual(view.state().filters[0].values, ['CR', 'US']);
+  select(view, labels.filterOperatorLabel, labels.operators.notEquals);
+  const rows = [{ country: 'CR' }, { country: 'US' }, { country: 'CA' }];
+  assert.deepEqual(applyLocalFilters(rows, { filters: view.state().filters, search: '' }), [rows[2]]);
   select(view, labels.filterOperatorLabel, labels.operators.isEmpty);
   const valueControl = view.getByRole('combobox', {
     name: `${labels.filterValuePlaceholder} Country`,
@@ -1409,6 +1433,7 @@ test('category values are selectable and empty operators need no value', () => {
   assert.equal(valueControl.disabled, true);
   assert.equal(apply.disabled, false);
   assert.equal(view.state().filters[0].operator, 'isEmpty');
+  assert.equal(view.state().filters[0].values, undefined);
 });
 
 test('between filters show each validation message only under its triggering value', () => {

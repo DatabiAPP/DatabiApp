@@ -236,6 +236,9 @@ function mergeVirtualParamSchema(
     type: param.parameterType,
     isKey: false,
     populationMethod: param.populationMethod,
+    ...(param.name === 'publicPrice' && param.populationMethod === 'logical_rule'
+      ? { logicalExpression: param.expression }
+      : {}),
   }));
 
   for (const rule of defaultRules) {
@@ -246,6 +249,7 @@ function mergeVirtualParamSchema(
         type: rule.parameterType,
         isKey: false,
         populationMethod: 'logical_rule',
+        ...(rule.name === 'publicPrice' ? { logicalExpression: rule.expression } : {}),
       });
     }
   }
@@ -695,6 +699,7 @@ export async function getTableData(
     }
     if (customerHierarchy) {
       visibleRow.customerHierarchy = customerHierarchy.label(row.Id, lang);
+      visibleRow.customerHierarchyDepth = customerHierarchy.depth(row.Id);
       if (customerTree) Object.assign(visibleRow, customerHierarchy.fields(row.Id, externalDbId));
     }
     return visibleRow;

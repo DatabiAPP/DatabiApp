@@ -1,14 +1,50 @@
 import type { ServerReportDefinition, ReportExecutionResult } from './reportTypes.js';
 import { buildReportSummary } from './reportSummary.js';
 import { hasCurrencyRows, sumNumericValuesByCurrency } from './currency.js';
+import { z } from 'zod';
+import { fieldPathSchema } from '../schemas/common.js';
+import { getServerTexts } from '../i18n/index.js';
+import { assertOrThrow } from '../utils/errorHandlerUtils.js';
 import {
+  isReportOptionFilter,
   isNumericParameterType,
+  createReportOptionMatcher,
+  getReportRowValue,
   sumReportHomeCurrencyRows,
   type ReportHomeCurrencyRow,
   type ReportHomeCurrencyValues,
+  type ReportOptionFilter,
 } from '@ikxvxn/databi-sharedtypes';
 
 const PAGE_SIZE = 50;
+
+const optionFiltersSchema = z.array(z.strictObject({
+  key: fieldPathSchema,
+  operator: z.enum(['equals', 'notEquals']),
+  values: z.array(z.string().max(500).refine(value => value.trim().length > 0)).max(1000),
+})).max(50);
+
+export function validateReportOptionFilters(
+  input: unknown,
+  definition: ServerReportDefinition,
+  lang?: string
+): ReportOptionFilter[] {
+  if (input === undefined) return [];
+  const t = getServerTexts(lang);
+  const parsed = optionFiltersSchema.safeParse(input);
+  assertOrThrow(parsed.success, 400, t.REPORT_FILTER_INVALID);
+  const types = new Map([
+    ...(definition.columns ?? []).map(column => [column.key, column.type ?? ''] as const),
+    ...(definition.parameters ?? []).map(parameter => [parameter.key, parameter.type] as const),
+  ]);
+  return parsed.data.map(filter => {
+    const type = types.get(filter.key);
+    assertOrThrow(type && isReportOptionFilter(type), 400, t.REPORT_FILTER_PARAMETER_UNAVAILABLE);
+    assertOrThrow(type.toLowerCase() !== 'boolean' ||
+      filter.values.every(value => value === 'true' || value === 'false'), 400, t.REPORT_FILTER_INVALID);
+    return { ...filter, values: [...new Set(filter.values)] };
+  });
+}
 
 type ReportRow = Record<string, unknown>;
 
@@ -87,11 +123,18 @@ function sortRows(rows: ReportRow[], filters: QueryFilters, definition: ServerRe
   return entries.map(entry => entry.row);
 }
 
-function filterRows(rows: ReportRow[], filters: QueryFilters): ReportRow[] {
+function filterRows(
+  rows: ReportRow[],
+  filters: QueryFilters,
+  optionFilters: ReportOptionFilter[]
+): ReportRow[] {
   const search = normalizeText(filters.search);
   const currency = normalizeText(filters.currency);
   const hasCurrencyFilter = Boolean(currency) && currency !== 'todos' && currency !== 'all';
-  if (!search && !hasCurrencyFilter) return rows;
+  const conditions = optionFilters.filter(({ values }) => values.length).map(
+    ({ key, operator, values }) => ({ key, matches: createReportOptionMatcher(operator, values) })
+  );
+  if (!search && !hasCurrencyFilter && !conditions.length) return rows;
   return rows.filter(row => {
     const matchesSearch =
       !search || Object.entries(row).some(([key, value]) =>
@@ -99,7 +142,8 @@ function filterRows(rows: ReportRow[], filters: QueryFilters): ReportRow[] {
         normalizeText(value).includes(search)
       );
     const matchesCurrency = !hasCurrencyFilter || normalizeText(row.currency) === currency;
-    return matchesSearch && matchesCurrency;
+    return matchesSearch && matchesCurrency && (!conditions.length ||
+      (!isSubtotal(row) && conditions.every(({ key, matches }) => matches(getReportRowValue(row, key)))));
   });
 }
 
@@ -182,13 +226,13 @@ export function applyReportQuery<TRow>(
   filters: QueryFilters,
   definition: ServerReportDefinition,
   summaryLabel = 'Total general',
-  options: { paginate?: boolean } = {}
+  options: { paginate?: boolean; optionFilters?: ReportOptionFilter[] } = {}
 ): ReportExecutionResult<TRow> & {
   pagination: { page: number; pageSize: number; totalItems: number; totalPages: number };
 } {
   const rows = result.data as ReportRow[];
   const resultWithSummary = ensureSummary(result, rows, definition, summaryLabel);
-  const filteredRows = filterRows(rows, filters);
+  const filteredRows = filterRows(rows, filters, options.optionFilters ?? []);
   const sortedRows = sortRows(filteredRows, filters, definition);
   const page = getPage(filters.page);
   const pageSize = getPageSize(filters.pageSize);

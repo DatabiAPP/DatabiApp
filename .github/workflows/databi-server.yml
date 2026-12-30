@@ -45,10 +45,22 @@ jobs:
         with:
           node-version: '24'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: node --test apps/databi-server/tests/featureDocs.test.cjs
-      - run: pnpm exec turbo run lint typecheck test --filter=servidor...
-      - run: pnpm exec turbo run build --filter=servidor...
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Validate feature documentation
+        run: node --test apps/databi-server/tests/featureDocs.test.cjs
+      - name: Lint server and SharedTypes
+        run: pnpm exec turbo run lint --filter=servidor...
+      - name: Type-check server and SharedTypes
+        run: pnpm exec turbo run typecheck --filter=servidor...
+      - name: Validate endpoint governance manifest
+        run: pnpm --filter servidor run test:governance
+      - name: Run SharedTypes tests
+        run: pnpm exec turbo run test --filter=@dyland.blue/databi-sharedtypes
+      - name: Run server unit and integration tests
+        run: pnpm --filter servidor run test:suites
+      - name: Build server and SharedTypes
+        run: pnpm exec turbo run build --filter=servidor...
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

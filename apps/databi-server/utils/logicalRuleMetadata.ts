@@ -1,5 +1,5 @@
 import type { LogicalRuleExpression, VirtualParam } from '@ikxvxn/databi-sharedtypes';
-import { defaultTablesByExternalDb } from '@ikxvxn/databi-sharedtypes';
+import { defaultTablesByExternalDb, quickBooksPublicPriceExpression } from '@ikxvxn/databi-sharedtypes';
 import { resolveOriginKey } from './modelUtils.js';
 
 export type LogicalRuleParamDefinition = Required<
@@ -40,9 +40,23 @@ export function getCalculatedLogicalRules(
 
   for (const virtualParam of virtualParams) {
     if (virtualParam.populationMethod === 'logical_rule' && virtualParam.expression) {
-      rules.set(virtualParam.name, virtualParam.expression);
+      rules.set(virtualParam.name, resolveLogicalRuleExpression(
+        virtualParam.name, virtualParam.expression, rules.get(virtualParam.name)
+      ));
     }
   }
 
   return rules;
+}
+
+export function resolveLogicalRuleExpression(
+  name: string,
+  stored: LogicalRuleExpression,
+  fallback?: LogicalRuleExpression,
+): LogicalRuleExpression {
+  return name === 'publicPrice' &&
+    stored === 'SalesPrice * (1 + clientMargin / 100)' &&
+    fallback === quickBooksPublicPriceExpression
+    ? fallback
+    : stored;
 }

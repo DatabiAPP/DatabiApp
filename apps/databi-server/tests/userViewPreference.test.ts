@@ -28,18 +28,22 @@ test('guarda y actualiza la preferencia del usuario para una vista', async () =>
 
   const initial = await getPreference(scope);
   assert.deepEqual(initial.hiddenColumnKeys, []);
+  assert.equal(initial.columnOrder, undefined);
   assert.equal(initial.hasColumnVisibilityPreference, false);
 
   const saved = await savePreference({
     ...scope,
     hiddenColumnKeys: ['Name', 'Name', 'BillAddress.City'],
+    columnOrder: ['Email', 'Name', 'Email', 'BillAddress.City'],
   });
   assert.deepEqual(saved.hiddenColumnKeys, ['Name', 'BillAddress.City']);
   assert.equal(saved.hasColumnVisibilityPreference, true);
   assert.deepEqual((await getPreference(scope)).hiddenColumnKeys, ['Name', 'BillAddress.City']);
+  assert.deepEqual((await getPreference(scope)).columnOrder, ['Email', 'Name', 'BillAddress.City']);
 
   const updated = await savePreference({ ...scope, hiddenColumnKeys: ['Email'] });
   assert.deepEqual(updated.hiddenColumnKeys, ['Email']);
+  assert.deepEqual(updated.columnOrder, saved.columnOrder);
 
   const showAll = await savePreference({ ...scope, hiddenColumnKeys: [] });
   assert.equal(showAll.hasColumnVisibilityPreference, true);
@@ -57,12 +61,14 @@ test('aísla preferencias entre usuarios y fuentes', async () => {
     viewKey: 'customer-list',
   };
 
-  await savePreference({ ...scope, hiddenColumnKeys: ['customerName'] });
+  await savePreference({ ...scope, hiddenColumnKeys: ['customerName'], columnOrder: ['currency', 'customerName'] });
   assert.deepEqual((await getPreference({ ...scope, userId: otherUserId })).hiddenColumnKeys, []);
   assert.deepEqual(
     (await getPreference({ ...scope, externalDbId: otherExternalDbId })).hiddenColumnKeys,
     []
   );
+  assert.equal((await getPreference({ ...scope, userId: otherUserId })).columnOrder, undefined);
+  assert.equal((await getPreference({ ...scope, externalDbId: otherExternalDbId })).columnOrder, undefined);
 });
 
 test('restablecer elimina solo la vista solicitada', async () => {
@@ -96,9 +102,10 @@ test('el formato se guarda por usuario, fuente y reporte sin modificar las colum
     viewKey: 'customer-list',
   };
   assert.equal((await getPreference(scope)).numberFormat, 'standard');
-  await savePreference({ ...scope, hiddenColumnKeys: ['customerName'] });
+  await savePreference({ ...scope, hiddenColumnKeys: ['customerName'], columnOrder: ['currency', 'customerName'] });
   const saved = await savePreference({ ...scope, numberFormat: 'whole' });
   assert.deepEqual(saved.hiddenColumnKeys, ['customerName']);
+  assert.deepEqual(saved.columnOrder, ['currency', 'customerName']);
   await savePreference({ ...scope, hiddenColumnKeys: ['currency'] });
   assert.equal((await getPreference(scope)).numberFormat, 'whole');
 
@@ -111,6 +118,7 @@ test('el formato se guarda por usuario, fuente y reporte sin modificar las colum
   }
   await deletePreference(scope);
   const reset = await getPreference(scope);
+  assert.equal(reset.columnOrder, undefined);
   assert.deepEqual(reset.hiddenColumnKeys, []);
   assert.equal(reset.hasColumnVisibilityPreference, false);
   assert.equal(reset.numberFormat, 'whole');

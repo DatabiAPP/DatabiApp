@@ -55,6 +55,11 @@ export function buildCustomerHierarchy(rows: readonly CustomerReference[]) {
       for (const id of references.keys()) max = Math.max(max, (resolve(id).path?.length ?? 1) - 1);
       return max;
     },
+    depth(id: unknown) {
+      const key = customerHierarchyId(id);
+      const path = key ? resolve(key).path : null;
+      return path ? path.length - 1 : null;
+    },
     fields(id: unknown, sourceId: string): CustomerFamilyFields {
       const key = customerHierarchyId(id);
       const path = key ? resolve(key).path : null;

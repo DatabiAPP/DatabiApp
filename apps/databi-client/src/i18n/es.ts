@@ -38,8 +38,15 @@ export const es = {
     columnVisibility: {
       title: 'Columnas visibles',
       description: 'Selecciona las columnas que quieres mostrar en este visor.',
+      layoutTitle: 'Orden y visibilidad de columnas',
+      layoutDescription: 'Elige qué columnas mostrar y cambia su orden.',
+      moveUp: (label: string) => `Subir ${label}`,
+      moveDown: (label: string) => `Bajar ${label}`,
+      drag: (label: string) => `Arrastrar ${label}`,
+      moved: (label: string, position: number) => `${label}: posición ${position}`,
+      hidden: 'Oculta',
       searchLabel: 'Buscar columnas',
-      searchPlaceholder: 'Buscar columnas...',
+      searchPlaceholder: 'Buscar columnas…',
       noSearchResults: 'No se encontraron columnas.',
       clearSearch: 'Limpiar búsqueda',
       selectAll: 'Mostrar todas las columnas',
@@ -55,6 +62,7 @@ export const es = {
       description: 'Accede a las secciones de DATABI.',
       toggle: 'Abrir o cerrar navegación',
     },
+    publicPriceCalculation: 'Precio de venta × (1 + margen del cliente ÷ 100) × (1 + tasa de IVA ÷ 100). Primero se aplica el margen; después, el IVA sobre ese importe.',
     unknownCurrency: 'Moneda desconocida',
     customerHierarchy: 'Jerarquía del cliente',
     customerTree: {
@@ -1270,6 +1278,7 @@ export const es = {
       selectFilters: 'Seleccione filtros',
       hideControls: 'Ocultar controles',
       showControls: 'Mostrar controles',
+      appliedReportContext: 'Configuración aplicada',
       resultsCount: (count: number) =>
         `${new Intl.NumberFormat('es-CR').format(count)} ${
           count === 1 ? 'resultado disponible' : 'resultados disponibles'
@@ -1606,6 +1615,7 @@ export const es = {
       importDateUnknown: 'Desconocida',
       incompleteOnly: 'Mostrar solo registros con parámetros obligatorios pendientes',
       missingRequiredParameter: 'Parámetros obligatorios pendientes',
+      appliedSearch: 'Búsqueda aplicada',
       allRequiredParameters: 'Sin filtro',
       allIncompleteRowsOption: 'Todos los incompletos',
       noPendingRequiredParameters: 'Sin registros pendientes',

@@ -1,5 +1,6 @@
 import jsep from 'jsep';
 import type { LogicalRuleExpression } from '@ikxvxn/databi-sharedtypes';
+import { quickBooksPublicPriceExpression } from '@ikxvxn/databi-sharedtypes';
 import { assertOrThrow } from './errorHandlerUtils.js';
 import { getServerTexts } from '../i18n/index.js';
 export interface LogicalRuleCompileContext {
@@ -78,7 +79,8 @@ function compileNode(
   node: jsep.Expression,
   depth = 0,
   resolveField?: (fieldName: string) => unknown,
-  numericType: 'double' | 'decimal' = 'double'
+  numericType: 'double' | 'decimal' = 'double',
+  nullOnInvalidInput = numericType === 'decimal',
 ): MongoExpression {
   if (depth > MAX_EXPRESSION_DEPTH) {
     assertOrThrow(
@@ -114,24 +116,36 @@ function compileNode(
           message => new LogicalRuleError(message)
         );
       }
-      return {
+      const input = resolveField ? resolveField(fieldName) : `$${fieldName}`;
+      const converted = {
         $convert: {
           input:
-            numericType === 'decimal'
+            nullOnInvalidInput
               ? {
                   $convert: {
-                    input: resolveField ? resolveField(fieldName) : `$${fieldName}`,
+                    input,
                     to: 'string',
                     onError: null,
                     onNull: null,
                   },
                 }
-              : resolveField
-              ? resolveField(fieldName)
-              : `$${fieldName}`,
+              : input,
           to: numericType,
-          onError: numericType === 'decimal' ? null : 0,
-          onNull: numericType === 'decimal' ? null : 0,
+          onError: nullOnInvalidInput ? null : 0,
+          onNull: nullOnInvalidInput ? null : 0,
+        },
+      };
+      if (numericType === 'decimal' || !nullOnInvalidInput) return converted;
+      return {
+        $let: {
+          vars: { number: converted },
+          in: {
+            $cond: [
+              { $and: [{ $gte: ['$$number', -Number.MAX_VALUE] }, { $lte: ['$$number', Number.MAX_VALUE] }] },
+              '$$number',
+              null,
+            ],
+          },
         },
       };
     }
@@ -145,7 +159,7 @@ function compileNode(
           message => new LogicalRuleError(message)
         );
       }
-      const argument = compileNode(unary.argument, depth + 1, resolveField, numericType);
+      const argument = compileNode(unary.argument, depth + 1, resolveField, numericType, nullOnInvalidInput);
       return unary.operator === '-' ? { $multiply: [-1, argument] } : argument;
     }
     case 'BinaryExpression': {
@@ -158,8 +172,8 @@ function compileNode(
           message => new LogicalRuleError(message)
         );
       }
-      const left = compileNode(binary.left, depth + 1, resolveField, numericType);
-      const right = compileNode(binary.right, depth + 1, resolveField, numericType);
+      const left = compileNode(binary.left, depth + 1, resolveField, numericType, nullOnInvalidInput);
+      const right = compileNode(binary.right, depth + 1, resolveField, numericType, nullOnInvalidInput);
 
       if (binary.operator === '/') {
         return {
@@ -368,7 +382,10 @@ export function compileCalculatedField(
       );
     }
     visiting.add(name);
-    const compiled = compileNode(parseFormula(formula), 0, resolveField, context.numericType);
+    const compiled = compileNode(
+      parseFormula(formula), 0, resolveField, context.numericType,
+      context.numericType === 'decimal' || (name === 'publicPrice' && formula === quickBooksPublicPriceExpression),
+    );
     const expression = context.resolveCalculatedInput
       ? context.resolveCalculatedInput(name, compiled, fields) as MongoExpression
       : compiled;

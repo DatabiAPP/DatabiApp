@@ -189,6 +189,11 @@ async function enrichReportCatalog(
       return `${prefix}Σ({${tableName}.${billingSourceFields.subtotal}})`;
     })
     .join('');
+  const publicPriceFormula = getCalculatedLogicalRules(
+    externalDb.typeOfOrigin,
+    'Items',
+    virtualParameters.filter(parameter => parameter.tableName === 'Items'),
+  ).get('publicPrice');
 
   return reports.map(report => {
     const formulaDescription =
@@ -198,6 +203,8 @@ async function enrichReportCatalog(
         ? salesFormula
         : report.key === 'invoices'
         ? invoiceFormula
+        : report.key === 'item-list'
+        ? publicPriceFormula
         : undefined;
     const formulaColumn =
       report.key === 'billing-payments-by-customer'
@@ -206,6 +213,8 @@ async function enrichReportCatalog(
         ? 'netSales'
         : report.key === 'invoices'
         ? 'total'
+        : report.key === 'item-list'
+        ? 'suggestedPrice'
         : undefined;
     if (formulaDescription && formulaColumn) {
       report = {

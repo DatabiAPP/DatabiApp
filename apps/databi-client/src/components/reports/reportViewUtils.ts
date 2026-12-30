@@ -1,6 +1,13 @@
 import type { ReportColumnDefinition, ReportSummary } from '@/api/reportServices';
 import type { CurrencyCode, ReportHomeCurrencyRow, ReportSortState } from '@ikxvxn/databi-sharedtypes';
-import { isNumericParameterType, sumReportHomeCurrencyRows } from '@ikxvxn/databi-sharedtypes';
+import {
+  createReportOptionMatcher,
+  getReportRowValue,
+  isNumericParameterType,
+  normalizeReportOptionValue,
+  sumReportHomeCurrencyRows,
+  supportsReportFilterValues,
+} from '@ikxvxn/databi-sharedtypes';
 import type { ReportFilterState, ReportRanking, ReportRowVisibility } from '@/app/validators/clientReportValidation';
 import type { TableColumn } from '@/types/tableViewer';
 import { formatDateDDMMYYYY, getDateTimestamp } from '@/utils/dateFormatting';
@@ -27,20 +34,9 @@ export function getGroupColumnKey(index: number): string {
   return `${REPORT_GROUP_COLUMN_PREFIX}${index}`;
 }
 
-function normalizeValue(value: unknown): string {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('es-CR');
-}
+const normalizeValue = normalizeReportOptionValue;
 
-export function getRowValue(row: Record<string, unknown>, key: string): unknown {
-  if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
-  return key.split('.').reduce<unknown>((value, part) => {
-    if (!value || typeof value !== 'object') return undefined;
-    return (value as Record<string, unknown>)[part];
-  }, row);
-}
+export const getRowValue = getReportRowValue;
 
 export function getReportFilterValues(rows: Record<string, unknown>[], key: string): string[] {
   const values = new Set<string>();
@@ -99,7 +95,7 @@ function compareValues(
   return direction === 'desc' ? -result : result;
 }
 
-function compareRows(
+export function compareReportRows(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
   sortState: ReportSortState,
@@ -216,6 +212,9 @@ export const createReportRowMatcher = (options: ReportRowFilterOptions) => {
     const type = columnTypes.get(filter.key);
     return {
       filter,
+      matchesOptions: filter.values && supportsReportFilterValues(filter.operator)
+        ? createReportOptionMatcher(filter.operator, filter.values)
+        : null,
       normalized: normalizeValue(filter.value),
       numeric: Number(filter.value),
       numericColumn: type ? isNumericParameterType(type) : undefined,
@@ -223,8 +222,12 @@ export const createReportRowMatcher = (options: ReportRowFilterOptions) => {
   });
 
   return (row: Record<string, unknown>) => {
-    for (const { filter, normalized, numeric, numericColumn } of filters) {
-      if (!matchesFilter(getRowValue(row, filter.key), filter, normalized, numeric, numericColumn)) {
+    for (const { filter, matchesOptions, normalized, numeric, numericColumn } of filters) {
+      const value = getRowValue(row, filter.key);
+      const matches = matchesOptions
+        ? matchesOptions(value)
+        : matchesFilter(value, filter, normalized, numeric, numericColumn);
+      if (!matches) {
         return false;
       }
     }
@@ -319,7 +322,7 @@ function applyLocalGrouping(
             ? group.rows
                 .map((row) => ({ ...row, rowType: 'detail' }))
                 .sort((left, right) =>
-                  sortState ? compareRows(left, right, sortState, columns) : 0
+                  sortState ? compareReportRows(left, right, sortState, columns) : 0
                 )
             : buildGroups(group.rows, level + 1);
         const currencyColumn = columns.find((column) => column.key === 'currency');
@@ -382,7 +385,7 @@ export function buildLocalReportRows(
   const sortState = options.sortState;
   if (options.groupBy.length > 0 || !sortState) return groupedRows;
   const compare = (left: Record<string, unknown>, right: Record<string, unknown>) =>
-    compareRows(left, right, sortState, columns);
+    compareReportRows(left, right, sortState, columns);
   const blocks: Record<string, unknown>[][] = [];
   let details: Record<string, unknown>[] = [];
   for (const row of groupedRows) {

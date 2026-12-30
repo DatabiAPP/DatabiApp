@@ -13,6 +13,8 @@ Implement the user's requested scope from the canonical feature specification in
 
 ## Required foundation
 
+Invoke the [cybersecurity-code-audit skill](../cybersecurity-code-audit/SKILL.md) for every implementation. If it is already loaded, use its verification workflow; if nested skill invocation is unavailable, read the linked instructions and apply them explicitly. Identify the relevant controls before editing.
+
 1. Read and apply the repository's [ponytail skill](../ponytail/SKILL.md) in `full` mode. Keep the change minimal, but complete every directly required caller, test, fixture, and documentation update.
 2. Read the target feature's `plan.md`, `requerimientos.md`, and `validacion.md`, plus the [global documentation overview](../../../docs/README.md). Treat the specification as the feature contract; distinguish approved behavior from pending work and historical evidence.
 3. Use Graphify as the first code-discovery step. If `graphify` is available and `graphify-out/graph.json` exists, query the graph using feature terms or symbols from the spec. Use the results to locate the owning code, callers, shared contracts, and tests before searching or opening implementation files.
@@ -38,6 +40,8 @@ Implement the user's requested scope from the canonical feature specification in
 ## Verification
 
 ### Automated checks
+
+- Before reporting completion, complete security verification: review the final diff, add missing focused security regressions and **run** the applicable tests. Record commands, results and any `NOT VERIFIED` checks in `validacion.md`. Do not report a passing security review when required evidence is missing.
 
 - Inspect the relevant `package.json` scripts and contribution guide. Run the smallest existing test, lint, typecheck, and build commands that cover the change; expand to broader suites only when targeted checks warrant it.
 - For client UI or `i18n/es.ts` changes, run `npm --prefix apps/databi-client run audit:ui` (zero errors required on touched files) before finishing.

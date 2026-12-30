@@ -10,7 +10,7 @@ import {
   getReportProvider,
   getReportStrategy,
 } from '../reports/reportRegistry.js';
-import { applyReportQuery } from '../reports/reportQuery.js';
+import { applyReportQuery, validateReportOptionFilters } from '../reports/reportQuery.js';
 import { buildComparisonResult } from '../reports/comparisonData.js';
 import {
   getComparisonPeriod,
@@ -244,6 +244,17 @@ export async function getAuthorizedReportDefinition(
   return (await enrichReportCatalog([definition], externalDb, lang))[0] ?? definition;
 }
 
+async function resolveOptionFilters(
+  input: unknown,
+  definition: ServerReportDefinition,
+  externalDb: IExternalDb,
+  lang?: string
+) {
+  if (input === undefined) return [];
+  const [enriched] = await enrichReportCatalog([definition], externalDb, lang);
+  return validateReportOptionFilters(input, enriched ?? definition, lang);
+}
+
 /** Autoriza la fuente antes de consultar solo la disponibilidad historica del reporte. */
 export async function getReportComparisonOptions(
   reportKey: string,
@@ -258,10 +269,12 @@ export async function getReportComparisonOptions(
     reportKey,
   });
   const resolvedStrategy = strategy ?? getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
-  resolvedStrategy.validateFilters(filters, lang);
+  const { optionFilters: requestedOptionFilters, ...strategyFilters } = filters;
+  const optionFilters = await resolveOptionFilters(requestedOptionFilters, resolvedStrategy.definition, context.externalDb, lang);
+  resolvedStrategy.validateFilters(strategyFilters, lang);
   return {
     currentYear: new Date().getUTCFullYear(),
-    availableYears: await getAvailableReportComparisonYears(resolvedStrategy, filters, context),
+    availableYears: await getAvailableReportComparisonYears(resolvedStrategy, strategyFilters, context, optionFilters),
   };
 }
 
@@ -279,6 +292,9 @@ export async function executeReport(
     reportKey,
   });
   const resolvedStrategy = strategy ?? getReportStrategy(reportKey, context.externalDb.typeOfOrigin, lang);
+  const { optionFilters: requestedOptionFilters, ...strategyFilters } = filters;
+  const optionFilters = await resolveOptionFilters(requestedOptionFilters, resolvedStrategy.definition, context.externalDb, lang);
+  filters = strategyFilters;
   const validatedFilters = resolvedStrategy.validateFilters(filters, lang);
 
   const result = await executeStrategyCached(resolvedStrategy, reportKey, validatedFilters, context);
@@ -287,7 +303,7 @@ export async function executeReport(
     filters,
     resolvedStrategy.definition,
     getServerTexts(lang).REPORT_TOTAL_GENERAL,
-    options
+    { paginate: options.paginate, optionFilters }
   );
   if (!isReportComparisonRequested(filters, resolvedStrategy.definition)) return queriedResult;
 
@@ -299,7 +315,7 @@ export async function executeReport(
           filters,
           resolvedStrategy.definition,
           getServerTexts(lang).REPORT_TOTAL_GENERAL,
-          { paginate: false }
+          { paginate: false, optionFilters }
         );
   const comparisonRequest = filters.comparison;
   const comparisonEligible =
@@ -316,7 +332,8 @@ export async function executeReport(
       { period: ReturnType<typeof getComparisonPeriod>; result: typeof queriedResult }
     >();
     const candidateYears =
-      resolvedStrategy.getAvailableComparisonYears && !filters.search
+      resolvedStrategy.getAvailableComparisonYears && !filters.search &&
+      !optionFilters.some(({ values }) => values.length)
         ? await resolvedStrategy.getAvailableComparisonYears(filters, context)
         : null;
     for (let offset = -1; offset >= -10; offset -= 1) {
@@ -340,7 +357,7 @@ export async function executeReport(
         yearFilters,
         resolvedStrategy.definition,
         getServerTexts(lang).REPORT_TOTAL_GENERAL,
-        { paginate: false }
+        { paginate: false, optionFilters }
       );
       if (queriedYear.data.length > 0)
         availablePeriods.set(Number(period.key), { period, result: queriedYear });
@@ -381,7 +398,7 @@ export async function executeReport(
                 previousFilters,
                 resolvedStrategy.definition,
                 getServerTexts(lang).REPORT_TOTAL_GENERAL,
-                { paginate: false }
+                { paginate: false, optionFilters }
               );
             }
             const comparison = buildComparisonResult(
@@ -433,7 +450,7 @@ export async function executeReport(
       previousFilters,
       resolvedStrategy.definition,
       getServerTexts(lang).REPORT_TOTAL_GENERAL,
-      { paginate: false }
+      { paginate: false, optionFilters }
     );
     const comparison = buildComparisonResult(
       currentComparisonResult.data as Record<string, unknown>[],

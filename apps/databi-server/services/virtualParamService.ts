@@ -72,6 +72,7 @@ import { buildLogicalRuleSetStage, LogicalRuleError } from '../utils/logicalRule
 import {
   getCalculatedLogicalRules,
   getSharedLogicalRuleParams,
+  resolveLogicalRuleExpression,
 } from '../utils/logicalRuleMetadata.js';
 import { recordCompanyLog, runWithCompanyLogs, withCompanyLog } from './logService.js';
 import type { CompanyLogInput } from './logService.js';
@@ -729,9 +730,12 @@ export const getVirtualParamsByTable = async (
   );
 
   return virtualParams.map(param => {
-    if (param.populationMethod === 'logical_rule' && !param.expression) {
-      const expression = logicalExpressions.get(param.name);
-      if (expression) param.set('expression', expression);
+    if (param.populationMethod === 'logical_rule') {
+      const fallback = logicalExpressions.get(param.name);
+      const expression = param.expression
+        ? resolveLogicalRuleExpression(param.name, param.expression, fallback)
+        : fallback;
+      if (expression && expression !== param.expression) param.set('expression', expression);
     }
     return param;
   });

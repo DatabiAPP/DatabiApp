@@ -9,6 +9,7 @@ export interface IUserViewPreference extends Document {
   viewType: UserViewPreferenceType;
   viewKey: string;
   hiddenColumnKeys: string[];
+  columnOrder?: string[];
   columnVisibilityConfigured: boolean;
   numberFormat?: ReportNumberFormat;
   amountScale?: ReportAmountScale;
@@ -34,6 +35,7 @@ const userViewPreferenceSchema = new Schema<IUserViewPreference>(
       },
     },
     columnVisibilityConfigured: { type: Boolean, required: true, default: false },
+    columnOrder: { type: [String], default: undefined },
   },
   { timestamps: true }
 );

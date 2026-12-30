@@ -1,5 +1,5 @@
 export * from "@ikxvxn/databi-sharedtypes-base";
-export type { IExternalDbClient } from "./externalDb";
+export type { IExternalDbClient, IParam } from "./externalDb";
 export type {
   DataSourceDetailResponse,
   DataSourceListItem,
@@ -69,8 +69,22 @@ export {
   getTableValueAlias,
 } from "./tableAliases";
 export type { ITableAliasEntry } from "./tableAliases";
-export { CLIENT_REPORT_SOURCE_TABLE } from "./reports";
+export {
+  CLIENT_REPORT_SOURCE_TABLE,
+  createReportOptionMatcher,
+  getReportConditionValues,
+  getReportRowValue,
+  isReportOptionFilter,
+  isValidReportFilter,
+  normalizeReportViewConfiguration,
+  normalizeReportOptionValue,
+  supportsReportFilterValues,
+} from "./reports";
 export type {
+  ReportFilterState,
+  ReportOptionFilter,
+  ReportRequest,
+  ReportViewConfiguration,
   ReportViewFeatures,
   SalesCustomerMode,
   SalesReportFilters,
@@ -83,7 +97,9 @@ export {
   itemTypes,
   requiredItemFields,
   quickBooksDesktopItemImports,
+  quickBooksPublicPriceExpression,
 } from "./defaultTablesByExternalDb";
+export type { ViewColumnLayout } from "./viewPreference";
 export type {
   ITableImportDefinition,
   ITablexParamsSuggestions,

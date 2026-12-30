@@ -656,6 +656,13 @@ test('source revalidation keeps the report and filter modal stable and local vis
 
 test('item listing keeps search first and hides unsupported report controls', async (context) => {
   const services = require('../src/api/reportServices');
+  const preferences = require('../src/api/viewPreferenceService');
+  context.mock.method(preferences, 'getViewPreference', async () => ({
+    hiddenColumnKeys: ['family'], hasColumnVisibilityPreference: true,
+  }));
+  const saveLayout = context.mock.method(preferences, 'saveViewPreference', async (_type, _source, _key, hiddenColumnKeys, columnOrder) => ({
+    hiddenColumnKeys, columnOrder, hasColumnVisibilityPreference: true,
+  }));
   const ReportViewer = require('../src/components/reports/ReportViewer').default;
   const { FileText } = require('lucide-react');
   const template = {
@@ -695,13 +702,43 @@ test('item listing keeps search first and hides unsupported report controls', as
   assert.ok(controls.some(control => control.getAttribute('aria-label') === texts.clearFilters));
   fireEvent.click(view.getByRole('button', { name: texts.actionsMenu }));
   assert.equal(view.queryByText(texts.totalsMenu), null);
-  fireEvent.keyDown(view.getByRole('menu'), { key: 'Escape' });
+  fireEvent.keyDown(view.getByRole('menuitem', { name: texts.viewerColumnsRows }), { key: 'ArrowRight' });
+  fireEvent.click(view.getByRole('menuitem', { name: locale.common.columnVisibility.layoutTitle }));
+  const picker = within(view.getByRole('dialog', { name: locale.common.columnVisibility.layoutTitle }));
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Familia' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Subir Familia' }));
+  fireEvent.click(picker.getByRole('button', { name: locale.common.columnVisibility.apply }));
+  await waitFor(() => {
+    const headers = view.getAllByRole('columnheader');
+    assert.match(headers[0].textContent, /Familia/);
+    assert.match(headers[1].textContent, /Id articulo/i);
+    assert.deepEqual(saveLayout.mock.calls[0]?.arguments, ['report', 'source-a', 'item-list', [], ['family', 'Id']]);
+  });
   fireEvent.click(view.getByRole('button', { name: texts.advancedFilters }));
   assert.ok(view.getByText(texts.groupingTitle));
   assert.equal(view.queryByText(texts.rankingTitle), null);
   assert.equal(view.queryByRole('button', { name: texts.pivotBy }), null);
   expandSection(view, texts.columnVisibility);
   assert.ok(view.getByRole('checkbox', { name: 'Familia' }));
+  fireEvent.click(view.getByRole('button', { name: labels.cancel }));
+  const search = within(searchSection).getByRole('textbox', { name: locale.common.search });
+  fireEvent.change(search, { target: { value: 'Herram' } });
+  assert.equal(view.queryByRole('button', { name: texts.appliedReportContext }), null);
+  const contextToggle = await view.findByRole('button', { name: texts.appliedReportContext });
+  const contextPanel = document.getElementById(contextToggle.getAttribute('aria-controls'));
+  assert.equal(contextToggle.getAttribute('aria-expanded'), 'false');
+  fireEvent.click(contextToggle);
+  assert.ok(within(contextPanel).getByText('Herram'));
+  fireEvent.click(contextToggle);
+  assert.equal(contextToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(contextPanel.hasAttribute('inert'), true);
+  assert.ok(view.getByRole('cell', { name: 'Herramientas' }));
+  fireEvent.click(view.getByRole('button', { name: texts.hideControls }));
+  fireEvent.click(contextToggle);
+  assert.ok(within(contextPanel).getByText('Herram'));
+  fireEvent.click(view.getByRole('button', { name: texts.showControls }));
+  fireEvent.click(within(searchSection).getByRole('button', { name: texts.clearFilters }));
+  await waitFor(() => assert.equal(view.queryByRole('button', { name: texts.appliedReportContext }), null));
 });
 
 test('template queries wait for the session and company and ignore responses from a previous scope', async (context) => {
@@ -1377,13 +1414,18 @@ test('category values are selectable and empty operators need no value', () => {
   );
   const apply = view.getByRole('button', { name: labels.applyFilters });
   assert.equal(apply.disabled, true);
-  select(view, `${labels.filterValuePlaceholder} Country`, 'CR');
+  fireEvent.click(view.getByRole('checkbox', { name: 'CR' }));
   assert.equal(
     view.baseElement.querySelector('[id$="-value-error-transition"]').dataset.state,
     'closed'
   );
   assert.equal(view.baseElement.querySelector('[id$="-value-error"][role="alert"]'), null);
   assert.equal(apply.disabled, false);
+  fireEvent.click(view.getByRole('checkbox', { name: 'US' }));
+  assert.deepEqual(view.state().filters[0].values, ['CR', 'US']);
+  select(view, labels.filterOperatorLabel, labels.operators.notEquals);
+  const rows = [{ country: 'CR' }, { country: 'US' }, { country: 'CA' }];
+  assert.deepEqual(applyLocalFilters(rows, { filters: view.state().filters, search: '' }), [rows[2]]);
   select(view, labels.filterOperatorLabel, labels.operators.isEmpty);
   const valueControl = view.getByRole('combobox', {
     name: `${labels.filterValuePlaceholder} Country`,
@@ -1391,6 +1433,7 @@ test('category values are selectable and empty operators need no value', () => {
   assert.equal(valueControl.disabled, true);
   assert.equal(apply.disabled, false);
   assert.equal(view.state().filters[0].operator, 'isEmpty');
+  assert.equal(view.state().filters[0].values, undefined);
 });
 
 test('between filters show each validation message only under its triggering value', () => {

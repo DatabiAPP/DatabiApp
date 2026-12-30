@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { getLocaleTexts } from '@/i18n';
+import { isPricingPercentage } from '@/utils/pricingPercentage';
 import {
   CUSTOMER_COUNTRY_PARAM,
   CUSTOMER_TYPE_CATEGORIES,
@@ -235,21 +236,31 @@ export function ParamValueEditor({
         );
       break;
 
-    case 'numeric_continuous':
+    case 'numeric_continuous': {
+      const percentage = isPricingPercentage(vp.name);
       control = (
         <Input
           id={id}
-          aria-label={ariaLabel}
+          aria-label={percentage ? `${ariaLabel ?? vp.name} (%)` : ariaLabel}
           type="number"
           step="any"
           value={(value as number | string | undefined) ?? ''}
-          placeholder={ui.numContinuousPlaceholder}
+          placeholder={percentage ? `${ui.numContinuousPlaceholder} (%)` : ui.numContinuousPlaceholder}
           onChange={(e) => onChange(e.target.value === '' ? undefined : parseFloat(e.target.value))}
           disabled={disabled}
-          className={compact ? 'h-7 px-2 py-0 text-xs' : undefined}
+          className={compact ? `h-7 px-2 py-0 text-xs${percentage ? ' pr-7' : ''}` : percentage ? 'pr-8' : undefined}
         />
       );
+      if (percentage) {
+        control = (
+          <div className="relative min-w-0">
+            {control}
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-2.5 inline-flex items-center text-xs text-muted-foreground">%</span>
+          </div>
+        );
+      }
       break;
+    }
 
     case 'numeric_discrete':
       control = (

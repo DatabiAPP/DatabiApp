@@ -17,6 +17,8 @@ Turn a user-provided feature description into one new canonical specification se
 
 ## Required repository context
 
+Before drafting or updating a spec, invoke the [cybersecurity-code-audit skill](../cybersecurity-code-audit/SKILL.md) in **plan mode**. If it is already loaded, use its plan workflow; if nested skill invocation is unavailable, read the linked instructions and apply them explicitly. Record applicable trust boundaries, controls and security regression assertions, or the reason none apply.
+
 Before drafting:
 
 1. Read the [global documentation overview](../../../docs/README.md) and the [global feature index](../../../docs/features/2026-11-28-Navegacion-de-features/requerimientos.md).

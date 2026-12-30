@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import type { ReportAliasDefinition } from '@ikxvxn/databi-sharedtypes';
@@ -82,6 +82,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import ReportDialogContent from '@/components/reports/ReportDialogContent';
 import { ConfigurationSummaryGrid } from '@/components/appModals/ConfigurationSummaryGrid';
+import { ExpandableListItem } from '@/components/expandableListItem';
 import ReportTemplateDialog from '@/components/reports/ReportTemplateDialog';
 import { SeccionTitleGroup, SubseccionTitleGroup } from '@/components/seccionTitleGroups';
 import ReportSelector from '@/components/reports/ReportSelector';
@@ -99,6 +100,8 @@ import { selectNormalizedDataSources } from '@/store/dataSourceSlice';
 import { useAppSelector } from '@/hooks/useStore';
 import { selectCurrentUser } from '@/store/authSlice';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
+import { ColumnVisibilityModal } from '@/components/columnVisibility/ColumnVisibilityModal';
+import { applyColumnOrder, EMPTY_COLUMN_ORDER, mergeColumnOrder } from '@/components/columnVisibility/columnLayout';
 import { useReportTemplates } from '@/hooks/useReportTemplates';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
 import { ApiError } from '@/api/apiClient';
@@ -145,6 +148,7 @@ import {
   applyLocalFilters,
   buildLocalReportRows,
   calculateLocalSummary,
+  compareReportRows,
   getGroupColumnKey,
   getReportFilterValues,
   rankReportRows,
@@ -187,7 +191,8 @@ import CurrencySelector, { ALL_CURRENCIES_VALUE } from '@/components/CurrencySel
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
 import { DataViewerProvider } from '@/components/tableViewer/DataViewerContext';
 import { CustomerTreeSubmenu, useCustomerTreeDisplay } from '@/components/tableViewer/CustomerTreeControls';
-import { buildCustomerTree, getCustomerTreeMaxDepth } from '@/components/tableViewer/customerTree';
+import { renderCustomerHierarchyCell } from '@/components/tableViewer/customerHierarchyCell';
+import { buildCustomerTree, CUSTOMER_TREE_COLUMN_KEY, getCustomerTreeMaxDepth, sortCustomerTree } from '@/components/tableViewer/customerTree';
 import { ReportControls } from '@/components/reports/ReportControls';
 import { getLocaleTexts } from '@/i18n';
 
@@ -343,6 +348,8 @@ function ReportViewerContent({
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [selectedReportKey, setSelectedReportKey] = useState('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const appliedContextId = useId();
+  const [appliedContextExpanded, setAppliedContextExpanded] = useState(false);
   const [visibleTotals, setVisibleTotals] = useState<ReportTotalKind[]>(DEFAULT_VISIBLE_TOTALS);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -351,6 +358,7 @@ function ReportViewerContent({
   );
   const [customerTreeSelection, setCustomerTreeSelection] = useState('');
   const [customerDepth, setCustomerDepth] = useState(0);
+  const [customerTreeSort, setCustomerTreeSort] = useState<{ scope: string; sort: ReportSortState } | null>(null);
   const [datePreset, setDatePreset] = useState<DatePresetKey | ''>('');
   const [customPeriodActive, setCustomPeriodActive] = useState(false);
   const [datePresetRefreshKey, setDatePresetRefreshKey] = useState(0);
@@ -361,6 +369,7 @@ function ReportViewerContent({
   const [filterStates, setFilterStates] = useState<ReportFilterState[]>([]);
   const [ranking, setRanking] = useState<ReportRanking>(DEFAULT_REPORT_RANKING);
   const [configuredHiddenColumnKeys, setHiddenColumnKeys] = useState<string[]>([]);
+  const [columnLayoutOpen, setColumnLayoutOpen] = useState(false);
   const columnPreference = useColumnVisibilityPreference({
     viewType: 'report',
     externalDbId: selectedSourceId,
@@ -1376,6 +1385,36 @@ function ReportViewerContent({
       visibleComparisonColumns: withScaleIndicator(comparisonColumns),
     };
   }, [reportColumns, comparisonColumns, hiddenColumnKeys, columnPreference.amountScale, labels.amountScaleSymbols]);
+  const columnOrder = columnPreference.columnOrder ?? EMPTY_COLUMN_ORDER;
+  const layoutColumns = comparisonYears.length ? comparisonColumns : reportColumns;
+  const columnLayoutOptions = useMemo(
+    () => layoutColumns.filter(column => !column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX))
+      .map(column => ({ value: column.key, label: column.label })),
+    [layoutColumns],
+  );
+  const layoutSelection = useMemo(() => {
+    const hidden = new Set(hiddenColumnKeys);
+    const selected = columnLayoutOptions.filter(option => !hidden.has(option.value)).map(option => option.value);
+    return selected.length ? selected : columnLayoutOptions.slice(0, 1).map(option => option.value);
+  }, [columnLayoutOptions, hiddenColumnKeys]);
+  const defaultLayoutSelection = useMemo(() => {
+    const hidden = new Set(defaultHiddenColumnKeys);
+    const selected = columnLayoutOptions.filter(option => !hidden.has(option.value)).map(option => option.value);
+    return selected.length ? selected : columnLayoutOptions.slice(0, 1).map(option => option.value);
+  }, [columnLayoutOptions, defaultHiddenColumnKeys]);
+  const screenReportColumns = useMemo(() => {
+    const fixed = visibleReportColumns.filter(column => column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX));
+    const ordered = applyColumnOrder(
+      visibleReportColumns.filter(column => !column.key.startsWith(REPORT_GROUP_COLUMN_PREFIX)),
+      column => column.key,
+      columnOrder,
+    );
+    return [...fixed, ...ordered];
+  }, [columnOrder, visibleReportColumns]);
+  const screenComparisonColumns = useMemo(
+    () => applyColumnOrder(visibleComparisonColumns, column => column.key, columnOrder),
+    [columnOrder, visibleComparisonColumns],
+  );
   const filteredRows = useMemo(
     () =>
       activeRowVisibility === 'totals'
@@ -1402,22 +1441,42 @@ function ReportViewerContent({
   );
   const customerTreeScope = JSON.stringify([selectedSourceId, selectedReportKey]);
   const customerTreeActive = supportsCustomerTree && !customerTreeBlocked && customerTreeSelection === customerTreeScope;
+  const treeSort = customerTreeSort?.scope === customerTreeScope ? customerTreeSort.sort : null;
+  const treeSortStates = useMemo(() => treeSort ? [treeSort] : [], [treeSort]);
   const customerTreeMaxDepth = useMemo(
     () => supportsCustomerTree ? getCustomerTreeMaxDepth(allRows) : 0,
     [allRows, supportsCustomerTree],
   );
   const customerTree = useMemo(
-    () => buildCustomerTree(customerTreeActive ? filteredRows : [], isSalesReport),
-    [customerTreeActive, filteredRows, isSalesReport],
+    () => buildCustomerTree(
+      customerTreeActive ? (supportsTotals ? filteredSourceRows : filteredSourceRows.filter(row => row.rowType !== 'subtotal')) : [],
+      isSalesReport,
+    ),
+    [customerTreeActive, filteredSourceRows, isSalesReport, supportsTotals],
+  );
+  const treeRoots = useMemo(
+    () => treeSort && customerTreeActive
+      ? sortCustomerTree(customerTree.roots, isSalesReport, (left, right) =>
+          compareReportRows(left, right, treeSort, reportColumns))
+      : customerTree.roots,
+    [customerTree.roots, customerTreeActive, isSalesReport, reportColumns, treeSort],
   );
   const treePage = useMemo(() =>
-    customerTree.roots.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE),
-    [customerTree.roots, currentPage],
+    treeRoots.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE),
+    [treeRoots, currentPage],
   );
   const customerTreeDisplay = useCustomerTreeDisplay(
-    treePage, visibleReportColumns, customerTreeActive, Math.min(customerDepth, customerTreeMaxDepth),
+    treePage, screenReportColumns, customerTreeActive, Math.min(customerDepth, customerTreeMaxDepth),
     JSON.stringify([customerTreeScope, debouncedSearch, filterStates, customerTreeActive]),
     isSalesReport,
+  );
+  const reportDisplayColumns = useMemo(
+    () => (customerTreeDisplay?.columns ?? screenReportColumns).map(column => {
+      if (column.key === CUSTOMER_TREE_COLUMN_KEY) return { ...column, type: 'string' };
+      if (column.key === 'customerHierarchy') return { ...column, render: renderCustomerHierarchyCell };
+      return column;
+    }),
+    [customerTreeDisplay?.columns, screenReportColumns],
   );
   const displayedRowCount = customerTreeActive ? customerTree.roots.length : filteredRows.length;
   const totalLocalPages = Math.ceil(displayedRowCount / ITEMS_PER_PAGE);
@@ -1478,7 +1537,9 @@ function ReportViewerContent({
   );
   const handleReportSortColumnChange = useCallback(
     (key: string, direction: 'asc' | 'desc' | null) => {
-      if (key.startsWith(REPORT_GROUP_COLUMN_PREFIX)) {
+      if (customerTreeActive) {
+        setCustomerTreeSort(direction ? { scope: customerTreeScope, sort: { key, direction } } : null);
+      } else if (key.startsWith(REPORT_GROUP_COLUMN_PREFIX)) {
         const groupIndex = Number(key.slice(REPORT_GROUP_COLUMN_PREFIX.length));
         setGroupBy((current) =>
           current.map((group, index) =>
@@ -1490,7 +1551,7 @@ function ReportViewerContent({
       }
       setCurrentPage(1);
     },
-    [setCurrentPage, setGroupBy, setSortState]
+    [customerTreeActive, customerTreeScope, setCurrentPage, setGroupBy, setSortState]
   );
 
   const visibleComparison = useMemo(() => {
@@ -1607,6 +1668,24 @@ function ReportViewerContent({
     },
     selectedReport
   );
+  const appliedContext = !loading && !error && permissionsReady && canRunReports &&
+    selectedReport && validation.success && settledQueryKey === reportQueryKey
+    ? buildReportConfigurationSummary({
+        startDate: reportRequest.filters.startDate,
+        endDate: reportRequest.filters.endDate,
+        currency: reportRequest.currency === ALL_CURRENCIES_VALUE ? undefined : reportRequest.currency,
+        search: debouncedSearch,
+        groupBy: comparisonYears.length ? [] : activeGroupBy,
+        filterBy: comparisonYears.length
+          ? filterStates.filter(filter => getFilterParameters(comparisonYears).some(option => option.key === filter.key))
+          : normalFilters,
+        ranking: activeRanking,
+      }, [], labels, key =>
+        groupingOptions.find(option => option.key === key)?.name ??
+        comparisonColumns.find(column => column.key === key)?.label ??
+        selectedReport.columns?.find(column => column.key === key)?.label ?? labels.filterValueUndefined,
+      selectedReport, { omitDefaultRowVisibility: true, omitHiddenColumns: true })
+    : [];
   const templateFilters = { ...snapshotFilters };
   delete templateFilters.hiddenColumnKeys;
 
@@ -2703,6 +2782,13 @@ function ReportViewerContent({
                   {labels.viewerColumnsRows}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-56 text-[13px]">
+                  <DropdownMenuItem
+                    disabled={!canReadReports || !columnLayoutOptions.length || columnPreference.loading}
+                    onSelect={() => setColumnLayoutOpen(true)}
+                  >
+                    <Columns3 className="size-4 stroke-[1.5]" />
+                    {getLocaleTexts().common.columnVisibility.layoutTitle}
+                  </DropdownMenuItem>
                   <ColumnSizingMenu labels={commonLabels} disabled={!visibleReportColumns.length} showLabel={false} />
                   {supportsTotals && (
                     <>
@@ -3011,6 +3097,20 @@ function ReportViewerContent({
         onConfirm={handleDeleteTemplate}
       />
 
+      {appliedContext.length > 0 && (
+        <div className="databi-reveal min-w-0 shrink-0 print:hidden">
+          <ExpandableListItem
+            id={appliedContextId}
+            title={labels.appliedReportContext}
+            expanded={appliedContextExpanded}
+            onExpandedChange={setAppliedContextExpanded}
+          >
+            <div className="max-h-[25vh] overflow-y-auto">
+              <ConfigurationSummaryGrid fields={appliedContext} />
+            </div>
+          </ExpandableListItem>
+        </div>
+      )}
       <Card
         className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-x-hidden p-4 ${comparisonYears.length > 0 || customerTreeActive ? 'overflow-y-auto' : 'overflow-hidden'}`}
       >
@@ -3306,7 +3406,7 @@ function ReportViewerContent({
                 <div className="min-w-0">
                   <ReportComparisonTotals
                     title={labels.comparison}
-                    columns={visibleComparisonColumns}
+                    columns={screenComparisonColumns}
                     rows={comparisonTotalRows}
                     currencyLabel={labels.currency}
                     periods={comparisonPeriods}
@@ -3362,7 +3462,7 @@ function ReportViewerContent({
                   {filterStates
                     .map(
                       (filter) =>
-                        `${filter.key} ${labels.filterOperators[filter.operator]}${isEmptyFilterOperator(filter.operator) ? '' : ` ${filter.value}`}`
+                        `${filter.key} ${labels.filterOperators[filter.operator]}${isEmptyFilterOperator(filter.operator) ? '' : ` ${filter.values?.join(', ') ?? filter.value}`}`
                     )
                     .join('; ')}
                 </p>
@@ -3376,7 +3476,7 @@ function ReportViewerContent({
                   hasDateError={hasDateError}
                   rowCount={allRows.length}
                   filteredRowCount={displayedRowCount}
-                  columns={customerTreeDisplay?.columns ?? visibleReportColumns}
+                  columns={reportDisplayColumns}
                   layoutKey={reportColumnLayoutKey}
                   rows={customerTreeDisplay?.rows ?? visibleRows}
                   summary={displayedSummary}
@@ -3388,10 +3488,9 @@ function ReportViewerContent({
                   resultsCountText={labels.resultsCount}
                   boolLabels={reportResultTextProps.boolLabels}
                   sortLabels={reportResultTextProps.sortLabels}
-                  sortStates={activeSortStates}
+                  sortStates={customerTreeActive ? treeSortStates : activeSortStates}
                   persistentSortKeys={persistentSortKeys}
                   onSortColumnChange={handleReportSortColumnChange}
-                  enableSorting={!customerTreeActive}
                   currentPage={currentPage}
                   totalPages={totalLocalPages}
                   pageSize={ITEMS_PER_PAGE}
@@ -3421,7 +3520,7 @@ function ReportViewerContent({
                   periods={comparisonPeriods}
                 />
                 <ReportComparisonTable
-                  columns={visibleComparisonColumns}
+                  columns={screenComparisonColumns}
                   rows={comparisonDetailRows}
                   loading={false}
                   printMode
@@ -3451,6 +3550,31 @@ function ReportViewerContent({
             />
           )}
       </Card>
+      {columnLayoutOpen && (
+        <ColumnVisibilityModal
+          open={columnLayoutOpen}
+          onOpenChange={setColumnLayoutOpen}
+          options={columnLayoutOptions}
+          selectedValues={layoutSelection}
+          defaultValues={defaultLayoutSelection}
+          columnOrder={columnOrder}
+          onApply={(selected, order) => {
+            const activeKeys = new Set(columnLayoutOptions.map(option => option.value));
+            const selectedKeys = new Set(selected);
+            columnPreference.save([
+              ...hiddenColumnKeys.filter(key => !activeKeys.has(key)),
+              ...columnLayoutOptions.filter(option => !selectedKeys.has(option.value)).map(option => option.value),
+            ], order && mergeColumnOrder(columnOrder, order));
+          }}
+          onReset={() => { void columnPreference.reset().catch(() => undefined); }}
+          labels={{
+            ...getLocaleTexts().common.columnVisibility,
+            title: getLocaleTexts().common.columnVisibility.layoutTitle,
+            description: getLocaleTexts().common.columnVisibility.layoutDescription,
+          }}
+          loading={columnPreference.loading}
+        />
+      )}
     </div>
   );
 }

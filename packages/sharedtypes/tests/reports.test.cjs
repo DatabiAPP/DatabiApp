@@ -20,6 +20,28 @@ const { getReportTexts } = require("../dist/reportTexts.js");
 const { excelNumberFormat, splitComparisonColumns } = require("../dist/reportExport.js");
 const { getCurrencySymbol } = require("../dist/currencies.js");
 
+test("customer type labels distinguish the native and virtual fields", () => {
+  const origin = TypeOfOriginEnum.quickbooks_desktop;
+  assert.equal(getTableFieldAlias(origin, "Customer", "clientType"), "Tipo de Cliente");
+  assert.equal(getTableFieldAlias(origin, "Customer", "CustomerTypeName"), "Tipo de Cliente (QuickBooks)");
+});
+
+test("saved option filters round trip alongside legacy scalar conditions", () => {
+  const legacy = { key: "brand", operator: "equals", value: "DC" };
+  const filterBy = [
+    legacy,
+    { key: "province", operator: "notEquals", values: ["Heredia", "Cartago", "Heredia"] },
+    { key: "active", operator: "equals", values: [] },
+  ];
+  const normalized = normalizeReportViewConfiguration({ filterBy }).filterBy;
+  assert.deepEqual(normalized, [
+    legacy,
+    { key: "province", operator: "notEquals", value: "", values: ["Heredia", "Cartago"] },
+    { key: "active", operator: "equals", value: "", values: [] },
+  ]);
+  assert.equal(isValidReportFilter({ ...normalized[2], values: ["yes"] }, "boolean"), false);
+});
+
 test("report vocabulary is shared and keeps labels specific to each report", () => {
   const texts = getReportTexts("es");
   assert.equal(getReportTexts(), texts);

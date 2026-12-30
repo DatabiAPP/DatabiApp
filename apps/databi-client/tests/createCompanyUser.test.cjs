@@ -555,6 +555,7 @@ test('Viewer starts unfiltered and keeps its incomplete notice until a fresh cou
     totalItems: 12,
     lastSync: '2026-11-28T12:00:00.000Z',
     searchQuery: '',
+    appliedFilters: undefined,
     loading: false,
     search: () => {},
     goToPage: () => {},
@@ -603,6 +604,19 @@ test('Viewer starts unfiltered and keeps its incomplete notice until a fresh cou
   fireEvent.click(contactOption);
   assert.equal(requests.at(-1).incompleteOnly, false);
   assert.equal(requests.at(-1).missingRequiredParameter, 'contact');
+
+  result.appliedFilters = { searchQuery: 'mimi', missingRequiredParameter: 'contact' };
+  rerender(React.createElement(DataViewerPage));
+  const reportLabels = locale.pages.clientReports;
+  const viewer = screen.getByRole('button', { name: reportLabels.hideControls }).closest('[data-slot="card"]');
+  assert.equal(viewer.querySelector('dl'), null);
+  fireEvent.click(screen.getByRole('button', { name: reportLabels.hideControls }));
+  assert.match(viewer.querySelector('dl').textContent, /Búsqueda aplicada: mimi.*pendientes: .*Contacto/i);
+  assert.equal(requests.at(-1).missingRequiredParameter, 'contact');
+  result.appliedFilters = undefined;
+  rerender(React.createElement(DataViewerPage));
+  assert.equal(viewer.querySelector('dl'), null);
+  fireEvent.click(screen.getByRole('button', { name: reportLabels.showControls }));
 
   fireEvent.keyDown(pendingSelect, { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('option', { name: new RegExp(labels.allRequiredParameters) }));

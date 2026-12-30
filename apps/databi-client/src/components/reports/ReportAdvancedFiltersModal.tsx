@@ -49,7 +49,9 @@ import {
 } from '@/components/ui/select';
 import type { ReportParameterDefinition } from '@/api/reportServices';
 import {
+  getReportConditionValues,
   isNumericParameterType,
+  supportsReportFilterValues,
   type ReportFilterDefinition,
   type ReportPivotFilterValue,
   type ReportSortState,
@@ -649,10 +651,15 @@ export default function ReportAdvancedFiltersModal({
                   const selectValues =
                     parameterType === VirtualParameterTypeEnum.category ||
                     parameterType === VirtualParameterTypeEnum.geolocation;
+                  const isBoolean = parameterTypeName.toLowerCase() === 'boolean';
+                  const useChecklist = (selectValues || isBoolean) && supportsReportFilterValues(filter.operator);
+                  const selectedValues = getReportConditionValues(filter);
+                  const getOptionLabel = (value: string) =>
+                    isBoolean ? value === 'true' ? labels.boolTrue : labels.boolFalse : value;
                   const values = selectValues ? [
                     ...new Set([
                       ...(getFilterValues?.(filter.key, comparisonYears) ?? []),
-                      ...(filter.value ? [filter.value] : []),
+                      ...selectedValues,
                     ]),
                   ] : [];
                   const typeLabel = parameterTypeLabels[
@@ -664,19 +671,12 @@ export default function ReportAdvancedFiltersModal({
                   const isBetween = filter.operator === 'between';
                   const valueError = fieldErrors.value;
                   const endValueError = isBetween ? fieldErrors.secondValue : undefined;
-                  const valueLabel =
-                    parameterTypeName.toLowerCase() === 'boolean'
-                      ? filter.value === 'true'
-                        ? labels.boolTrue
-                        : filter.value === 'false'
-                          ? labels.boolFalse
-                          : ''
-                      : filter.value;
+                  const valueLabel = selectedValues.map(getOptionLabel).join(', ');
                   const summary = isEmptyFilterOperator(filter.operator)
                     ? labels.operators[filter.operator]
                     : valueLabel
                       ? `${labels.operators[filter.operator]} ${valueLabel}${filter.operator === 'between' ? ` - ${filter.secondValue ?? ''}` : ''}`
-                      : labels.filterValueUndefined;
+                      : filter.values ? presentationTexts.noFilter : labels.filterValueUndefined;
                   return (
                     <ExpandableListItem
                       key={`${filter.key}-${index}`}
@@ -750,6 +750,7 @@ export default function ReportAdvancedFiltersModal({
                                     'text'
                                 )[0],
                                 value: '',
+                                values: undefined,
                                 secondValue: undefined,
                               })
                             }
@@ -788,6 +789,7 @@ export default function ReportAdvancedFiltersModal({
                               updateFilter(index, {
                                 operator,
                                 value: isEmptyFilterOperator(operator) ? '' : filter.value,
+                                values: supportsReportFilterValues(operator) ? filter.values : undefined,
                                 secondValue: undefined,
                               })
                             }
@@ -860,10 +862,25 @@ export default function ReportAdvancedFiltersModal({
                             }
                           >
                             <div className="min-w-0 space-y-1.5">
-                              <Label htmlFor={`${conditionId}-value`}>
+                              {!useChecklist && <Label htmlFor={`${conditionId}-value`}>
                                 {isBetween ? labels.filterValueStartLabel : labels.filterValueLabel}
-                              </Label>
-                              {selectValues ? (
+                              </Label>}
+                              {useChecklist ? (
+                                <ColumnSelectionChecklist
+                                  ariaLabel={parameterName}
+                                  options={(isBoolean ? ['true', 'false'] : values).map(value => ({ value, label: getOptionLabel(value) }))}
+                                  selectedValues={selectedValues}
+                                  onSelectionChange={values => updateFilter(index, { value: '', values })}
+                                  selectAllLabel={locale.common.columnVisibility.selectAll}
+                                  clearLabel={locale.common.columnVisibility.clear}
+                                  searchLabel={labels.filterValueLabel}
+                                  searchPlaceholder={labels.filterValuePlaceholder}
+                                  noSearchResultsLabel={labels.selectionSearchNoResults}
+                                  clearSearchLabel={labels.selectionSearchClearLabel}
+                                  disabled={disabled || !parameter}
+                                  maxColumns={3}
+                                />
+                              ) : selectValues ? (
                                 <Select
                                   value={filter.value}
                                   onValueChange={(value) => updateFilter(index, { value })}
@@ -891,30 +908,6 @@ export default function ReportAdvancedFiltersModal({
                                         {value}
                                       </SelectItem>
                                     ))}
-                                  </SelectContent>
-                                </Select>
-                              ) : parameterTypeName.toLowerCase() === 'boolean' ? (
-                                <Select
-                                  value={filter.value}
-                                  onValueChange={(value) => updateFilter(index, { value })}
-                                  disabled={
-                                    disabled || !parameter || isEmptyFilterOperator(filter.operator)
-                                  }
-                                >
-                                  <SelectTrigger
-                                    id={`${conditionId}-value`}
-                                    className="w-full"
-                                    aria-label={`${labels.filterValuePlaceholder} ${parameterName}`}
-                                    aria-invalid={Boolean(valueError)}
-                                    aria-describedby={
-                                      valueError ? `${conditionId}-value-error` : undefined
-                                    }
-                                  >
-                                    <SelectValue placeholder={labels.filterValuePlaceholder} />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="true">{labels.boolTrue}</SelectItem>
-                                    <SelectItem value="false">{labels.boolFalse}</SelectItem>
                                   </SelectContent>
                                 </Select>
                               ) : (

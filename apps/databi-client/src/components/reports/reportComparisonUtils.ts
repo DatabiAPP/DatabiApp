@@ -72,7 +72,7 @@ export const filterComparisonRows = (
   if (
     !comparisonForDisplay ||
     (!hasHomeCurrencyRows && ranking.mode === 'none' &&
-      !filters.some((filter) => isEmptyFilterOperator(filter.operator) || filter.value.trim()) &&
+      !filters.some((filter) => isEmptyFilterOperator(filter.operator) || (filter.values?.length ?? filter.value.trim().length)) &&
       !search.trim())
   ) {
     return comparisonForDisplay;

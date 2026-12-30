@@ -49,6 +49,7 @@ interface ReportControlsProps {
   showText: string;
   hideText: string;
   hidden?: boolean;
+  onHiddenChange?: (hidden: boolean) => void;
   hideHeader?: boolean;
   children: ReactNode;
 }
@@ -62,6 +63,7 @@ export function ReportControls({
   showText,
   hideText,
   hidden: controlledHidden,
+  onHiddenChange,
   hideHeader = false,
   children,
 }: ReportControlsProps) {
@@ -96,7 +98,10 @@ export function ReportControls({
               hidden={hidden}
               showText={showText}
               hideText={hideText}
-              onToggle={() => setInternalHidden((current) => !current)}
+              onToggle={() => {
+                if (controlledHidden === undefined) setInternalHidden(!hidden);
+                onHiddenChange?.(!hidden);
+              }}
             />
           </div>
         </div>

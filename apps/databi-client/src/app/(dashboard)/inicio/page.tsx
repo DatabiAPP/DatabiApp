@@ -49,6 +49,7 @@ import {
 import { useTableViewer } from '@/hooks/useTableViewer';
 import { useExcelUploadValidation } from '@/hooks/useExcelUploadValidation';
 import { useColumnVisibilityPreference } from '@/hooks/useColumnVisibilityPreference';
+import { applyColumnOrder, EMPTY_COLUMN_ORDER, mergeColumnOrder } from '@/components/columnVisibility/columnLayout';
 import { useCompanyPermissions } from '@/hooks/useCompanyPermissions';
 import DataViewer from '@/components/tableViewer/DataViewer';
 import { ColumnSizingMenu } from '@/components/tableViewer/ColumnSizingMenu';
@@ -139,6 +140,7 @@ function DataViewerPageContent({
   const [selectedTableName, setSelectedTableName] = useState<string>('');
   const [customerDepth, setCustomerDepth] = useState<number | null>(null);
   const [searchInput, setSearchInput] = useState('');
+  const [controlsHidden, setControlsHidden] = useState(false);
   const [incompleteOnly, setIncompleteOnly] = useState(false);
   const [missingRequiredParameter, setMissingRequiredParameter] = useState('');
   const [lastCompleteness, setLastCompleteness] = useState<{
@@ -689,9 +691,10 @@ function DataViewerPageContent({
 
   const visibleColumns = useMemo(() => {
     const hiddenKeys = new Set(columnPreference.hiddenColumnKeys ?? []);
-    const configuredColumns = defaultVisibleColumns.filter(column => !hiddenKeys.has(column.key));
-    return configuredColumns.length > 0 ? configuredColumns : defaultVisibleColumns.slice(0, 1);
-  }, [columnPreference.hiddenColumnKeys, defaultVisibleColumns]);
+    const ordered = applyColumnOrder(defaultVisibleColumns, column => column.key, columnPreference.columnOrder);
+    const configuredColumns = ordered.filter(column => !hiddenKeys.has(column.key));
+    return configuredColumns.length > 0 ? configuredColumns : ordered.slice(0, 1);
+  }, [columnPreference.hiddenColumnKeys, columnPreference.columnOrder, defaultVisibleColumns]);
 
   const columnOptions = useMemo(
     () => defaultVisibleColumns.map(column => ({ value: column.key, label: column.label })),
@@ -716,12 +719,13 @@ function DataViewerPageContent({
   }, [columnOptions, columnPreference.hiddenColumnKeys]);
 
   const handleColumnVisibilityApply = useCallback(
-    (selectedKeys: string[]) => {
+    (selectedKeys: string[], columnOrder?: string[]) => {
       const selectedKeySet = new Set(selectedKeys);
       columnPreference.save(
         defaultVisibleColumns
           .map(column => column.key)
-          .filter(columnKey => !selectedKeySet.has(columnKey))
+          .filter(columnKey => !selectedKeySet.has(columnKey)),
+        columnOrder && mergeColumnOrder(columnPreference.columnOrder ?? [], columnOrder),
       );
     },
     [columnPreference, defaultVisibleColumns]
@@ -744,6 +748,17 @@ function DataViewerPageContent({
     (row: Record<string, unknown>) => !row.customerTreeHeading,
     []
   );
+
+  const appliedFilters = canLoadData && controlsHidden ? viewerResult.appliedFilters : undefined;
+  const appliedContext = [
+    { label: pageTexts.appliedSearch, value: appliedFilters?.searchQuery.trim() ?? '' },
+    { label: pageTexts.missingRequiredParameter, value: appliedFilters?.missingRequiredParameter
+      ? getParamAliasForSource(
+          selectedDb?.typeOfOrigin, resolvedTableName, appliedFilters.missingRequiredParameter,
+          appliedFilters.missingRequiredParameter
+        )
+      : appliedFilters?.incompleteOnly ? pageTexts.allIncompleteRowsOption : '' },
+  ].filter(field => field.value);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
@@ -772,7 +787,7 @@ function DataViewerPageContent({
                     onSelect={() => setColumnVisibilityModalOpen(true)}
                   >
                     <Columns3 className="size-4 stroke-[1.5]" />
-                    {common.columnVisibility.title}
+                    {common.columnVisibility.layoutTitle}
                   </DropdownMenuItem>
                   <ColumnSizingMenu
                     labels={common}
@@ -857,6 +872,8 @@ function DataViewerPageContent({
       <Card className="relative flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 overflow-hidden p-4">
         <ReportControls
           id="data-viewer-controls"
+          hidden={controlsHidden}
+          onHiddenChange={setControlsHidden}
           showText={locale.pages.clientReports.showControls}
           hideText={locale.pages.clientReports.hideControls}
           leadingContent={
@@ -1029,6 +1046,17 @@ function DataViewerPageContent({
           </div>
         </ReportControls>
 
+        {appliedContext.length > 0 && (
+          <dl className="databi-reveal flex min-w-0 shrink-0 flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {appliedContext.map(({ label, value }) => (
+              <div key={label} className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+                <dt className="inline">{label}: </dt>
+                <dd className="inline text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
         <DataViewer
           columns={
             columnPreferencesPending
@@ -1103,9 +1131,14 @@ function DataViewerPageContent({
             onOpenChange={setColumnVisibilityModalOpen}
             options={columnOptions}
             selectedValues={selectedColumnKeys}
+            columnOrder={columnPreference.columnOrder ?? EMPTY_COLUMN_ORDER}
             onApply={handleColumnVisibilityApply}
             onReset={handleColumnVisibilityReset}
-            labels={common.columnVisibility}
+            labels={{
+              ...common.columnVisibility,
+              title: common.columnVisibility.layoutTitle,
+              description: common.columnVisibility.layoutDescription,
+            }}
             loading={columnPreference.loading}
           />
         </Suspense>

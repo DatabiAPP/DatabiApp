@@ -10,12 +10,13 @@ process.env.ENCRYPTION_IV ??= '00'.repeat(16);
 
 const ExternalDb = (await import('../models/externalDbModel.js')).default;
 const { Company } = await import('../models/companyModel.js');
+const { AuthorizationAssignment, AuthorizationRole } = await import('../models/authorizationModels.js');
+const { User } = await import('../models/userModel.js');
 const CompanyRequiredParameter = (await import('../models/companyRequiredParameterModel.js')).default;
 const VirtualParam = (await import('../models/virtualParamModel.js')).default;
 const { getTableData } = await import('../services/tableDataService.js');
-const { getTableData: getTableDataController } = await import('../controllers/tableDataController.js');
-const { validateRequest } = await import('../middlewares/validateRequest.js');
-const { tableDataSchemas } = await import('../schemas/tableData.js');
+const tableDataRoutes = (await import('../routes/tableDataRoutes.js')).default;
+const { REPORT_DATA_REVISION_HEADER } = await import('../reports/reportExecutionCache.js');
 const { updateDataViewerParameterBatch, updateRowParamValues } = await import('../services/virtualParamService.js');
 const { getTenantConnection } = await import('../utils/tenantConnection.js');
 const DynamicModelRegistry = (await import('../utils/dynamicModelRegistry.js')).default;
@@ -275,12 +276,31 @@ test('table data reports global incompleteness and composes required-parameter a
       parameterType: 'text',
       populationMethod: 'excel',
     });
+    const reader = await User.create({
+      name: 'Viewer Reader',
+      email: 'viewer-reader@example.invalid',
+      provider: 'local',
+    });
+    const role = await AuthorizationRole.create({
+      key: 'viewer-reader',
+      name: 'Viewer Reader',
+      hierarchyLevel: 1,
+      active: true,
+      companyId: company._id,
+      permissions: [{ resourceKey: 'data_viewer', actionKey: 'read' }],
+    });
+    await AuthorizationAssignment.create({ userId: reader._id, companyId: company._id, roleKey: role.key });
+
     const miniApp = express();
-    miniApp.get(
-      '/table-data/:externalDbId/:tableName',
-      validateRequest(tableDataSchemas.list),
-      getTableDataController
-    );
+    miniApp.use((req, _res, next) => {
+      req.authSession = {
+        user: { id: String(reader._id), name: reader.name, email: reader.email, companyIds: [] },
+        provider: 'local',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+      next();
+    });
+    miniApp.use('/table-data', tableDataRoutes);
     const miniServer = http.createServer(miniApp);
     await new Promise<void>(resolve => miniServer.listen(0, '127.0.0.1', resolve));
     try {
@@ -288,6 +308,7 @@ test('table data reports global incompleteness and composes required-parameter a
       const initialHttp = await fetch(`http://127.0.0.1:${port}/table-data/${externalDbId}/Customer`);
       assert.equal(initialHttp.status, 200);
       assert.equal(initialHttp.headers.get('cache-control'), 'no-store');
+      assert.match(initialHttp.headers.get(REPORT_DATA_REVISION_HEADER) ?? '', new RegExp(`^${company._id}:\\d+$`));
       const initialJson = (await initialHttp.json()) as Awaited<ReturnType<typeof getTableData>>;
       assert.equal(initialJson.requiredParameterStatus?.incompleteRowCount, 3);
       assert.equal(initialJson.requiredParameterStatus?.missingRequiredParameterCounts?.personalId, 2);
